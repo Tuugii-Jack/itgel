@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<title>Админ нэвтрэх, утас</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0;background:#fff}
+a{color:#2A2A65}a:hover{color:#1796CB}
+</style>
+</helmet>
+<div style="display: flex; flex-direction: column; align-items: center; min-height: 800px; box-sizing: border-box; padding: 48px 16px; background: #FAFAF9; color: #1C1917; font-family: Onest, system-ui, sans-serif"><div style="display: flex; align-items: center; gap: 14px; margin-bottom: 26px; color: #2A2A65"><img src="/_blob/d87f9a2938aa7f46ec4cf4ee4db9608a" alt="" style="width: 66px; height: 44px; object-fit: contain"><span style="font-size: 28px; font-weight: 800; letter-spacing: -0.02em">Итгэл</span></div><div style="width: 100%; max-width: 430px; box-sizing: border-box; padding: 22px; border: 1px solid #E7E5E4; border-radius: 20px; background: #ffffff"><sc-if value="{{ s1 }}" hint-placeholder-val="{{ true }}"><div><h1 style="margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.03em; color: #2A2A65">Админ нэвтрэх</h1><p style="margin: 6px 0 22px; font-size: 16px; color: #57534E">Бүртгэлтэй ажилтны утсанд код очно.</p><label for="tel" style="display: block; margin-bottom: 8px; font-size: 16px; font-weight: 600">Утасны дугаар</label><input id="tel" inputmode="numeric" placeholder="8 оронтой" style="width: 100%; box-sizing: border-box; height: 66px; padding: 0 18px; border: 2px solid #A8A29E; border-radius: 14px; background: #ffffff; color: #1C1917; font: 700 28px Onest, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; font-size: 24px"><div style="margin-top: 14px"><button type="button" onClick="{{ go }}" style="width: 100%; min-height: 56px; padding: 0 28px; border: 0; border-radius: 14px; background: #44B9EA; color: #2A2A65; font: 700 18px Onest, sans-serif">Код авах</button></div></div></sc-if><sc-if value="{{ s2 }}" hint-placeholder-val="{{ false }}"><div><h1 style="margin: 0; font-size: 28px; font-weight: 800; letter-spacing: -0.03em; color: #2A2A65">Кодоо оруулна уу</h1><p style="margin: 6px 0 22px; font-size: 16px; color: #57534E">SMS-ээр ирсэн 6 оронтой код.</p><input aria-label="Код" inputmode="numeric" maxlength="6" placeholder="••••••" style="width: 100%; box-sizing: border-box; height: 66px; padding: 0 18px; border: 2px solid #A8A29E; border-radius: 14px; background: #ffffff; color: #1C1917; font: 700 28px Onest, sans-serif; font-variant-numeric: tabular-nums; letter-spacing: 0.02em; letter-spacing: 0.3em"><div style="margin-top: 14px"><button type="button" onClick="{{ go }}" style="width: 100%; min-height: 56px; padding: 0 28px; border: 0; border-radius: 14px; background: #44B9EA; color: #2A2A65; font: 700 18px Onest, sans-serif">Нэвтрэх</button></div></div></sc-if><sc-if value="{{ s3 }}" hint-placeholder-val="{{ false }}"><div><h1 style="margin: 0 0 18px; font-size: 28px; font-weight: 800; letter-spacing: -0.03em; color: #2A2A65">Хаашаа орох вэ</h1><div style="display: flex; flex-direction: column; gap: 10px"><a href="MToday.dc.html" style="display: grid; grid-template-columns: 30px minmax(0, 1fr) 22px; gap: 14px; align-items: center; min-height: 66px; padding: 0 16px; border: 1px solid #D6D3D1; border-radius: 14px; font-size: 18px; font-weight: 700; text-decoration: none"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4.500 10v10h15V10M3 9.500 5 4h14l2 5.500a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0zM10 20v-5h4v5"/></svg>Үндсэн админ<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M9 5l7 7-7 7"/></svg></a><a href="NToday.dc.html" style="display: grid; grid-template-columns: 30px minmax(0, 1fr) 22px; gap: 14px; align-items: center; min-height: 66px; padding: 0 16px; border: 1px solid #D6D3D1; border-radius: 14px; font-size: 18px; font-weight: 700; text-decoration: none"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 7.500V18.500h16V7.500zM4 7.500 15.500 4v3.500M15.500 13h1.500"/></svg>Лизингийн админ<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M9 5l7 7-7 7"/></svg></a><a href="Main.dc.html" style="display: grid; grid-template-columns: 30px minmax(0, 1fr) 22px; gap: 14px; align-items: center; min-height: 66px; padding: 0 16px; border: 1px solid #D6D3D1; border-radius: 14px; font-size: 18px; font-weight: 700; text-decoration: none"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M5 8h14l-1.2 12H6.200zM8.5 8a3.5 3.5 0 0 1 7 0"/></svg>Дэлгүүр<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M9 5l7 7-7 7"/></svg></a></div></div></sc-if></div></div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":800}}'>
+class Component extends DCLogic {
+state = { nav: false, n: 1 };
+renderVals() {
+const s = this.state; const m = (n) => Math.round(n).toLocaleString('en-US') + '₮';
+
+return { navOpen: s.nav, navTurn: s.nav ? 'rotate(180deg)' : 'rotate(0deg)', toggleNav: () => this.setState({ nav: !s.nav }), s1: s.n === 1, s2: s.n === 2, s3: s.n === 3, go: () => this.setState({ n: Math.min(3, s.n + 1) }) };
+}
+}
+</script>
+</body>
+</html>

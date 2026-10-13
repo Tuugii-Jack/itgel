@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="mn">
+<head>
+<meta charset="utf-8">
+<title>Төлбөр орлоо, утас</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700;800&display=swap">
+<style>
+body{margin:0;background:#fff}
+a{color:#2A2A65}a:hover{color:#1796CB}
+</style>
+</helmet>
+<div style="min-width: 320px; background: #ffffff; color: #1C1917; font-family: Onest, system-ui, sans-serif; font-size: 15px; line-height: 1.4; display: flex; flex-direction: column">
+<div style="padding: 44px 16px 32px"><div style="display: inline-flex; align-items: center; justify-content: center; width: 92px; height: 76px; background: #44B9EA; color: #2A2A65; clip-path: polygon(22% 0, 100% 0, 78% 100%, 0 100%)"><svg width="46" height="46" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M5 12.500l4.500 4.500L19 7.500"/></svg></div><h1 style="margin: 22px 0 0; font-size: 36px; line-height: 1.08; font-weight: 800; letter-spacing: -0.04em; color: #2A2A65">Төлбөр орлоо, баярлалаа</h1><p style="margin: 12px 0 0; font-size: 18px; line-height: 1.5; color: #57534E">550,000₮. Захиалгын код <strong style="color: #1C1917">PH-7K2M4Q</strong></p><div style="margin-top: 36px"><h2 style="margin: 0 0 12px; font-size: 20px; font-weight: 700; color: #2A2A65">Одоо юу болох вэ</h2><ol style="list-style: none; margin: 0; padding: 0"><li style="display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 16px; padding: 18px 0; border-top: 1px solid #E7E5E4"><span style="color: #2A2A65"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.5 7.5 12 3.5l8.5 4v9L12 20.5l-8.5-4zM3.5 7.5 12 11.5l8.5-4M12 11.5v9"/></svg></span><span><strong style="display: block; font-size: 18px">Итали хос ширээ</strong><span style="font-size: 16px; line-height: 1.5; color: #57534E">Маргаашаас дэлгүүрээс авах эсвэл хүргүүлэх боломжтой.</span></span></li><li style="display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 16px; padding: 18px 0; border-top: 1px solid #E7E5E4"><span style="color: #2A2A65"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M2.5 6h11v10h-11zM13.5 9.5h4l3.5 3.4V16h-7.5z"/><circle cx="7" cy="17.6" r="1.9"/><circle cx="17" cy="17.6" r="1.9"/></svg></span><span><strong style="display: block; font-size: 18px">Хувцасны өлгүүр тавиур</strong><span style="font-size: 16px; line-height: 1.5; color: #57534E">1-р сарын 28 – 2-р сарын 2-нд ирнэ.</span></span></li><li style="display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 16px; padding: 18px 0; border-top: 1px solid #E7E5E4"><span style="color: #2A2A65"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 2h-15zM10 20.500h4"/></svg></span><span><strong style="display: block; font-size: 18px">Ирмэгц SMS очно</strong><span style="font-size: 16px; line-height: 1.5; color: #57534E">Тэр үед авах аргаа сонгож, каргогоо төлнө.</span></span></li></ol></div><div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 26px"><a href="Track.dc.html" style="display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 58px; padding: 0 22px; border: 0; border-radius: 14px; background: #44B9EA; color: #2A2A65; font: 700 17px Onest, sans-serif; text-decoration: none; flex: 1 1 200px; box-sizing: border-box;">Захиалгаа харах</a><a href="Main.dc.html" style="display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 58px; padding: 0 22px; border: 0; border-radius: 14px; background: #ffffff; color: #2A2A65; font: 700 17px Onest, sans-serif; text-decoration: none; flex: 1 1 200px; box-sizing: border-box; border: 1px solid #D6D3D1;">Дахин бараа үзэх</a></div></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":826}}'>
+class Component extends DCLogic {
+state = { nav: false, z: 0 };
+renderVals() {
+const s = this.state; const m = (n) => Math.round(n).toLocaleString('en-US') + '₮';
+
+return { navOpen: s.nav, navTurn: s.nav ? 'rotate(180deg)' : 'rotate(0deg)', toggleNav: () => this.setState({ nav: !s.nav }), z: 0 };
+}
+}
+</script>
+</body>
+</html>
