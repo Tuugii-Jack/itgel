@@ -11,12 +11,22 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { adminApi, api, clearSessionClientState, readToken, writeToken } from "./api";
+import {
+  adminApi,
+  api,
+  clearRequestCache,
+  clearSessionClientState,
+  endSession,
+  isAuthError,
+  readSession,
+  watchOtherTabs,
+} from "./api";
 import { deferEffect } from "./deferEffect";
 import { clearCheckoutDraft } from "./checkoutDraft";
 import { clearCheckoutIdempotencyKey } from "./checkoutIdempotency";
 import { canAccessLeasingPortal, canAccessShopPortal, isAdminRole } from "./admin-role";
 import { profileLoginPath, workspaceHome } from "./safeNext";
+import { useToast } from "./toast";
 
 export interface WorkspaceUser {
   id: string;
@@ -31,7 +41,7 @@ export interface WorkspaceUser {
 interface AdminSession {
   user: WorkspaceUser | null;
   loading: boolean;
-  signOut: () => void;
+  signOut: () => Promise<void>;
 }
 
 const Ctx = createContext<AdminSession | null>(null);
@@ -46,6 +56,7 @@ export function AdminSessionProvider({
   const [user, setUser] = useState<WorkspaceUser | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const toast = useToast();
   const pathname = trimTrailingSlash(usePathname());
 
   const allowed = useCallback(
@@ -57,28 +68,43 @@ export function AdminSessionProvider({
     [portal],
   );
 
+  const load = useCallback(() => {
+    const session = readSession("admin");
+    if (!session) {
+      endSession("admin");
+      setUser(null);
+      setLoading(false);
+      return;
+    }
+    const isCurrent = () => session === readSession("admin");
+    adminApi
+      .me()
+      .then((me) => {
+        if (isCurrent()) setUser(me);
+      })
+      .catch((error) => {
+        if (!isCurrent()) return;
+        if (isAuthError(error)) endSession("admin");
+        setUser(null);
+      })
+      .finally(() => {
+        // Энэ хооронд өөр хүн нэвтэрсэн бол шинэ ачаалал нь дуусгана.
+        if (isCurrent() || !readSession("admin")) setLoading(false);
+      });
+  }, []);
+
+  useEffect(() => deferEffect(load), [load]);
+
+  // Өөр tab дээр хүн солигдвол өмнөх хүний дэлгэцийг хааж, шинээр ачаална.
   useEffect(
     () =>
-      deferEffect(() => {
-        if (!readToken("admin")) {
-          writeToken("admin", null);
-          setUser(null);
-          setLoading(false);
-          return;
-        }
-        adminApi
-          .me()
-          .then((me) => {
-            setUser(me);
-            writeToken("admin", readToken("admin"));
-          })
-          .catch(() => {
-            writeToken("admin", null);
-            setUser(null);
-          })
-          .finally(() => setLoading(false));
+      watchOtherTabs(["admin"], () => {
+        clearRequestCache();
+        setUser(null);
+        setLoading(true);
+        load();
       }),
-    [],
+    [load],
   );
 
   useEffect(() => {
@@ -92,15 +118,20 @@ export function AdminSessionProvider({
     }
   }, [user, loading, router, pathname, allowed]);
 
-  const signOut = useCallback(() => {
-    void adminApi.logout().catch(() => undefined);
-    void api.logout().catch(() => undefined);
+  const signOut = useCallback(async () => {
+    try {
+      // /auth/logout хэрэглэгч, админы хоёр cookie-г хамт арилгаж, админы токеныг хүчингүй болгоно.
+      await api.logout();
+    } catch {
+      toast.error("Гарч чадсангүй. Интернэтээ шалгаад дахин оролдоно уу.");
+      return;
+    }
     clearSessionClientState();
     clearCheckoutDraft();
     clearCheckoutIdempotencyKey();
     setUser(null);
     router.replace("/profile");
-  }, [router]);
+  }, [router, toast]);
 
   const value = useMemo<AdminSession>(
     () => ({ user, loading, signOut }),

@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 import { createPoller, POLL_MAX_DURATION_MS } from '../../../frontend/lib/poller.ts';
 import { shouldPollPayment, shouldPollSuccess } from '../../../frontend/lib/orderPolling.ts';
 import { CORS_PREFLIGHT_MAX_AGE_SEC } from '../../src/lib/cors.ts';
-import { createOtpWorkspace } from './otpWorkspace.mjs';
+import { createOtpWorkspace, sessionToken } from './otpWorkspace.mjs';
 
 const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const LOCAL_DB = 'postgresql://itgel:itgel@127.0.0.1:5432/itgel';
@@ -621,7 +621,7 @@ async function loginCustomer(phone, name) {
   );
   const verify = await req('/api/auth/verify', { method: 'POST', body: { phone, code } });
   assert.equal(verify.status, 200, verify.text);
-  return data(verify).token;
+  return sessionToken(verify, 'itgel_c');
 }
 
 const live = { ok: false, notes: [] };

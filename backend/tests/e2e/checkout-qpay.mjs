@@ -10,7 +10,7 @@ import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createOtpWorkspace } from './otpWorkspace.mjs';
+import { createOtpWorkspace, sessionToken } from './otpWorkspace.mjs';
 
 const BACKEND_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const LOCAL_DB = 'postgresql://itgel:itgel@127.0.0.1:5432/itgel';
@@ -369,7 +369,7 @@ async function req(path, { method = 'GET', token, body, raw, idempotencyKey } = 
   } catch {
     json = { parseError: true, text };
   }
-  return { status: res.status, json, text };
+  return { status: res.status, json, text, headers: res.headers };
 }
 
 function data(res) {
@@ -390,7 +390,7 @@ async function loginCustomer(phone, name) {
   assert.match(code, /^\d{6}$/);
   const verify = await req('/api/auth/verify', { method: 'POST', body: { phone, code } });
   assert.equal(verify.status, 200, verify.text);
-  const token = data(verify).token;
+  const token = sessionToken(verify, 'itgel_c');
   const customerId = sql(`SELECT id FROM "Customer" WHERE phone='${phone}'`);
   return { token, customerId };
 }

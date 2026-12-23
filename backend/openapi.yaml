@@ -121,7 +121,7 @@ paths:
   /api/auth/verify:
     post:
       tags: [public]
-      summary: Код шалгаж JWT авах
+      summary: Код шалгаж нэвтрэх
       requestBody:
         required: true
         content:
@@ -135,7 +135,12 @@ paths:
                 name: { type: string }
       responses:
         '200':
-          description: Токен
+          description: |
+            Нэвтэрсэн. Токен хариунд байхгүй — `itgel_c` (хэрэглэгч), `itgel_a` (админ бол)
+            HttpOnly cookie-оор ирнэ.
+          headers:
+            Set-Cookie:
+              schema: { type: string }
           content:
             application/json:
               schema:
@@ -144,8 +149,11 @@ paths:
                   data:
                     type: object
                     properties:
-                      token: { type: string }
                       customer: { $ref: '#/components/schemas/Customer' }
+                      workspace:
+                        type: object
+                        nullable: true
+                        description: Админы нэвтрэх утас бол админы мэдээлэл
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
@@ -288,7 +296,7 @@ paths:
                 code: { type: string, pattern: '^\d{6}$' }
       responses:
         '200':
-          description: Шинэ JWT
+          description: Утас солигдсон. Шинэ `itgel_c` cookie тавигдана, хариунд токен байхгүй.
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   /api/me/orders:
@@ -1054,7 +1062,9 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        Манай JWT. Хэрэглэгч, админ хоёул утасны OTP-оор (`/api/auth/verify`) авна.
+        Хөтөч `itgel_c` / `itgel_a` HttpOnly cookie-оор танигдана; cookie-оор бичих хүсэлт бүр
+        зөвшөөрөгдсөн Origin шаардана. Bearer JWT нь зөвхөн тест, script-д.
+        Хэрэглэгч, админ хоёул утасны OTP-оор (`/api/auth/verify`) нэвтэрнэ.
         Нууц үг, Supabase Auth-ийн токеноор нэвтрэхгүй.
 
   responses:

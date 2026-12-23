@@ -18,13 +18,11 @@ export const shopProfileApi = {
       bankAccountName: string | null;
       defaultPayoutBank: boolean;
     }>,
-    token?: string,
   ) =>
     request<Me>("/me", {
       method: "PATCH",
       body,
       auth: "customer",
-      bearer: token,
     }).then((r) => r.data),
 
   changeEmail: (email: string) =>
@@ -72,10 +70,7 @@ export const shopProfileApi = {
     }).then((r) => r.data),
 
   verifyPhoneChange: (phone: string, code: string) =>
-    request<{
-      token: string;
-      customer: Me;
-    }>("/me/phone/verify", {
+    request<{ customer: Me }>("/me/phone/verify", {
       method: "POST",
       body: { phone, code },
       auth: "customer",

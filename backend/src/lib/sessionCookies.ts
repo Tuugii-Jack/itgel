@@ -7,36 +7,27 @@ export const ADMIN_SESSION_COOKIE = 'itgel_a';
 const CUSTOMER_MAX_AGE_SEC = 30 * 24 * 60 * 60;
 const ADMIN_MAX_AGE_SEC = 12 * 60 * 60;
 
+/** Локал http хөгжүүлэлтээс бусад үед үргэлж Secure. */
 function cookieSecure(req: Request): boolean {
-  if (req.secure) return true;
+  if (isProd || req.secure) return true;
   if (req.headers['x-forwarded-proto'] === 'https') return true;
   const host = (req.hostname || '').toLowerCase();
   return host === 'localhost' || host === '127.0.0.1';
 }
 
+/**
+ * itgelshop.mn, admin.itgelshop.mn, api.itgelshop.mn нь same-site тул Lax хангалттай.
+ * Domain тавихгүй — cookie зөвхөн API host руу буцна.
+ */
 function cookieHeader(name: string, value: string, req: Request, maxAge: number): string {
-  const secure = cookieSecure(req);
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
     'Path=/',
     'HttpOnly',
     `Max-Age=${maxAge}`,
-    secure ? 'SameSite=None' : 'SameSite=Lax',
+    'SameSite=Lax',
   ];
-  if (secure) parts.push('Secure');
-  return parts.join('; ');
-}
-
-function clearHeader(name: string, req: Request): string {
-  const secure = cookieSecure(req);
-  const parts = [
-    `${name}=`,
-    'Path=/',
-    'HttpOnly',
-    'Max-Age=0',
-    secure ? 'SameSite=None' : 'SameSite=Lax',
-  ];
-  if (secure) parts.push('Secure');
+  if (cookieSecure(req)) parts.push('Secure');
   return parts.join('; ');
 }
 
@@ -66,23 +57,32 @@ export function setSessionCookies(
   if (tokens.customer) {
     res.append('Set-Cookie', cookieHeader(CUSTOMER_SESSION_COOKIE, tokens.customer, req, CUSTOMER_MAX_AGE_SEC));
   } else if (tokens.customer === null) {
-    res.append('Set-Cookie', clearHeader(CUSTOMER_SESSION_COOKIE, req));
+    res.append('Set-Cookie', cookieHeader(CUSTOMER_SESSION_COOKIE, '', req, 0));
   }
   if (tokens.admin) {
     res.append('Set-Cookie', cookieHeader(ADMIN_SESSION_COOKIE, tokens.admin, req, ADMIN_MAX_AGE_SEC));
   } else if (tokens.admin === null) {
-    res.append('Set-Cookie', clearHeader(ADMIN_SESSION_COOKIE, req));
+    res.append('Set-Cookie', cookieHeader(ADMIN_SESSION_COOKIE, '', req, 0));
   }
 }
 
+/** CORS_ORIGIN тодорхой биш үед production-д зөвшөөрөх цорын ганц хоёр хаяг. */
+const PRODUCTION_WEB_ORIGINS = ['https://itgelshop.mn', 'https://admin.itgelshop.mn'];
+
+const configuredOrigins = env.CORS_ORIGIN.split(',')
+  .map((origin) => origin.trim().replace(/\/+$/, ''))
+  .filter(Boolean);
+
+const wildcard = configuredOrigins.includes('*');
+
+/** Зөвхөн хөгжүүлэлтэд. Production-д `*` бүх origin-ийг нээхгүй. */
+export function allowsAnyOrigin(): boolean {
+  return !isProd && wildcard;
+}
+
 export function allowedWebOrigins(): string[] {
-  const allowed = new Set<string>();
-  if (env.CORS_ORIGIN && env.CORS_ORIGIN !== '*') {
-    for (const origin of env.CORS_ORIGIN.split(',')) {
-      const trimmed = origin.trim();
-      if (trimmed) allowed.add(trimmed);
-    }
-  }
+  if (isProd && (wildcard || configuredOrigins.length === 0)) return PRODUCTION_WEB_ORIGINS;
+  const allowed = new Set(configuredOrigins.filter((origin) => origin !== '*'));
   if (!isProd) {
     for (const host of ['localhost', '127.0.0.1']) {
       for (const port of [3000, 3001, 3002, 3003, 3004, 4000, 4001]) {
@@ -93,7 +93,15 @@ export function allowedWebOrigins(): string[] {
   return [...allowed];
 }
 
-/** Cookie-оор бичих хүсэлт — Bearer байхгүй үед Origin-ийг шалгана. */
+/** Тохиргоо дутуу ч сервер ажиллана — анхааруулаад аюулгүй жагсаалтыг хэрэглэнэ. */
+export function warnUnsafeCorsConfig(): void {
+  if (!isProd || (!wildcard && configuredOrigins.length > 0)) return;
+  console.warn(
+    `[cors] CORS_ORIGIN хоосон эсвэл "*" байна. Зөвхөн ${PRODUCTION_WEB_ORIGINS.join(', ')} зөвшөөрнө.`,
+  );
+}
+
+/** Cookie-оор нэвтэрсэн бичих хүсэлт бүр зөвшөөрөгдсөн Origin-оос ирнэ. */
 export function cookieMutationAllowed(req: Request, usedCookie: boolean): boolean {
   if (!usedCookie) return true;
   const method = req.method.toUpperCase();
@@ -101,5 +109,5 @@ export function cookieMutationAllowed(req: Request, usedCookie: boolean): boolea
   const origin = typeof req.headers.origin === 'string' ? req.headers.origin : '';
   if (!origin) return false;
   if (allowedWebOrigins().includes(origin)) return true;
-  return !isProd && env.CORS_ORIGIN === '*';
+  return allowsAnyOrigin();
 }

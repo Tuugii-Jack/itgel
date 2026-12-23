@@ -2,21 +2,21 @@ import compression from 'compression';
 import cors, { type CorsOptions } from 'cors';
 import express from 'express';
 import helmet from 'helmet';
-import { env } from './env.js';
 import { API_HELMET_OPTIONS, corsMiddlewareOptions, setPrivateApiCache } from './lib/cors.js';
 import { apiRateLimit } from './lib/rateLimit.js';
 import { requestTimingMiddleware } from './lib/requestTiming.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { apiRouter } from './routes/index.js';
-import { allowedWebOrigins } from './lib/sessionCookies.js';
+import { allowedWebOrigins, allowsAnyOrigin, warnUnsafeCorsConfig } from './lib/sessionCookies.js';
 
 /** Next олон порт ашигладаг — локал origin-уудыг нэмж зөвшөөрнө. */
 function corsOrigin(): CorsOptions['origin'] {
-  if (env.CORS_ORIGIN === '*') return true;
+  if (allowsAnyOrigin()) return true;
   return allowedWebOrigins();
 }
 
 export function createApp() {
+  warnUnsafeCorsConfig();
   const app = express();
 
   app.set('trust proxy', 1);

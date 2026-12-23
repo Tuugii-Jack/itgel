@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button, ErrorNote, Input } from "@/components/ui";
-import { api, ApiError } from "@/lib/api";
+import { api, ApiError, clearSessionClientState } from "@/lib/api";
 import { formatMnPhone, MN_PHONE_RE, parseMnPhone } from "@/lib/phone";
 import { smsStatusLabel } from "@/lib/smsStatus";
 import { useSession } from "@/lib/session";
 import { useToast } from "@/lib/toast";
 import type { WorkspaceUser } from "@/lib/admin-session";
 
-type WorkspaceGrant = { token: string; user: WorkspaceUser };
+type WorkspaceGrant = { user: WorkspaceUser };
 
 type Step = "phone" | "code" | "name";
 
@@ -34,7 +34,6 @@ export function PhoneAuthForm({
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
-  const [pendingToken, setPendingToken] = useState<string | null>(null);
   const [pendingWorkspace, setPendingWorkspace] = useState<WorkspaceGrant | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -54,10 +53,10 @@ export function PhoneAuthForm({
     inputRef.current?.focus();
   }, [step]);
 
-  const finish = useCallback(async (token: string, workspace?: WorkspaceGrant | null) => {
-    await signIn(token, workspace ?? null);
+  const finish = useCallback(async (workspace: WorkspaceGrant | null) => {
+    await signIn(workspace);
     toast.success("Амжилттай нэвтэрлээ.");
-    onDone?.(workspace ?? null);
+    onDone?.(workspace);
   }, [onDone, signIn, toast]);
 
   const send = async () => {
@@ -93,10 +92,11 @@ export function PhoneAuthForm({
       const result = await api.verifyOtp(phone, code);
       const existingName = result.customer.name?.trim() ?? "";
       if (existingName) {
-        await finish(result.token, result.workspace);
+        await finish(result.workspace);
         return;
       }
-      setPendingToken(result.token);
+      // Cookie аль хэдийн шинэ хүнийх. Нэрээ оруулж дуустал өмнөх хүний тэмдэг үлдэх ёсгүй.
+      clearSessionClientState();
       setPendingWorkspace(result.workspace);
       setStep("name");
     } catch (e) {
@@ -126,16 +126,12 @@ export function PhoneAuthForm({
       setError("Нэрээ оруулна уу.");
       return;
     }
-    if (!pendingToken) {
-      setError("Дахин код авна уу.");
-      return;
-    }
     lock.current = true;
     setBusy(true);
     setError(null);
     try {
-      await api.updateMe({ name: trimmed }, pendingToken);
-      await finish(pendingToken, pendingWorkspace);
+      await api.updateMe({ name: trimmed });
+      await finish(pendingWorkspace);
     } catch (e) {
       setError(networkOrApiMessage(e, "Нэр хадгалж чадсангүй."));
     } finally {

@@ -237,6 +237,11 @@ curl -s -o /dev/null -w "%{http_code}\n" -X OPTIONS \
 И-мэйл нь зөвхөн холбоо барих хаяг: `POST /api/me/email/change` → `POST /api/me/email/verify`.
 `Customer.passwordHash` багана хуучин өгөгдлийн хамт үлдсэн, уншигдахгүй.
 
+Токен зөвхөн HttpOnly cookie-д (`itgel_c` 30 хоног, `itgel_a` 12 цаг; Secure, SameSite=Lax, Domain-гүй).
+Хариунд, localStorage-д байхгүй. Cookie-оор бичих хүсэлт бүр `CORS_ORIGIN`-д байгаа Origin шаардана.
+Production-д `CORS_ORIGIN` хоосон эсвэл `*` бол зөвхөн `https://itgelshop.mn`,
+`https://admin.itgelshop.mn` зөвшөөрч, логт анхааруулна.
+
 **Postgres руу шилжих.** Dashboard → Project Settings → Database → Connection string → Prisma
 хэсгээс хоёр мөрийг хуулж `.env`-д тавиад:
 

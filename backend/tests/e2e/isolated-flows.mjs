@@ -10,7 +10,7 @@
 import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { createOtpWorkspace } from './otpWorkspace.mjs';
+import { createOtpWorkspace, sessionToken } from './otpWorkspace.mjs';
 
 const API = (process.env.ISOLATED_API ?? '').replace(/\/$/, '');
 const DB = process.env.DATABASE_URL ?? '';
@@ -44,7 +44,7 @@ async function req(path, { method = 'GET', token, body, raw, idempotencyKey, for
   } catch {
     json = { parseError: true, text };
   }
-  return { status: res.status, json, text };
+  return { status: res.status, json, text, headers: res.headers };
 }
 
 function data(res) {
@@ -199,7 +199,7 @@ const verify = await req('/api/auth/verify', {
   method: 'POST',
   body: { phone, code, role: 'ADMIN', adminId: 'adm-1', redirect: '/workspace' },
 });
-const customerToken = data(verify).token;
+const customerToken = sessionToken(verify, 'itgel_c');
 assert.ok(customerToken);
 assert.equal(data(verify).workspace, null);
 const spoofAdmin = await req('/api/admin/orders?pageSize=1', { token: customerToken });

@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import express from 'express';
 import { createApp } from '../../src/app.js';
 
@@ -25,6 +25,11 @@ export function listen(app: express.Express): Promise<{ url: string; close: () =
 
 export function tokenSuffix(): string {
   return randomUUID().replace(/-/g, '').slice(0, 10);
+}
+
+/** IP-ээр тоолдог хязгаар (OTP цагт 60) тестүүдийг хооронд нь унагаахгүй. */
+export function randomIp(): string {
+  return `10.${randomInt(256)}.${randomInt(256)}.${randomInt(1, 255)}`;
 }
 
 export async function startApp() {

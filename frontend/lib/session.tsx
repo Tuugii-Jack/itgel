@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  Fragment,
   createContext,
   useCallback,
   useContext,
@@ -10,9 +11,20 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { adminApi, api, clearRequestCache, clearSessionClientState, isAuthError, readToken, writeToken } from "./api";
+import {
+  adminApi,
+  api,
+  clearRequestCache,
+  clearSessionClientState,
+  endSession,
+  isAuthError,
+  readSession,
+  startSession,
+  watchOtherTabs,
+} from "./api";
 import { clearCheckoutDraft } from "./checkoutDraft";
 import { clearCheckoutIdempotencyKey } from "./checkoutIdempotency";
+import { useToast } from "./toast";
 import type { Me } from "./types";
 import type { WorkspaceUser } from "./admin-session";
 
@@ -20,11 +32,9 @@ interface Session {
   me: Me | null;
   workspace: WorkspaceUser | null;
   loading: boolean;
-  signIn: (
-    token: string,
-    workspace?: { token: string; user: WorkspaceUser } | null,
-  ) => Promise<void>;
-  signOut: () => void;
+  /** Сервер cookie-г тавьсны дараа дуудна. workspace өгөхгүй бол админы сесс хэвээр. */
+  signIn: (workspace?: { user: WorkspaceUser } | null) => Promise<void>;
+  signOut: () => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -34,24 +44,28 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
   const [workspace, setWorkspace] = useState<WorkspaceUser | null>(null);
   const [loading, setLoading] = useState(true);
+  /** Өөр tab дээр хүн солигдоход нэмэгдэж, доторх бүх төлвийг шинээр эхлүүлнэ. */
+  const [identity, setIdentity] = useState(0);
   const refreshVersion = useRef(0);
+  const toast = useToast();
 
   const refresh = useCallback(async () => {
     const version = ++refreshVersion.current;
-    const token = readToken("customer");
+    const session = readSession("customer");
     const isCurrent = () =>
-      version === refreshVersion.current && token === readToken("customer");
+      version === refreshVersion.current && session === readSession("customer");
     try {
-      const next = await (token ? api.me() : null);
+      // Зочин /me дуудахгүй.
+      const next = await (session ? api.me() : null);
       if (!isCurrent()) return;
       setMe(next);
-      if (readToken("admin")) {
+      if (readSession("admin")) {
         try {
           const admin = await adminApi.me();
           if (isCurrent()) setWorkspace(admin);
-        } catch {
+        } catch (error) {
           if (!isCurrent()) return;
-          writeToken("admin", null);
+          if (isAuthError(error)) endSession("admin");
           setWorkspace(null);
         }
       } else {
@@ -59,8 +73,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
     } catch (error) {
       if (!isCurrent()) return;
-      if (isAuthError(error)) writeToken("customer", null);
-      writeToken("admin", null);
+      if (isAuthError(error)) endSession("customer");
       setMe(null);
       setWorkspace(null);
     } finally {
@@ -79,13 +92,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [refresh]);
 
+  useEffect(
+    () =>
+      watchOtherTabs(["customer", "admin"], () => {
+        clearRequestCache();
+        setMe(null);
+        setWorkspace(null);
+        setLoading(true);
+        setIdentity((n) => n + 1);
+        void refresh();
+      }),
+    [refresh],
+  );
+
   const signIn = useCallback(
-    async (token: string, grant?: { token: string; user: WorkspaceUser } | null) => {
-      writeToken("customer", token);
-      if (grant !== undefined) {
-        writeToken("admin", grant?.token ?? null);
-        setWorkspace(grant?.user ?? null);
-      }
+    async (grant?: { user: WorkspaceUser } | null) => {
+      startSession("customer");
+      if (grant) startSession("admin");
+      else if (grant === null) endSession("admin");
+      if (grant !== undefined) setWorkspace(grant?.user ?? null);
       clearCheckoutDraft();
       clearCheckoutIdempotencyKey();
       clearRequestCache();
@@ -96,24 +121,33 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [refresh],
   );
 
-  const signOut = useCallback(() => {
+  const signOut = useCallback(async () => {
+    try {
+      // Cookie-г зөвхөн сервер арилгана. Амжилтгүй бол гарсан мэт харагдуулахгүй.
+      await api.logout();
+    } catch {
+      toast.error("Гарч чадсангүй. Интернэтээ шалгаад дахин оролдоно уу.");
+      return;
+    }
     refreshVersion.current += 1;
-    void adminApi.logout().catch(() => undefined);
-    void api.logout().catch(() => undefined);
     clearSessionClientState();
     clearCheckoutDraft();
     clearCheckoutIdempotencyKey();
     setMe(null);
     setWorkspace(null);
     setLoading(false);
-  }, []);
+  }, [toast]);
 
   const value = useMemo<Session>(
     () => ({ me, workspace, loading, signIn, signOut, refresh }),
     [me, workspace, loading, signIn, signOut, refresh],
   );
 
-  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+  return (
+    <Ctx.Provider value={value}>
+      <Fragment key={identity}>{children}</Fragment>
+    </Ctx.Provider>
+  );
 }
 
 export function useSession(): Session {

@@ -35,7 +35,7 @@ components/admin/ Админы хуваалцсан элементүүд, Produc
 lib/api.ts        Backend-ийн бүх endpoint, типтэй
 lib/format.ts     Мөнгө, огноо — бүгд Asia/Ulaanbaatar цагаар
 lib/cart.tsx      Сагс (localStorage, backend дээр байхгүй)
-lib/session.tsx   Хэрэглэгчийн JWT; lib/admin-session.tsx — админых
+lib/session.tsx   Хэрэглэгчийн сесс (токен HttpOnly cookie-д); lib/admin-session.tsx — админых
 ```
 
 ## Дизайн систем
