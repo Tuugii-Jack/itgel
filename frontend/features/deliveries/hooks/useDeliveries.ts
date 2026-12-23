@@ -4,9 +4,9 @@ import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
 import { dayKey } from "@/lib/format";
 import { placeZone } from "@/lib/locations";
-import { groupDeliveriesByDistrict, printDeliveries, splitDeliveryZones } from "@/lib/printDeliveries";
+import { groupDeliveriesByDistrict, printDeliveries, splitDeliveryZones } from "@/lib/printing/printDeliveries";
 import { useToast } from "@/lib/toast";
-import type { AdminDelivery, DeliveryStatus } from "@/lib/types";
+import type { AdminDelivery, DeliveryStatus } from "@/types";
 
 export type DeliveriesTab = "send" | "history";
 

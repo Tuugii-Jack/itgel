@@ -26,7 +26,7 @@ import {
 import { clearCheckoutDraft } from "./checkoutDraft";
 import { clearCheckoutIdempotencyKey } from "./checkoutIdempotency";
 import { useToast } from "./toast";
-import type { Me } from "./types";
+import type { Me } from "@/types";
 import type { WorkspaceUser } from "./admin-session";
 
 interface Session {

@@ -4,7 +4,7 @@ import { LocationFields } from "@/components/LocationFields";
 import { Card, Field, Input, Textarea } from "@/components/ui";
 import { phoneLabel } from "@/lib/format";
 import { UB_DISTRICTS } from "@/lib/locations";
-import type { Me, Store } from "@/lib/types";
+import type { Me, Store } from "@/types";
 
 export function PersonalInfoCard({
   me,

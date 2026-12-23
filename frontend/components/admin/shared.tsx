@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Badge, type Tone } from "@/components/ui";
 import { leasingGoodsArrived } from "@/lib/leasing";
-import type { BatchStage, DeliveryStatus, OrderStatus, ProductStatus } from "@/lib/types";
+import type { BatchStage, DeliveryStatus, OrderStatus, ProductStatus } from "@/types";
 
 export const ORDER_STATUS_TONE: Record<OrderStatus, Tone> = {
   NEW: "neutral",

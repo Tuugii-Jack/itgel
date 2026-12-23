@@ -10,7 +10,7 @@ import {
   selectedSkuStock,
 } from "@/lib/options";
 import { useToast } from "@/lib/toast";
-import type { Product, Store } from "@/lib/types";
+import type { Product, Store } from "@/types";
 
 export function useProductDetail(id: string) {
   const cart = useCart();

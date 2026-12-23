@@ -13,7 +13,7 @@ import {
 } from "@/components/ui";
 import { money } from "@/lib/format";
 import { optionValueSoldOut, priceLabel, selectedSkuStock } from "@/lib/options";
-import type { Product } from "@/lib/types";
+import type { Product } from "@/types";
 import { useProductDetail } from "../../hooks/useProductDetail";
 import { FACT_ICONS, KeyFacts } from "./KeyFacts";
 import { ProductDescription } from "./ProductDescription";

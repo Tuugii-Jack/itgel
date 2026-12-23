@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useOnKeyChange } from "@/lib/syncKey";
 import { parseMoneyInput } from "@/lib/moneyInput";
 import { Metric, PageHead, Select } from "@/components/admin/shared";
-import { OrderDetail } from "@/components/admin/OrderDetail";
+import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { Qr } from "@/components/Qr";
 import { Badge, Button, Card, Empty, ErrorNote, Field, Input, Skeleton } from "@/components/ui";
 import { adminApi, leasingApi, ApiError } from "@/lib/api";

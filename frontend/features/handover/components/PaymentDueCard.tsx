@@ -3,7 +3,7 @@
 import { Card } from "@/components/ui";
 import { money } from "@/lib/format";
 import { leasingAccountDue, shopDueOf } from "@/lib/leasing";
-import type { HandoverPayMethod } from "@/lib/types";
+import type { HandoverPayMethod } from "@/types";
 import { lineLeasingDue, lineShopDue, type DueOrderLine } from "../utils";
 
 function SumLine({

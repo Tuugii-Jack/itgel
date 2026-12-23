@@ -7,7 +7,7 @@ import { Button, Card, ErrorNote, Input, Spinner } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { dayLabel, money, MONTH_LABELS } from "@/lib/format";
 import { useToast } from "@/lib/toast";
-import type { AdminBatchDetail, BatchProduct } from "@/lib/types";
+import type { AdminBatchDetail, BatchProduct } from "@/types";
 
 /** Хаагдсан гаргалтыг он/сараар сонгож багцад нэмэх. */
 export function ClosedRoundPicker({

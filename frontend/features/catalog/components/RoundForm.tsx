@@ -12,7 +12,7 @@ import { adminApi, ApiError } from "@/lib/api";
 import { dayTimeLabel, datetimeLocalKey, fromDatetimeLocal } from "@/lib/format";
 import { skuStockSum } from "@/lib/options";
 import { useToast } from "@/lib/toast";
-import type { AdminBatch, AdminProduct, AdminRound, ProductStatus } from "@/lib/types";
+import type { AdminBatch, AdminProduct, AdminRound, ProductStatus } from "@/types";
 import { joinCloseAt, splitCloseAt } from "../closeAt";
 
 const STATUSES: { value: ProductStatus; label: string }[] = [

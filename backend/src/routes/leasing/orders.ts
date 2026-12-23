@@ -38,7 +38,6 @@ import { buildTimeline, changeOrderStatus, revertOrderStatus, startCancelRun } f
 import { batchSummary, orderStatusLabel } from '../../services/serialize.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { getSettingsCached, leasingPayGapsOf } from '../../services/settings.js';
-import { stripSmsUrls } from '../../services/sms.js';
 import { dispatchSms } from '../../services/smsDispatch.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
 import { env } from '../../env.js';
@@ -48,7 +47,7 @@ import {
   loadTransferPreview,
   serializeTransferPreview,
   transferAvailability,
-} from '../../services/readyTransfer.js';
+} from '../../modules/leasing/readyTransfer.js';
 import { attachItgelToItems } from '../../services/itgelSettlement.js';
 import { selectionsOf } from '../../lib/options.js';
 

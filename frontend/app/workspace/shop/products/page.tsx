@@ -4,13 +4,13 @@ import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Metric, PageHead, Select, Table, Td, Th } from "@/components/admin/shared";
 import { Button, Card, Empty, ErrorNote, Input, Skeleton } from "@/components/ui";
-import { ProductForm } from "@/components/admin/ProductForm";
-import { ReleaseForm, type ReleaseKind } from "@/components/admin/ReleaseForm";
+import { ProductForm } from "@/features/catalog/components/ProductForm";
+import { ReleaseForm, type ReleaseKind } from "@/features/catalog/components/ReleaseForm";
 import { ProductImage } from "@/components/ProductImage";
 import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 import { formatOptionsSummary } from "@/lib/options";
-import type { AdminCategory, AdminProduct } from "@/lib/types";
+import type { AdminCategory, AdminProduct } from "@/types";
 
 /**
  * Бараа = каталогийн загвар (нэр, зураг, хэмжээ).

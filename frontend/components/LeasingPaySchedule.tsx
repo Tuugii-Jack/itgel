@@ -6,7 +6,7 @@ import {
   leasingStepTitle,
   leasingStepWhen,
 } from "@/lib/leasing";
-import type { LeasingPayPlan, LeasingPlanStepStatus } from "@/lib/types";
+import type { LeasingPayPlan, LeasingPlanStepStatus } from "@/types";
 
 /**
  * Хэрэглэгчид: одоо шимтгэл, дараа нь 2–3 хуваарь, сүүлчийнх бараа ирэх үе.

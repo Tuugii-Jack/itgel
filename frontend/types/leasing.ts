@@ -22,16 +22,3 @@ export interface LeasingPayPlan {
   dueToday: boolean;
   nextAmount: number;
 }
-
-export interface LeasingFields {
-  isLeasing: boolean;
-  leasingFee: number;
-  leasingFeePaid: boolean;
-  leasingFeePaidAmount: number;
-  leasingPrincipalPaid: number;
-  leasingPrincipalDue: number;
-  leasingDueAmount?: number;
-  nextPayAmount: number;
-  nextPayKind: LeasingPayKind;
-  payPlan?: LeasingPayPlan | null;
-}

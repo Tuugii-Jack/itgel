@@ -3,12 +3,12 @@
 import { SearchField } from "@/components/admin/SearchField";
 import { updateWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { useCallback } from "react";
-import { OrderDetail } from "@/components/admin/OrderDetail";
+import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { Metric, PageHead } from "@/components/admin/shared";
 import { Button, Empty, ErrorNote, Skeleton } from "@/components/ui";
 import { useToast } from "@/lib/toast";
 import { useDeferredReload } from "@/lib/useDeferredReload";
-import type { BatchProgress } from "@/lib/types";
+import type { BatchProgress } from "@/types";
 import { useBatches } from "../hooks/useBatches";
 import { BatchDetail } from "./BatchDetail";
 import { BatchList } from "./BatchList";

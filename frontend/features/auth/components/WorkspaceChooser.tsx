@@ -25,31 +25,3 @@ export function WorkspaceChooser({
     </div>
   );
 }
-
-export function WorkspaceSectionLinks({
-  role,
-  destinations,
-  current,
-}: {
-  role?: string | null;
-  destinations?: string[] | null;
-  current?: "shop" | "leasing" | "store";
-}) {
-  const sections = workspaceSectionsFor(role, destinations);
-  if (sections.length <= 1) return null;
-  return (
-    <div className="mb-2 flex flex-col gap-1">
-      {sections.map((section) => (
-        <Link
-          key={section.id}
-          href={section.href}
-          className={`block text-[13px] no-underline hover:text-ink hover:underline ${
-            section.id === current ? "text-ink" : "text-ink-2"
-          }`}
-        >
-          {section.label}
-        </Link>
-      ))}
-    </div>
-  );
-}

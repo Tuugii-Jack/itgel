@@ -16,7 +16,7 @@ import {
   Th,
 } from "@/components/admin/shared";
 import { Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
-import { OrderDetail } from "@/components/admin/OrderDetail";
+import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { LeasingScheduleSms } from "@/components/admin/LeasingScheduleSms";
 import { leasingApi, ApiError } from "@/lib/api";
 import { canWriteLeasingMoney } from "@/lib/admin-role";
@@ -24,7 +24,7 @@ import { useAdminSession } from "@/lib/admin-session";
 import { customerNameLabel, dayLabel, money, phoneLabel } from "@/lib/format";
 import { leasingArrivalUnpaid } from "@/lib/leasing";
 import { useDeferredReload } from "@/lib/useDeferredReload";
-import type { AdminOrderRow } from "@/lib/types";
+import type { AdminOrderRow } from "@/types";
 
 const PAGE_SIZE = 30;
 

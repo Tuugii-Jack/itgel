@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { Button, Card, Field, Input } from "@/components/ui";
 import { money } from "@/lib/format";
-import type { PaymentMethod } from "@/lib/types";
+import type { PaymentMethod } from "@/types";
 import { parseMoneyInput } from "@/lib/moneyInput";
 
 export function RecordRefund({

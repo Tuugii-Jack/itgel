@@ -25,7 +25,7 @@ const { addDays, startOfUbDay } = await import('../src/lib/date.js');
 const { leasingFeeOf, parseLeasingFeeTiers } = await import('../src/lib/leasing.js');
 const { optionCombinations, skuKeyOf } = await import('../src/lib/skuStock.js');
 const { recalcOrderTotals } = await import('../src/services/money.js');
-const { executeReadyTransfer } = await import('../src/services/readyTransfer.js');
+const { executeReadyTransfer } = await import('../src/modules/leasing/readyTransfer.js');
 
 type OrderStatus =
   | 'NEW'

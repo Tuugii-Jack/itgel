@@ -3,8 +3,8 @@
 import { Metric, Select } from "@/components/admin/shared";
 import { Empty, ErrorNote, Spinner } from "@/components/ui";
 import { dayLabel, money, MONTH_LABELS } from "@/lib/format";
-import type { HandoverReceiptStore } from "@/lib/handoverReceipt";
-import type { HandoverHistory } from "@/lib/types";
+import type { HandoverReceiptStore } from "@/lib/printing/handoverReceipt";
+import type { HandoverHistory } from "@/types";
 import { HistoryDayDetail } from "./HistoryDayDetail";
 
 export function HistoryPanel({

@@ -5,7 +5,7 @@ import { Badge, Button, Card, Divider } from "@/components/ui";
 import { money } from "@/lib/format";
 import { leasingGoodsArrived, leasingPercentTag, leasingScheduleAlert } from "@/lib/leasing";
 import { PAYMENT_TONE } from "@/lib/payment";
-import type { AdminOrderDetail, PaymentLedger } from "@/lib/types";
+import type { AdminOrderDetail, PaymentLedger } from "@/types";
 
 function SumRow({ label, value }: { label: string; value: string }) {
   return (

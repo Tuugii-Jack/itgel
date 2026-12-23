@@ -12,7 +12,7 @@ import {
 import { SignOutEverywhere } from "@/features/profile/components/SignOutEverywhere";
 import { useProfileDetailsForm } from "@/features/profile/hooks/useProfileDetailsForm";
 import { useSession } from "@/lib/session";
-import type { Me, Store } from "@/lib/types";
+import type { Me, Store } from "@/types";
 
 export function InfoTab({ store }: { store: Store | null }) {
   const session = useSession();

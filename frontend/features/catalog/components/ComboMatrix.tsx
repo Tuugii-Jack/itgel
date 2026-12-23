@@ -4,7 +4,7 @@ import { useMemo, useState, type ReactNode } from "react";
 import { useOnKeyChange } from "@/lib/syncKey";
 import { Button } from "@/components/ui";
 import { optionCombinations, skuKeyOf } from "@/lib/options";
-import type { ProductOption } from "@/lib/types";
+import type { ProductOption } from "@/types";
 
 function otherGroups(options: ProductOption[], rowName: string, colName: string) {
   return options.filter((o) => o.name !== rowName && o.name !== colName);

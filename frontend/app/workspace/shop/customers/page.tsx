@@ -6,7 +6,7 @@ import { TaskTabs } from "@/components/admin/TaskTabs";
 import Link from "next/link";
 import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useState } from "react";
-import { OrderDetail } from "@/components/admin/OrderDetail";
+import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { BankAccountFields } from "@/components/BankAccountFields";
 import { LocationFields } from "@/components/LocationFields";
 import {
@@ -35,12 +35,12 @@ import { useDeferredReload } from "@/lib/useDeferredReload";
 import { dayLabel, money, phoneLabel } from "@/lib/format";
 import { UB_DISTRICTS } from "@/lib/locations";
 import { useToast } from "@/lib/toast";
-import type { AdminCustomer, OrderItem } from "@/lib/types";
+import type { AdminCustomer, OrderItem } from "@/types";
 
 type CustomerOrder = {
   id: string;
   code: string;
-  status: import("@/lib/types").OrderStatus;
+  status: import("@/types").OrderStatus;
   statusLabel: string;
   isLeasing?: boolean;
   subtotal: number;

@@ -230,5 +230,4 @@ export async function uploadAdImage(adId: string, contentType: string, body: Buf
   return putBytes(objectKey('ads', adId, mime), mime, body);
 }
 
-export const storageConfigured = r2Configured || Boolean(supabase);
 export const activeStorageProvider = (): StorageProvider => pickProvider();

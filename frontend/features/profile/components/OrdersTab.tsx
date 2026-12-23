@@ -12,7 +12,7 @@ import { dayLabel, money, refundPayoutLabel } from "@/lib/format";
 import { leasingFeeHold, leasingHoldsGoods } from "@/lib/leasing";
 import { buildOrderStages } from "@/lib/orderStages";
 import { awaitingPayment, PAYMENT_LABEL, PAYMENT_TONE } from "@/lib/payment";
-import type { MyOrder, OrderStatus } from "@/lib/types";
+import type { MyOrder, OrderStatus } from "@/types";
 
 const STATUS_TONE: Record<OrderStatus, Tone> = {
   NEW: "neutral",

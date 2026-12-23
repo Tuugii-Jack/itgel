@@ -6,8 +6,8 @@ import { ProductImage } from '@/components/ProductImage';
 import { Button, Card } from '@/components/ui';
 import { money } from '@/lib/format';
 import { formatSelections } from '@/lib/options';
-import { closeHint } from '@/lib/roundPrint';
-import type { OrdersByProductRow } from '@/lib/types';
+import { closeHint } from '@/lib/printing/roundPrint';
+import type { OrdersByProductRow } from '@/types';
 
 export function ProductOrderCard({ row, onOpen }: { row: OrdersByProductRow; onOpen: () => void }) {
   return <Card className="overflow-hidden p-0">

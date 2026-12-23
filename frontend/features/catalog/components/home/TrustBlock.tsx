@@ -1,7 +1,7 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { Divider } from "@/components/ui";
-import type { Store } from "@/lib/types";
+import type { Store } from "@/types";
 import { GUTTER } from "./constants";
 
 export function TrustBlock({ store }: { store: Store }) {

@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Button, Input } from "@/components/ui";
 import { parseWholeQuantity } from "@/lib/adminWorkflow";
 import { optionCombinations, skuKeyOf } from "@/lib/options";
-import type { ProductOption, SkuStock } from "@/lib/types";
+import type { ProductOption, SkuStock } from "@/types";
 
 export type SkuStockDraft = {
   key: string;

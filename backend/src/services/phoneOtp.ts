@@ -3,7 +3,6 @@ import { prisma } from '../prisma.js';
 import { generateOtp, normalizePhone, PHONE_RE } from '../lib/code.js';
 import { badRequest, tooManyRequests } from '../lib/errors.js';
 import {
-  OTP_MAX_ATTEMPTS,
   consumeOtpWithStore,
   prismaOtpWhere,
   throwOtpClaim,
@@ -325,4 +324,4 @@ export async function consumePhoneChangeOtp(phoneRaw: string, code: string, cust
   return pending;
 }
 
-export { OTP_MAX_ATTEMPTS, RESEND_COOLDOWN_MS as PHONE_OTP_RESEND_COOLDOWN_MS };
+export { RESEND_COOLDOWN_MS as PHONE_OTP_RESEND_COOLDOWN_MS };

@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui";
 import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import type { Store } from "@/lib/types";
+import type { Store } from "@/types";
 
 export function ShopHeader() {
   const { me } = useSession();

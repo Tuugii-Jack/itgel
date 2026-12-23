@@ -5,7 +5,7 @@ import { Badge, Card, Empty } from "@/components/ui";
 import { dayTimeLabel, money, phoneLabel } from "@/lib/format";
 import { formatSelections } from "@/lib/options";
 import { PAYMENT_LABEL_SHORT, PAYMENT_TONE } from "@/lib/payment";
-import type { ArchiveOrder } from "@/lib/types";
+import type { ArchiveOrder } from "@/types";
 
 /**
  * Архивын захиалгын жагсаалт — захиалга бүр мөрүүдээ дэлгэсэн байдлаар.

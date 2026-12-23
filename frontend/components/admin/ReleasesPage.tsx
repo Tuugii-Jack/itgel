@@ -11,10 +11,10 @@ import {
   Td,
   Th,
 } from "@/components/admin/shared";
-import { OrderDetail } from "@/components/admin/OrderDetail";
-import { ReleaseForm } from "@/components/admin/ReleaseForm";
+import { OrderDetail } from "@/features/orders/components/OrderDetail";
+import { ReleaseForm } from "@/features/catalog/components/ReleaseForm";
 import { RoundBuyers } from "@/components/admin/RoundBuyers";
-import { RoundForm } from "@/components/admin/RoundForm";
+import { RoundForm } from "@/features/catalog/components/RoundForm";
 import { ProductImage } from "@/components/ProductImage";
 import { Button, Card, Empty, ErrorNote, Input, Skeleton } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
@@ -22,7 +22,7 @@ import { countdown, dayTimeLabel } from "@/lib/format";
 import { priceLabel, productClosed } from "@/lib/options";
 import { useToast } from "@/lib/toast";
 import { useDeferredReload } from "@/lib/useDeferredReload";
-import type { AdminProduct, AdminRound, ProductStatus } from "@/lib/types";
+import type { AdminProduct, AdminRound, ProductStatus } from "@/types";
 
 type Tab = "open" | "closed" | "archived";
 type ReleaseKind = "order" | "ready";

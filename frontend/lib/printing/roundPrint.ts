@@ -1,7 +1,7 @@
 import { dayLabel, dayTimeLabel, num, phoneLabel } from "@/lib/format";
 import { escapeHtml, escapeCsv } from "@/lib/printing/escape";
 import { printHtml } from "@/lib/printing/printHtml";
-import type { OrdersByProductRow, RoundBuyer, RoundOrders } from "@/lib/types";
+import type { OrdersByProductRow, RoundBuyer, RoundOrders } from "@/types";
 
 export type ProductPrintOptions = {
   customers: boolean;

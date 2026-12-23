@@ -7,7 +7,7 @@ import { adminApi, ApiError } from "@/lib/api";
 import { phoneLabel } from "@/lib/format";
 import { smsStatusLabel, smsToastForSend } from "@/lib/smsStatus";
 import { useToast } from "@/lib/toast";
-import type { AdminBatchDetail, ArrivalSmsPreview } from "@/lib/types";
+import type { AdminBatchDetail, ArrivalSmsPreview } from "@/types";
 
 export function ArrivalSmsPanel({
   batch,

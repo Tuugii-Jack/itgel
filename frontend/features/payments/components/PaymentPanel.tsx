@@ -6,7 +6,7 @@ import { Card, Divider } from "@/components/ui";
 import { money } from "@/lib/format";
 import { orderAccruesStorage } from "@/lib/fulfilment";
 import { leasingFeeCaption, leasingFeeOf, leasingPercentTag, isLeasingSplitPay } from "@/lib/leasing";
-import type { PublicOrder, Store } from "@/lib/types";
+import type { PublicOrder, Store } from "@/types";
 import { PaymentRow as Row } from "./PaymentRow";
 import { QpayPay } from "./QpayPay";
 

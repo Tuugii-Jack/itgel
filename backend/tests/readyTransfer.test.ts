@@ -4,7 +4,7 @@ import {
   claimTransferQty,
   previewDebtClose,
   transferAvailability,
-} from '../src/services/readyTransfer.js';
+} from '../src/modules/leasing/readyTransfer.js';
 
 describe('Бэлэн бараанд шилжүүлэх боломж', () => {
   it('хүлээлгэн өгсөн барааг буцаалтгүйгээр шилжүүлэхгүй', () => {

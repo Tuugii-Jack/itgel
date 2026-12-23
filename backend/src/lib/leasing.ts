@@ -2,12 +2,6 @@ import { badRequest, forbidden } from './errors.js';
 import { addDays, diffUbDays, startOfUbDay, ubDateString } from './date.js';
 import { moneyRatio } from './money.js';
 
-/**
- * Лизингийн төлбөр — үнийн шатлалаар шимтгэл + үндсэн 100%.
- * Тохиргоо байхгүй бол 10%. Энгийн захиалгын дүнд нөлөөлөхгүй.
- */
-export const LEASING_FEE_RATE = 0.1;
-
 export interface LeasingFeeTier {
   /** Энэ дүнгээс дээш (тухайн дүн орно). */
   minAmount: number;

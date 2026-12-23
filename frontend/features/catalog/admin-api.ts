@@ -24,20 +24,6 @@ export const adminCatalogApi = {
       body,
     }).then((r) => r.data),
 
-  deleteProduct: (id: string) =>
-    request<{ deleted: number }>(`/admin/products/${id}`, {
-      ...adminAuth,
-      method: "DELETE",
-    }).then((r) => r.data),
-
-  /** Төлөв нь ТОЙРОГ дээр байдаг тул id-нууд нь тойргийнх. */
-  bulkStatus: (roundIds: string[], status: string) =>
-    request<{ updated: number }>("/admin/rounds/bulk-status", {
-      ...adminAuth,
-      method: "POST",
-      body: { ids: roundIds, status },
-    }).then((r) => r.data),
-
   // --- Барааны тойрог («дахин гаргах») ---
 
   /** Шинэ гаргалт. Үнийг өгөхгүй бол сүүлийн гаргалтынхыг авна. */
@@ -122,20 +108,6 @@ export const adminCatalogApi = {
       body: { ids },
     }).then((r) => r.data),
 
-  presignImage: (id: string, contentType: string) =>
-    request<{
-      uploadUrl: string;
-      publicUrl: string;
-      key: string;
-      method: "PUT";
-      headers: Record<string, string>;
-      provider: string;
-    }>(`/admin/products/${id}/images`, {
-      ...adminAuth,
-      method: "POST",
-      body: { contentType },
-    }).then((r) => r.data),
-
   uploadImage: (id: string, file: Blob) =>
     uploadBinary<{ publicUrl: string; key: string }>(
       `/admin/products/${id}/images/upload`,
@@ -214,17 +186,6 @@ export const adminCatalogApi = {
     request<{ id: string }>(`/admin/ads/${id}`, {
       ...adminAuth,
       method: "DELETE",
-    }).then((r) => r.data),
-
-  presignAdImage: (id: string, contentType: string) =>
-    request<{
-      uploadUrl: string;
-      publicUrl: string;
-      headers: Record<string, string>;
-    }>(`/admin/ads/${id}/image`, {
-      ...adminAuth,
-      method: "POST",
-      body: { contentType },
     }).then((r) => r.data),
 
   uploadAdImage: (id: string, file: Blob) =>

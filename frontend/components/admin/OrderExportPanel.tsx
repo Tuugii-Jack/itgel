@@ -12,7 +12,7 @@ import {
   type OrderExportColumnKey,
   type OrderExportGroup,
   type OrderExportSelection,
-} from "@/lib/orderExport";
+} from "@/lib/printing/orderExport";
 
 export function OrderExportPanel({
   confirmLabel,

@@ -188,5 +188,3 @@ export function monthLabel(key: string): string {
   const month = Number(key.split("-")[1]);
   return `${month}-р сар`;
 }
-
-export const percent = (value: number): string => `${value}%`;

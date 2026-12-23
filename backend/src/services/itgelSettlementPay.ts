@@ -22,7 +22,6 @@ import {
 import { rememberQpayInvoice } from '../integrations/qpay/ledger.js';
 import {
   invoiceFromPayload,
-  serializeSettlementPayment,
   SETTLEMENT_LIVE_INCLUDE,
 } from './itgelSettlementView.js';
 
@@ -554,24 +553,6 @@ export async function reconcileUncertainSettlementInvoice(invoiceId: string): Pr
   return false;
 }
 
-export async function recordUnmatchedSettlementPayment(input: {
-  invoiceId: string;
-  amount: number;
-  actor: string;
-  paymentRef?: string | null;
-}) {
-  await prisma.$transaction(async (tx) => {
-    await recordOpenMoneyException(tx, {
-      kind: 'SETTLEMENT_UNMATCHED',
-      qpayInvoiceId: input.invoiceId,
-      reference: input.paymentRef || input.invoiceId,
-      amount: input.amount,
-      note: `QPay invoice ${input.invoiceId} дээр ${input.amount}₮ орсон ч тооцооны төлбөр олдсонгүй.`,
-      actor: input.actor,
-    });
-  });
-}
-
 async function unlockFailedInvoiceCreate(paymentId: string, actor: string) {
   await prisma.$transaction(async (tx) => {
     const current = await tx.itgelSettlementPayment.findUnique({ where: { id: paymentId } });
@@ -985,5 +966,3 @@ export async function listSettlementPayments(input: {
 export async function resumeSettlementPayment(paymentId: string, actor: string) {
   return attachQpayInvoice(paymentId, actor);
 }
-
-export { serializeSettlementPayment };

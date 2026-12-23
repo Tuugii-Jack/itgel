@@ -4,7 +4,7 @@ import { deferEffect } from "@/lib/deferEffect";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Metric, PageHead } from "@/components/admin/shared";
-import { OrderDetail } from "@/components/admin/OrderDetail";
+import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { RoundBuyers } from "@/components/admin/RoundBuyers";
 import { ProductOrderCard } from "@/features/orders/components/ProductOrderCard";
 import { ProductOrderExport } from "@/features/orders/components/ProductOrderExport";
@@ -24,8 +24,8 @@ import {
   roundOrdersToPrintProduct,
   rowToPrintProduct,
   type ProductPrintOptions,
-} from "@/lib/roundPrint";
-import type { OrdersByProductDate, OrdersByProductRow } from "@/lib/types";
+} from "@/lib/printing/roundPrint";
+import type { OrdersByProductDate, OrdersByProductRow } from "@/types";
 import { useDeferredReload } from "@/lib/useDeferredReload";
 
 type ClosedFilter = "all" | "open" | "closed";

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { sendSmsChunks, smsSubsetToken, SmsBatchError } from "@/lib/smsBatch";
 import { WorkspaceDialog } from "@/components/admin/WorkspaceDialog";
 import { SearchField } from "@/components/admin/SearchField";
-import type { AdminCustomer } from "@/lib/types";
+import type { AdminCustomer } from "@/types";
 import { PageHead } from "@/components/admin/shared";
 import { Button, Card, ErrorNote, Field, Textarea } from "@/components/ui";
 import { leasingApi, ApiError } from "@/lib/api";

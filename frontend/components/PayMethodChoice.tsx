@@ -14,7 +14,7 @@ import {
   type LeasingFeeTier,
 } from "@/lib/leasing";
 import { money } from "@/lib/format";
-import type { LeasingPayPlan } from "@/lib/types";
+import type { LeasingPayPlan } from "@/types";
 
 /**
  * Checkout: QPay/Лизинг үйлдлийн товч. Нөхцөл/хуваарь зөвхөн лизинг сонгосны дараа.

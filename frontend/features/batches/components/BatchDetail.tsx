@@ -16,7 +16,7 @@ import {
 import { Badge, Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
 import { useToast } from "@/lib/toast";
 import { dayLabel, rangeLabel } from "@/lib/format";
-import type { BatchProgress } from "@/lib/types";
+import type { BatchProgress } from "@/types";
 import { useBatchDetail } from "../hooks/useBatchDetail";
 import { ClosedRoundPicker } from "./ClosedRoundPicker";
 import { EditBatchForm } from "./EditBatchForm";

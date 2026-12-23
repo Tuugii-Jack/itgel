@@ -9,7 +9,7 @@ import {
   priceForSelections,
   skuKeyOf,
 } from "@/lib/options";
-import type { OptionPrice, ProductOption } from "@/lib/types";
+import type { OptionPrice, ProductOption } from "@/types";
 
 export const MAX_OPTION_COMBOS = 400;
 

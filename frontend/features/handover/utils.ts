@@ -1,4 +1,4 @@
-import { printHandoverReceipt, type HandoverReceiptStore } from "@/lib/handoverReceipt";
+import { printHandoverReceipt, type HandoverReceiptStore } from "@/lib/printing/handoverReceipt";
 import { leasingAccountDue, shopDueOf } from "@/lib/leasing";
 import type {
   AdminOrderDetail,
@@ -6,7 +6,7 @@ import type {
   HandoverCustomerItem,
   HandoverHistoryDay,
   HandoverPayMethod,
-} from "@/lib/types";
+} from "@/types";
 import { PAY_METHOD_KEY } from "./constants";
 
 export type Found = AdminOrderDetail & {

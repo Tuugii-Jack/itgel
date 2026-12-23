@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button, Card, ErrorNote, Input } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
-import type { AdminBatch } from "@/lib/types";
+import type { AdminBatch } from "@/types";
 
 export function CreateBatchForm({ onCreated }: { onCreated: (batch: AdminBatch) => void }) {
   const toast = useToast();

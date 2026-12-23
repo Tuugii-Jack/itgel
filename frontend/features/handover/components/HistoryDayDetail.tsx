@@ -3,10 +3,10 @@
 import { Metric } from "@/components/admin/shared";
 import { Badge, Button, Card } from "@/components/ui";
 import { dayTimeLabel, money, phoneLabel } from "@/lib/format";
-import type { HandoverReceiptStore } from "@/lib/handoverReceipt";
+import type { HandoverReceiptStore } from "@/lib/printing/handoverReceipt";
 import { formatSelections } from "@/lib/options";
 import { useToast } from "@/lib/toast";
-import type { HandoverHistoryDay } from "@/lib/types";
+import type { HandoverHistoryDay } from "@/types";
 import { printHistoryRow } from "../utils";
 
 export function HistoryDayDetail({

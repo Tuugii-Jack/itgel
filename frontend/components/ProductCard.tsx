@@ -8,7 +8,7 @@ import { Button, Divider } from "@/components/ui";
 import { useCart } from "@/lib/cart";
 import { countdown } from "@/lib/format";
 import { priceLabel, productClosed, productSoldOut } from "@/lib/options";
-import type { Product } from "@/lib/types";
+import type { Product } from "@/types";
 
 /** Дэлгүүрийн барааны карт. */
 export function ProductCard({ product }: { product: Product }) {

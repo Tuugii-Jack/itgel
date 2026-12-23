@@ -2,7 +2,7 @@ import { dayLabel, dayTimeLabel, money, phoneLabel } from "@/lib/format";
 import { formatSelections } from "@/lib/options";
 import { escapeHtml } from "@/lib/printing/escape";
 import { printHtml } from "@/lib/printing/printHtml";
-import type { ReturnPayout, ReturnProduct } from "@/lib/types";
+import type { ReturnPayout, ReturnProduct } from "@/types";
 
 function esc(s: string): string {
   return escapeHtml(s);

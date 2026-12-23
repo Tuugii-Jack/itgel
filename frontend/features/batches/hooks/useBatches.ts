@@ -4,7 +4,7 @@ import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery
 import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { adminApi, ApiError } from "@/lib/api";
-import type { AdminBatch, BatchListSummary, BatchProgress } from "@/lib/types";
+import type { AdminBatch, BatchListSummary, BatchProgress } from "@/types";
 
 const PAGE_SIZE = 20;
 const EMPTY_SUMMARY: BatchListSummary = {

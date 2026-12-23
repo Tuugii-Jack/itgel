@@ -148,16 +148,6 @@ export function resolveAuth(req: Request, kind?: AuthKind): Promise<TokenPayload
   return authenticate(req, kind);
 }
 
-/** Токен байвал уншина, байхгүй бол ч алдаа заахгүй. */
-export function optionalAuth(req: Request, _res: Response, next: NextFunction): void {
-  authenticate(req)
-    .then((payload) => {
-      if (payload) req.auth = payload;
-      next();
-    })
-    .catch(next);
-}
-
 function guard(check: (payload: TokenPayload) => Error | null, kind?: AuthKind) {
   return (req: Request, _res: Response, next: NextFunction): void => {
     authenticate(req, kind)

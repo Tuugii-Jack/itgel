@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { BATCH_STAGE_LABEL } from "@/components/admin/shared";
 import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
-import type { AdminBatchDetail, BatchOrderRow } from "@/lib/types";
+import type { AdminBatchDetail, BatchOrderRow } from "@/types";
 
 export function useBatchDetail(batchId: string, onListChanged: () => void) {
   const toast = useToast();

@@ -4,17 +4,17 @@ import { deferEffect } from "@/lib/deferEffect";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PageHead } from "@/components/admin/shared";
-import { OrderDetail } from "@/components/admin/OrderDetail";
-import { ProductForm } from "@/components/admin/ProductForm";
+import { OrderDetail } from "@/features/orders/components/OrderDetail";
+import { ProductForm } from "@/features/catalog/components/ProductForm";
 import { RoundBuyers } from "@/components/admin/RoundBuyers";
-import { RoundForm } from "@/components/admin/RoundForm";
+import { RoundForm } from "@/features/catalog/components/RoundForm";
 import { StorefrontCard, type ShelfItem } from "@/components/admin/StorefrontCard";
 import { ProductImage } from "@/components/ProductImage";
 import { Button, Card, Empty, ErrorNote, Input, Skeleton, Toggle } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 import { useDeferredReload } from "@/lib/useDeferredReload";
-import type { AdminAd, AdminCategory, AdminProduct, AdminRound, ProductStatus } from "@/lib/types";
+import type { AdminAd, AdminCategory, AdminProduct, AdminRound, ProductStatus } from "@/types";
 
 /** Хэрэглэгчид үнэхээр харагддаг төлвүүд — backend-ийн VISIBLE_STATUSES. */
 const PUBLIC_STATUSES: ProductStatus[] = ["ACTIVE", "CLOSED", "SOLD_OUT"];

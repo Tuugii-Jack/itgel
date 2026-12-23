@@ -10,10 +10,6 @@ export function isFullAdmin(role?: string | null): boolean {
   return role === "ADMIN" || role === "OWNER";
 }
 
-export function isLeasingAdmin(role?: string | null): boolean {
-  return role === "LEASING" || role === "OWNER";
-}
-
 export function canAccessShopPortal(role?: string | null): boolean {
   return role === "ADMIN" || role === "STAFF" || role === "OWNER";
 }

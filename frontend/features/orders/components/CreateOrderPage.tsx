@@ -16,7 +16,7 @@ import { adminOrderPaymentChoice, parseWholeQuantity, validCustomerContact } fro
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { workspaceHref } from "@/lib/workspaceNavigation";
 import { useToast } from "@/lib/toast";
-import type { AdminCustomer, AdminProduct, AdminRound } from "@/lib/types";
+import type { AdminCustomer, AdminProduct, AdminRound } from "@/types";
 
 type RoundRow = { product: AdminProduct; round: AdminRound };
 type Line = RoundRow & { key: string; qty: number; selections: Record<string, string> };

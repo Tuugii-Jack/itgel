@@ -4,17 +4,6 @@ export function isLeasingOwned(ownerKind?: string | null): boolean {
   return ownerKind === 'LEASING';
 }
 
-export function payeeKindOfRound(round: { ownerKind?: string | null }): InventoryOwnerKind {
-  return isLeasingOwned(round.ownerKind) ? 'LEASING' : 'SHOP';
-}
-
-export function needsLeasingPayee(order: {
-  isLeasing?: boolean | null;
-  payeeKind?: string | null;
-}): boolean {
-  return order.isLeasing === true || order.payeeKind === 'LEASING';
-}
-
 export function isLeasingResale(order: {
   isLeasing?: boolean | null;
   payeeKind?: string | null;
@@ -32,14 +21,6 @@ export function leasingOwnedProductWhere(adminId: string) {
 
 export function shopOwnedProductWhere() {
   return { ownerKind: 'SHOP' as const };
-}
-
-export function leasingOwnedRoundWhere(adminId: string) {
-  return {
-    ownerKind: 'LEASING' as const,
-    ownerAdminId: adminId,
-    deletedAt: null,
-  };
 }
 
 export type CheckoutGroup<T> = {

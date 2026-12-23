@@ -2,7 +2,7 @@
 
 import { Button, Card } from "@/components/ui";
 import { money, phoneLabel } from "@/lib/format";
-import type { HandoverCustomer } from "@/lib/types";
+import type { HandoverCustomer } from "@/types";
 
 export function CustomerResultsList({
   customers,

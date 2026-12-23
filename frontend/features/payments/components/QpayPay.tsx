@@ -11,7 +11,7 @@ import { leasingFeePercentOf, formatLeasingPercent, leasingNowPayAmount, isLeasi
 import { autoInvoiceDedupeKey, shouldIssueAutoInvoice } from "@/lib/qpayAutoInvoice";
 import { useToast } from "@/lib/toast";
 import { parseMoneyInput } from "@/lib/moneyInput";
-import type { PublicOrder, QpayInvoice, Store } from "@/lib/types";
+import type { PublicOrder, QpayInvoice, Store } from "@/types";
 import { PaymentRow as Row } from "./PaymentRow";
 
 export function QpayPay({

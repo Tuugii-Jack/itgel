@@ -15,7 +15,7 @@ import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { replaceRoundOptionPrices } from '../../lib/optionPrices.js';
 import { replaceRoundSkuStocks, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
-import { selectionsOf, variantRowsFromOptions, type ProductOption } from '../../lib/options.js';
+import { variantRowsFromOptions, type ProductOption } from '../../lib/options.js';
 import { roundStats } from '../../services/roundStats.js';
 import { adminProduct, adminRound } from '../../services/serialize.js';
 import { presignProductImage, uploadProductImage } from '../../services/storage.js';

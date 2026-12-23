@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Card, Input } from "@/components/ui";
-import type { SizeChartRow } from "@/lib/types";
+import type { SizeChartRow } from "@/types";
 
 export function SizeChartEditor({
   rows,

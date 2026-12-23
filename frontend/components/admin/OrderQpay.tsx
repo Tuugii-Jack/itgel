@@ -5,7 +5,7 @@ import { deferEffect } from "@/lib/deferEffect";
 import { Button, Card } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { dayTimeLabel, money } from "@/lib/format";
-import type { AdminOrderQpay, QpayPaymentRow } from "@/lib/types";
+import type { AdminOrderQpay, QpayPaymentRow } from "@/types";
 
 type OrderQpayApi = {
   checkOrderQpay: typeof adminApi.checkOrderQpay;

@@ -7,7 +7,7 @@ import { Button, Card, Input } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { money } from "@/lib/format";
 import { useToast } from "@/lib/toast";
-import type { AdminBatchDetail, BatchArrivalVariant, BatchProduct } from "@/lib/types";
+import type { AdminBatchDetail, BatchArrivalVariant, BatchProduct } from "@/types";
 
 function draftKey(roundId: string, variantKey = "") {
   return `${roundId}\0${variantKey}`;

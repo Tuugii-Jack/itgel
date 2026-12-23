@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { ProductImage } from "@/components/ProductImage";
-import { PhoneAuthForm } from "@/components/PhoneAuthForm";
+import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
 import {
   Button,
   Empty,

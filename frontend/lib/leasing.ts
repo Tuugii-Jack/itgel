@@ -1,24 +1,14 @@
 import { dayKey, daysBetween } from "@/lib/format";
 import { wholeTugrikFee } from "./leasingMoney";
-import type { LeasingPayPlan, LeasingPlanStep, LeasingPlanStepStatus } from "@/lib/types";
+import type { LeasingPayPlan, LeasingPlanStep, LeasingPlanStepStatus } from "@/types";
 
 export interface LeasingFeeTier {
   minAmount: number;
   ratePercent: number;
 }
 
-export const LEASING_FEE_RATE = 0.1;
-
 export const FALLBACK_LEASING_FEE_TIERS: LeasingFeeTier[] = [
   { minAmount: 0, ratePercent: 10 },
-];
-
-export const SUGGESTED_LEASING_FEE_TIERS: LeasingFeeTier[] = [
-  { minAmount: 500_000, ratePercent: 11 },
-  { minAmount: 400_000, ratePercent: 12 },
-  { minAmount: 300_000, ratePercent: 13 },
-  { minAmount: 200_000, ratePercent: 14 },
-  { minAmount: 0, ratePercent: 15 },
 ];
 
 /** Өмнө нь хувиар харуулж байсан тайлбар. Хадгалсан бол төгрөгийн дүнгээр солино. */

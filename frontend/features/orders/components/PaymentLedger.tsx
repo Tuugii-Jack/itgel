@@ -2,7 +2,7 @@
 
 import { Badge, Card } from "@/components/ui";
 import { dayTimeLabel, money } from "@/lib/format";
-import type { PaymentLedger as PaymentLedgerData } from "@/lib/types";
+import type { PaymentLedger as PaymentLedgerData } from "@/types";
 
 const METHOD_LABEL: Record<string, string> = { BANK_TRANSFER: 'Дансаар', QPAY: 'QPay', CASH: 'Бэлэн', CARD: 'Карт', OTHER: 'Бусад', LEASING: 'Лизинг' };
 

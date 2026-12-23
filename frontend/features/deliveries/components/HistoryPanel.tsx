@@ -5,8 +5,8 @@ import { Metric, Select } from "@/components/admin/shared";
 import { Badge, Button, Empty, ErrorNote, Spinner } from "@/components/ui";
 import { dayLabel, MONTH_LABELS } from "@/lib/format";
 import { placeTitle } from "@/lib/locations";
-import { groupDeliveriesByDistrict, printDeliveries, splitDeliveryZones } from "@/lib/printDeliveries";
-import type { AdminDelivery, DeliveryHistory } from "@/lib/types";
+import { groupDeliveriesByDistrict, printDeliveries, splitDeliveryZones } from "@/lib/printing/printDeliveries";
+import type { AdminDelivery, DeliveryHistory } from "@/types";
 import { DeliveryList } from "./DeliveryList";
 
 export const WEEKDAYS = ["Да", "Мя", "Лх", "Пү", "Ба", "Бя", "Ня"];

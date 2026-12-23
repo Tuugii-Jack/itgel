@@ -14,16 +14,14 @@ import { roundStats } from '../../services/roundStats.js';
 import { adminProduct } from '../../services/serialize.js';
 import { presignProductImage, uploadProductImage } from '../../services/storage.js';
 import {
-  optionPriceRow,
   productStatus,
   roundFields,
-  skuStockRow,
   templateFields,
 } from '../../modules/catalog/productFields.js';
 
 export const adminProductsRouter = Router();
 
-export { optionPriceRow, productStatus, roundFields, skuStockRow };
+export { productStatus, roundFields };
 
 const idParams = z.object({ id: z.string().min(1) });
 

@@ -1,7 +1,6 @@
 import { env, isProd } from '../env.js';
 import { normalizePhone, PHONE_RE } from '../lib/code.js';
 import { DEFAULT_LEASING_SMS_TEMPLATES, fillLeasingSmsTemplate } from '../lib/leasing.js';
-import { SHOP_URL } from './mailLayout.js';
 
 export interface SmsMessage {
   phone: string;
@@ -12,7 +11,6 @@ export interface SmsMessage {
 export type SmsLifecycleStatus = 'queued' | 'pending' | 'delivered' | 'failed' | 'unknown';
 
 export const OPEN_SMS_STATUSES: SmsLifecycleStatus[] = ['queued', 'pending'];
-export const TERMINAL_SMS_STATUSES: SmsLifecycleStatus[] = ['delivered', 'failed'];
 
 export function smsStatusLabel(status: SmsLifecycleStatus, failedReason?: string | null): string {
   if (status === 'delivered') return 'Хүргэгдсэн';
@@ -515,16 +513,8 @@ export const shopSms: SmsProvider = buildSmsProvider({
   sender: env.SHOP_SMS_FROM ?? env.SMS_SENDER,
 });
 
-/** Лизингийн SMS. Шоп OTP / бараа ирсэнд `shopSms`. */
-export const sms: SmsProvider = leasingSms;
-
 export function smsProviderOf(channel: SmsChannel): SmsProvider {
   return channel === 'shop' ? shopSms : leasingSms;
-}
-
-/** Захиалгын хяналтын холбоос — SMS-д кирилл 70 тэмдэгт/segment. */
-export function shopTrackUrl(code: string): string {
-  return `${SHOP_URL}/t/${encodeURIComponent(code)}`;
 }
 
 export const smsTemplates = {

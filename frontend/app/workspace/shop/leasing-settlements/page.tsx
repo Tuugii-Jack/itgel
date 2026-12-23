@@ -5,7 +5,7 @@ import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useState } from "react";
 import { Metric, Table, Td, Th } from "@/components/admin/shared";
 import { Button, Card, ErrorNote } from "@/components/ui";
-import { OrderDetail } from "@/components/admin/OrderDetail";
+import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { ItgelWorkspace } from "@/features/leasing/settlements/ItgelWorkspace";
 import { adminApi, ApiError } from "@/lib/api";
 import { isFullAdmin } from "@/lib/admin-role";

@@ -4,8 +4,8 @@ import { deferEffect } from "@/lib/deferEffect";
 import Link from "next/link";
 import { use, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
-import { PhoneAuthForm } from "@/components/PhoneAuthForm";
-import { PaymentPanel } from "@/components/PaymentPanel";
+import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
+import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { OrderContactCard } from "@/components/shop/OrderContactCard";
 import { Qr } from "@/components/Qr";
 import { Button, Card, ErrorNote, Skeleton, Spinner } from "@/components/ui";
@@ -28,7 +28,7 @@ import {
   leasingFeeHold,
 } from "@/lib/leasing";
 import { LeasingPaySchedule } from "@/components/LeasingPaySchedule";
-import type { PublicOrder, Store } from "@/lib/types";
+import type { PublicOrder, Store } from "@/types";
 import type { PollStopReason } from "@/lib/poller";
 
 /**

@@ -1,4 +1,4 @@
-import type { PublicOrder } from "@/lib/types";
+import type { PublicOrder } from "@/types";
 
 export function lineCargo(item: PublicOrder["items"][number]): number {
   return Math.max(0, item.cargoFee ?? 0);

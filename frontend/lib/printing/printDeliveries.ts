@@ -10,7 +10,7 @@ import {
 import { formatSelections } from "@/lib/options";
 import { escapeHtml } from "@/lib/printing/escape";
 import { printHtml } from "@/lib/printing/printHtml";
-import type { AdminDelivery } from "@/lib/types";
+import type { AdminDelivery } from "@/types";
 
 const STATUS_LABEL: Record<string, string> = {
   PENDING: "Хүлээгдэж буй",

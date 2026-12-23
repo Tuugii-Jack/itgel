@@ -3,7 +3,7 @@
 import { BATCH_STAGE_LABEL } from "@/components/admin/shared";
 import { Badge } from "@/components/ui";
 import { dayLabel, rangeLabel } from "@/lib/format";
-import type { AdminBatch, BatchProgress } from "@/lib/types";
+import type { AdminBatch, BatchProgress } from "@/types";
 import { StageBar } from "./StageBar";
 
 const PROGRESS_TONE: Record<BatchProgress, "info" | "warn" | "ok" | "danger"> = {

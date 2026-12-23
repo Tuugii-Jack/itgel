@@ -14,8 +14,8 @@ import {
   DEFAULT_RETURNS_PRINT,
   printReturns,
   type ReturnsPrintOptions,
-} from "@/lib/printReturns";
-import type { ReturnPayout, ReturnProduct, ReturnsCalendar, ReturnsList } from "@/lib/types";
+} from "@/lib/printing/printReturns";
+import type { ReturnPayout, ReturnProduct, ReturnsCalendar, ReturnsList } from "@/types";
 
 
 const WEEKDAYS = ["Да", "Мя", "Лх", "Пү", "Ба", "Бя", "Ня"];

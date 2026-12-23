@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import type { Ad, Category, Product, Store } from "@/lib/types";
+import type { Ad, Category, Product, Store } from "@/types";
 
 export const ORDER_PREVIEW = 8;
 export const PAGE_SIZE = 20;
