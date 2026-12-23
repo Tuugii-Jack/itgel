@@ -3,7 +3,7 @@ import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
 import { dayKey } from "@/lib/format";
 import { useOnKeyChange } from "@/lib/syncKey";
-import type { HandoverHistory } from "@/lib/types";
+import type { HandoverHistory } from "@/types";
 
 export function useHandoverHistory() {
   const today = useMemo(() => new Date(), []);

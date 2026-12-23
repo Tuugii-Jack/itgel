@@ -11,7 +11,7 @@ import type {
   ArrivalPreview,
   BatchArrivalVariant,
   BatchProduct,
-} from "@/lib/types";
+} from "@/types";
 
 function draftKey(roundId: string, variantKey: string) {
   return `${roundId}\0${variantKey}`;

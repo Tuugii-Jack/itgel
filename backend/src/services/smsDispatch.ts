@@ -273,19 +273,3 @@ function unusedKey(input: DispatchSmsInput, extra: string): string {
 function isUniqueConflict(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' && 'code' in error && error.code === 'P2002');
 }
-
-export function smsCountsOf(
-  rows: { status: string }[],
-): { pending: number; delivered: number; failed: number; unknown: number } {
-  let pending = 0;
-  let delivered = 0;
-  let failed = 0;
-  let unknown = 0;
-  for (const row of rows) {
-    if (row.status === 'delivered') delivered += 1;
-    else if (row.status === 'failed') failed += 1;
-    else if (row.status === 'unknown') unknown += 1;
-    else pending += 1;
-  }
-  return { pending, delivered, failed, unknown };
-}

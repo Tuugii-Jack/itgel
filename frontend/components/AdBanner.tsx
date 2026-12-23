@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { ProductImage } from "@/components/ProductImage";
-import type { Ad } from "@/lib/types";
+import type { Ad } from "@/types";
 
 const AUTOPLAY_MS = 5000;
 

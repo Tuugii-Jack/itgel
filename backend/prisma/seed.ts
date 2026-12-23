@@ -13,7 +13,6 @@ import { DEFAULT_DELIVERY_FEES } from '../src/services/settings.js';
 import { assertLocalDatabase } from '../scripts/assertLocalDatabase.js';
 
 const prisma = new PrismaClient();
-const now = new Date();
 
 async function reset() {
   await prisma.auditLog.deleteMany();

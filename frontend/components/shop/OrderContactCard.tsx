@@ -1,6 +1,6 @@
 "use client";
 
-import type { PublicOrder } from "@/lib/types";
+import type { PublicOrder } from "@/types";
 
 export function OrderContactCard({
   order,

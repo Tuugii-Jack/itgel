@@ -3,7 +3,7 @@
 import { money } from "@/lib/format";
 import { formatSelections } from "@/lib/options";
 import { ITEM_FULFILMENT_LABEL } from "@/lib/fulfilment";
-import type { PublicOrder } from "@/lib/types";
+import type { PublicOrder } from "@/types";
 import { lineCargo } from "../lib/cargo";
 
 export function FulfilmentItemRow({

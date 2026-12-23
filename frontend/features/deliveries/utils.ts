@@ -1,4 +1,4 @@
-import type { AdminDelivery } from "@/lib/types";
+import type { AdminDelivery } from "@/types";
 
 export function pad(n: number): string {
   return String(n).padStart(2, "0");

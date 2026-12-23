@@ -5,7 +5,7 @@ import { Package } from 'lucide-react';
 import { Badge, Card } from "@/components/ui";
 import { money } from "@/lib/format";
 import { formatSelections } from "@/lib/options";
-import type { AdminOrderDetail } from "@/lib/types";
+import type { AdminOrderDetail } from "@/types";
 import { CancelItem } from "./CancelItem";
 
 export function OrderItems({

@@ -46,16 +46,6 @@ export function previousInFlow(status: OrderStatus): OrderStatus | null {
 }
 
 /**
- * Админ санамсаргүй урагшлуулсныг нэг алхам буцаах.
- * CANCELLED-с буцаахыг audit-аас өмнөх төлөвтэй нь зөвшөөрнө (энд зөвхөн flow).
- */
-export function canRevert(from: OrderStatus): boolean {
-  if (from === 'NEW') return false;
-  if (from === 'CANCELLED') return true;
-  return previousInFlow(from) !== null;
-}
-
-/**
  * Багцын шат ахихад дотор байгаа захиалга шилжих төлөв.
  * Хуучин COLLECTING/CLOSED/AT_SUPPLIER — ladder-ээс гарсан; null.
  */

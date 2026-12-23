@@ -6,7 +6,7 @@ import { PageHead } from "@/components/admin/shared";
 import { Badge, Button, Card, Empty, ErrorNote, Input, Spinner } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
-import type { AdminCategory } from "@/lib/types";
+import type { AdminCategory } from "@/types";
 
 export default function CategoriesPage() {
   const toast = useToast();

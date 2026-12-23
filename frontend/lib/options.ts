@@ -1,5 +1,5 @@
 import { money } from "@/lib/format";
-import type { OptionPrice, ProductOption, SkuStock } from "@/lib/types";
+import type { OptionPrice, ProductOption, SkuStock } from "@/types";
 
 /** Сонголтуудыг «Хэмжээ: M · Өнгө: Хар» хэлбэрээр. */
 export function formatSelections(
@@ -21,12 +21,6 @@ export function formatOptionsSummary(options: ProductOption[] | undefined): stri
 }
 
 const PRICE_KIND_PRIORITY = ["Хэмжээ", "SIZE", "Багтаамж"];
-
-export function pricedOptionName(options: { name: string }[] | undefined): string | null {
-  if (!options?.length) return null;
-  const preferred = options.find((o) => PRICE_KIND_PRIORITY.includes(o.name));
-  return (preferred ?? options[0])!.name;
-}
 
 export function priceRowSelections(row: OptionPrice): Record<string, string> {
   if (row.selections && Object.keys(row.selections).length > 0) return row.selections;
@@ -77,19 +71,6 @@ export function priceForSelections(
     return kindRank(aKind) - kindRank(bKind);
   });
   return amount(subsets[0]!);
-}
-
-export function optionValuePrice(
-  optionPrices: OptionPrice[] | undefined,
-  kind: string,
-  value: string,
-  fallback: number,
-  selections?: Record<string, string>,
-): number {
-  return priceForSelections(fallback, optionPrices, {
-    ...(selections ?? {}),
-    [kind]: value,
-  });
 }
 
 export function comboLabel(selections: Record<string, string>): string {

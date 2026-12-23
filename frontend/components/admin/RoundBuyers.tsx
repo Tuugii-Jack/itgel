@@ -20,8 +20,8 @@ import {
   productExcelFilename,
   roundOrdersToPrintProduct,
   type ProductPrintOptions,
-} from "@/lib/roundPrint";
-import type { RoundOrders } from "@/lib/types";
+} from "@/lib/printing/roundPrint";
+import type { RoundOrders } from "@/types";
 
 /**
  * «Энэ барааг хэн хэн авсан бэ».

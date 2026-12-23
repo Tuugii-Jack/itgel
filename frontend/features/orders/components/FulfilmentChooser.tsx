@@ -11,7 +11,7 @@ import { money } from "@/lib/format";
 import { itemNeedsFulfilment } from "@/lib/fulfilment";
 import { leasingHoldsGoods } from "@/lib/leasing";
 import { useToast } from "@/lib/toast";
-import type { PublicOrder, Store } from "@/lib/types";
+import type { PublicOrder, Store } from "@/types";
 import { FulfilmentItemRow } from "./FulfilmentItemRow";
 import { FulfilmentField, FulfilmentOptionCard } from "./FulfilmentUi";
 import { FulfilmentSummary } from "./FulfilmentSummary";

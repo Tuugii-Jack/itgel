@@ -1,6 +1,6 @@
 import type { Prisma, ProductStatus } from '@prisma/client';
 import { conflict } from '../lib/errors.js';
-import { findSku, skuKeyOf } from '../lib/skuStock.js';
+import { findSku } from '../lib/skuStock.js';
 import { selectionsOf } from '../lib/options.js';
 
 type Tx = Prisma.TransactionClient;
@@ -230,12 +230,4 @@ export function selectionsFromItem(item: {
   if (item.size) out['Хэмжээ'] = item.size;
   if (item.color) out['Өнгө'] = item.color;
   return out;
-}
-
-export function skuKeyFromItem(item: {
-  selections: unknown;
-  size: string | null;
-  color: string | null;
-}): string {
-  return skuKeyOf(selectionsFromItem(item));
 }

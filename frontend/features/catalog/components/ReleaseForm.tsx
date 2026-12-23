@@ -15,7 +15,7 @@ import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 import { fromDatetimeLocal } from "@/lib/format";
 import { skuStockSum } from "@/lib/options";
-import type { AdminProduct, ProductStatus } from "@/lib/types";
+import type { AdminProduct, ProductStatus } from "@/types";
 
 const STATUSES: { value: ProductStatus; label: string }[] = [
   { value: "DRAFT", label: "Ноорог" },

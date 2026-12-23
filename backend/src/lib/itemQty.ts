@@ -61,11 +61,6 @@ export function isFullyHanded(item: QtyItem): boolean {
   return handedQtyOf(item) >= orderedQtyOf(item);
 }
 
-export function isFullyArrived(item: QtyItem): boolean {
-  if (item.cancelledAt) return false;
-  return arrivedQtyOf(item) >= orderedQtyOf(item);
-}
-
 export type ItemQtyStatus = 'cancelled' | 'handed_over' | 'arrived' | 'waiting';
 
 export function itemQtyStatusOf(item: QtyItem): ItemQtyStatus {

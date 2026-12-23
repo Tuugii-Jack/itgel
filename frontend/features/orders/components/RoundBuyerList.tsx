@@ -10,7 +10,7 @@ import { filterRoundBuyers, roundBuyerCounts, type BuyerScope } from '../product
 import { customerNameLabel, dayLabel, money, phoneLabel } from '@/lib/format';
 import { formatSelections } from '@/lib/options';
 import { PAYMENT_LABEL_SHORT, PAYMENT_TONE } from '@/lib/payment';
-import type { RoundBuyer } from '@/lib/types';
+import type { RoundBuyer } from '@/types';
 
 export function RoundBuyerList({ orders, onOpenOrder }: { orders: RoundBuyer[]; onOpenOrder?: (orderId: string) => void }) {
   const [search, setSearch] = useState('');

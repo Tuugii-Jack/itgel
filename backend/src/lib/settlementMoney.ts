@@ -143,17 +143,6 @@ export function paymentConfirmedAt(row: {
   return row.confirmedAt;
 }
 
-export function confirmedAtLabel(row: {
-  status: string;
-  confirmedAt: Date | null;
-  confirmedAtSource?: string | null;
-}): 'recorded' | 'backfilled' | 'unknown' | null {
-  if (row.status !== 'CONFIRMED') return null;
-  if (!row.confirmedAt) return 'unknown';
-  if (row.confirmedAtSource === 'AUDIT') return 'backfilled';
-  return 'recorded';
-}
-
 export function encodeTimeIdCursor(row: { at: Date; id: string }) {
   return Buffer.from(`${row.at.toISOString()}\t${row.id}`).toString('base64url');
 }

@@ -8,7 +8,7 @@ import { leasingApi, ApiError } from "@/lib/api";
 import { formatSelections } from "@/lib/options";
 import { money } from "@/lib/format";
 import { useToast } from "@/lib/toast";
-import type { AdminOrderDetail } from "@/lib/types";
+import type { AdminOrderDetail } from "@/types";
 import { parseMoneyInput } from "@/lib/moneyInput";
 import { parseWholeQuantity } from "@/lib/adminWorkflow";
 

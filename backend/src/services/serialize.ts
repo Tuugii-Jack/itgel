@@ -254,14 +254,6 @@ export function refundPayoutDatesFor(input: {
   ].sort();
 }
 
-/** Захиалгын хамгийн ойрын буцаалтын 10/20/30. */
-export function refundPayoutOnFor(input: {
-  items: { cancelledAt: Date | null }[];
-  refunds?: { createdAt: Date }[];
-}): string | null {
-  return refundPayoutDatesFor(input)[0] ?? null;
-}
-
 /** Төлөгдөөгүй хамгийн ойрын өдөр; бүгд орсон бол сүүлийн өдөр + paid. */
 export function refundPayoutStatus(
   dates: string[],

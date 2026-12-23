@@ -12,14 +12,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { PhoneAuthForm } from "@/components/PhoneAuthForm";
+import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
 import { Badge, Card, Skeleton, Spinner, type Tone } from "@/components/ui";
 import { api } from "@/lib/api";
 import { dayLabel, money } from "@/lib/format";
 import { leasingFeeHold } from "@/lib/leasing";
 import { useSession } from "@/lib/session";
 import { createTrackedOrderCache, patchMyOrderList } from "@/lib/trackedOrders";
-import type { Me, MyOrder, OrderStatus, PublicOrder, Store } from "@/lib/types";
+import type { Me, MyOrder, OrderStatus, PublicOrder, Store } from "@/types";
 
 export const STATUS_TONE: Record<OrderStatus, Tone> = {
   NEW: "neutral",

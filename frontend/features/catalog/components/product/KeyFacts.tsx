@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Product } from "@/lib/types";
+import type { Product } from "@/types";
 
 /**
  * Худалдан авах шийдвэрт нөлөөлдөг зүйлс — хэзээ гартаа авах, хэзээ хаагдах,

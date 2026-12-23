@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PayMethodChoice } from "@/components/PayMethodChoice";
-import { PhoneAuthForm } from "@/components/PhoneAuthForm";
+import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
 import { Button, ErrorNote, Spinner } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { useCart, type CartLine } from "@/lib/cart";
@@ -16,7 +16,7 @@ import { patchCheckoutDraft, readCheckoutDraft } from "@/lib/checkoutDraft";
 import { money } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useToast } from "@/lib/toast";
-import type { MyOrder, Store } from "@/lib/types";
+import type { MyOrder, Store } from "@/types";
 
 /**
  * Сагсны дараах алхам — нийт дүн, QPay эсвэл лизинг дээр нэг даралт.

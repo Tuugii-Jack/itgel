@@ -17,7 +17,7 @@ import {
 import { adminApi, ApiError } from "@/lib/api";
 import { IMAGE_SIZE_HINT, assertImageUnderLimit, prepareAdminImage } from "@/lib/imageUpload";
 import { useToast } from "@/lib/toast";
-import type { AdminAd } from "@/lib/types";
+import type { AdminAd } from "@/types";
 
 export default function AdsPage() {
   const toast = useToast();

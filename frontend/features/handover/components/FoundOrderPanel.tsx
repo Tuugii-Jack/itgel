@@ -6,7 +6,7 @@ import { Badge, Button, Card, ErrorNote } from "@/components/ui";
 import { money, phoneLabel } from "@/lib/format";
 import { leasingAccountDue, shopDueOf } from "@/lib/leasing";
 import { formatSelections } from "@/lib/options";
-import type { HandoverPayMethod } from "@/lib/types";
+import type { HandoverPayMethod } from "@/types";
 import { ITEM_STATUS_LABEL } from "../constants";
 import { isReceiptItem, paySub, type Found } from "../utils";
 import { HandoverActionBar } from "./HandoverActionBar";

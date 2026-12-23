@@ -21,7 +21,7 @@ import {
   leasingRatePercent,
 } from "@/lib/leasing";
 import { useToast } from "@/lib/toast";
-import type { LeasingSettings } from "@/lib/types";
+import type { LeasingSettings } from "@/types";
 
 type TierRow = { minAmount: string; ratePercent: string };
 

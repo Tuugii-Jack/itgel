@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { PhoneAuthForm } from "@/components/PhoneAuthForm";
+import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
 import { Card } from "@/components/ui";
 import { ProfileShell } from "@/features/profile/components/ProfileShell";
 import { ProfilePageSkeleton } from "@/features/profile/components/ProfileSkeletons";

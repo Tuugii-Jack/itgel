@@ -2,7 +2,7 @@
 
 import { Button } from "@/components/ui";
 import { money } from "@/lib/format";
-import type { PublicOrder } from "@/lib/types";
+import type { PublicOrder } from "@/types";
 import { FulfilmentRow } from "./FulfilmentUi";
 
 export function FulfilmentSummary({

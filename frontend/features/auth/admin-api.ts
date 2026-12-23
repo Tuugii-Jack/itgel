@@ -1,16 +1,5 @@
 import { adminAuth, request } from "@/lib/api/client";
 
-export type WorkspaceGrant = {
-  user: {
-    id: string;
-    email: string;
-    name: string;
-    role: string;
-    destinations?: string[];
-    loginPhones?: string[];
-  };
-};
-
 export const adminAuthApi = {
   me: () =>
     request<{

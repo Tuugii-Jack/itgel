@@ -13,7 +13,7 @@ import {
   Select,
 } from "@/components/admin/shared";
 import { Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
-import { OrderDetail } from "@/components/admin/OrderDetail";
+import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { OrdersList } from "@/features/orders/components/OrdersList";
 import { OrderExportPanel } from "@/components/admin/OrderExportPanel";
 import { adminApi, ApiError } from "@/lib/api";
@@ -25,8 +25,8 @@ import {
   downloadOrdersExcel,
   printOrders,
   type OrderExportSelection,
-} from "@/lib/orderExport";
-import type { AdminBatch, AdminOrderRow, AdminSummary, OrderStatus } from "@/lib/types";
+} from "@/lib/printing/orderExport";
+import type { AdminBatch, AdminOrderRow, AdminSummary, OrderStatus } from "@/types";
 
 const STATUSES: OrderStatus[] = [
   "NEW",

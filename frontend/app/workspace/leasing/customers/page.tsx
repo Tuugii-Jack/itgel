@@ -4,7 +4,7 @@ import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { SearchField } from "@/components/admin/SearchField";
 import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { OrderDetail } from "@/components/admin/OrderDetail";
+import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { LeasingBadge, LeasingGoodsBadge, PageHead, Table, Td, Th } from "@/components/admin/shared";
 import { Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
 import { canWriteLeasingMoney } from "@/lib/admin-role";
@@ -13,7 +13,7 @@ import { useAdminSession } from "@/lib/admin-session";
 import { dayLabel, money, phoneLabel } from "@/lib/format";
 import { leasingArrivalUnpaid } from "@/lib/leasing";
 import { useDeferredReload } from "@/lib/useDeferredReload";
-import type { AdminCustomer, AdminOrderRow } from "@/lib/types";
+import type { AdminCustomer, AdminOrderRow } from "@/types";
 
 type CustomerRow = AdminCustomer & {
   orderCount?: number;

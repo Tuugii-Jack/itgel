@@ -16,7 +16,7 @@ import {
 } from "@/lib/leasing";
 import { hasCustomizedSms, markCustomizedSms, smsTextsEqual } from "@/lib/smsEditOnce";
 import { useToast } from "@/lib/toast";
-import type { AdminOrderRow, LeasingSettings } from "@/lib/types";
+import type { AdminOrderRow, LeasingSettings } from "@/types";
 
 export type ScheduleSmsKind = "due_today" | "overdue" | "arrived_unpaid";
 

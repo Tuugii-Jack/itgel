@@ -31,16 +31,6 @@ export const shopOrdersApi = {
       (r) => r.data,
     ),
 
-  /**
-   * "Мөнгө шилжүүлсэн" гэж мэдэгдэх. Төлбөр орсонд тооцогдохгүй — админ
-   * дансаа шалгаад дэвтэрт бүртгэх хүртэл захиалга төлөгдөөгүй хэвээр.
-   */
-  claimPayment: (code: string) =>
-    request<{ code: string; paymentClaimedAt: string | null }>(
-      `/orders/${code}/payment-claim`,
-      { method: "POST", auth: "customer" },
-    ).then((r) => r.data),
-
   /** Төлөөгүй үед QPay ↔ лизинг солино. */
   setOrderPayMethod: (code: string, body: { leasing: boolean }) =>
     request<{
@@ -61,13 +51,6 @@ export const shopOrdersApi = {
       auth: "customer",
       body: body ?? {},
     }).then((r) => r.data),
-
-  /** Манай дэвтэр — QPay-г poll хийхгүй. */
-  qpayStatus: (code: string) =>
-    request<{ paid: boolean; invoiceId: string | null }>(
-      `/orders/${code}/qpay/status`,
-      { auth: "customer" },
-    ).then((r) => r.data),
 
   /** Callback-ийн дараа нэг удаа payment/check. */
   qpayVerify: (code: string) =>

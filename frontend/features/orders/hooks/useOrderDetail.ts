@@ -7,7 +7,7 @@ import { ORDER_STATUS_LABEL } from "@/components/admin/shared";
 import { adminApi, ApiError, leasingApi } from "@/lib/api";
 import { isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
-import { downloadOrdersExcel, printOrders, type OrderExportSelection } from "@/lib/orderExport";
+import { downloadOrdersExcel, printOrders, type OrderExportSelection } from "@/lib/printing/orderExport";
 import { hasCustomizedSms, markCustomizedSms, smsTextsEqual } from "@/lib/smsEditOnce";
 import { smsStatusLabel } from "@/lib/smsStatus";
 import { useToast } from "@/lib/toast";
@@ -16,7 +16,7 @@ import type {
   AdminOrderQpay,
   OrderStatus,
   PaymentLedger,
-} from "@/lib/types";
+} from "@/types";
 
 export type OrderWorkspaceApi = {
   order: typeof adminApi.order;

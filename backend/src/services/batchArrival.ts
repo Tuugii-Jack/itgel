@@ -106,11 +106,6 @@ export type ArrivalVariant = {
   handedOverQty: number;
 };
 
-export type RoundArrivalSummary = {
-  roundId: string;
-  variants: ArrivalVariant[];
-};
-
 function eligibleOrderWhere(): Prisma.OrderWhereInput {
   return {
     deletedAt: null,

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
-import type { MyOrder, Store } from "@/lib/types";
+import type { MyOrder, Store } from "@/types";
 
 export function useProfile() {
   const [orders, setOrders] = useState<MyOrder[]>([]);

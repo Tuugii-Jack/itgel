@@ -7,7 +7,7 @@ import { Metric, PageHead, Table, Td, Th } from "@/components/admin/shared";
 import { Button, Card, Empty, ErrorNote, Spinner } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { money, monthLabel, num } from "@/lib/format";
-import type { AdminProduct, ProductReportRow, RevenueReport } from "@/lib/types";
+import type { AdminProduct, ProductReportRow, RevenueReport } from "@/types";
 
 const PERIODS: { value: "3m" | "6m" | "1y"; label: string }[] = [
   { value: "3m", label: "3 сар" },

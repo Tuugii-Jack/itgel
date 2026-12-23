@@ -4,7 +4,7 @@ import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
 import { shopDueOf } from "@/lib/leasing";
 import { useToast } from "@/lib/toast";
-import type { AdminOrderRow, HandoverCustomer } from "@/lib/types";
+import type { AdminOrderRow, HandoverCustomer } from "@/types";
 import { isReceiptItem, selectableItemIds, type Found } from "../utils";
 
 export function useHandoverSearch({

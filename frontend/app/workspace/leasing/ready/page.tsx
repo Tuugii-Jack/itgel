@@ -10,14 +10,14 @@ import {
   Td,
   Th,
 } from "@/components/admin/shared";
-import { LeasingReadyForm } from "@/components/leasing/ReadyForm";
+import { LeasingReadyForm } from "@/features/leasing/components/ReadyForm";
 import { ProductImage } from "@/components/ProductImage";
 import { Button, Card, Empty, ErrorNote, Input, Skeleton } from "@/components/ui";
 import { leasingApi, ApiError } from "@/lib/api";
 import { isOwner } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
 import { useToast } from "@/lib/toast";
-import type { AdminCategory, AdminProduct, AdminRound, ProductStatus } from "@/lib/types";
+import type { AdminCategory, AdminProduct, AdminRound, ProductStatus } from "@/types";
 import { money } from "@/lib/format";
 
 const OPEN_STATUSES: ProductStatus[] = ["ACTIVE", "HIDDEN", "DRAFT"];

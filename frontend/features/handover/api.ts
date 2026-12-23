@@ -43,14 +43,4 @@ export const adminHandoverApi = {
       body,
       headers: { "Idempotency-Key": body.idempotencyKey },
     }).then((r) => r.data),
-
-  handoverComplete: (
-    orderId: string,
-    body?: { collectedAmount?: number; method?: HandoverPayMethod; note?: string },
-  ) =>
-    request<AdminOrderDetail>(`/admin/handover/${orderId}/complete`, {
-      ...adminAuth,
-      method: "POST",
-      body: body ?? {},
-    }).then((r) => r.data),
 };

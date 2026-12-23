@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { Empty, ErrorNote, Skeleton } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { dayLabel } from "@/lib/format";
-import type { AdminBatchDetail, BatchAuditRow } from "@/lib/types";
+import type { AdminBatchDetail, BatchAuditRow } from "@/types";
 
 const NOTE_KIND: Record<string, string> = {
   DAMAGED: "Гэмтэлтэй",

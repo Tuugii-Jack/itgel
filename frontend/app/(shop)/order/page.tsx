@@ -6,7 +6,7 @@ import { Suspense, useCallback, useEffect, useState } from "react";
 import { ProductCard } from "@/components/ProductCard";
 import { Button, Empty, ErrorNote, Skeleton } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
-import type { Category, Product } from "@/lib/types";
+import type { Category, Product } from "@/types";
 
 const GUTTER = "mx-auto w-full max-w-[1440px] px-4 sm:px-6 lg:px-8 xl:px-10";
 const PAGE_SIZE = 20;

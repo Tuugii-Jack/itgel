@@ -18,13 +18,11 @@ import {
   computeTotals,
   fullyPaid,
   loadOrderTotals,
-  PAYMENT_STATE_LABEL,
   paymentState,
   confirmThreshold,
 } from '../../services/money.js';
-import { buildTimeline, changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
+import { changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
 import {
-  adminOrderItem,
   batchSummary,
   orderStatusLabel,
 } from '../../services/serialize.js';
@@ -609,6 +607,3 @@ adminOrdersRouter.post(
     });
   }),
 );
-
-export { adminOrderDetail } from '../../modules/orders/adminDetail.js';
-

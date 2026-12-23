@@ -9,7 +9,7 @@ import { Button, ErrorNote } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { assertImageUnderLimit, prepareAdminImage } from "@/lib/imageUpload";
 import { useToast } from "@/lib/toast";
-import type { AdminCategory, AdminProduct, ProductOption, SizeChartRow } from "@/lib/types";
+import type { AdminCategory, AdminProduct, ProductOption, SizeChartRow } from "@/types";
 import { ProductBasicsCard } from "./ProductBasicsCard";
 import { ProductImageGallery } from "./ProductImageGallery";
 import { ProductOptionsEditor } from "./ProductOptionsEditor";

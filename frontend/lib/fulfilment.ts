@@ -1,4 +1,4 @@
-import type { Fulfilment, OrderItem } from "@/lib/types";
+import type { Fulfilment, OrderItem } from "@/types";
 
 export const ITEM_FULFILMENT_LABEL: Record<Fulfilment, string> = {
   PICKUP: "Очиж авах",

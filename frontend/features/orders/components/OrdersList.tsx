@@ -6,7 +6,7 @@ import { BATCH_STAGE_LABEL, LeasingBadge, OrderBadge, Table, Td, Th } from "@/co
 import { Badge, Button, Card } from "@/components/ui";
 import { customerNameLabel, dayLabel, money, phoneLabel } from "@/lib/format";
 import { PAYMENT_LABEL_SHORT, PAYMENT_TONE } from "@/lib/payment";
-import type { AdminOrderRow } from "@/lib/types";
+import type { AdminOrderRow } from "@/types";
 
 export function OrdersList({ orders, selected, canWrite, showDeleted, onToggle, onToggleAll, onOpen }: {
   orders: AdminOrderRow[]; selected: Set<string>; canWrite: boolean; showDeleted: boolean;

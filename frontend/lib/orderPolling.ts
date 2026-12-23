@@ -1,4 +1,4 @@
-import type { PublicOrder } from "./types";
+import type { PublicOrder } from "@/types";
 
 type PollOrder = Pick<
   PublicOrder,

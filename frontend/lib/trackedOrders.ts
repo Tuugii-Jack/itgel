@@ -1,4 +1,4 @@
-import type { MyOrder, PublicOrder } from "./types";
+import type { MyOrder, PublicOrder } from "@/types";
 
 /** One cache per mounted customer scope; never share it between accounts. */
 export function createTrackedOrderCache(loadOrder: (code: string) => Promise<PublicOrder>) {

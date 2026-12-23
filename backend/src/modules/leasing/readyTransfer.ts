@@ -11,27 +11,12 @@ import { assertCancelStillSafe, prepareOrderCancel } from '../orders/cancel.js';
 import { syncOrderCargoFee } from '../../services/cargoFee.js';
 import { linkSettlementsToReadyTransfer } from '../../services/itgelSettlement.js';
 
-export const READY_TRANSFER_REASON_CODE = 'READY_TRANSFER';
-
 type Tx = Prisma.TransactionClient;
 
 export interface TransferLineInput {
   orderItemId: string;
   qty: number;
   resaleUnitPrice: number;
-}
-
-export interface TransferEligibleItem {
-  id: string;
-  name: string;
-  qty: number;
-  availableQty: number;
-  unitPrice: number;
-  selections: Record<string, string>;
-  handedOver: boolean;
-  cancelled: boolean;
-  transferred: boolean;
-  reason?: string;
 }
 
 export interface TransferPreview {

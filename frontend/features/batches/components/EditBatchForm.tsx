@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Button, Card, ErrorNote, Input } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
-import type { AdminBatchDetail } from "@/lib/types";
+import type { AdminBatchDetail } from "@/types";
 
 /** Огноог input[type=date]-д тохирох хэлбэрт. */
 function toDateInput(iso: string | null): string {

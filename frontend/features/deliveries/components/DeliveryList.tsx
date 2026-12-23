@@ -1,7 +1,7 @@
 "use client";
 
 import { Button } from "@/components/ui";
-import { printDeliveries, splitDeliveryZones } from "@/lib/printDeliveries";
+import { printDeliveries, splitDeliveryZones } from "@/lib/printing/printDeliveries";
 import { districtCourierLabel } from "../utils";
 import { DeliveryCard } from "./DeliveryCard";
 

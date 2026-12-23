@@ -2,7 +2,7 @@
 
 import { Select } from "@/components/admin/shared";
 import { Card, Field, Input, Textarea } from "@/components/ui";
-import type { AdminCategory } from "@/lib/types";
+import type { AdminCategory } from "@/types";
 
 export function ProductBasicsCard({
   name,

@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { adminApi, ApiError } from "@/lib/api";
 import { shopDueOf } from "@/lib/leasing";
 import { useToast } from "@/lib/toast";
-import type { HandoverCustomer, HandoverCustomerItem, HandoverPayMethod } from "@/lib/types";
+import type { HandoverCustomer, HandoverCustomerItem, HandoverPayMethod } from "@/types";
 import type { Found } from "../utils";
 
 export function useHandoverMutation({

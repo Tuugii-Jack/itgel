@@ -5,7 +5,7 @@ import { Badge, Button, Card, Input } from "@/components/ui";
 import { dayLabel, money, phoneLabel, relativeDay, weekdayShort } from "@/lib/format";
 import { formatPlaceLine, placeZone, zoneLabel } from "@/lib/locations";
 import { formatSelections } from "@/lib/options";
-import type { AdminDelivery } from "@/lib/types";
+import type { AdminDelivery } from "@/types";
 
 export function DeliveryCard({
   row,

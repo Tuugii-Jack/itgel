@@ -21,7 +21,7 @@ import { ROLE_LABEL, isFullAdmin } from "@/lib/admin-role";
 import { dayTimeLabel } from "@/lib/format";
 import { AIMAGS } from "@/lib/locations";
 import { useToast } from "@/lib/toast";
-import type { AuditLog, AdminStaffUser, Settings } from "@/lib/types";
+import type { AuditLog, AdminStaffUser, Settings } from "@/types";
 import { LoginPhoneCard } from "@/features/auth/components/LoginPhoneCard";
 import { useAdminSession } from "@/lib/admin-session";
 

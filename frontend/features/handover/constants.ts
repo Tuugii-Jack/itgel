@@ -1,4 +1,4 @@
-import type { HandoverCustomerItem } from "@/lib/types";
+import type { HandoverCustomerItem } from "@/types";
 
 export const PAY_METHOD_KEY = "itgel.handover.payMethod";
 

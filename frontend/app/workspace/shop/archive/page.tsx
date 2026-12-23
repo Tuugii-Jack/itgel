@@ -16,7 +16,7 @@ import type {
   ArchiveDay,
   ArchiveProduct,
   ArchiveSearch,
-} from "@/lib/types";
+} from "@/types";
 
 type Tab = "day" | "product" | "customer";
 

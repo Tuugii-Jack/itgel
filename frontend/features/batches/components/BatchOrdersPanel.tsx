@@ -10,7 +10,7 @@ import {
 import { Badge, Button, Card, Empty } from "@/components/ui";
 import { PAYMENT_LABEL_SHORT, PAYMENT_TONE } from "@/lib/payment";
 import { money } from "@/lib/format";
-import type { AdminBatchDetail, BatchOrderRow } from "@/lib/types";
+import type { AdminBatchDetail, BatchOrderRow } from "@/types";
 import { ArrivalSmsPanel } from "./ArrivalSmsPanel";
 
 function fulfilmentLabel(order: BatchOrderRow) {

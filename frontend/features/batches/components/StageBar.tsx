@@ -1,5 +1,5 @@
 import { BATCH_STAGE_LABEL } from "@/components/admin/shared";
-import type { BatchStage } from "@/lib/types";
+import type { BatchStage } from "@/types";
 
 export const STAGES: BatchStage[] = ["IN_TRANSIT", "AT_WAREHOUSE", "DONE"];
 

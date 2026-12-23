@@ -3,7 +3,7 @@ import Link from "next/link";
 
 import { ORDER_STATUS_LABEL } from "@/components/admin/shared";
 import { Button, Card } from "@/components/ui";
-import type { OrderStatus } from "@/lib/types";
+import type { OrderStatus } from "@/types";
 
 /**
  * Захиалгын урсгал — backend/src/lib/orderStatus.ts-ийн ORDER_FLOW.

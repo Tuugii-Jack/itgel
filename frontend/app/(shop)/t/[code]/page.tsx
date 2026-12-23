@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FulfilmentChooser } from "@/components/FulfilmentChooser";
+import { FulfilmentChooser } from "@/features/orders/components/FulfilmentChooser";
 import { PickupQrCard } from "@/components/shop/PickupQrCard";
-import { PaymentPanel } from "@/components/PaymentPanel";
+import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { OrderContactCard } from "@/components/shop/OrderContactCard";
 import { Badge, Button, ErrorNote, Spinner } from "@/components/ui";
 import { ApiError } from "@/lib/api";
@@ -27,7 +27,7 @@ import { clearCheckoutIdempotencyKey } from "@/lib/checkoutIdempotency";
 import { usePolling } from "@/lib/usePolling";
 import { isTrackPaymentOpen, shouldPollPayment } from "@/lib/orderPolling";
 import { trackedOrderAfterError } from "@/lib/trackedOrders";
-import type { PublicOrder } from "@/lib/types";
+import type { PublicOrder } from "@/types";
 import type { PollStopReason } from "@/lib/poller";
 import {
   STATUS_TONE,

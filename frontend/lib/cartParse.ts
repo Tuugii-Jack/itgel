@@ -1,4 +1,4 @@
-import type { InventoryOwnerKind } from "./types";
+import type { InventoryOwnerKind } from "@/types";
 
 export interface CartLine {
   productId: string;

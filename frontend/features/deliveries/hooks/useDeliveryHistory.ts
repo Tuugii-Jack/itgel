@@ -4,7 +4,7 @@ import { deferEffect } from "@/lib/deferEffect";
 import { dayKey } from "@/lib/format";
 import { useOnKeyChange } from "@/lib/syncKey";
 import { useToast } from "@/lib/toast";
-import type { AdminDelivery, DeliveryHistory } from "@/lib/types";
+import type { AdminDelivery, DeliveryHistory } from "@/types";
 import { monthCells } from "../utils";
 
 export function useDeliveryHistory() {

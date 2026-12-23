@@ -19,38 +19,6 @@ function holdOf(value: string | null | undefined): string {
 
 type Tx = Prisma.TransactionClient;
 
-type HoldItem = {
-  id: string;
-  qty: number;
-  stockHold: string;
-  cancelledAt: Date | null;
-  round: ReadyRound | null;
-  size: string | null;
-  color: string | null;
-  selections: unknown;
-  nameSnapshot: string;
-};
-
-export async function loadReadyHoldItems(tx: Tx, orderId: string): Promise<HoldItem[]> {
-  const items = await tx.orderItem.findMany({
-    where: { orderId, cancelledAt: null },
-    include: {
-      round: { include: { skuStocks: true, product: { select: { name: true } } } },
-    },
-  });
-  return items.map((item) => ({
-    id: item.id,
-    qty: item.qty,
-    stockHold: item.stockHold,
-    cancelledAt: item.cancelledAt,
-    round: item.round.closeAt === null ? item.round : null,
-    size: item.size,
-    color: item.color,
-    selections: item.selections,
-    nameSnapshot: item.nameSnapshot,
-  }));
-}
-
 export async function setItemHold(tx: Tx, itemId: string, stockHold: string, stockShortfall = false) {
   await tx.orderItem.update({
     where: { id: itemId },
@@ -102,16 +70,6 @@ export async function releaseExpiredReadyHoldsForRounds(
     );
   }
   return released;
-}
-
-/** Захиалга үүсэхэд бэлэн мөрийг нөөцлөнө. */
-export async function reserveOrderReadyStock(tx: Tx, orderId: string): Promise<void> {
-  const items = await loadReadyHoldItems(tx, orderId);
-  for (const item of items) {
-    if (!item.round || item.stockHold !== 'NONE') continue;
-    await reserveReadyStock(tx, item.round, item.qty, selectionsFromItem(item));
-    await setItemHold(tx, item.id, 'RESERVED');
-  }
 }
 
 /**

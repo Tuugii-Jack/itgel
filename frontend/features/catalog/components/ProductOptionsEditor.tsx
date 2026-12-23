@@ -2,7 +2,7 @@
 
 import { Button, Card, Input } from "@/components/ui";
 import { OPTION_PRESETS } from "@/lib/options";
-import type { ProductOption } from "@/lib/types";
+import type { ProductOption } from "@/types";
 import { ChipEditor } from "./ChipEditor";
 
 export function ProductOptionsEditor({

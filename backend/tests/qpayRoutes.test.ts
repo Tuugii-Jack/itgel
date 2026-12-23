@@ -27,7 +27,6 @@ vi.mock('../src/services/qpay.js', () => ({
 }));
 vi.mock('../src/services/itgelSettlementPay.js', () => ({
   reconcileUncertainSettlementInvoice: vi.fn(async () => false),
-  recordUnmatchedSettlementPayment: vi.fn(async () => {}),
 }));
 import { publicQpayRouter } from '../src/routes/public/qpay.js';
 import { adminQpayRouter } from '../src/routes/admin/qpay.js';

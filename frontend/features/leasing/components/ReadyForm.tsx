@@ -24,7 +24,7 @@ import { useAdminSession } from "@/lib/admin-session";
 import { IMAGE_SIZE_HINT, assertImageUnderLimit, prepareAdminImage } from "@/lib/imageUpload";
 import { skuStockSum } from "@/lib/options";
 import { useToast } from "@/lib/toast";
-import type { AdminCategory, AdminProduct, ProductOption, ProductStatus } from "@/lib/types";
+import type { AdminCategory, AdminProduct, ProductOption, ProductStatus } from "@/types";
 
 const STATUSES: { value: ProductStatus; label: string }[] = [
   { value: "DRAFT", label: "Ноорог" },

@@ -1,14 +1,6 @@
 import type { DeliveryStatus, OrderStatus } from "./common";
 import type { OrderItem } from "./orders";
 
-export interface Slot {
-  day: string;
-  capacity: number;
-  used: number;
-  remaining: number;
-  available: boolean;
-}
-
 /** Админ хүлээлгэн өгөх — хэрэглэгчийн бүх мөр. */
 export interface HandoverCustomerItem extends OrderItem {
   costPriceSnapshot: number;

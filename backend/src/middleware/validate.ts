@@ -1,5 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
-import { ZodError, type ZodTypeAny, type z } from 'zod';
+import { ZodError, type ZodTypeAny } from 'zod';
 import { badRequest } from '../lib/errors.js';
 
 /** Бүх endpoint дээр zod-оор шалгана. */
@@ -55,5 +55,3 @@ export function asyncHandler(
     fn(req, res, next).catch(next);
   };
 }
-
-export type Infer<T extends ZodTypeAny> = z.infer<T>;

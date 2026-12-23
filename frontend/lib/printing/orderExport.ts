@@ -4,7 +4,7 @@ import { formatSelections } from "@/lib/options";
 import { PAYMENT_LABEL } from "@/lib/payment";
 import { escapeCsv, escapeHtml } from "@/lib/printing/escape";
 import { printHtml } from "@/lib/printing/printHtml";
-import type { AdminOrderDetail, OrderItem } from "@/lib/types";
+import type { AdminOrderDetail, OrderItem } from "@/types";
 
 const ITEM_STATUS_LABEL: Record<OrderItem["itemStatus"], string> = {
   waiting: "Хүлээж байна",

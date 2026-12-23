@@ -10,7 +10,7 @@ import {
 import { Badge, Button, Divider } from "@/components/ui";
 import { arrivalLabel, countdown } from "@/lib/format";
 import { priceLabel, productClosed } from "@/lib/options";
-import type { AdminProduct, AdminRound, ProductStatus } from "@/lib/types";
+import type { AdminProduct, AdminRound, ProductStatus } from "@/types";
 
 /** Дэлгүүрт харагдах нэгж — тойрог, эцэг бараагаа дагуулсан. */
 export interface ShelfItem {

@@ -2,7 +2,7 @@
 
 import { Printer, Download } from 'lucide-react';
 import { Button, Card } from '@/components/ui';
-import type { ProductPrintOptions } from '@/lib/roundPrint';
+import type { ProductPrintOptions } from '@/lib/printing/roundPrint';
 
 export function ProductOrderExport({ options, onChange, onExport, busy, disabled, scopeLabel }: {
   options: ProductPrintOptions; onChange: (options: ProductPrintOptions) => void;

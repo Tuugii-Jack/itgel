@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Badge, Button, Card, ErrorNote } from "@/components/ui";
 import { money, phoneLabel } from "@/lib/format";
 import { formatSelections } from "@/lib/options";
-import type { HandoverCustomer, HandoverCustomerItem, HandoverPayMethod } from "@/lib/types";
+import type { HandoverCustomer, HandoverCustomerItem, HandoverPayMethod } from "@/types";
 import { ITEM_STATUS_LABEL } from "../constants";
 import { isCheckableItem, isReceiptItem, paySub } from "../utils";
 import { HandoverActionBar } from "./HandoverActionBar";
