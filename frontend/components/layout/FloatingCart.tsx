@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { trimTrailingSlash } from "@/lib/pathname";
 import { useEffect, useRef, useState } from "react";
 import { useCart } from "@/lib/cart";
 import { money } from "@/lib/format";
@@ -13,7 +14,7 @@ import { money } from "@/lib/format";
  */
 export function FloatingCart() {
   const cart = useCart();
-  const pathname = usePathname();
+  const pathname = trimTrailingSlash(usePathname());
   const prevCount = useRef(cart.count);
   const [bump, setBump] = useState(false);
 

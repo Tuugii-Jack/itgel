@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { trimTrailingSlash } from "@/lib/pathname";
 import {
   createContext,
   useCallback,
@@ -119,7 +120,7 @@ function CustomerTrackShell({
  * Хоёр баганат laptop layout-ийг зөвхөн 2+ захиалгатай үед асаана.
  */
 export function TrackChrome({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
+  const pathname = trimTrailingSlash(usePathname());
   const code = pathname.match(/^\/t\/([^/]+)$/)?.[1]?.toUpperCase();
   const { myOrders, chromeHidden } = useTrackShell();
   const session = useSession();

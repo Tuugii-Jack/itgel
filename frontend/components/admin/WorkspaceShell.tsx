@@ -2,6 +2,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { trimTrailingSlash } from "@/lib/pathname";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { Spinner } from "@/components/ui";
@@ -20,7 +21,7 @@ export function WorkspaceShell({ portal, children }: { portal: WorkspacePortal; 
 
 function Frame({ portal, children }: { portal: WorkspacePortal; children: ReactNode }) {
   const { user, loading, signOut } = useAdminSession();
-  const pathname = usePathname();
+  const pathname = trimTrailingSlash(usePathname());
   const router = useRouter();
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);

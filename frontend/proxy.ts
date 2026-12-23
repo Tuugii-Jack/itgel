@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
+import { trimTrailingSlash } from "./lib/pathname";
 import { profileLoginPath } from "./lib/safeNext";
 
 const ADMIN_SESSION_COOKIE = "itgel_admin_session";
@@ -47,14 +48,15 @@ function isRetiredStaffPath(pathname: string): boolean {
  */
 export function proxy(request: NextRequest) {
   const host = requestHost(request);
-  const { pathname, search } = request.nextUrl;
+  const { search } = request.nextUrl;
+  const pathname = trimTrailingSlash(request.nextUrl.pathname);
 
   if (isRetiredStaffPath(pathname)) {
     return NextResponse.next();
   }
 
   if (isAdminHost(host)) {
-    if (pathname === "/" || pathname === "") {
+    if (pathname === "/") {
       const url = request.nextUrl.clone();
       url.pathname = "/workspace";
       url.search = "";
@@ -70,18 +72,24 @@ export function proxy(request: NextRequest) {
     if (isAdminHost(host)) {
       return NextResponse.redirect(new URL(`${shopOrigin()}${dest}`));
     }
-    const url = request.nextUrl.clone();
-    const [path, query] = dest.split("?");
-    url.pathname = path || "/profile";
-    url.search = query ? `?${query}` : "";
-    return NextResponse.redirect(url);
+    return NextResponse.redirect(new URL(dest, request.nextUrl));
   }
 
   return NextResponse.next();
 }
 
+/**
+ * Дэлгүүрийн энгийн хуудсанд proxy ажиллахгүй — хүсэлт бүр function дуудахгүй.
+ * matcher-ийг build үед статикаар уншдаг тул host-ийг шууд бичнэ: NEXT_PUBLIC_ADMIN_HOST-ийг
+ * өөрчилбөл энд мөн өөрчил.
+ */
 export const config = {
   matcher: [
-    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+    "/workspace/:path*",
+    {
+      source:
+        "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)",
+      has: [{ type: "host", value: "admin.itgelshop.mn" }],
+    },
   ],
 };

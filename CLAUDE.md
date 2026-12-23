@@ -48,4 +48,5 @@ npx tsc --noEmit
 npm run lint
 node --test tests/*.test.mjs
 npm run build
+npm run test:routes
 ```
