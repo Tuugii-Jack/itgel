@@ -200,11 +200,11 @@
 | POST | `/api/me/phone/resend` | `backend/src/routes/public/me.ts:256` |
 | POST | `/api/me/phone/start` | `backend/src/routes/public/me.ts:300` |
 | POST | `/api/me/phone/verify` | `backend/src/routes/public/me.ts:272` |
-| POST | `/api/orders` | `backend/src/routes/public/orders.ts:87` |
-| GET | `/api/orders/:code` | `backend/src/routes/public/orders.ts:275` |
-| POST | `/api/orders/:code/fulfilment` | `backend/src/routes/public/orders.ts:548` |
-| PATCH | `/api/orders/:code/pay-method` | `backend/src/routes/public/orders.ts:431` |
-| POST | `/api/orders/:code/payment-claim` | `backend/src/routes/public/orders.ts:417` |
+| POST | `/api/orders` | `backend/src/routes/public/orders.ts:88` |
+| GET | `/api/orders/:code` | `backend/src/routes/public/orders.ts:280` |
+| POST | `/api/orders/:code/fulfilment` | `backend/src/routes/public/orders.ts:553` |
+| PATCH | `/api/orders/:code/pay-method` | `backend/src/routes/public/orders.ts:436` |
+| POST | `/api/orders/:code/payment-claim` | `backend/src/routes/public/orders.ts:422` |
 | POST | `/api/orders/:code/qpay/invoice` | `backend/src/routes/public/qpay.ts:112` |
 | GET | `/api/orders/:code/qpay/status` | `backend/src/routes/public/qpay.ts:307` |
 | POST | `/api/orders/:code/qpay/verify` | `backend/src/routes/public/qpay.ts:337` |
