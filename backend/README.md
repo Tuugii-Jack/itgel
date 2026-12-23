@@ -154,6 +154,14 @@ SHOP_SMS_API_KEY=
 SHOP_SMS_FROM=              # шопын special number, ж: 72723038
 ```
 
+Нэвтрэх код, «бараа ирлээ»-г тусад нь verify.mn-ээр явуулж болно. Өгөөгүй бол `SHOP_SMS_PROVIDER` хэвээр:
+
+```bash
+SHOP_OTP_SMS_PROVIDER=       # callpro | verify | console
+SHOP_ARRIVAL_SMS_PROVIDER=   # callpro | verify | console
+VERIFY_API_KEY=              # verify сонгосон үед заавал
+```
+
 Түлхүүр орсон суваг `POST https://api-text.callpro.mn/v1/sms/send` (`x-api-key`, JSON `{from,to,text}`) ашиглана. `SHOP_SMS_API_URL` аль хэдийн `/send`-ээр төгссөн бол давхар нэмэхгүй.
 `/send` 200 + `message_id` + `status: queued` нь хүлээн авсан гэсэн үг, утсанд хүрсэн гэсэн үг биш. Хүргэлтийг `GET /v1/sms/:message_id`-ийн `delivered` болон `messages[].events` (QUEUED / DELIVERED / UNDELIVERED) дээр cron/админ шалгана — HTTP хүсэлт дотор хүлээхгүй. CHANGED, RATE, `delivered:false`, 401/404/5xx/timeout-ийг failed гэж үзэхгүй.
 CallPro тохиргоо дутуу бол алдаа буцаана, console руу автоматаар шилжихгүй. Console зөвхөн `SMS_PROVIDER=console` / `SHOP_SMS_PROVIDER=console` үед, production дээр жинхэнэ илгээлт мэт амжилт буцаахгүй.

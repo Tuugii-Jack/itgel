@@ -1,19 +1,35 @@
 import { env, isProd } from '../env.js';
 import { normalizePhone, PHONE_RE } from '../lib/code.js';
 import { DEFAULT_LEASING_SMS_TEMPLATES, fillLeasingSmsTemplate } from '../lib/leasing.js';
+import { fetchErrorMessage, fetchJson } from '../lib/smsHttp.js';
+import { VERIFY_BASE_URL, VerifySmsProvider } from './verifyMn.js';
+
+/** verify.mn-ийн бэлэн загвар. Чөлөөт бичвэр авдаг үйлчилгээ үүнийг үл тооно. */
+export type SmsTemplate =
+  | { type: 'otp.login' | 'otp.confirm'; data: { code: string; minutes: number } }
+  | { type: 'order.ready'; data: { orderId: string } };
 
 export interface SmsMessage {
   phone: string;
   text: string;
+  template?: SmsTemplate;
+  /** Нэг оролдлогын тогтмол түлхүүр: давхар хүсэлт давхар SMS болохгүй. */
+  idempotencyKey?: string;
 }
 
-/** queued/pending = хүлээн авсан. delivered = DLR батлагдсан. failed = үйлчилгээ татгалзсан/эцсийн алдаа. unknown = үр дүн тодорхойгүй. */
-export type SmsLifecycleStatus = 'queued' | 'pending' | 'delivered' | 'failed' | 'unknown';
+/**
+ * queued/pending = хүлээн авсан. delivered = DLR батлагдсан. failed = үйлчилгээ татгалзсан/эцсийн алдаа.
+ * unknown = үр дүн тодорхойгүй. sent = оператор хүлээж авсан, эцсийн төлөв: утсанд хүрсэн эсэх мэдэгдэхгүй.
+ * unsent = хязгаарт хүрч огт илгээгдээгүй, ижил түлхүүрээр үргэлжлүүлнэ.
+ */
+export type SmsLifecycleStatus = 'queued' | 'pending' | 'sent' | 'delivered' | 'failed' | 'unknown' | 'unsent';
 
 export const OPEN_SMS_STATUSES: SmsLifecycleStatus[] = ['queued', 'pending'];
 
 export function smsStatusLabel(status: SmsLifecycleStatus, failedReason?: string | null): string {
   if (status === 'delivered') return 'Хүргэгдсэн';
+  if (status === 'sent') return 'Оператор хүлээж авсан';
+  if (status === 'unsent') return 'Илгээгээгүй, дараа үргэлжлүүлнэ';
   if (status === 'failed') {
     const reason = failedReason?.trim();
     return reason ? `Хүргэлт амжилтгүй: ${reason}` : 'Хүргэлт амжилтгүй';
@@ -28,6 +44,8 @@ export interface SmsSendResult {
   status: SmsLifecycleStatus;
   id?: string;
   error?: string;
+  /** Үйлчилгээний алдааны код — SmsDispatch.errorCode. */
+  code?: string;
 }
 
 export interface SmsDeliveryReport {
@@ -40,6 +58,8 @@ export interface SmsProvider {
   readonly name: string;
   /** Хүргэлтийн тайлан шалгах API байвал true. */
   readonly tracksDelivery?: boolean;
+  /** Ижил түлхүүртэй давхар хүсэлт давхар SMS үүсгэхгүй бол true. */
+  readonly replaySafe?: boolean;
   send(message: SmsMessage): Promise<SmsSendResult>;
   delivery?(messageId: string): Promise<SmsDeliveryReport>;
 }
@@ -60,7 +80,7 @@ export function callProDetailUrl(baseUrl: string, messageId: string): string {
 }
 
 export type SmsChannel = 'leasing' | 'shop';
-export type SmsProviderName = 'console' | 'http' | 'callpro';
+export type SmsProviderName = 'console' | 'http' | 'callpro' | 'verify';
 
 export function smsResult(input: {
   accepted: boolean;
@@ -255,10 +275,11 @@ export class DisabledSmsProvider implements SmsProvider {
   constructor(
     private readonly channel: SmsChannel,
     private readonly error: string,
+    private readonly code?: string,
   ) {}
 
   async send(_message: SmsMessage): Promise<SmsSendResult> {
-    return smsResult({ accepted: false, status: 'failed', error: this.error });
+    return { accepted: false, status: 'failed', error: this.error, code: this.code };
   }
 }
 
@@ -281,7 +302,7 @@ export class ConsoleSmsProvider implements SmsProvider {
         error: 'Production дээр console SMS ашиглахгүй.',
       });
     }
-    console.info(`[sms:${this.channel}:console] → ${to}`);
+    console.info(`[sms:${this.channel}:console] → ••••${to.slice(-4)}`);
     return smsResult({ accepted: true, status: 'queued', id: `console-${Date.now()}` });
   }
 }
@@ -301,14 +322,14 @@ export class HttpSmsProvider implements SmsProvider {
     const to = smsPhoneOf(message.phone);
     if (!to) return smsResult({ accepted: false, status: 'failed', error: 'Утасны дугаар буруу.' });
     try {
-      const { res, body } = await fetchWithTimeout(this.url, {
+      const { res, body } = await fetchJson(this.url, {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           authorization: `Bearer ${this.apiKey}`,
         },
         body: JSON.stringify({ from: this.sender, to, text: message.text }),
-      });
+      }, SMS_HTTP_TIMEOUT_MS);
       if (!res.ok) {
         return smsResult({
           accepted: false,
@@ -355,14 +376,14 @@ export class CallProSmsProvider implements SmsProvider {
 
   private async postSend(from: string, to: string, text: string): Promise<SmsSendResult> {
     try {
-      const { res, body } = await fetchWithTimeout(callProSendUrl(this.baseUrl), {
+      const { res, body } = await fetchJson(callProSendUrl(this.baseUrl), {
         method: 'POST',
         headers: {
           'content-type': 'application/json',
           'x-api-key': this.apiKey,
         },
         body: JSON.stringify({ from, to, text }),
-      });
+      }, SMS_HTTP_TIMEOUT_MS);
       return callProSendOutcome(res.status, body);
     } catch (error) {
       return smsResult({
@@ -378,10 +399,10 @@ export class CallProSmsProvider implements SmsProvider {
     const id = messageId.trim();
     if (!id) return { status: 'unknown', error: 'message_id алга.' };
     try {
-      const { res, body } = await fetchWithTimeout(callProDetailUrl(this.baseUrl, id), {
+      const { res, body } = await fetchJson(callProDetailUrl(this.baseUrl, id), {
         method: 'GET',
         headers: { 'x-api-key': this.apiKey },
-      });
+      }, SMS_HTTP_TIMEOUT_MS);
       if (res.status === 401 || res.status === 403) {
         return { status: 'unknown', error: smsErrorFromBody(res.status, body) };
       }
@@ -395,34 +416,6 @@ export class CallProSmsProvider implements SmsProvider {
     } catch (error) {
       return { status: 'unknown', error: fetchErrorMessage(error) };
     }
-  }
-}
-
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<{ res: Response; body: Record<string, unknown> }> {
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), SMS_HTTP_TIMEOUT_MS);
-  try {
-    const res = await fetch(url, { ...init, signal: ctrl.signal });
-    // Keep the deadline active through the body; headers alone are not a complete response.
-    const body = await readJson(res);
-    return { res, body };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function fetchErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.name === 'AbortError') return 'SMS хүсэлт timeout.';
-  return String(error);
-}
-
-async function readJson(res: Response): Promise<Record<string, unknown>> {
-  const text = await res.text();
-  if (!text) return {};
-  try {
-    return JSON.parse(text) as Record<string, unknown>;
-  } catch {
-    return { error: text.slice(0, 200) };
   }
 }
 
@@ -472,6 +465,15 @@ export function buildSmsProvider(input: {
   sender: string;
 }): SmsProvider {
   const from = input.from ?? (PHONE_RE.test(input.sender) ? input.sender : undefined);
+  if (input.provider === 'verify') {
+    // Лизингийн SMS хэзээ ч verify.mn рүү явахгүй: өөр байгууллагын мессеж, чөлөөт бичвэр.
+    if (input.channel === 'shop' && input.apiKey) return new VerifySmsProvider(input.apiKey, input.apiUrl);
+    const error = input.channel === 'shop'
+      ? 'verify.mn тохиргоо дутуу — VERIFY_API_KEY бөглөнө үү.'
+      : 'Лизингийн SMS-ийг verify.mn-ээр илгээхгүй.';
+    console.warn(`[sms:${input.channel}] ${error}`);
+    return new DisabledSmsProvider(input.channel, error, 'NOT_CONFIGURED');
+  }
   if (input.provider === 'console') {
     return new ConsoleSmsProvider(input.channel);
   }
@@ -503,18 +505,48 @@ export const leasingSms: SmsProvider = buildSmsProvider({
   sender: env.SMS_SENDER,
 });
 
-/** Дэлгүүрийн OTP + шоп админы бараа ирсэн SMS. Лизингийн түлхүүр/илгээгч ашиглахгүй. */
-export const shopSms: SmsProvider = buildSmsProvider({
-  channel: 'shop',
-  provider: env.SHOP_SMS_PROVIDER ?? env.SMS_PROVIDER,
-  apiKey: env.SHOP_SMS_API_KEY,
-  from: env.SHOP_SMS_FROM,
-  apiUrl: env.SHOP_SMS_API_URL,
-  sender: env.SHOP_SMS_FROM ?? env.SMS_SENDER,
-});
+/** Лизингийн түлхүүр/илгээгч ашиглахгүй. */
+function shopProvider(provider: SmsProviderName): SmsProvider {
+  if (provider === 'verify') {
+    return buildSmsProvider({ channel: 'shop', provider, apiKey: env.VERIFY_API_KEY, apiUrl: env.VERIFY_API_URL ?? VERIFY_BASE_URL, sender: '' });
+  }
+  return buildSmsProvider({
+    channel: 'shop',
+    provider,
+    apiKey: env.SHOP_SMS_API_KEY,
+    from: env.SHOP_SMS_FROM,
+    apiUrl: env.SHOP_SMS_API_URL,
+    sender: env.SHOP_SMS_FROM ?? env.SMS_SENDER,
+  });
+}
 
-export function smsProviderOf(channel: SmsChannel): SmsProvider {
-  return channel === 'shop' ? shopSms : leasingSms;
+/** Дэлгүүрийн үндсэн үйлчилгээ. Доорх хоёрыг тусад нь заагаагүй бол бүгд үүгээр явна. */
+export const shopSms: SmsProvider = shopProvider(env.SHOP_SMS_PROVIDER ?? env.SMS_PROVIDER);
+const shopOtpSms = env.SHOP_OTP_SMS_PROVIDER ? shopProvider(env.SHOP_OTP_SMS_PROVIDER) : shopSms;
+const shopArrivalSms = env.SHOP_ARRIVAL_SMS_PROVIDER ? shopProvider(env.SHOP_ARRIVAL_SMS_PROVIDER) : shopSms;
+
+/** «Бараа ирлээ» бэлэн загвараар явах эсэх — бичвэрийг админ засах боломжгүй. */
+export const arrivalUsesTemplate = env.SHOP_ARRIVAL_SMS_PROVIDER === 'verify';
+
+export function smsProviderOf(channel: SmsChannel, purpose?: string): SmsProvider {
+  if (channel !== 'shop') return leasingSms;
+  if (purpose === 'arrival') return shopArrivalSms;
+  return purpose?.startsWith('otp_') ? shopOtpSms : shopSms;
+}
+
+const retired = new Map<string, SmsProvider>();
+
+/**
+ * Мессежийг ИЛГЭЭСЭН үйлчилгээ. Тохиргоо солигдсоны дараа ч хуучин мессежийн дугаарыг
+ * шинэ үйлчилгээнээс асуухгүй. Танихгүй бол null.
+ */
+export function smsProviderForRow(row: { channel: string; provider: string }): SmsProvider | null {
+  const current = row.channel === 'shop' ? [shopSms, shopOtpSms, shopArrivalSms] : [leasingSms];
+  const match = current.find((provider) => provider.name === row.provider);
+  if (match) return match;
+  if (row.channel !== 'shop' || (row.provider !== 'callpro' && row.provider !== 'verify')) return null;
+  if (!retired.has(row.provider)) retired.set(row.provider, shopProvider(row.provider));
+  return retired.get(row.provider)!;
 }
 
 export const smsTemplates = {
@@ -522,6 +554,8 @@ export const smsTemplates = {
   orderCreated: (code: string, amount: number) =>
     `itgel: Захиалга ${code} бүртгэгдлээ. Төлөх дүн ${amount.toLocaleString('mn-MN')}₮.`,
   arrived: (code: string) => `itgel ${code} бараа ирлээ.`,
+  /** verify.mn-ийн order.ready загварын бичвэр. Эхэнд нь төслийн SMS-ийн нэр нэмэгдэнэ. */
+  arrivedTemplate: (code: string) => `Tany ${code} dugaartai zahialga belen bolloo.`,
   leasingPay: (code: string, amount: number) =>
     `itgel ${code} төлөх ${amount.toLocaleString('mn-MN')}₮.`,
   leasingDueToday: (name: string, amount: number, date: string) =>

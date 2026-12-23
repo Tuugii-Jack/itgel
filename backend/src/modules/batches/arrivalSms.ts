@@ -5,11 +5,14 @@ import { env } from '../../env.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { assertSmsText, smsPreviewToken, smsSegmentOf } from '../../lib/smsCompose.js';
 import { findOrderIdsForBatch } from '../../services/batches.js';
-import { smsTemplates, type SmsLifecycleStatus } from '../../services/sms.js';
+import { arrivalUsesTemplate, smsTemplates } from '../../services/sms.js';
+import { canContinueSms } from '../../services/smsDispatch.js';
+import { isVerifyBlocked, VERIFY_SMS_PRICE } from '../../services/verifyMn.js';
 import { notifyArrival } from '../orders/notify.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
 
 function arrivalTextOf(code: string, commonText?: string, override?: string) {
+  if (arrivalUsesTemplate) return smsTemplates.arrivedTemplate(code);
   if (override?.trim()) return assertSmsText(override.replaceAll('{code}', code));
   if (commonText?.trim()) return assertSmsText(commonText.replaceAll('{code}', code));
   return smsTemplates.arrived(code);
@@ -19,6 +22,9 @@ export async function previewBatchArrivalSms(
   batchId: string,
   opts: { commonText?: string; overrides?: { orderId: string; text: string }[] } = {},
 ) {
+  if (arrivalUsesTemplate && (opts.commonText?.trim() || opts.overrides?.length)) {
+    throw badRequest('Мессеж бэлэн загвараар явдаг тул бичвэрийг засах боломжгүй.');
+  }
   const batch = await prisma.batch.findFirst({
     where: { id: batchId, deletedAt: null },
     include: { rounds: { where: { deletedAt: null }, select: { id: true } } },
@@ -49,12 +55,12 @@ export async function previewBatchArrivalSms(
   const latestSms = await prisma.smsDispatch.findMany({
     where: { relatedType: 'order', relatedId: { in: orders.map((o) => o.id) }, purpose: 'arrival' },
     orderBy: { createdAt: 'desc' },
-    select: { relatedId: true, status: true },
+    select: { relatedId: true, provider: true, status: true, providerMessageId: true, createdAt: true, updatedAt: true },
   });
-  const latestByOrder = new Map<string, string>();
+  const latestByOrder = new Map<string, (typeof latestSms)[number]>();
   for (const row of latestSms) {
     if (!row.relatedId || latestByOrder.has(row.relatedId)) continue;
-    latestByOrder.set(row.relatedId, row.status);
+    latestByOrder.set(row.relatedId, row);
   }
 
   const overrideMap = new Map((opts.overrides ?? []).map((row) => [row.orderId, row.text]));
@@ -81,8 +87,9 @@ export async function previewBatchArrivalSms(
       skipped.push({ orderId: order.id, code: order.code, reason: 'Аль хэдийн илгээсэн' });
       continue;
     }
-    const smsStatus = latestByOrder.get(order.id) as SmsLifecycleStatus | undefined;
-    if (smsStatus === 'queued' || smsStatus === 'pending' || smsStatus === 'unknown') {
+    const last = latestByOrder.get(order.id);
+    const unfinished = Boolean(last && arrivalUsesTemplate && canContinueSms(last));
+    if (last && !unfinished && ['queued', 'pending', 'sent', 'unknown'].includes(last.status)) {
       skipped.push({ orderId: order.id, code: order.code, reason: 'Хүргэлт хүлээгдэж байна' });
       continue;
     }
@@ -99,8 +106,11 @@ export async function previewBatchArrivalSms(
     });
   }
   return {
-    sender: env.SHOP_SMS_FROM ?? null,
+    sender: arrivalUsesTemplate ? null : (env.SHOP_SMS_FROM ?? null),
     channel: 'shop' as const,
+    /** Бэлэн загвар: бичвэр засахгүй, нэг мессежийн үнэ тодорхой. */
+    template: arrivalUsesTemplate,
+    priceEach: arrivalUsesTemplate ? VERIFY_SMS_PRICE : null,
     recipients,
     skipped,
     previewToken: smsPreviewToken(
@@ -186,16 +196,22 @@ export async function sendBatchArrivalSms(opts: {
   let delivered = 0;
   let failedCount = 0;
   let unknown = 0;
+  let unsent = 0;
 
+  // Хязгаарт хүрсэн, данс хаагдсан бол дараагийн мессеж бүр мөн унана: үлдсэнийг хөндөхгүй.
+  let stopped: string | null = null;
   const results = await mapConcurrent(orders, 4, async (order) => {
+    if (stopped) return { ok: false, status: 'unsent' };
     if (!orderId && !isArrivalSmsEligible(order)) {
       return { ok: true, skipped: true };
     }
-    return notifyArrival(order, {
+    const result = await notifyArrival(order, {
       resend: Boolean(resend) && forceSingle,
       text: textByOrder.get(order.id),
       confirmKey: opts.sendKey,
     });
+    if (!result.ok && (result.status === 'unsent' || isVerifyBlocked(result.code))) stopped = result.error ?? 'Илгээлт зогслоо.';
+    return result;
   });
   for (const [index, outcome] of results.entries()) {
     const order = orders[index]!;
@@ -211,6 +227,8 @@ export async function sendBatchArrivalSms(opts: {
       if (result.status === 'delivered') delivered += 1;
       else if (result.status === 'unknown') unknown += 1;
       else pending += 1;
+    } else if (result.status === 'unsent') {
+      unsent += 1;
     } else {
       failed.push({ orderId: order.id, code: order.code, error: result.error ?? 'Алдаа' });
       failedCount += 1;
@@ -229,6 +247,7 @@ export async function sendBatchArrivalSms(opts: {
       pending,
       delivered,
       unknown,
+      ...(unsent ? { unsent } : {}),
       orderId: orderId ?? null,
     },
   });
@@ -241,5 +260,7 @@ export async function sendBatchArrivalSms(opts: {
     failed,
     failedCount,
     unknown,
+    unsent,
+    stopped,
   };
 }

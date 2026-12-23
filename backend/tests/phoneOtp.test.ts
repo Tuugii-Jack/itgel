@@ -82,14 +82,14 @@ describe('phone OTP', () => {
     mocks.customer.findUnique.mockResolvedValue(null);
     const result = await issuePhoneOtp({ phone: '+976 9911-2233' });
     expect(result.phone).toBe('99112233');
-    expect(mocks.dispatchSms).toHaveBeenCalledWith({
+    expect(mocks.dispatchSms).toHaveBeenCalledWith(expect.objectContaining({
       channel: 'shop',
       purpose: 'otp_login',
       phone: '99112233',
       text: smsTemplates.otp('123456'),
       relatedType: 'phone_otp',
       relatedId: 'otp-1',
-    });
+    }));
     expect(mocks.customer.create).not.toHaveBeenCalled();
     expect(result).not.toHaveProperty('isNew');
   });
@@ -107,14 +107,14 @@ describe('phone OTP', () => {
     mocks.customer.findUnique.mockResolvedValue(null);
     const result = await issuePhoneOtp({ phone: '9911-2233', name: 'Бат' });
     expect(result.phone).toBe('99112233');
-    expect(mocks.dispatchSms).toHaveBeenCalledWith({
+    expect(mocks.dispatchSms).toHaveBeenCalledWith(expect.objectContaining({
       channel: 'shop',
       purpose: 'otp_login',
       phone: '99112233',
       text: smsTemplates.otp('123456'),
       relatedType: 'phone_otp',
       relatedId: 'otp-1',
-    });
+    }));
     expect(mocks.phoneOtp.create).toHaveBeenCalled();
     expect(result).not.toHaveProperty('devCode');
     expect(result).not.toHaveProperty('isNew');
@@ -331,14 +331,14 @@ describe('phone OTP', () => {
       expiresAt: new Date(Date.now() + 60_000),
     });
     await issuePhoneOtp({ phone: '99112233' });
-    expect(mocks.dispatchSms).toHaveBeenCalledWith({
+    expect(mocks.dispatchSms).toHaveBeenCalledWith(expect.objectContaining({
       channel: 'shop',
       purpose: 'otp_login',
       phone: '99112233',
       text: smsTemplates.otp('123456'),
       relatedType: 'phone_otp',
       relatedId: 'otp-1',
-    });
+    }));
     expect(mocks.phoneOtp.updateMany).toHaveBeenCalledWith({
       where: { usedAt: null, phone: '99112233', purpose: 'LOGIN' },
       data: { usedAt: expect.any(Date) },

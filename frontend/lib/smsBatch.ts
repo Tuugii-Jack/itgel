@@ -20,6 +20,7 @@ export async function sendSmsChunks<T, R>(
   rows: readonly T[],
   send: (chunk: T[]) => Promise<R>,
   onProgress: (completed: number, total: number) => void,
+  shouldStop: (result: R) => boolean = () => false,
 ): Promise<R[]> {
   const results: R[] = [];
   onProgress(0, rows.length);
@@ -28,6 +29,7 @@ export async function sendSmsChunks<T, R>(
     try { results.push(await send(chunk)); }
     catch (error) { throw new SmsBatchError(start, rows.length, error); }
     onProgress(start + chunk.length, rows.length);
+    if (shouldStop(results[results.length - 1])) break;
   }
   return results;
 }

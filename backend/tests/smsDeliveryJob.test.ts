@@ -18,7 +18,7 @@ vi.mock('../src/services/sms.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/services/sms.js')>();
   return {
     ...actual,
-    smsProviderOf: () => ({
+    smsProviderForRow: () => ({
       name: 'callpro',
       tracksDelivery: true,
       send: mocks.send,
@@ -40,6 +40,7 @@ function row(over: Partial<SmsDispatch> = {}): SmsDispatch {
     status: 'queued',
     attempt: 1,
     error: null,
+    errorCode: null,
     relatedType: 'phone_otp',
     relatedId: 'otp-1',
     idempotencyKey: 'k1',

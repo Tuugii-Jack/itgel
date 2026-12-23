@@ -42,6 +42,13 @@ const schema = z.object({
   SHOP_SMS_API_KEY: z.preprocess(emptyToUndef, z.string().optional()),
   SHOP_SMS_FROM: z.preprocess(emptyToUndef, z.string().optional()),
 
+  /** Нэвтрэх код, «бараа ирлээ»-г тусад нь өөр үйлчилгээгээр явуулна. Өгөөгүй бол SHOP_SMS_PROVIDER. */
+  SHOP_OTP_SMS_PROVIDER: z.preprocess(emptyToUndef, z.enum(['callpro', 'verify', 'console']).optional()),
+  SHOP_ARRIVAL_SMS_PROVIDER: z.preprocess(emptyToUndef, z.enum(['callpro', 'verify', 'console']).optional()),
+  VERIFY_API_KEY: z.preprocess(emptyToUndef, z.string().optional()),
+  /** Зөвхөн тест өөр хаяг өгнө. */
+  VERIFY_API_URL: z.preprocess(emptyToUndef, z.string().url().optional()),
+
   /** Gmail SMTP — холбоо барих и-мэйл баталгаажуулах, захиалгын мэдэгдэл. */
   SMTP_HOST: z.preprocess(emptyToUndef, z.string().optional()),
   SMTP_PORT: z.coerce.number().int().positive().default(465),

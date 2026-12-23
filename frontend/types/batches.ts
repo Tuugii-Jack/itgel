@@ -170,6 +170,9 @@ export interface ArrivalSmsPreviewRecipient {
 export interface ArrivalSmsPreview {
   sender?: string | null;
   channel?: "shop" | "leasing";
+  /** Мессеж бэлэн загвараар явна: бичвэр засахгүй. */
+  template?: boolean;
+  priceEach?: number | null;
   recipients: ArrivalSmsPreviewRecipient[];
   skipped: { orderId: string; code: string; reason: string }[];
   previewToken?: string;

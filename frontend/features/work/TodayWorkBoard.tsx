@@ -25,6 +25,7 @@ const WORK: Record<string, { icon: string; hint: string; color: string; priority
   short_cargo: { icon: "batch", hint: "Ирсэн болон захиалсан тоог тулгах", color: "text-warn", priority: 3 },
   unlinked_batch: { icon: "batch", hint: "Багцын холбоосыг бүрэн болгох", color: "text-danger", priority: 4 },
   unpaid_itgel: { icon: "money", hint: "Төлөөгүй тооцоог шалгах", color: "text-warn", priority: 5 },
+  sms_blocked: { icon: "sms", hint: "Нэвтрэх код, мэдэгдэл явахгүй байна. Шалтгааныг харж засах", color: "text-danger", priority: 0 },
   sms_failed: { icon: "sms", hint: "Амжилтгүй мэдэгдлүүдийг шалгах", color: "text-danger", priority: 6 },
   sms_unknown: { icon: "sms", hint: "Мэдэгдлийн хүргэлтийг шалгах", color: "text-warn", priority: 7 },
   collected_today: { icon: "reports", hint: "Өнөөдрийн бүртгэгдсэн төлбөр", color: "text-ok", priority: 8 },

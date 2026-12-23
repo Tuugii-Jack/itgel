@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { sendSmsChunks, smsSubsetToken, SmsBatchError } from '../lib/smsBatch.ts';
+import { smsStatusLabel } from '../lib/smsStatus.ts';
 
 test('subset fingerprint matches the backend format and includes text and merchant', async () => {
   const rows = [{ id: 'b', text: 'Бараа ирлээ' }, { id: 'a', text: 'SMS 123' }];
@@ -30,4 +31,20 @@ test('an uncertain response stops later sends and preserves completed progress',
     if (++requests === 2) throw new Error('timeout'); return 8;
   }, () => {}), (error) => error instanceof SmsBatchError && error.completed === 8 && error.total === 40 && error.originalError.message === 'timeout');
   assert.equal(requests, 2);
+});
+
+test("a stopped service ends the run and leaves the remaining recipients alone", async () => {
+  const sent = [];
+  const results = await sendSmsChunks(Array.from({ length: 24 }, (_, i) => i), async (chunk) => {
+    sent.push(...chunk);
+    return { stopped: sent.length === 16 ? "Хязгаарт хүрсэн." : null };
+  }, () => {}, (result) => Boolean(result.stopped));
+  assert.equal(sent.length, 16);
+  assert.equal(results.length, 2);
+});
+
+test("an operator receipt is never called delivered", () => {
+  assert.equal(smsStatusLabel("sent"), "Оператор хүлээж авсан");
+  assert.notEqual(smsStatusLabel("sent"), smsStatusLabel("delivered"));
+  assert.match(smsStatusLabel("unsent"), /^Илгээгээгүй/);
 });

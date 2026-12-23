@@ -125,7 +125,7 @@
 | GET | `/api/admin/staff` | `backend/src/routes/admin/staff.ts:47` |
 | POST | `/api/admin/staff` | `backend/src/routes/admin/staff.ts:59` |
 | PATCH | `/api/admin/staff/:id` | `backend/src/routes/admin/staff.ts:102` |
-| GET | `/api/admin/work/today` | `backend/src/routes/admin/work.ts:28` |
+| GET | `/api/admin/work/today` | `backend/src/routes/admin/work.ts:29` |
 | GET | `/api/ads` | `backend/src/routes/public/ads.ts:8` |
 | POST | `/api/auth/logout` | `backend/src/routes/public/auth.ts:93` |
 | POST | `/api/auth/otp` | `backend/src/routes/public/auth.ts:37` |

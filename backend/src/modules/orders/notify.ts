@@ -34,6 +34,7 @@ export async function notifyArrival(
   skipped?: boolean;
   error?: string;
   status?: string;
+  code?: string;
 }> {
   if (order.status === 'CANCELLED' || order.deletedAt) {
     return { ok: false, error: 'Цуцлагдсан эсвэл устгасан захиалга.' };
@@ -73,6 +74,7 @@ export async function notifyArrival(
     purpose: 'arrival',
     phone: customer.phone,
     text,
+    template: { type: 'order.ready', data: { orderId: order.code } },
     relatedType: 'order',
     relatedId: order.id,
     resend: opts.resend,
@@ -81,7 +83,7 @@ export async function notifyArrival(
 
   if (!send.accepted) {
     console.warn(`[sms] ${order.code} мэдэгдэл илгээгдсэнгүй: ${send.error}`);
-    return { ok: false, error: send.error ?? 'SMS илгээгдсэнгүй.', status: send.status };
+    return { ok: false, error: send.error ?? 'SMS илгээгдсэнгүй.', status: send.status, code: send.code };
   }
 
   await prisma.order.update({
