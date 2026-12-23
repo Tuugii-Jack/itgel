@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Production сангийн шифрлэгдсэн нөөц хуулбар. GitHub Actions (.github/workflows/backup.yml) ажиллуулна.
-# Repo нийтэд нээлттэй: логт өгөгдөл, мөрийн тоо, сангийн хаяг ХЭЗЭЭ Ч бүү хэвлэ.
+# Repo нийтэд нээлттэй: логт өгөгдөл, мөрийн тоо, сангийн хаяг ХЭЗЭЭ Ч бүү хэвлэ. GitHub secret-ийг зөвхөн
+# бүтнээр нь нуудаг тул хэрэгслүүдийн алдааг файлд бичиж, зөвхөн мэдэгдэж буй шалтгааныг хэвлэнэ.
 # Тайлал, тохируулга: docs/obsidian/Itgel/16 Нөөц хуулбар ба сэргээлт.md
 set -euo pipefail
 umask 077
@@ -20,11 +21,7 @@ case "$BACKUP_AGE_RECIPIENT" in
 esac
 url_pattern='^postgres(ql)?://([^:@/]+):([^@/]+)@([^:/?]+)(:([0-9]+))?/([^?]+)'
 [[ "$BACKUP_DATABASE_URL" =~ $url_pattern ]] || fail "BACKUP_DATABASE_URL буруу хэлбэртэй. Нууц үгийн тусгай тэмдэгтийг URL-encode хийнэ."
-db_user="${BASH_REMATCH[2]}" db_password="${BASH_REMATCH[3]}" db_host="${BASH_REMATCH[4]}" db_port="${BASH_REMATCH[6]:-5432}"
-if [ "${GITHUB_ACTIONS:-}" = true ]; then
-  # GitHub нь secret-ийг зөвхөн бүтнээр нь нуудаг. Алдааны мэдээлэлд хэсэгчлэн гарахаас сэргийлнэ.
-  for value in "$db_user" "$db_password" "$db_host" "${db_user#*.}" "${BACKUP_R2_ENDPOINT#https://}"; do echo "::add-mask::$value"; done
-fi
+db_host="${BASH_REMATCH[4]}" db_port="${BASH_REMATCH[6]:-5432}"
 [ "$db_port" != 6543 ] || fail "6543 нь transaction pooler, pg_dump ажиллахгүй. Session pooler (5432) ашиглана."
 case "$db_host" in
   db.*.supabase.co) fail "Шууд холболт зөвхөн IPv6. GitHub runner IPv6-гүй тул Session pooler-ийн хаяг ашиглана." ;;
@@ -61,21 +58,22 @@ fi
 
 # --- Шалгалт: файл бүтэн, гол хүснэгтүүд хоосон биш, dump дахь мөр бүр эх сантай тэнцүү. ---
 [ -s "$work/database.dump" ] || fail "dump хоосон байна."
-pg_restore --list "$work/database.dump" > "$work/toc" || fail "dump уншигдахгүй байна."
+pg_restore --list "$work/database.dump" > "$work/toc" 2> "$work/step.err" || fail "dump уншигдахгүй байна."
 for table in Order Payment Customer; do
   grep -qE " TABLE DATA public $table " "$work/toc" || fail "dump-д $table хүснэгт алга."
   awk -F '\t' -v t="$table" '$1 == t && $2 > 0 { ok = 1 } END { exit !ok }' "$work/counts.tsv" || fail "$table хүснэгт хоосон байна."
 done
-pg_restore --data-only --file=- "$work/database.dump" | awk '
+pg_restore --data-only --file=- "$work/database.dump" 2> "$work/step.err" | awk '
   !copying && /^COPY public\./ { name = $2; sub(/^public\./, "", name); gsub(/"/, "", name); rows = 0; copying = 1; next }
   copying && /^\\\.$/ { print name "\t" rows; copying = 0; next }
   copying { rows++ }
-' | sort > "$work/dump-counts.tsv"
+' | sort > "$work/dump-counts.tsv" || fail "dump-ийн өгөгдөл уншигдахгүй байна."
 cmp -s "$work/counts.tsv" "$work/dump-counts.tsv" || fail "dump дахь мөрийн тоо эх сантай зөрж байна."
 
 # --- Шифрлэх. Шифрлээгүй хуулбар энэ хавтаснаас гарахгүй. ---
 name="itgel-$(date -u +%Y%m%dT%H%M%SZ).tar.age"
-tar -C "$work" -cf - database.dump counts.tsv | age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$work/$name"
+{ tar -C "$work" -cf - database.dump counts.tsv | age --encrypt --recipient "$BACKUP_AGE_RECIPIENT" --output "$work/$name"; } 2> "$work/step.err" \
+  || fail "шифрлэлт амжилтгүй. BACKUP_AGE_RECIPIENT-ийг шалга."
 [ "$(head -c 21 "$work/$name")" = "age-encryption.org/v1" ] || fail "шифрлэлт амжилтгүй."
 rm -f "$work/database.dump"
 

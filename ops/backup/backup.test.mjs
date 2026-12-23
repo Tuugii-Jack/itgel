@@ -148,6 +148,7 @@ test('буруу тохиргоо, алдаа бүрд улаан болж, юу
   const cases = [
     [{ BACKUP_AGE_RECIPIENT: privateKey }, /ХУВИЙН түлхүүр/],
     [{ BACKUP_AGE_RECIPIENT: '' }, /BACKUP_AGE_RECIPIENT/],
+    [{ BACKUP_AGE_RECIPIENT: 'age1notarealkey' }, /шифрлэлт амжилтгүй/],
     [{ BACKUP_DATABASE_URL: 'postgresql://u:p@aws-0-x.pooler.supabase.com:6543/postgres' }, /Session pooler/],
     [{ BACKUP_DATABASE_URL: 'postgresql://postgres:p@db.abc.supabase.co:5432/postgres' }, /IPv6/],
     [{ BACKUP_DATABASE_URL: dbUrl(source, 'backup_reader', 'wrong-password-123') }, /холбогдох/],
