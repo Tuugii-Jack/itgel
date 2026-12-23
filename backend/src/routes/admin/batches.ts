@@ -27,7 +27,7 @@ import {
 } from '../../services/batches.js';
 import { confirmBatchArrivalAdds, previewBatchArrivalAdds, registerBatchArrivals } from '../../services/batchArrival.js';
 import { roundStats } from '../../services/roundStats.js';
-import { finalizeRoundClose } from '../../services/orders.js';
+import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { batchSummary } from '../../services/serialize.js';
 import { syncCargoFeesForRounds } from '../../services/cargoFee.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
@@ -463,8 +463,9 @@ adminBatchesRouter.post(
     const actor = actorOf(req);
 
     // Төлөгдөөгүйг цуцлаад, төлснийг «Зам дээр» болгоно (хаагдах үед хийгдээгүй бол).
+    const run = startCancelRun();
     for (const id of ids) {
-      await finalizeRoundClose(id, actor);
+      await finalizeRoundClose(id, actor, run);
     }
 
     const linked = await prisma.$transaction(async (tx) => {

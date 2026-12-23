@@ -34,7 +34,7 @@ import {
   PAYMENT_STATE_LABEL,
   paymentState,
 } from '../../services/money.js';
-import { buildTimeline, changeOrderStatus, revertOrderStatus } from '../../services/orders.js';
+import { buildTimeline, changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
 import { batchSummary, orderStatusLabel } from '../../services/serialize.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { getSettingsCached, leasingPayGapsOf } from '../../services/settings.js';
@@ -568,6 +568,7 @@ leasingOrdersRouter.post(
     const succeeded: string[] = [];
     const failed: { id: string; code?: string; message: string }[] = [];
 
+    const cancelRun = startCancelRun();
     for (const id of ids) {
       const order = byId.get(id);
       if (!order) {
@@ -582,7 +583,7 @@ leasingOrdersRouter.post(
             throw conflict(`Төлбөр дутуу: ${confirmThreshold(totals) - totals.netPaid}₮ ороогүй байна.`);
           }
         }
-        await changeOrderStatus(id, status, { actor, reason, requirePayment: !force });
+        await changeOrderStatus(id, status, { actor, reason, requirePayment: !force, cancelRun });
         succeeded.push(id);
       } catch (error) {
         failed.push({

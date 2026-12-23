@@ -20,7 +20,7 @@ import {
   paymentState,
   confirmThreshold,
 } from '../../services/money.js';
-import { buildTimeline, changeOrderStatus, revertOrderStatus } from '../../services/orders.js';
+import { buildTimeline, changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
 import {
   adminOrderItem,
   batchSummary,
@@ -570,6 +570,7 @@ adminOrdersRouter.post(
     const succeeded: string[] = [];
     const failed: { id: string; code?: string; message: string }[] = [];
 
+    const cancelRun = startCancelRun();
     for (const id of ids) {
       const order = byId.get(id);
       if (!order) {
@@ -583,7 +584,7 @@ adminOrdersRouter.post(
             throw conflict(`Төлбөр дутуу: ${confirmThreshold(totals) - totals.netPaid}₮ ороогүй байна.`);
           }
         }
-        await changeOrderStatus(id, status, { actor, reason, requirePayment: !force });
+        await changeOrderStatus(id, status, { actor, reason, requirePayment: !force, cancelRun });
         succeeded.push(id);
       } catch (error) {
         failed.push({

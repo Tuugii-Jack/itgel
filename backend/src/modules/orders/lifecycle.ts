@@ -15,6 +15,7 @@ import { handedQtyOf, isFullyHanded } from '../../lib/itemQty.js';
 import { isProductPaid } from '../../services/money.js';
 import { releaseOrderReadyStock, reholdOrderReadyStock } from '../../services/stockHold.js';
 import { notifyOrderConfirmed } from './notify.js';
+import { isCancelDeferred, startCancelRun, type CancelMode, type CancelRun } from './cancelRun.js';
 
 export type OrderWithItems = Order & {
   items: (OrderItem & { round?: ProductRound | null })[];
@@ -38,6 +39,10 @@ export interface StatusChangeOptions {
   /** Багц ахих үед олон алхмыг дараалуулан гүйцэтгэнэ. */
   reason?: string;
   now?: Date;
+  /** Зөвхөн CANCELLED: админ (анхдагч) эсвэл систем. `cancel.ts`-ийг үзнэ үү. */
+  cancelMode?: CancelMode;
+  /** Олон захиалга дараалуулан цуцлахад QPay-ийн хугацааг хуваалцана. */
+  cancelRun?: CancelRun;
 }
 
 /**
@@ -49,33 +54,58 @@ export async function changeOrderStatus(
   to: OrderStatus,
   options: StatusChangeOptions,
 ): Promise<Order> {
+  // Цуцлахын өмнө QPay-ийн нээлттэй нэхэмжлэлийг заавал шалгаж хаана.
+  // (cancel → qpay → payments → lifecycle тойргийг таслахын тулд дуудах үедээ ачаална.)
+  if (to === 'CANCELLED') return (await import('./cancel.js')).cancelOrder(orderId, options);
+  return applyOrderStatus(orderId, to, options);
+}
+
+function assertTransition(from: OrderStatus, to: OrderStatus): void {
+  if (canTransition(from, to)) return;
+  throw conflict(
+    `"${ORDER_STATUS_LABEL[from]}" төлвөөс "${ORDER_STATUS_LABEL[to]}" руу шилжих боломжгүй.`,
+    { from, to },
+  );
+}
+
+/** Захиалгыг бүтнээр нь цуцалж болох эсэх: төлөв, олгосон бараа. */
+export async function assertOrderCancellable(db: Prisma.TransactionClient, orderId: string): Promise<void> {
+  const order = await db.order.findUnique({ where: { id: orderId } });
+  if (!order) throw conflict('Захиалга олдсонгүй.');
+  assertTransition(order.status, 'CANCELLED');
+  const live = await db.orderItem.findMany({
+    where: { orderId, cancelledAt: null },
+    select: { qty: true, arrivedQty: true, handedOverQty: true, handedOverAt: true, cancelledAt: true },
+  });
+  if (live.some((item) => handedQtyOf(item) > 0)) {
+    throw conflict('Зарим барааг хүлээлгэн өгсөн тул үлдсэн барааг мөрөөр нь цуцална уу.');
+  }
+}
+
+/**
+ * Төлөв солих DB хэсэг. CANCELLED-д шууд бүү дууд — `changeOrderStatus` QPay-г шалгана.
+ * `guard` нь түгжээн дотор, бичихээс өмнө ажиллана.
+ */
+export async function applyOrderStatus(
+  orderId: string,
+  to: OrderStatus,
+  options: StatusChangeOptions,
+  guard?: (tx: Prisma.TransactionClient, order: Order) => Promise<void>,
+): Promise<Order> {
   const now = options.now ?? new Date();
 
   const updated = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, orderId);
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw conflict('Захиалга олдсонгүй.');
-
-    if (!canTransition(order.status, to)) {
-      throw conflict(
-        `"${ORDER_STATUS_LABEL[order.status]}" төлвөөс "${ORDER_STATUS_LABEL[to]}" руу шилжих боломжгүй.`,
-        { from: order.status, to },
-      );
-    }
+    assertTransition(order.status, to);
 
     if (to === 'CONFIRMED' && options.requirePayment && !isProductPaid(order)) {
       throw conflict('Төлбөр дутуу байна. Төлбөрийг бүртгэсний дараа баталгаажуулна уу.');
     }
 
-    if (to === 'CANCELLED') {
-      const live = await tx.orderItem.findMany({
-        where: { orderId, cancelledAt: null },
-        select: { qty: true, arrivedQty: true, handedOverQty: true, handedOverAt: true, cancelledAt: true },
-      });
-      if (live.some((item) => handedQtyOf(item) > 0)) {
-        throw conflict('Зарим барааг хүлээлгэн өгсөн тул үлдсэн барааг мөрөөр нь цуцална уу.');
-      }
-    }
+    if (to === 'CANCELLED') await assertOrderCancellable(tx, orderId);
+    await guard?.(tx, order);
 
     const timestampField = STATUS_TIMESTAMP[to];
     const data: Prisma.OrderUpdateInput = { status: to };
@@ -191,6 +221,7 @@ export async function cancelUnpaidOrdersForRound(
   roundId: string,
   actor: string,
   reason = 'Захиалга хаагдсан — төлбөр ороогүй.',
+  run = startCancelRun(ROUND_CLOSE_BUDGET_MS),
 ): Promise<number> {
   const candidates = await prisma.order.findMany({
     where: {
@@ -206,25 +237,16 @@ export async function cancelUnpaidOrdersForRound(
   const unpaid = candidates.filter((o) => !isProductPaid(o));
   if (unpaid.length === 0) return 0;
 
-  const now = new Date();
   let cancelled = 0;
   for (const order of unpaid) {
-    try {
-      await changeOrderStatus(order.id, 'CANCELLED', { actor, reason, now });
-      await prisma.order.update({
-        where: { id: order.id },
-        data: { deletedAt: now },
-      });
+    const outcome = await cancelRoundOrder(order, roundId, { actor, reason, run });
+    if (outcome === 'cancelled') cancelled += 1;
+    if (outcome === 'deferred') {
+      // cron дараагийн удаа энэ тэмдэглэгээгээр дахин оролдоно.
       await audit({
-        actor,
-        action: 'SOFT_DELETE',
-        entity: 'Order',
-        entityId: order.id,
-        after: { reason: 'round_closed_unpaid', roundId, code: order.code },
+        actor, action: ROUND_CANCEL_DEFERRED, entity: 'Order', entityId: order.id,
+        after: { reason, roundId, code: order.code },
       });
-      cancelled += 1;
-    } catch (error) {
-      console.error(`[round-close] ${order.code} цуцлаж чадсангүй:`, error);
     }
   }
 
@@ -232,6 +254,71 @@ export async function cancelUnpaidOrdersForRound(
     console.info(
       `[round-close] ${cancelled} төлөгдөөгүй захиалга цуцлагдлаа (тойрог ${roundId}).`,
     );
+  }
+  return cancelled;
+}
+
+/** Тойрог хаах хүсэлт QPay-г хүлээж хэт удахгүй; үлдсэнийг cron гүйцээнэ. */
+const ROUND_CLOSE_BUDGET_MS = 25_000;
+const ROUND_CANCEL_DEFERRED = 'ROUND_CANCEL_DEFERRED';
+
+async function cancelRoundOrder(
+  order: { id: string; code: string },
+  roundId: string,
+  opts: { actor: string; reason: string; run: CancelRun },
+): Promise<'cancelled' | 'deferred' | 'kept'> {
+  const now = new Date();
+  try {
+    await changeOrderStatus(order.id, 'CANCELLED', {
+      actor: opts.actor, reason: opts.reason, now, cancelMode: 'auto', cancelRun: opts.run,
+    });
+    await prisma.order.update({
+      where: { id: order.id },
+      data: { deletedAt: now },
+    });
+    await audit({
+      actor: opts.actor,
+      action: 'SOFT_DELETE',
+      entity: 'Order',
+      entityId: order.id,
+      after: { reason: 'round_closed_unpaid', roundId, code: order.code },
+    });
+    return 'cancelled';
+  } catch (error) {
+    if (isCancelDeferred(error)) return 'deferred';
+    console.error(`[round-close] ${order.code} цуцлаж чадсангүй:`, error);
+    return 'kept';
+  }
+}
+
+/** Тойрог хаагдахад QPay хариу өгөөгүйгээс хойшилсон захиалгуудыг дахин цуцална. */
+export async function retryDeferredRoundCancels(run: CancelRun): Promise<number> {
+  const marks = await prisma.auditLog.findMany({
+    where: {
+      entity: 'Order', action: ROUND_CANCEL_DEFERRED,
+      createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) },
+    },
+    select: { entityId: true, after: true },
+    orderBy: { createdAt: 'desc' },
+    take: 500,
+  });
+  // Нэг захиалгад хэд хэдэн тэмдэглэгээ байвал хамгийн сүүлийнх нь үлдэнэ.
+  const byOrder = new Map(marks.reverse().map((row) => [row.entityId, row.after as { roundId: string; reason: string }]));
+  let cancelled = 0;
+  for (const [orderId, mark] of byOrder) {
+    // Тойргийг дахин нээсэн, төлбөр орсон, гараар өөрчилсөн бол хөндөхгүй.
+    const order = await prisma.order.findFirst({
+      where: {
+        id: orderId, deletedAt: null, status: 'NEW', paidAmount: 0,
+        payments: { none: { kind: 'PAYMENT' } },
+        items: { some: { cancelledAt: null, round: { id: mark.roundId, status: 'CLOSED' } } },
+      },
+      select: { id: true, code: true },
+    });
+    if (!order) continue;
+    if ((await cancelRoundOrder(order, mark.roundId, { actor: 'system', reason: mark.reason, run })) === 'cancelled') {
+      cancelled += 1;
+    }
   }
   return cancelled;
 }
@@ -290,8 +377,8 @@ export async function promotePaidOrdersInTransitForRound(
 }
 
 /** Тойрог хаагдсаны дараах стандарт үйлдэл: төлөгдөөгүйг цуцлах, төлснийг замд. */
-export async function finalizeRoundClose(roundId: string, actor: string): Promise<void> {
-  await cancelUnpaidOrdersForRound(roundId, actor);
+export async function finalizeRoundClose(roundId: string, actor: string, run?: CancelRun): Promise<void> {
+  await cancelUnpaidOrdersForRound(roundId, actor, undefined, run);
   await promotePaidOrdersInTransitForRound(roundId, actor);
 }
 

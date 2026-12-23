@@ -19,6 +19,7 @@ vi.mock('../src/env.js', () => ({
 
 vi.mock('../src/cron/index.js', () => ({
   cancelUnpaidOrders: () => state.cancel(),
+  closeCancelledOrderInvoices: async () => 3,
 }));
 
 vi.mock('../src/services/smsDeliveryJob.js', () => ({
@@ -73,7 +74,7 @@ beforeEach(() => {
 describe('GET /api/cron/unpaid-cancel', () => {
   it('SMS cron-оос тусдаа, зөв Bearer-ээр цуцлалт дуудна', async () => {
     const result = await invoke(cronRouter, 'get', '/unpaid-cancel', 'Bearer test-cron-secret');
-    expect(result).toEqual({ status: 200, body: { data: { cancelled: 2 } } });
+    expect(result).toEqual({ status: 200, body: { data: { cancelled: 2, invoicesClosed: 3 } } });
     expect(state.cancel).toHaveBeenCalledOnce();
   });
 

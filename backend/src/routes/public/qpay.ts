@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { conflict, notFound } from '../../lib/errors.js';
+import { lockOrder } from '../../lib/orderLock.js';
+import { closeOrderInvoices } from '../../modules/orders/cancel.js';
 import { ipRateLimit } from '../../lib/rateLimit.js';
 import { requireCustomer } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
@@ -15,6 +17,7 @@ import {
   findOrderByQpayInvoice,
   isQpayReady,
   leasingQpayPublicStatus,
+  markQpayInvoicesCancelled,
   qpayAccountForOrder,
   qpayPublicStatus,
   rememberQpayInvoice,
@@ -212,11 +215,13 @@ publicQpayRouter.post(
         await rememberQpayInvoice(order.id, order.qpayCargoInvoiceId, 'shop', prisma, {
           purpose: 'CARGO',
         });
-        await cancelQpayInvoice(order.qpayCargoInvoiceId, { silent: true, kind: 'shop' });
+        const closed = await cancelQpayInvoice(order.qpayCargoInvoiceId, { silent: true, kind: 'shop' });
+        if (closed) await markQpayInvoicesCancelled(order.id, [order.qpayCargoInvoiceId]);
       }
     } else if (order.qpayInvoiceId) {
       await rememberQpayInvoice(order.id, order.qpayInvoiceId, kind);
-      await cancelQpayInvoice(order.qpayInvoiceId, { silent: true, kind });
+      const closed = await cancelQpayInvoice(order.qpayInvoiceId, { silent: true, kind });
+      if (closed) await markQpayInvoicesCancelled(order.id, [order.qpayInvoiceId]);
     }
 
     const description =
@@ -237,11 +242,18 @@ publicQpayRouter.post(
       kind,
     );
 
-    await prisma.$transaction(async (tx) => {
+    const live = await prisma.$transaction(async (tx) => {
+      await lockOrder(tx, order.id);
+      // Бүртгэлийг заавал үлдээнэ — мөнгө орвол аль захиалгынх болох нь мэдэгдэнэ.
       await rememberQpayInvoice(order.id, invoice.invoiceId, kind, tx, {
         purpose: invoicePurpose,
         amount: invoice.amount,
       });
+      const current = await tx.order.findFirst({
+        where: { id: order.id, deletedAt: null, status: { not: 'CANCELLED' } },
+        select: { id: true },
+      });
+      if (!current) return false;
       await tx.order.update({
         where: { id: order.id },
         data:
@@ -252,7 +264,13 @@ publicQpayRouter.post(
                 qpayInvoiceAt: new Date(),
               },
       });
+      return true;
     });
+    if (!live) {
+      // QR үүсэж байх хооронд захиалга цуцлагдсан. Хаагдахгүй бол cron дахин хаана.
+      await closeOrderInvoices(order.id, { mode: 'auto', whenPaid: 'continue' });
+      throw conflict('Захиалга цуцлагдсан тул QPay үүсгэсэнгүй.');
+    }
 
     await audit({
       actor: `customer:${order.customerId}`,

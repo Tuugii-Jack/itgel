@@ -553,6 +553,8 @@ model QpayInvoice {
   amount    Int      @default(0)
   settlementPaymentId String?
   createdAt DateTime @default(now())
+  /// QPay дээр цуцлагдсан нь батлагдсан огноо. null = төлж болсоор байж магадгүй.
+  cancelledAt DateTime?
 
   order    Order?    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   payments Payment[]

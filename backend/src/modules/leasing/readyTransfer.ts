@@ -7,6 +7,7 @@ import { leasingFeeSnapshot } from '../../lib/leasing.js';
 import { optionsFromVariants, selectionsOf, sizeColorFromSelections } from '../../lib/options.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
 import { recalcOrderTotals } from '../../services/money.js';
+import { assertCancelStillSafe, prepareOrderCancel } from '../orders/cancel.js';
 import { syncOrderCargoFee } from '../../services/cargoFee.js';
 import { linkSettlementsToReadyTransfer } from '../../services/itgelSettlement.js';
 
@@ -215,6 +216,12 @@ export async function executeReadyTransfer(input: {
   const reason = input.reason.trim();
   if (reason.length < 3) throw conflict('Шилжүүлэх шалтгаанаа бичнэ үү.');
 
+  // Бүх бараа шилжвэл захиалга цуцлагдана — QPay-ийн QR-ыг transaction-аас өмнө хаана.
+  const before = await loadTransferPreview(input.orderId, input.lines);
+  const closed = before.remainingActiveQty === 0
+    ? await prepareOrderCancel(input.orderId, { mode: 'manual' })
+    : null;
+
   return prisma.$transaction(async (tx) => {
     await lockOrder(tx, input.orderId);
     const order = await tx.order.findFirst({
@@ -315,6 +322,8 @@ export async function executeReadyTransfer(input: {
       where: { orderId: order.id, cancelledAt: null },
     });
     if (remaining === 0 && order.status !== 'CANCELLED') {
+      if (!closed) throw conflict('Захиалгын мөрүүд өөрчлөгдсөн байна. Дахин ачаалаад оролдоно уу.');
+      await assertCancelStillSafe(tx, order.id, closed);
       await tx.order.update({
         where: { id: order.id },
         data: { status: 'CANCELLED', cancelledAt: now },
