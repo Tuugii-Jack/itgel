@@ -633,12 +633,12 @@ export function ItgelWorkspace({
           <Select value={status} onChange={setStatus} options={DISPLAY_STATUS_OPTIONS} className="min-w-44" />
         </label>
         {showOwnerFilter && (
-          <label className="flex flex-col gap-1 text-[12px] text-muted">
+          <label className="flex min-w-0 flex-col gap-1 text-[12px] text-muted">
             Эзэн
             <select
               value={ownerAdminId}
               onChange={(e) => setOwnerAdminId(e.target.value)}
-              className="h-11 min-w-44 rounded-[8px] border border-line bg-bg px-3 text-[14px]"
+              className="h-11 w-full min-w-0 sm:w-44 rounded-[8px] border border-line bg-bg px-3 text-[14px]"
             >
               <option value="">{ownerRequired ? "Эзэн сонгоно уу" : "Бүгд"}</option>
               {operators.map((op) => (
