@@ -325,6 +325,69 @@ describe('Мөнгө буцаасан', () => {
     expect((await load(row.order.id)).payments).toHaveLength(2);
   });
 
+  /** 50,000 дансаар төлсөн захиалга цуцлагдсан, дараа нь 20,000 QPay-ээр хоцорч орсон. */
+  async function bankPlusLateQpay() {
+    const row = await seedOrder('preorder', 'cancelled');
+    await prisma.payment.create({
+      data: { orderId: row.order.id, kind: 'PAYMENT', amount: 50_000, method: 'BANK_TRANSFER', payeeKind: 'SHOP', actor: 'test' },
+    });
+    bank.pay(row.invoiceId);
+    expect((await callback(row)).status).toBe(200);
+    const after = await load(row.order.id);
+    expect(after.paidAmount).toBe(70_000);
+    return { ...row, alertId: after.moneyExceptions[0]!.id, paymentId: `pay-${row.invoiceId}` };
+  }
+  const refundsOf = async (row: Seeded) => {
+    const after = await load(row.order.id);
+    return { total: after.refundedAmount, rows: after.payments.filter((p) => p.kind === 'REFUND') };
+  };
+  const qpayRefund = (row: Seeded & { paymentId: string }) =>
+    api(`/admin/orders/${row.order.id}/qpay/payments/${row.paymentId}/refund`, 'POST', admin.headers);
+
+  it('QPay-ээр буцаасны дараа анхааруулгаас дахин буцаалт бүртгэхгүй — өөр төлбөр байсан ч', async () => {
+    const row = await bankPlusLateQpay();
+    const done = await qpayRefund(row);
+    expect(done.json.data, done.text).toMatchObject({ recorded: true, ledgerError: null });
+    const again = await resolve(row.alertId, { action: 'REFUND' });
+    expect(again.status).toBe(409);
+    expect(again.json.error?.message).toContain('Хаах');
+    expect((await refundsOf(row)).total).toBe(20_000);
+    expect((await load(row.order.id)).moneyExceptions[0]!.status).toBe('OPEN');
+    expect((await resolve(row.alertId, { action: 'CLOSE', note: 'QPay-ээр буцаасан' })).status).toBe(200);
+  });
+
+  it('урвуу: анхааруулгаас бүртгэсний дараа QPay-ээр дахин мөнгө буцаахгүй', async () => {
+    const row = await bankPlusLateQpay();
+    expect((await resolve(row.alertId, { action: 'REFUND' })).status).toBe(200);
+    const refunds = await refundsOf(row);
+    expect(refunds.rows).toMatchObject([{ amount: 20_000, qpayInvoiceId: row.invoiceId }]);
+    const again = await qpayRefund(row);
+    expect(again.status).toBe(409);
+    // Жинхэнэ мөнгө хөдөлгөх хүсэлт QPay руу огт явахгүй.
+    expect(bank.calls.some((call) => call.op === 'refund' && call.invoiceId === row.invoiceId)).toBe(false);
+    expect((await refundsOf(row)).total).toBe(20_000);
+  });
+
+  it('хоёр аргыг зэрэг дарахад дэвтэрт нэг л буцаалт бичигдэнэ', async () => {
+    const { recordQpayRefund } = await import('../src/services/qpay.js');
+    const row = await bankPlusLateQpay();
+    await Promise.all([
+      resolve(row.alertId, { action: 'REFUND' }),
+      recordQpayRefund({ invoiceId: row.invoiceId, paymentId: row.paymentId, amount: 20_000, actor: 'test', note: 'QPay буцаалт' }),
+    ]);
+    expect((await refundsOf(row)).total).toBe(20_000);
+  });
+
+  it('хэсэгчлэн буцаасан нэхэмжлэлийг бүтнээр нь дахин буцаахгүй', async () => {
+    const row = await bankPlusLateQpay();
+    await payments.recordPayment({
+      orderId: row.order.id, kind: 'REFUND', amount: 5_000, qpayInvoiceId: row.invoiceId, payeeKind: 'SHOP', actor: 'test',
+    });
+    expect((await resolve(row.alertId, { action: 'REFUND' })).status).toBe(409);
+    expect((await qpayRefund(row)).status).toBe(409);
+    expect((await refundsOf(row)).total).toBe(5_000);
+  });
+
   it('лизингийн захиалгын буцаалтыг ADMIN бүртгэхгүй, OWNER бүртгэнэ (одоогийн дүрэм)', async () => {
     const row = await late('leasing', 'cancelled');
     const list = await api('/admin/payment-alerts?pageSize=100', 'GET', admin.headers);

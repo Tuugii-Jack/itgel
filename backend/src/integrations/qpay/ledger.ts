@@ -2,6 +2,7 @@ import { audit } from '../../lib/audit.js';
 import { AppError, conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { prisma } from '../../prisma.js';
+import { qpayInvoiceMoney } from '../../services/money.js';
 import { confirmLeasingIfFeePaid, recordPaymentWithTotals } from '../../services/payments.js';
 import { applySettlementQpayPayment } from '../../services/itgelSettlementPay.js';
 import {
@@ -235,6 +236,7 @@ export async function recordQpayRefund(input: {
         where: { orderId: order.id, reference, kind: 'REFUND' },
       });
       if (existing) return false;
+      await assertInvoiceNotRefunded(tx, order.id, input.invoiceId!, amount);
       await rememberQpayInvoice(order.id, input.invoiceId!, order.qpayAccount, tx);
       await recordPaymentWithTotals(tx, {
         orderId: order.id,
@@ -253,6 +255,25 @@ export async function recordQpayRefund(input: {
   } catch (e) {
     const message = e instanceof AppError ? e.message : 'Дэвтэрт буцаалт бичиж чадсангүй.';
     return { orderId: order.id, orderCode: order.code, recorded: false, error: message };
+  }
+}
+
+/**
+ * Дэвтэрт энэ нэхэмжлэлийн буцаалт аль хэдийн байгаа бол («Шалгах төлбөр»-өөс бүртгэсэн г.м.) дахин
+ * буцаахгүй. Төлбөр нь дэвтэрт ороогүй нэхэмжлэлд хамаарахгүй — тэр нь өмнөх шалгалтаар явна.
+ */
+async function assertInvoiceNotRefunded(
+  client: Pick<typeof prisma, 'payment'>,
+  orderId: string,
+  invoiceId: string,
+  amount: number,
+): Promise<void> {
+  const money = await qpayInvoiceMoney(client, orderId, invoiceId);
+  if (money.refunded > 0 && money.left < amount) {
+    throw conflict(
+      'Энэ QPay төлбөрийн буцаалт дэвтэрт аль хэдийн бүртгэгдсэн тул дахин буцаахгүй. ' +
+        'Мөнгийг үнэхээр буцаагаагүй бол QPay-ийн порталаас буцаана уу.',
+    );
   }
 }
 
@@ -283,6 +304,8 @@ export async function reverseQpayPayment(input: {
   if (order?.purpose === 'ITGEL_SETTLEMENT') {
     throw conflict('Итгэлд төлөх тооцооны төлбөрийг захиалгын буцаалтаар буцаах боломжгүй.');
   }
+  // Жинхэнэ мөнгө хөдлөхөөс ӨМНӨ шалгана.
+  if (order?.id && payment.invoiceId) await assertInvoiceNotRefunded(prisma, order.id, payment.invoiceId, payment.amount);
   if (input.mode === 'cancel') await cancelQpayPayment(input.paymentId, kind);
   else await refundQpayPayment(input.paymentId, kind);
 

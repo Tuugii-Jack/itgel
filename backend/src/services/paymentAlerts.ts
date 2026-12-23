@@ -10,6 +10,7 @@ import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { ORDER_STATUS_LABEL } from '../lib/orderStatus.js';
 import { lockOrder } from '../lib/orderLock.js';
 import { revertOrderStatusInTx } from '../modules/orders/lifecycle.js';
+import { qpayInvoiceMoney } from './money.js';
 import { alertLabel } from './paymentAlertKinds.js';
 import { confirmLeasingIfFeePaid, recordPaymentWithTotals } from './payments.js';
 import { commitOrderReadyStock } from './stockHold.js';
@@ -111,7 +112,9 @@ export async function resolvePaymentAlert(input: {
 
     if (input.action === 'RESTORE') await restoreOrder(tx, order!.id, { actor: input.actor, note });
     if (input.action === 'REFUND') {
-      if (order!.paidAmount - order!.refundedAmount < alert.amount) {
+      // Захиалгад өөр төлбөр байвал нийт үлдэгдэл хангалттай харагдана — нэхэмжлэлийнхийг нь тусад нь шалгана.
+      const invoice = alert.qpayInvoiceId ? await qpayInvoiceMoney(tx, order!.id, alert.qpayInvoiceId) : null;
+      if ((invoice?.left ?? Infinity) < alert.amount || order!.paidAmount - order!.refundedAmount < alert.amount) {
         throw conflict('Буцаах мөнгө үлдээгүй байна. Буцаалтыг өмнө нь бүртгэсэн бол «Хаах» сонгож тайлбарлана уу.');
       }
       const paid = alert.qpayInvoiceId
@@ -124,6 +127,7 @@ export async function resolvePaymentAlert(input: {
         orderId: order!.id,
         kind: 'REFUND',
         amount: alert.amount,
+        qpayInvoiceId: alert.qpayInvoiceId ?? undefined,
         reference: `late-refund:${alert.id}`,
         note: note ?? 'Цуцлагдсан захиалгад орсон мөнгийг буцаасан',
         actor: input.actor,
