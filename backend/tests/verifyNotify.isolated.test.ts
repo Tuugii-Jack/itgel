@@ -12,7 +12,6 @@ let dispatchSms: typeof import('../src/services/smsDispatch.js').dispatchSms;
 let poll: typeof import('../src/services/smsDeliveryJob.js').pollSmsDeliveries;
 let seed: typeof import('./helpers/seedAdmin.js');
 let helpers: typeof import('./helpers/httpApp.js');
-let token: typeof import('../src/lib/smsCompose.js').smsPreviewToken;
 let admin: Awaited<ReturnType<typeof seed.seedAdmin>>;
 const logs: string[] = [];
 
@@ -44,7 +43,6 @@ beforeAll(async () => {
   sms = await import('../src/services/sms.js');
   ({ dispatchSms } = await import('../src/services/smsDispatch.js'));
   ({ pollSmsDeliveries: poll } = await import('../src/services/smsDeliveryJob.js'));
-  ({ smsPreviewToken: token } = await import('../src/lib/smsCompose.js'));
   seed = await import('./helpers/seedAdmin.js');
   helpers = await import('./helpers/httpApp.js');
   app = await helpers.startApp();
@@ -106,6 +104,7 @@ describe('загвар, түлхүүр', () => {
     for (const path of ['/auth/phone/start', '/auth/phone/finish', '/auth/staff/otp', '/auth/staff/verify']) {
       expect((await post(path, { phone: phoneOf(), id: 'x', code: '123456' })).status, path).toBe(404);
     }
+    expect((await get('/auth/methods')).data).toEqual({ customer: 'code', codeFallback: false });
     const { admin: staff } = await seed.seedAdmin('STAFF');
     const { phone } = await prisma.adminLoginPhone.findFirstOrThrow({ where: { adminUserId: staff.id } });
     await post('/auth/otp', { phone });
@@ -114,12 +113,17 @@ describe('загвар, түлхүүр', () => {
     expect(await prisma.phoneVerification.count({ where: { phone } })).toBe(0);
   });
 
-  it('ажилтны дугаар нэмэх код otp.confirm-оор явна', async () => {
+  it('ажилтны дугаар нэмэх, дугаар солих код otp.signup-аар явна: otp.confirm «гүйлгээний код» гэдэг', async () => {
     const owner = await seed.seedAdmin('OWNER');
     const { issueAdminLoginPhoneOtp } = await import('../src/services/adminLoginPhone.js');
     const phone = phoneOf();
     await issueAdminLoginPhoneOtp({ targetAdminId: owner.admin.id, phone, actorAdminId: owner.admin.id, actorRole: 'OWNER' });
-    expect(verify.to(phone)[0]).toMatchObject({ type: 'otp.confirm', data: { minutes: 5 } });
+    expect(verify.to(phone)[0]).toMatchObject({ type: 'otp.signup', data: { minutes: 5 } });
+    const { customer } = await seed.seedCatalog();
+    const { issuePhoneChange } = await import('../src/services/phoneChange.js');
+    const next = phoneOf();
+    await issuePhoneChange(customer, next);
+    expect(verify.to(next)[0]).toMatchObject({ type: 'otp.signup', data: { minutes: 5 } });
   });
 
   it('загваргүй мессежийг verify.mn рүү огт явуулахгүй', async () => {
@@ -223,7 +227,7 @@ describe('төлөв', () => {
 
 describe('данс, төслийн алдаа', () => {
   const cases = [
-    [402, 'INSUFFICIENT_BALANCE', 'үлдэгдэл'], [403, 'BRAND_PENDING', 'брэнд'], [403, 'IP_NOT_ALLOWED', 'IP'],
+    [403, 'SCOPE_NOT_ALLOWED', 'Notify үйлчилгээ унтраалттай'], [402, 'INSUFFICIENT_BALANCE', 'үлдэгдэл'], [403, 'BRAND_PENDING', 'брэнд'], [403, 'IP_NOT_ALLOWED', 'IP'],
     [409, 'BRAND_NOT_SET', 'нэр'], [423, 'ACCOUNT_FROZEN', 'хаалттай'],
   ] as const;
   for (const [status, code, word] of cases) {
@@ -269,6 +273,41 @@ describe('«бараа ирлээ» багц', () => {
     expect((await send()).data).toMatchObject({ sent: 2, pending: 2, delivered: 0, unsent: 0, stopped: null });
     expect(verify.calls.map((call) => [call.type, call.data.orderId]).sort()).toEqual(orders.map((o) => ['order.ready', o.code]).sort());
   });
+
+  it('самбар нээгдэхэд хүлээгдэж буй мессежийн төлөвийг шууд асууна, cron хүлээхгүй', async () => {
+    const { orders, preview, send } = await arrivedBatch(3);
+    await send();
+    const message = (i: number) => [...verify.messages.values()].find((m) => m.phone === orders[i]!.phone)!;
+    message(0).status = 'SENT'; message(1).status = 'FAILED';
+    const { skipped } = await preview();
+    const of = (i: number) => skipped.find((row) => row.orderId === orders[i]!.id) as unknown as { status: string; error: string | null };
+    expect(of(0)).toMatchObject({ status: 'sent', error: null });
+    expect(of(1)).toMatchObject({ status: 'failed', error: expect.stringContaining('оператор') });
+    expect(of(2)).toMatchObject({ status: 'queued' });
+    // Олон удаа нээсэн нь cron-ы оролдлогын тоог идэхгүй: хожим ч төлөв нь мэдэгдэнэ.
+    for (let i = 0; i < 10; i++) await preview();
+    expect(await lastDispatch(orders[2]!.phone)).toMatchObject({ status: 'queued', checkCount: 0 });
+    message(2).status = 'SENT';
+    verify.state.statusChecks.length = 0;
+    await preview();
+    expect(verify.state.statusChecks).toEqual([message(2).id]);
+  });
+
+  it('самбар verify.mn гацсан ч 4 секундэд багтаж, 20-оос олныг асуухгүй', async () => {
+    const { orders, batch, preview } = await arrivedBatch(1);
+    const extra = await Promise.all(Array.from({ length: 24 }, async (_, i) => {
+      const c = await seed.seedCatalog();
+      return prisma.order.create({ data: { code: `PQ-${randomUUID().slice(0, 6).toUpperCase()}`, customerId: c.customer.id, status: 'ARRIVED', batchId: batch.id, subtotal: 1, paidAmount: 1, dueAmount: 0, items: { create: { productId: c.product.id, roundId: c.round.id, nameSnapshot: 'x', costPriceSnapshot: 1, unitPrice: 1, qty: 1, arrivedQty: 1, arrivedAt: new Date() } } } });
+    }));
+    await prisma.smsDispatch.createMany({ data: [...extra, ...orders].map((order) => ({ channel: 'shop', purpose: 'arrival', provider: 'verify', phone: '99000000', providerMessageId: randomUUID(), status: 'queued', relatedType: 'order', relatedId: order.id, idempotencyKey: randomUUID(), acceptedAt: new Date() })) });
+    await preview();
+    expect(verify.state.statusChecks).toHaveLength(20);
+    verify.state.statusHang = true;
+    const started = Date.now();
+    expect((await preview()).skipped).toHaveLength(25);
+    expect(Date.now() - started).toBeLessThan(4_800);
+    verify.state.statusHang = false;
+  }, 12_000);
 
   it('429 ирвэл зогсож, үлдсэнийг илгээгээгүй үлдээнэ; дараа нь үргэлжилж, хэнд ч давхар явахгүй', async () => {
     const { orders, preview, send } = await arrivedBatch(8);

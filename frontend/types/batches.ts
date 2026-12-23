@@ -174,7 +174,8 @@ export interface ArrivalSmsPreview {
   template?: boolean;
   priceEach?: number | null;
   recipients: ArrivalSmsPreviewRecipient[];
-  skipped: { orderId: string; code: string; reason: string }[];
+  /** status — сүүлийн мессежийн төлөв, самбар нээгдэхэд шинэчлэгдсэн. */
+  skipped: { orderId: string; code: string; reason: string; status?: string | null; error?: string | null }[];
   previewToken?: string;
 }
 

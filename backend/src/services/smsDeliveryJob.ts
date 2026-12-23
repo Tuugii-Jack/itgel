@@ -1,4 +1,5 @@
 import type { SmsDispatch } from '@prisma/client';
+import { mapConcurrent } from '../lib/mapConcurrent.js';
 import { prisma } from '../prisma.js';
 import { smsProviderForRow, type SmsLifecycleStatus } from './sms.js';
 
@@ -56,6 +57,39 @@ export async function pollSmsDeliveries(
   }
 
   return { checked, delivered };
+}
+
+const REFRESH_LIMIT = 20;
+const REFRESH_BUDGET_MS = 4_000;
+
+/**
+ * Админ самбараа нээхэд хүлээгдэж буй verify.mn мессежийн төлөвийг асууна: cron өдөрт нэг л удаа ажилладаг.
+ * Cron-ы оролдлогын тоог хөндөхгүй. Амжаагүйг дараагийн удаа, эсвэл cron шалгана.
+ */
+export async function refreshQueuedSms(orderIds: string[]): Promise<void> {
+  const rows = await prisma.smsDispatch.findMany({
+    where: {
+      provider: 'verify', purpose: 'arrival', relatedType: 'order', relatedId: { in: orderIds },
+      status: { in: ['queued', 'pending'] }, providerMessageId: { not: null },
+    },
+    // Удаан гацсан мессеж шинээ шалгуулахад саад болохгүй.
+    orderBy: [{ lastCheckedAt: { sort: 'asc', nulls: 'first' } }, { createdAt: 'asc' }],
+    take: REFRESH_LIMIT,
+  });
+  const deadline = Date.now() + REFRESH_BUDGET_MS;
+  await mapConcurrent(rows, 5, async (row) => {
+    const left = deadline - Date.now();
+    if (left < 200) return;
+    const report = await smsProviderForRow(row)?.delivery?.(row.providerMessageId!, left);
+    const final = report && (report.status === 'sent' || report.status === 'delivered' || report.status === 'failed');
+    await prisma.smsDispatch.updateMany({
+      where: { id: row.id, status: { in: ['queued', 'pending'] } },
+      data: {
+        lastCheckedAt: new Date(),
+        ...(final ? { status: report.status, error: report.error ?? null, nextCheckAt: null, deliveredAt: report.status === 'delivered' ? new Date() : null } : {}),
+      },
+    });
+  });
 }
 
 async function checkDispatch(row: SmsDispatch, now: Date): Promise<SmsLifecycleStatus | 'skipped'> {

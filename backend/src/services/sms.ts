@@ -6,7 +6,7 @@ import { VERIFY_BASE_URL, VerifySmsProvider } from './verifyMn.js';
 
 /** verify.mn-ийн бэлэн загвар. Чөлөөт бичвэр авдаг үйлчилгээ үүнийг үл тооно. */
 export type SmsTemplate =
-  | { type: 'otp.login' | 'otp.confirm'; data: { code: string; minutes: number } }
+  | { type: 'otp.login' | 'otp.signup'; data: { code: string; minutes: number } }
   | { type: 'order.ready'; data: { orderId: string } };
 
 export interface SmsMessage {
@@ -61,7 +61,7 @@ export interface SmsProvider {
   /** Ижил түлхүүртэй давхар хүсэлт давхар SMS үүсгэхгүй бол true. */
   readonly replaySafe?: boolean;
   send(message: SmsMessage): Promise<SmsSendResult>;
-  delivery?(messageId: string): Promise<SmsDeliveryReport>;
+  delivery?(messageId: string, timeoutMs?: number): Promise<SmsDeliveryReport>;
 }
 
 export const CALLPRO_SMS_BASE_URL = 'https://api-text.callpro.mn/v1/sms';

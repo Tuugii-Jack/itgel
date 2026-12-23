@@ -43,6 +43,11 @@ it('кодоор нэвтэрнэ, гэхдээ ажилтны дугаар ба
   expect(done.cookies.some((line) => /^itgel_c=[^;]/.test(line))).toBe(true);
 });
 
+it('нөөц код нээлттэйг вэбд хэлнэ', async () => {
+  const reply = (await (await fetch(`${app.url}/api/auth/methods`)).json()) as { data: unknown };
+  expect(reply.data).toEqual({ customer: 'verify', codeFallback: true });
+});
+
 it('дугаарт өдөрт 3, IP-д өдөрт 10 код', async () => {
   const phone = phoneOf();
   const ip = helpers.randomIp();

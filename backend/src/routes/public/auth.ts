@@ -5,11 +5,12 @@ import { normalizePhone, PHONE_RE } from '../../lib/code.js';
 import { signCustomerToken } from '../../lib/jwt.js';
 import { asyncHandler, validate } from '../../middleware/validate.js';
 import { consumePhoneOtp, issuePhoneOtp } from '../../services/phoneOtp.js';
-import { openWorkspaceSession, revokeWorkspaceSessions } from '../../services/workspaceAuth.js';
+import { openWorkspaceSession } from '../../services/workspaceAuth.js';
 import { forbidden } from '../../lib/errors.js';
-import { requireCodeLogin, requireVerifyLogin, verifyLoginEnabled } from '../../lib/phoneAuthMode.js';
+import { codeFallbackEnabled, requireCodeLogin, requireVerifyLogin, verifyLoginEnabled } from '../../lib/phoneAuthMode.js';
 import { ipRateLimit } from '../../lib/rateLimit.js';
 import {
+  clearPhoneVerifyCookie,
   cookieMutationAllowed,
   readPhoneVerifyCookie,
   setPhoneVerifyCookie,
@@ -17,7 +18,8 @@ import {
 } from '../../lib/sessionCookies.js';
 import { resolveAuth } from '../../middleware/auth.js';
 import { finishPhoneLogin, newBrowserSecret, startPhoneVerification } from '../../services/phoneVerification.js';
-import { requestStaffOtp, verifyStaffOtp } from '../../services/staffLogin.js';
+import { readStaffDevice, setStaffDevice } from '../../lib/staffDevice.js';
+import { endStaffSession, requestStaffOtp, verifyStaffOtp } from '../../services/staffLogin.js';
 
 export const publicAuthRouter = Router();
 
@@ -46,6 +48,11 @@ const phoneRequired = z
   .trim()
   .transform(normalizePhone)
   .refine((v) => PHONE_RE.test(v), 'Утасны дугаар буруу байна (8 орон).');
+
+/** GET /api/auth/methods — вэбийн нэвтрэх хэсэг нээгдэхэд аль дэлгэцийг харуулахаа асууна. */
+publicAuthRouter.get('/methods', (_req, res) => {
+  res.json({ data: { customer: verifyLoginEnabled() ? 'verify' : 'code', codeFallback: codeFallbackEnabled() } });
+});
 
 /** POST /api/auth/otp — утас руу 6 оронтой код. Хэрэглэгч кодыг баталгаажуулсны дараа үүснэ. */
 publicAuthRouter.post(
@@ -164,7 +171,7 @@ publicAuthRouter.post(
   staffLimit,
   validate({ body: z.object({ phone: phoneRequired }) }),
   asyncHandler(async (req, res) => {
-    res.json({ data: requestStaffOtp((req.body as { phone: string }).phone, req.ip) });
+    res.json({ data: requestStaffOtp((req.body as { phone: string }).phone, req.ip, readStaffDevice(req)) });
   }),
 );
 
@@ -176,8 +183,9 @@ publicAuthRouter.post(
   validate({ body: z.object({ phone: phoneRequired, code: z.string().regex(/^\d{6}$/, 'Код 6 оронтой байна.') }) }),
   asyncHandler(async (req, res) => {
     const { phone, code } = req.body as { phone: string; code: string };
-    const session = await verifyStaffOtp(phone, code);
+    const session = await verifyStaffOtp(phone, code, readStaffDevice(req));
     setSessionCookies(req, res, { admin: session.token });
+    setStaffDevice(req, res, { id: session.user.id, tokenVersion: session.tokenVersion });
     res.json({ data: { workspace: { user: session.user } } });
   }),
 );
@@ -188,9 +196,10 @@ publicAuthRouter.post(
     const customer = await resolveAuth(req, 'customer');
     const admin = await resolveAuth(req, 'admin');
     if (admin) {
-      await revokeWorkspaceSessions(admin.sub, `admin:${admin.sub}`);
+      await endStaffSession(req, res, admin);
     }
     setSessionCookies(req, res, { customer: null, admin: null });
+    clearPhoneVerifyCookie(req, res);
     if (customer) {
       await audit({
         actor: `customer:${customer.sub}`,

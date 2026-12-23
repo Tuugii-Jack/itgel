@@ -147,7 +147,7 @@ adminBatchesRouter.get(
   '/:id/arrival-sms/preview',
   validate({ params: idParams }),
   asyncHandler(async (req, res) => {
-    res.json({ data: await previewBatchArrivalSms(param(req, 'id')) });
+    res.json({ data: await previewBatchArrivalSms(param(req, 'id'), { refresh: true }) });
   }),
 );
 

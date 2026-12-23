@@ -163,7 +163,7 @@ async function currentSmsBlock() {
     select: { id: true, createdAt: true, errorCode: true },
   });
   if (login && isVerifyBlocked(login.errorCode)) {
-    return { ...login, purpose: 'otp_session', status: 'failed', relatedId: null, relatedType: null, error: verifyErrorText(login.errorCode!) };
+    return { ...login, purpose: 'otp_session', status: 'failed', relatedId: null, relatedType: null, error: verifyErrorText(login.errorCode!, 'Verify') };
   }
   const last = await prisma.smsDispatch.findFirst({
     where: {

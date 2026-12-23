@@ -15,7 +15,7 @@ export async function startFakeVerify() {
   const messages = new Map<string, { id: string; key: string; raw: string; phone: string; status: string; reason?: string }>();
   /** Дараагийн POST /notify бүрд нэг нэгээр хэрэглэнэ. */
   const faults: Fault[] = [];
-  const state = { always: null as Fault | null, statusChecks: [] as string[] };
+  const state = { always: null as Fault | null, statusChecks: [] as string[], statusHang: false };
   type Session = { id: string; phone: string; text: string; status: 'PENDING' | 'VERIFIED' | 'EXPIRED'; from: string | null };
   const sessions = new Map<string, Session>();
   const sessionCalls: { phone: string; text: string }[] = [];
@@ -88,6 +88,7 @@ export async function startFakeVerify() {
       if (req.method === 'GET' && path.startsWith('/notify/')) {
         const id = path.slice('/notify/'.length);
         state.statusChecks.push(id);
+        if (state.statusHang) return;
         const message = messages.get(id);
         return message ? send(200, reply(message)) : fail(404, 'NOT_FOUND');
       }

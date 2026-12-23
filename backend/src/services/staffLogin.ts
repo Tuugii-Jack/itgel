@@ -1,22 +1,27 @@
+import type { Request, Response } from 'express';
 import { prisma } from '../prisma.js';
 import { AppError, unauthorized } from '../lib/errors.js';
 import { runInBackground } from '../lib/background.js';
 import { consumeOtpWithStore } from '../lib/otpClaim.js';
-import { issuePhoneOtp, normalizeLoginPhone, phoneOtpStore } from './phoneOtp.js';
-import { openWorkspaceSession, peekWorkspace, type WorkspaceSession } from './workspaceAuth.js';
+import { isStaffDevice, readStaffDevice, setStaffDevice } from '../lib/staffDevice.js';
+import { issuePhoneOtp, normalizeLoginPhone, PHONE_OTP_STAFF, PHONE_OTP_STAFF_DEVICE, phoneOtpStore } from './phoneOtp.js';
+import { findActiveAdminByLoginPhone, openWorkspaceSession, revokeWorkspaceSessions, type WorkspaceSession } from './workspaceAuth.js';
 
-export const PHONE_OTP_STAFF = 'STAFF_LOGIN';
+/** Танил хөтчийн код зөвхөн танил хөтчид ажиллана. */
+const purposeFor = (admin: Parameters<typeof isStaffDevice>[1] | null, device?: string): string =>
+  admin && isStaffDevice(device, admin) ? PHONE_OTP_STAFF_DEVICE : PHONE_OTP_STAFF;
 
 /**
  * Код зөвхөн идэвхтэй ажилтны дугаарт явна. Хариу дугаараас огт хамаарахгүй: шалгалт, илгээлт
  * хариуны ард явдаг тул үгээр ч, хугацаагаар ч ажилтны дугаарыг таах боломжгүй.
  */
-export function requestStaffOtp(phoneRaw: string, ip?: string) {
+export function requestStaffOtp(phoneRaw: string, ip?: string, device?: string) {
   const phone = normalizeLoginPhone(phoneRaw);
   runInBackground('staff-otp', async () => {
-    if (!(await peekWorkspace(phone))) return;
+    const admin = await findActiveAdminByLoginPhone(phone);
+    if (!admin) return;
     try {
-      await issuePhoneOtp({ phone, ip, purpose: PHONE_OTP_STAFF });
+      await issuePhoneOtp({ phone, ip, purpose: purposeFor(admin, device) });
     } catch (error) {
       // Хязгаар, SMS-ийн алдаа: дугаар логт гарахгүй.
       console.error(`[staff-otp] код явсангүй: ${error instanceof AppError ? error.code : 'INTERNAL'}`);
@@ -25,11 +30,22 @@ export function requestStaffOtp(phoneRaw: string, ip?: string) {
   return { phone, expiresInSec: 300, resendAfterSec: 60 };
 }
 
-export async function verifyStaffOtp(phoneRaw: string, code: string): Promise<WorkspaceSession> {
+export async function verifyStaffOtp(phoneRaw: string, code: string, device?: string): Promise<WorkspaceSession> {
   const phone = normalizeLoginPhone(phoneRaw);
-  const result = await consumeOtpWithStore(phoneOtpStore(prisma, phone, PHONE_OTP_STAFF), phone, code, new Date());
+  const purpose = purposeFor(await findActiveAdminByLoginPhone(phone), device);
+  const result = await consumeOtpWithStore(phoneOtpStore(prisma, phone, purpose), phone, code, new Date());
   const session = result === 'ok' ? await openWorkspaceSession(phone) : null;
   // «Код олдсонгүй», «код буруу» хоёрыг ялгавал ажилтны дугаар мөн эсэх мэдэгдэнэ.
   if (!session) throw unauthorized('Код буруу эсвэл хугацаа нь дууссан байна.');
   return session;
+}
+
+/**
+ * Ажилтан энэ хөтчөөс гарна. Бүх сесс хаагдаж, бусад төхөөрөмж танигдахаа болино; өөрөө гарч буй
+ * энэ хөтөч танил хэвээр, эс тэгвэл гарах бүрд дахин түгжигдэх боломжтой болно.
+ */
+export async function endStaffSession(req: Request, res: Response, admin: { sub: string; tv: number }): Promise<void> {
+  const familiar = isStaffDevice(readStaffDevice(req), { id: admin.sub, tokenVersion: admin.tv });
+  const revoked = await revokeWorkspaceSessions(admin.sub, `admin:${admin.sub}`);
+  if (familiar) setStaffDevice(req, res, revoked);
 }

@@ -19,6 +19,13 @@ export const PHONE_OTP_ADMIN_PHONE = 'ADMIN_PHONE';
 const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 const OTP_PHONE_HOUR_LIMIT = 5;
+/**
+ * Ажилтны код: танил хөтөч, танихгүй хүсэлт хоёр тусдаа зорилготой тул нэг нь нөгөөгийн хязгаар,
+ * кодыг хөнддөггүй. Танихгүйг IP-ээр нь мөн хязгаарлана.
+ */
+export const PHONE_OTP_STAFF = 'STAFF_LOGIN';
+export const PHONE_OTP_STAFF_DEVICE = 'STAFF_DEVICE';
+const STAFF_UNKNOWN_LIMITS = { phoneIp: 3, phone: 10 };
 const OTP_IP_HOUR_LIMIT = 60;
 /** Мессежээр нэвтрэх үндсэн арга ажиллаж байхад код бол зөвхөн нөөц: зардал, халдлагыг хязгаарлана. */
 const FALLBACK_DAY_LIMITS = { phone: 3, ip: 10, total: 200 };
@@ -212,7 +219,14 @@ export async function issuePhoneOtp(input: {
     const phoneHour = await tx.phoneOtp.count({
       where: { phone, purpose, createdAt: { gte: hourAgo } },
     });
-    if (phoneHour >= OTP_PHONE_HOUR_LIMIT) {
+    const unknownStaff = purpose === PHONE_OTP_STAFF;
+    const sameIpHour = unknownStaff && ip
+      ? await tx.phoneOtp.count({ where: { phone, purpose, ip, createdAt: { gte: hourAgo } } })
+      : 0;
+    if (
+      phoneHour >= (unknownStaff ? STAFF_UNKNOWN_LIMITS.phone : OTP_PHONE_HOUR_LIMIT) ||
+      sameIpHour >= STAFF_UNKNOWN_LIMITS.phoneIp
+    ) {
       if (last) return { kind: 'reuse' as const, otp: last, resendAfterSec: RESEND_COOLDOWN_MS / 1000 };
       throw tooManyRequests('Хэт олон код хүслээ. 1 цагийн дараа оролдоно уу.', {
         retryAfterSec: 3600,
@@ -260,7 +274,7 @@ export async function issuePhoneOtp(input: {
     phone,
     text: smsTemplates.otp(issued.otp.code),
     template: {
-      type: purpose === PHONE_OTP_CHANGE || purpose === PHONE_OTP_ADMIN_PHONE ? 'otp.confirm' : 'otp.login',
+      type: purpose === PHONE_OTP_CHANGE || purpose === PHONE_OTP_ADMIN_PHONE ? 'otp.signup' : 'otp.login',
       data: { code: issued.otp.code, minutes: OTP_TTL_MS / 60_000 },
     },
     relatedType: 'phone_otp',

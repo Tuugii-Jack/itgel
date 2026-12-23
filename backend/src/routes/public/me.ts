@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { Customer } from "@prisma/client";
 import { prisma } from "../../prisma.js";
-import { badRequest, conflict, notFound } from "../../lib/errors.js";
+import { badRequest, conflict, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { toIso } from "../../lib/date.js";
 import { orderCanChooseFulfilment } from "../../lib/itemFulfilment.js";
 import { requireCustomer, resolveAuth } from "../../middleware/auth.js";
@@ -33,13 +33,43 @@ import {
 } from "../../services/emailChange.js";
 import { issuePhoneChange, resendPhoneChange, verifyPhoneChange } from "../../services/phoneChange.js";
 import { signCustomerToken } from "../../lib/jwt.js";
-import { readPhoneVerifyCookie, setPhoneVerifyCookie, setSessionCookies } from "../../lib/sessionCookies.js";
+import { clearPhoneVerifyCookie, cookieMutationAllowed, readPhoneVerifyCookie, setPhoneVerifyCookie, setSessionCookies } from "../../lib/sessionCookies.js";
 import { requireCodeLogin, requireVerifyLogin } from "../../lib/phoneAuthMode.js";
-import { finishPhoneChange, newBrowserSecret, startPhoneVerification } from "../../services/phoneVerification.js";
+import { finishPhoneChange, forgetFinished, newBrowserSecret, repeatPhoneChange, startPhoneVerification } from "../../services/phoneVerification.js";
 import { peekWorkspace, revokeWorkspaceSessions } from "../../services/workspaceAuth.js";
 import { audit } from "../../lib/audit.js";
 
 export const publicMeRouter = Router();
+
+/**
+ * POST /api/me/phone/finish — бусад төхөөрөмж гарна, энэ төхөөрөмж шинэ cookie авна.
+ * requireCustomer-ээс ӨМНӨ: солигдсон ч хариу нь хүрээгүй хөтчийн cookie аль хэдийн хүчингүй болсон байдаг.
+ */
+publicMeRouter.post(
+  "/phone/finish",
+  requireVerifyLogin,
+  validate({ body: z.object({ id: z.string().min(1).max(64) }) }),
+  asyncHandler(async (req, res) => {
+    if (!cookieMutationAllowed(req, true)) throw forbidden();
+    const { id } = req.body as { id: string };
+    const auth = await resolveAuth(req, "customer");
+    const customer = auth && (await prisma.customer.findUnique({ where: { id: auth.sub } }));
+    const repeated = customer ? null : await repeatPhoneChange(id, readPhoneVerifyCookie(req));
+    if (!customer && !repeated) throw unauthorized();
+    const result = customer
+      ? await finishPhoneChange(id, readPhoneVerifyCookie(req), customer)
+      : { status: "VERIFIED" as const, customer: repeated! };
+    if (result.status !== "VERIFIED") {
+      res.json({ data: { status: result.status } });
+      return;
+    }
+    const updated = result.customer;
+    setSessionCookies(req, res, {
+      customer: signCustomerToken({ sub: updated.id, email: updated.email, phone: updated.phone, tv: updated.tokenVersion }),
+    });
+    res.json({ data: { status: "VERIFIED", customer: serializeCustomer(updated) } });
+  }),
+);
 
 publicMeRouter.use(requireCustomer);
 
@@ -287,27 +317,6 @@ publicMeRouter.post(
   }),
 );
 
-/** POST /api/me/phone/finish — бусад төхөөрөмж гарна, энэ төхөөрөмж шинэ cookie авна. */
-publicMeRouter.post(
-  "/phone/finish",
-  requireVerifyLogin,
-  validate({ body: z.object({ id: z.string().min(1).max(64) }) }),
-  asyncHandler(async (req, res) => {
-    const customer = await prisma.customer.findUnique({ where: { id: req.auth!.sub } });
-    if (!customer) throw notFound("Хэрэглэгч олдсонгүй.");
-    const result = await finishPhoneChange((req.body as { id: string }).id, readPhoneVerifyCookie(req), customer);
-    if (result.status !== "VERIFIED") {
-      res.json({ data: { status: result.status } });
-      return;
-    }
-    const updated = result.customer;
-    setSessionCookies(req, res, {
-      customer: signCustomerToken({ sub: updated.id, email: updated.email, phone: updated.phone, tv: updated.tokenVersion }),
-    });
-    res.json({ data: { status: "VERIFIED", customer: serializeCustomer(updated) } });
-  }),
-);
-
 /** POST /api/me/logout-all — энэ хэрэглэгчийн бүх төхөөрөмжийн сессийг хаана. */
 publicMeRouter.post(
   "/logout-all",
@@ -320,7 +329,9 @@ publicMeRouter.post(
     // Энэ төхөөрөмж админаар нэвтэрсэн бол энгийн гарахтай адил админы сессийг мөн хаана.
     const admin = await resolveAuth(req, "admin");
     if (admin) await revokeWorkspaceSessions(admin.sub, `admin:${admin.sub}`);
+    await forgetFinished(customerId);
     setSessionCookies(req, res, { customer: null, admin: null });
+    clearPhoneVerifyCookie(req, res);
     await audit({
       actor: `customer:${customerId}`,
       action: "AUTH_LOGOUT_ALL",
