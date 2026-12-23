@@ -84,7 +84,7 @@ export function FulfilmentSummary({
         </div>
       </div>
 
-      <div data-bottom-bar className="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[560px] flex-col gap-3 border-t border-line bg-bg px-4 py-3 lg:hidden">
+      <div data-bottom-bar className="page-bar fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[560px] flex-col gap-3 border-t border-line bg-bg px-4 py-3 lg:hidden">
         {error && <ErrorNote>{error}</ErrorNote>}
         <Button full size="bar" onClick={onSubmit} loading={busy} disabled={selectedCount === 0}>
           {submitLabel}

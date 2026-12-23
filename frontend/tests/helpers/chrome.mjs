@@ -75,7 +75,7 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, st
   const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   const call = (method, params) => send(method, params, sessionId);
-  const page = { requests: [], errors: [], slowPages: 0 };
+  const page = { requests: [], errors: [], slowPages: 0, slowScripts: 0 };
 
   const reply = (requestId, headers, status, body) => call("Fetch.fulfillRequest", {
     requestId, responseCode: status, responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
@@ -97,6 +97,8 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, st
       return reply(requestId, headers, result?.status ?? 200, JSON.stringify(result?.body ?? { data: null }));
     }
     if (url.origin !== origin) return reply(requestId, { "content-type": "text/plain" }, 404, "");
+    // Удаан утас: HTML нь харагдсан ч JS нь хараахан ажиллаагүй.
+    if (url.pathname.endsWith(".js") && page.slowScripts) await sleep(page.slowScripts);
     // Хуудас солих хүсэлт: удаан сүлжээг дуурайна.
     if (url.searchParams.has("_rsc") && page.slowPages) await sleep(page.slowPages);
     return call("Fetch.continueRequest", { requestId });

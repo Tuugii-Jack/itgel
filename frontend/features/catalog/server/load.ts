@@ -3,7 +3,7 @@ import { cache } from "react";
 import { isProductId } from "@/lib/productId";
 import type { Envelope } from "@/lib/api/client";
 import type { Category, Product } from "@/types";
-import type { HomeCatalog, OrderCatalog } from "../sections";
+import type { HomeCatalog, OrderCatalog, StoreContact } from "../sections";
 
 /**
  * Нүүр, /order, /p/[id]-ийн нийтийн өгөгдлийг сервер дээр уншина.
@@ -13,6 +13,8 @@ import type { HomeCatalog, OrderCatalog } from "../sections";
  */
 const TIMEOUT_MS = 3_000;
 const SITEMAP_REFRESH_SEC = 3_600;
+/** Утас, хаяг ховор өөрчлөгдөнө. Хуудас нь 5 минут хуучирч болох тул нийт 10 минут: `lib/storeContact.ts`. */
+const STORE_REFRESH_SEC = 300;
 
 // NEXT_PUBLIC_ утга build үед кодод бичигддэг. CATALOG_API_URL-ийг зөвхөн тест ажиллах үед өгнө.
 const API_URL =
@@ -37,11 +39,26 @@ async function unavailable(error: unknown): Promise<null> {
   return null;
 }
 
+/** Толгой, хөлд. Хөтчөөс нэмэлт хүсэлт гаргахгүйн тулд сервер дээр уншина. Алдаа гарвал хөлгүй гарна. */
+export async function loadStore(): Promise<StoreContact | null> {
+  try {
+    const res = await get("/store", { next: { revalidate: STORE_REFRESH_SEC } });
+    if (!res.ok) throw new Error(`/store: ${res.status}`);
+    return contactOf(((await res.json()) as Envelope<StoreContact>).data);
+  } catch (error) {
+    console.error("Дэлгүүрийн мэдээлэл уншигдсангүй:", error instanceof Error ? error.message : error);
+    return null;
+  }
+}
+
+/** Данс, тохиргооны бусад талбар кэшлэгдсэн HTML-д орохгүй. */
+const contactOf = ({ storeName, address, workHours, phone, facebookUrl }: StoreContact): StoreContact => (
+  { storeName, address, workHours, phone, facebookUrl });
+
 export async function loadHome(): Promise<HomeCatalog | null> {
   try {
     const { store, categories, ads, order, ready } = (await read<HomeCatalog>("/home")).data;
-    const { storeName, address, workHours, phone, facebookUrl } = store;
-    return { store: { storeName, address, workHours, phone, facebookUrl }, categories, ads, order, ready };
+    return { store: contactOf(store), categories, ads, order, ready };
   } catch (error) {
     return unavailable(error);
   }

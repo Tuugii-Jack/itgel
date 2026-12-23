@@ -121,8 +121,8 @@ test("алдааны мэдэгдэл өөр хуудас руу дагаж яв
   await page.text("боломжгүй");
   await page.press("Үргэлжлүүлэх");
   await page.waitFor("алдааны мэдэгдэл", () => !!document.querySelector(".toasts > div"));
-  await page.press("Профайл");
-  await page.waitFor("/profile", () => location.pathname === "/profile");
+  await page.press("Итгэл");
+  await page.waitFor("нүүр", () => location.pathname === "/");
   await sleep(200);
   assert.deepEqual(await toasts(), []);
 });

@@ -1,354 +1,271 @@
 "use client";
 
 import Link from "next/link";
-import { ProductGallery } from "@/components/ProductGallery";
-import { ShopPrice } from "@/components/ShopPrice";
-import { Button, Card, ChoiceGroup, ErrorNote, Skeleton, buttonClass, LinkPending } from "@/components/ui";
-import { money } from "@/lib/format";
+import { useEffect, useRef, type ReactNode } from "react";
+import { BackLink } from "@/components/layout/BackBar";
+import { Button, buttonClass, ChoiceGroup, ErrorNote, LinkPending, Notice, Skeleton, Stepper } from "@/components/ui";
+import { BagIcon, BoxIcon, ClockIcon, TruckIcon } from "@/components/ui/icons";
+import { useCart } from "@/lib/cart";
+import { closingClock } from "@/lib/closing";
+import { money, rangeLabel } from "@/lib/format";
 import { optionValueSoldOut, priceLabel, selectedSkuStock } from "@/lib/options";
+import { LEAD_TIME, REFUND_DAYS } from "@/lib/shopFacts";
+import { useClosing } from "@/lib/useClosing";
 import type { Product } from "@/types";
 import { useProductDetail } from "../../hooks/useProductDetail";
-import { FACT_ICONS, KeyFacts } from "./KeyFacts";
-import { ProductDescription } from "./ProductDescription";
-import { ProductUnavailable } from "./ProductUnavailable";
-import { Stepper } from "./Stepper";
+import { ShopError, ShopNotFound } from "../ShopStates";
+import { ProductGallery } from "./ProductGallery";
+
+const WRAP = "mx-auto w-full max-w-[1200px] lg:px-6";
+const COLUMNS = "lg:grid lg:grid-cols-[1.1fr_1fr] lg:items-start lg:gap-14";
 
 export function ProductDetail({ id, initial }: { id: string; initial: Product | null }) {
   const {
-    product,
-    selections,
-    setSelections,
-    qty,
-    setQty,
-    error,
-    notice,
-    setNotice,
-    closeLabel,
-    addToCart,
-    isOrder,
-    soldOut,
-    closed,
-    blocked,
-    options,
-    missingOpt,
-    unitPrice,
-    cannotBuy,
-    qtyMax,
-    total,
+    product, selections, setSelections, qty, setQty, error, retry, notice, setNotice, addToCart,
+    isOrder, closed, blocked, options, missingOpt, unitPrice, cannotBuy, qtyMax, total, lineStock,
   } = useProductDetail(id, initial);
 
-  if (error) return <ProductUnavailable message={error} />;
+  if (error === "missing") return <ShopNotFound />;
+  if (error) return <ShopError detail={error} onRetry={retry} />;
+  if (!product) return <ProductSkeleton />;
 
-  if (!product) {
-    return (
-      <div className='page pb-28 lg:pb-12'>
-        <div className='mx-auto grid w-full max-w-[1100px] gap-8 px-4 pt-6 sm:px-6 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:items-start lg:gap-10 lg:px-10 lg:pt-8'>
-          <Skeleton className='aspect-square w-full max-w-[440px] rounded-[12px]' />
-          <div className='flex flex-col gap-3'>
-            <Skeleton className='h-5 w-28' />
-            <Skeleton className='h-7 w-3/4' />
-            <Skeleton className='h-9 w-40' />
-            <Skeleton className='mt-3 h-24 w-full rounded-[12px]' />
-            <Skeleton className='h-11 w-full rounded-[8px]' />
-          </div>
-        </div>
-      </div>
-    );
-  }
+  const buy = cannotBuy ? (
+    <Link href={isOrder ? "/order" : "/"} className={`${buttonClass({ variant: "outline", size: "bar" })} flex-1`}>
+      Бусад бараа үзэх
+      <LinkPending />
+    </Link>
+  ) : (
+    <Button size="bar" onClick={addToCart} className="flex-1 lg:min-w-[200px]">Сагсанд хийх</Button>
+  );
+  const sum = (
+    <div>
+      <div className="text-[13px] text-ink-2 lg:text-[14px]">Нийт</div>
+      <div className="tnum text-[20px] leading-[1.2] font-extrabold lg:text-[24px]">{money(total)}</div>
+    </div>
+  );
 
   return (
-    <div className='page pb-28 lg:pb-16'>
-      <div className='mx-auto w-full max-w-[1100px] px-4 sm:px-6 lg:px-10'>
-        <nav className='hidden items-center gap-2 pt-6 text-[13px] text-muted lg:flex'>
-          <Link href='/' className='text-muted no-underline hover:text-ink-2'>
-            Нүүр
-          </Link>
-          <span>/</span>
-          <span>
-            {product.category?.name ??
-              (isOrder ? "Захиалгын бараа" : "Бэлэн бараа")}
-          </span>
-          <span>/</span>
-          <span className='truncate text-ink-2'>{product.name}</span>
-        </nav>
+    <article className="pb-24 lg:pb-0">
+      <nav aria-label="Байршил" className={`${WRAP} hidden gap-2.5 pt-[22px] text-[15px] text-ink-2 lg:flex`}>
+        <Link href="/" className="text-ink-2 underline underline-offset-3">Нүүр</Link>
+        <span aria-hidden>/</span>
+        {isOrder && product.category ? (
+          <Link href={`/order?category=${encodeURIComponent(product.category.id)}`} prefetch={false} className="text-ink-2 underline underline-offset-3">{product.category.name}</Link>
+        ) : <span>{isOrder ? "Захиалгын бараа" : "Бэлэн бараа"}</span>}
+        <span aria-hidden>/</span>
+        <span className="truncate text-ink">{product.name}</span>
+      </nav>
 
-        <div className='grid gap-6 pt-4 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:items-start lg:gap-10 lg:pt-6'>
-          <div className='min-w-0'>
-            <ProductGallery
-              images={product.images}
-              alt={product.name}
-              overlay={
-                blocked ? null : (
-                  <GalleryChip
-                    product={product}
-                    closeLabel={closeLabel}
-                    soldOut={soldOut}
-                  />
-                )
-              }
-            />
+      <div className={`${WRAP} ${COLUMNS} lg:pt-[22px] lg:pb-14`}>
+        <div className="relative">
+          <ProductGallery images={product.images} alt={product.name} />
+          <BackLink href={isOrder ? "/order" : "/"} className="absolute! top-3 left-3 border border-line bg-bg md:hidden" />
+          <CartLink />
+        </div>
+
+        <div className="flex min-w-0 flex-col">
+          <div className="px-4 pt-[22px] lg:px-0 lg:pt-0">
+            <h1 className="m-0 text-[26px] leading-[1.2] font-bold tracking-[-0.02em] lg:text-[38px] lg:leading-[1.15] lg:tracking-[-0.03em]">{product.name}</h1>
+            <div className="mt-3 flex flex-wrap items-baseline gap-x-2 lg:mt-4">
+              <span className="tnum text-[34px] leading-[1.1] font-extrabold tracking-[-0.03em] text-secondary lg:text-[46px] lg:leading-none">
+                {missingOpt ? priceLabel(product.price, product.priceMax) : money(unitPrice)}
+              </span>
+              <span className="text-[17px] font-medium text-ink-2 lg:text-[20px]">+ карго</span>
+            </div>
+            <p className="mt-1 mb-0 text-[15px] text-ink-2 lg:mt-2.5 lg:text-[16px]">Карго үнэ бараа ирсний дараа бодогдоно.</p>
           </div>
 
-          <div className='flex min-w-0 flex-col gap-5 lg:gap-6'>
-            <div className='flex flex-col gap-2'>
-              {/* <Badge tone={isOrder ? "neutral" : "ok"} className='self-start'>
-                {isOrder ? "Захиалгын бараа" : "Бэлэн бараа"}
-              </Badge> */}
-              <h1 className='m-0 text-[22px] font-medium leading-[1.3] tracking-[-0.01em] lg:text-[26px]'>
-                {product.name}
-              </h1>
-              <div className='tnum text-[26px] font-medium leading-none lg:text-[28px]'>
-                <ShopPrice noteClassName='text-[18px] font-medium text-ink-2 lg:text-[20px]'>
-                  {missingOpt
-                    ? priceLabel(product.price, product.priceMax)
-                    : money(unitPrice)}
-                </ShopPrice>
-              </div>
-              <div className='text-[13px] leading-[1.45] text-muted lg:text-[14px]'>
-                Бараа ирсний дараа карго үнэ бодогдоно.
+          {/* Утсанд хугацаа нь зургийн яг доор, компьютерт үнийн доор. */}
+          {isOrder && !closed && product.closeAt && (
+            <div className="order-first flex min-h-[54px] flex-wrap items-center justify-between gap-x-4 bg-warn-bg px-4 py-3 text-warn lg:order-none lg:mt-6 lg:rounded-t-[18px] lg:px-5">
+              <span className="flex items-center gap-2.5 text-[15px] font-semibold lg:text-[16px]"><ClockIcon />Захиалга хаагдахад</span>
+              <CloseClock closeAt={product.closeAt} />
+            </div>
+          )}
+          {blocked ? (
+            <div className="px-4 pt-5 lg:px-0">
+              <Notice tone={closed ? "warn" : "danger"} title={closed ? "Энэ барааны захиалга хаагдсан" : "Энэ бараа дууссан"}>
+                {closed ? "Дараагийн багцад орохоор нээгдэх үед сайт дээр дахин гарна." : "Дахин нөхөгдөх үед сайт дээр дахин гарна."}
+              </Notice>
+            </div>
+          ) : (
+            <div className={`mx-4 mt-[22px] flex gap-3 rounded-[16px] p-4 lg:mx-0 lg:px-5 lg:py-[18px] ${isOrder ? "bg-primary-soft text-secondary lg:mt-0 lg:rounded-t-none lg:rounded-b-[18px]" : "bg-ok-bg text-ok lg:mt-6 lg:rounded-[18px]"} [&>svg]:size-[30px]`}>
+              {isOrder ? <TruckIcon /> : <BoxIcon />}
+              <div>
+                <div className="text-[15px] text-ink-2 lg:text-[16px]">{isOrder ? "Танд ирэх хугацаа" : "Бэлэн бараа"}</div>
+                <div className="tnum mt-0.5 text-[20px] leading-[1.25] font-bold lg:text-[23px]">
+                  {isOrder ? (product.arriveFrom ? rangeLabel(product.arriveFrom, product.arriveTo) : `${LEAD_TIME} ирнэ`) : `${lineStock} ширхэг үлдсэн`}
+                </div>
+                <div className="mt-1 text-[14px] text-ink-2">{isOrder ? "Ирмэгц утсанд тань мэдэгдэнэ" : "Төлсний дараа шууд авч болно"}</div>
               </div>
             </div>
+          )}
 
-            {product.description && (
-              <ProductDescription
-                description={product.description}
-                className='mt-0 lg:mt-6'
-              />
-            )}
-            {blocked && (
-              <div
-                className={`rounded-[12px] border px-4 py-3 ${closed ? "border-warn bg-warn-bg" : "border-danger bg-danger-bg"}`}
-              >
-                <div
-                  className={`text-[15px] font-medium ${closed ? "text-warn" : "text-danger"}`}
-                >
-                  {closed
-                    ? "Энэ барааны захиалга хаагдсан"
-                    : "Энэ бараа дууссан"}
-                </div>
-                <p className='mt-1 mb-0 text-[13px] text-ink-2'>
-                  {closed
-                    ? "Дараагийн багцад орохоор нээгдэх үед сайт дээр дахин гарна."
-                    : "Дахин нөхөгдөх үед сайт дээр дахин гарна."}
-                </p>
-              </div>
-            )}
-
-            {/* Product description is shown beneath the gallery to avoid duplicates */}
-
-            <KeyFacts
-              product={product}
-              closeLabel={closeLabel}
-              soldOut={soldOut}
-              closed={closed}
-            />
-
-            {!closed &&
-              options.map((opt) => {
-                const selected = selections[opt.name] ?? null;
-                return (
-                  <div key={opt.name}>
-                    <div className='mb-2 text-[14px] text-ink-2'>
-                      {opt.name}
-                      {selected && <span className='tnum'> · {selected}</span>}
-                    </div>
-                    <ChoiceGroup
-                      columns={
-                        opt.values.length > 4
-                          ? 4
-                          : Math.max(2, opt.values.length)
-                      }
-                      options={opt.values.map((v) => {
-                        const gone =
-                          !isOrder &&
-                          optionValueSoldOut(product.skuStocks, selections, opt.name, v);
-                        return {
-                          value: v,
-                          label: v,
-                          disabled: gone,
-                          note: gone ? "Дууссан" : undefined,
-                        };
-                      })}
-                      value={selected}
-                      onChange={(v) => {
-                        const next = { ...selections, [opt.name]: v };
-                        setSelections(next);
-                        setNotice(null);
-                        const cap = selectedSkuStock(product.skuStocks, next, options);
-                        if (cap != null && qty > cap) setQty(Math.max(1, cap));
-                      }}
-                    />
-                  </div>
-                );
-              })}
+          <div className="flex flex-col gap-[22px] px-4 pt-[26px] lg:px-0 lg:pt-7">
+            {!closed && options.map((option) => {
+              const selected = selections[option.name] ?? null;
+              const missing = notice?.option === option.name;
+              return (
+                <OptionGroup key={option.name} name={option.name} selected={selected} error={missing ? notice.message : null}>
+                  <ChoiceGroup
+                    options={option.values.map((value) => {
+                      const gone = !isOrder && optionValueSoldOut(product.skuStocks, selections, option.name, value);
+                      return { value, label: value, disabled: gone, note: gone ? "Дууссан" : undefined };
+                    })}
+                    value={selected}
+                    onChange={(value) => {
+                      const next = { ...selections, [option.name]: value };
+                      setSelections(next);
+                      setNotice(null);
+                      const cap = selectedSkuStock(product.skuStocks, next, options);
+                      if (cap != null && qty > cap) setQty(Math.max(1, cap));
+                    }}
+                  />
+                </OptionGroup>
+              );
+            })}
 
             {!cannotBuy && (
-              <div className='lg:hidden'>
-                <div className='mb-2.5 text-[15px] font-medium'>Тоо ширхэг</div>
-                <div className='flex items-center gap-3'>
-                  <Stepper
-                    qty={qty}
-                    max={qtyMax || 1}
-                    onChange={setQty}
-                  />
-                  <span className='tnum text-[15px] text-ink-2'>
-                    = {money(total)}
-                  </span>
-                </div>
+              <div className="flex items-center justify-between gap-4 lg:hidden">
+                <span className="text-[16px] font-bold">Тоо ширхэг</span>
+                <Stepper qty={qty} max={qtyMax || 1} onChange={setQty} />
               </div>
             )}
+            {notice && !notice.option && <ErrorNote>{notice.message}</ErrorNote>}
+            {cannotBuy && !blocked && <ErrorNote>Энэ сонголт дууссан эсвэл өөр захиалгад түр нөөцлөгдсөн.</ErrorNote>}
 
-            {notice && <ErrorNote>{notice}</ErrorNote>}
-            {cannotBuy && !isOrder && !closed && (
-              <ErrorNote>
-                Энэ бэлэн бараа одоо авах боломжгүй. Үлдэгдэл дууссан эсвэл өөр захиалгад түр нөөцлөгдсөн.
-              </ErrorNote>
-            )}
-
-            <div className='hidden lg:flex lg:flex-col lg:gap-2'>
-              {cannotBuy ? (
-                <Link href='/' className={buttonClass({ variant: "outline", size: "bar", full: true })}>
-                  Бусад бараа үзэх
-                  <LinkPending />
-                </Link>
-              ) : (
-                <>
-                  <div className='flex items-center gap-4'>
-                    <Stepper
-                      qty={qty}
-                      max={qtyMax || 1}
-                      onChange={setQty}
-                      size='lg'
-                    />
-                    <div className='min-w-0 flex-1'>
-                      <div className='text-[13px] text-muted'>Нийт</div>
-                      <div className='tnum text-[18px] font-medium'>
-                        {money(total)}
-                      </div>
-                    </div>
-                    <Button size='bar' onClick={addToCart} className='px-8'>
-                      Сагсанд хийх
-                    </Button>
-                  </div>
-                </>
-              )}
+            <div className="hidden flex-wrap items-center gap-5 border-t border-line pt-6 lg:flex">
+              {!cannotBuy && <Stepper qty={qty} max={qtyMax || 1} onChange={setQty} />}
+              {!cannotBuy && <div className="min-w-[120px] flex-1">{sum}</div>}
+              {buy}
             </div>
           </div>
         </div>
-
-        {product.sizeChart.length > 0 && (
-          <div className='mt-10 grid gap-8 border-t border-line pt-8 lg:mt-12 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:gap-10 lg:pt-10'>
-            <div>
-              <div className='mb-2 text-[15px] font-medium lg:mb-3 lg:text-[17px]'>
-                Хэмжээсийн хүснэгт
-              </div>
-              <Card className='overflow-hidden'>
-                <table className='w-full border-collapse text-[13px]'>
-                  <thead>
-                    <tr className='bg-surface text-ink-2'>
-                      <th className='px-3 py-2.5 text-left font-normal'>
-                        Хэмжээ
-                      </th>
-                      <th className='px-3 py-2.5 text-left font-normal'>
-                        Өндөр, см
-                      </th>
-                      <th className='px-3 py-2.5 text-left font-normal'>
-                        Цээж, см
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className='text-[14px]'>
-                    {product.sizeChart.map((row, i) => (
-                      <tr
-                        key={`${row.size}-${i}`}
-                        className='border-t border-line'
-                      >
-                        <td className='px-3 py-2.5'>{row.size}</td>
-                        <td className='tnum px-3 py-2.5 text-ink-2'>
-                          {row.heightRange}
-                        </td>
-                        <td className='tnum px-3 py-2.5 text-ink-2'>
-                          {row.chestCm}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </Card>
-            </div>
-          </div>
-        )}
       </div>
+
+      <section className="mt-8 border-t-8 border-surface-2 lg:mt-0 lg:border-t lg:border-line">
+        <div className={`${WRAP} ${COLUMNS} px-4 pt-[26px] pb-[30px] lg:pt-11 lg:pb-[60px]`}>
+          <div>
+            {product.description && (
+              <>
+                <SectionTitle>Тайлбар</SectionTitle>
+                <p className="m-0 mt-2.5 max-w-[60ch] text-[16px] leading-[1.6] whitespace-pre-line lg:mt-3.5 lg:text-[18px]">{product.description}</p>
+              </>
+            )}
+            {product.sizeChart.length > 0 && <SizeChart rows={product.sizeChart} first={!product.description} />}
+          </div>
+          <dl className="m-0 mt-[18px] grid grid-cols-2 gap-x-3 gap-y-3.5 lg:mt-0 lg:grid-cols-1 lg:text-[17px]">
+            <Fact label="Төлбөр" value={product.ownerKind === "LEASING" ? "QPay" : "QPay, лизинг"} />
+            <Fact label="Авах" value="Өөрөө эсвэл хүргэлт" />
+            <Fact label="Буцаалт" value={REFUND_DAYS} />
+          </dl>
+        </div>
+      </section>
 
       <div
         data-bottom-bar
-        className='fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[560px] items-center gap-3 border-t border-line bg-bg p-4
-        shadow-[0_-8px_24px_rgba(20,20,25,0.06)]
-        pb-[calc(1rem+env(safe-area-inset-bottom))] lg:hidden'
+        className="page-bar fixed inset-x-0 bottom-0 z-20 flex items-center gap-4 border-t border-line bg-bg px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden"
       >
-        {cannotBuy ? (
-          <Link href='/' className={buttonClass({ variant: "outline", size: "lg", full: true })}>
-            Бусад бараа үзэх
-            <LinkPending />
-          </Link>
-        ) : (
-          <>
-            <div className='min-w-0 flex-1'>
-              <div className='text-[12px] text-muted'>Нийт төлөх</div>
-              <div className='tnum text-[18px] font-semibold'>
-                {money(total)}
-              </div>
-            </div>
-            <Button size='lg' onClick={addToCart} className='min-w-[160px]'>
-              Сагсанд хийх
-            </Button>
-          </>
-        )}
+        {!cannotBuy && sum}
+        {buy}
       </div>
+    </article>
+  );
+}
+
+/** Тусдаа хэсэг: секунд өөрчлөгдөхөд хуудас бүтнээрээ дахин зурагдахгүй. */
+function CloseClock({ closeAt }: { closeAt: string }) {
+  return <span className="tnum text-[19px] font-extrabold lg:text-[22px]">{useClosing(closeAt, closingClock, "")}</span>;
+}
+
+function CartLink() {
+  const { count } = useCart();
+  return (
+    <Link href="/cart" prefetch={false} aria-label={count > 0 ? `Сагс, ${count} бараа` : "Сагс"} className="press absolute top-3 right-3 grid size-11 place-items-center rounded-full border border-line bg-bg text-secondary md:hidden">
+      <BagIcon />
+      {count > 0 && (
+        <span key={count} className="cart-bump tnum absolute -top-1 -right-1 h-5 min-w-5 rounded-full bg-secondary px-1 text-center text-[12px] leading-5 font-bold text-white">{count}</span>
+      )}
+      <LinkPending />
+    </Link>
+  );
+}
+
+function OptionGroup({ name, selected, error, children }: { name: string; selected: string | null; error: string | null; children: ReactNode }) {
+  const box = useRef<HTMLDivElement>(null);
+  // «Сагсанд хийх» доод самбарт байдаг: юу дутууг нь хайлгахгүй, өөрөө гүйлгэж харуулна.
+  useEffect(() => {
+    if (error) box.current?.scrollIntoView({ block: "center" });
+  }, [error]);
+  return (
+    <div ref={box}>
+      <div className="mb-2.5 text-[16px] font-bold lg:text-[17px]">
+        {name} {selected && <span className="font-medium text-ink-2">{selected}</span>}
+      </div>
+      {children}
+      {error && <p role="alert" className="m-0 mt-2 text-[15px] font-medium text-danger">{error}</p>}
     </div>
   );
 }
 
-/**
- * Гол зурган дээрх шошго — дизайнд зүүн доод буланд «Захиалга хаагдах …».
- * Бэлэн бараанд хаагдах хугацаа байхгүй тул үлдэгдлийг харуулна.
- */
-function GalleryChip({
-  product,
-  closeLabel,
-  soldOut,
-}: {
-  product: Product;
-  closeLabel: string;
-  soldOut: boolean;
-}) {
-  const isOrder = product.type === "order";
-  if (isOrder && !closeLabel) return null;
-  if (!isOrder && soldOut) return null;
+function SectionTitle({ children }: { children: ReactNode }) {
+  return <h2 className="m-0 text-[20px] font-bold text-secondary lg:text-[26px] lg:font-extrabold lg:tracking-[-0.02em]">{children}</h2>;
+}
 
+function Fact({ label, value }: { label: string; value: string }) {
   return (
-    <span
-      className={`absolute bottom-3 left-3 inline-flex h-8 items-center gap-1.5 rounded-[8px] border border-line bg-bg/95 px-2.5 backdrop-blur-sm lg:bottom-4 lg:left-4 lg:px-3
-        ${isOrder ? "text-warn" : "text-ok"}`}
-    >
-      <svg
-        width='14'
-        height='14'
-        viewBox='0 0 14 14'
-        fill='none'
-        stroke='currentColor'
-        strokeWidth='1.2'
-        strokeLinecap='round'
-        strokeLinejoin='round'
-        aria-hidden
-      >
-        {isOrder ? FACT_ICONS.clock : FACT_ICONS.box}
-      </svg>
-      <span className='tnum text-[13px]'>
-        {isOrder
-          ? `Захиалга хаагдах ${closeLabel}`
-          : `Үлдэгдэл ${product.stock} ширхэг`}
-      </span>
-    </span>
+    <div className="lg:flex lg:justify-between lg:gap-4">
+      <dt className="text-[14px] text-ink-2 lg:text-[17px]">{label}</dt>
+      <dd className="m-0 mt-0.5 text-[16px] font-semibold lg:mt-0 lg:text-right lg:text-[17px]">{value}</dd>
+    </div>
+  );
+}
+
+function SizeChart({ rows, first }: { rows: Product["sizeChart"]; first: boolean }) {
+  return (
+    <div className={first ? "" : "mt-8"}>
+      <SectionTitle>Хэмжээсийн хүснэгт</SectionTitle>
+      <table className="mt-3 w-full max-w-[560px] border-collapse text-[16px]">
+        <thead>
+          <tr className="border-b border-line text-left text-[14px] text-ink-2">
+            <th className="py-2.5 font-medium">Хэмжээ</th>
+            <th className="py-2.5 font-medium">Өндөр, см</th>
+            <th className="py-2.5 font-medium">Цээж, см</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row, i) => (
+            <tr key={`${row.size}-${i}`} className="border-b border-line">
+              <td className="py-2.5 font-semibold">{row.size}</td>
+              <td className="tnum py-2.5">{row.heightRange}</td>
+              <td className="tnum py-2.5">{row.chestCm}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Доод самбарынхаа байрыг эзэлнэ: бараа ирэхэд цэс, товч солигдож үсрэхгүй. */
+function ProductSkeleton() {
+  return (
+    <div className="pb-24 lg:pb-14" aria-label="Ачаалж байна" aria-busy>
+      <div className={`${WRAP} ${COLUMNS} lg:pt-[67px]`}>
+        <Skeleton className="aspect-square w-full rounded-none lg:rounded-[22px]" />
+        <div className="px-4 pt-[22px] lg:px-0 lg:pt-0">
+          <Skeleton className="h-8 w-4/5 lg:h-11" />
+          <Skeleton className="mt-3 h-[38px] w-48 lg:mt-4 lg:h-[46px]" />
+          <Skeleton className="mt-2 h-5 w-64" />
+          <Skeleton className="mt-6 h-[104px] w-full rounded-[16px] lg:h-[150px]" />
+          <Skeleton className="mt-7 h-5 w-24" />
+          <Skeleton className="mt-2.5 h-12 w-64" />
+        </div>
+      </div>
+      <div data-bottom-bar className="page-bar fixed inset-x-0 bottom-0 z-20 flex gap-4 border-t border-line bg-bg px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden">
+        <Skeleton className="h-[54px] w-24" />
+        <Skeleton className="h-[54px] flex-1 rounded-[14px]" />
+      </div>
+    </div>
   );
 }

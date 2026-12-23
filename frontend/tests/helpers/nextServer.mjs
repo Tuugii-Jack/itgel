@@ -49,7 +49,7 @@ export async function startNext({ cwd = root, env = {} } = {}) {
     if (child.exitCode !== null) throw new Error(`next start зогслоо (${child.exitCode}).`);
     try {
       await get("/robots.txt");
-      return { get, origin: `http://localhost:${port}`, stop: () => child.kill() };
+      return { get, origin: `http://localhost:${port}`, stop: () => child.kill("SIGKILL") };
     } catch {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
