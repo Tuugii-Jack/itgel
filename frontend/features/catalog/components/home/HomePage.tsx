@@ -3,6 +3,7 @@
 import { AdBanner } from "@/components/AdBanner";
 import { Empty, ErrorNote } from "@/components/ui";
 import { ORDER_PREVIEW, useHomeCatalog } from "../../hooks/useHomeCatalog";
+import type { HomeCatalog } from "../../sections";
 import { FeatureHighlights } from "./FeatureHighlights";
 import { HomeSection } from "./HomeSection";
 import { HomePageSkeleton, ProductSectionSkeleton } from "./HomeSkeletons";
@@ -10,7 +11,7 @@ import { MapSection } from "./MapSection";
 import { TrustBlock } from "./TrustBlock";
 import { GUTTER } from "./constants";
 
-export function HomePage() {
+export function HomePage({ initial }: { initial: HomeCatalog | null }) {
   const {
     store,
     ads,
@@ -26,7 +27,7 @@ export function HomePage() {
     loadMore,
     nothing,
     filtering,
-  } = useHomeCatalog();
+  } = useHomeCatalog(initial);
 
   if (booting) {
     return <HomePageSkeleton />;

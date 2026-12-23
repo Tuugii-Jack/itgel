@@ -1,10 +1,8 @@
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/seo";
 
 /** Хуучин WooCommerce дэлгүүрийн хаягууд — одоо байхгүй ч ботууд дуудсаар байна. */
 const OLD_STORE = ["/shop", "/product-category", "/product/", "/my-account", "/wp-"];
-
-/** Хувийн болон хайлтад хэрэггүй хуудас. Барааны хуудас `/p/` нээлттэй. */
-const PRIVATE = ["/workspace", "/checkout", "/cart", "/profile", "/success", "/t"];
 
 /** AI сургалтын өгөгдөл цуглуулагчид. Хайлт болон холбоосын preview ботыг энд бүү нэм. */
 const AI_TRAINING = [
@@ -28,11 +26,13 @@ const AI_TRAINING = [
   "Webzio-Extended",
 ];
 
+/** Хувийн хуудсыг энд хориглохгүй: Google нээж уншаагүй бол noindex-ийг мэдэхгүй (next.config.ts). */
 export default function robots(): MetadataRoute.Robots {
   return {
     rules: [
-      { userAgent: "*", disallow: [...OLD_STORE, ...PRIVATE] },
+      { userAgent: "*", disallow: OLD_STORE },
       { userAgent: AI_TRAINING, disallow: "/" },
     ],
+    sitemap: `${SITE_URL}/sitemap.xml`,
   };
 }

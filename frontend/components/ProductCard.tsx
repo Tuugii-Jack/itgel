@@ -7,16 +7,19 @@ import { ShopPrice } from "@/components/ShopPrice";
 import { Button, Divider } from "@/components/ui";
 import { useCart } from "@/lib/cart";
 import { countdown } from "@/lib/format";
-import { priceLabel, productClosed, productSoldOut } from "@/lib/options";
+import { priceLabel, productSoldOut } from "@/lib/options";
 import type { Product } from "@/types";
 
-/** Дэлгүүрийн барааны карт. */
+/**
+ * Дэлгүүрийн барааны карт.
+ * prefetch={false}: эс тэгвэл нүүрний карт бүр барааны хуудсаа урьдчилж татаж, серверээр бүгдийг нь бэлдүүлнэ.
+ */
 export function ProductCard({ product }: { product: Product }) {
   const cart = useCart();
   const isOrder = product.type === "order";
   const soldOut = productSoldOut(product);
   const closeLabel = useCountdown(isOrder ? product.closeAt : null);
-  const closed = productClosed(product) || closeLabel === "Хаагдсан";
+  const closed = product.status === "CLOSED" || closeLabel === "Хаагдсан";
   const needsChoice =
     (product.options?.length ?? 0) > 0 ||
     product.sizes.length > 0 ||
@@ -26,7 +29,7 @@ export function ProductCard({ product }: { product: Product }) {
 
   return (
     <div className='flex flex-col overflow-hidden rounded-[12px] border border-line bg-bg'>
-      <Link href={`/p/${product.id}`} className='relative block no-underline'>
+      <Link href={`/p/${product.id}`} prefetch={false} className='relative block no-underline'>
         <div className='relative aspect-square border-b border-line bg-surface'>
           <ProductImage
             src={product.images[0]}
@@ -44,7 +47,7 @@ export function ProductCard({ product }: { product: Product }) {
           {isOrder ? "Захиалгын бараа" : "Бэлэн бараа"}
         </Badge> */}
 
-        <Link href={`/p/${product.id}`} className='no-underline'>
+        <Link href={`/p/${product.id}`} prefetch={false} className='no-underline'>
           <div className='clamp-2 text-[15px] leading-[1.4] text-ink'>
             {product.name}
           </div>
@@ -73,7 +76,7 @@ export function ProductCard({ product }: { product: Product }) {
               {closed ? "Захиалга хаагдсан" : "Дууссан"}
             </Button>
           ) : needsChoice || isOrder ? (
-            <Link href={`/p/${product.id}`} className='no-underline'>
+            <Link href={`/p/${product.id}`} prefetch={false} className='no-underline'>
               <Button full>Сонгох</Button>
             </Link>
           ) : (

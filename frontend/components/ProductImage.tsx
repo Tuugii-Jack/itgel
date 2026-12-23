@@ -11,10 +11,13 @@ export function ProductImage({
   src,
   alt,
   className = "",
+  eager = false,
 }: {
   src?: string | null;
   alt: string;
   className?: string;
+  /** Хуудас нээхэд шууд харагдах гол зураг — дэлгэц рүү орохыг хүлээхгүй татна. */
+  eager?: boolean;
 }) {
   // Алдаа өгсөн src-г санана — src солигдвол (галерейд өөр зураг сонгоход)
   // автоматаар дахин оролдоно.
@@ -37,7 +40,12 @@ export function ProductImage({
     <img
       src={src}
       alt={alt}
-      loading='lazy'
+      loading={eager ? "eager" : "lazy"}
+      fetchPriority={eager ? "high" : undefined}
+      // Серверээс ирсэн зураг hydrate хийхээс өмнө алдаа өгсөн бол onError дуудагдахгүй.
+      ref={(img) => {
+        if (img?.complete && img.naturalWidth === 0) setFailedSrc(src);
+      }}
       onError={() => setFailedSrc(src)}
       className={classes}
     />

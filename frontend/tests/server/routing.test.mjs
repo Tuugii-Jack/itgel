@@ -3,66 +3,22 @@
  * API, өгөгдлийн сан хэрэггүй.
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import http from "node:http";
+import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import net from "node:net";
 import { after, before, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { root, startNext } from "../helpers/nextServer.mjs";
 
-const root = fileURLToPath(new URL("../../", import.meta.url));
 const require = createRequire(import.meta.url);
 const SHOP = "itgelshop.mn";
 const ADMIN = "admin.itgelshop.mn";
 let server;
-let port;
-
-function get(path, { host = SHOP, cookie } = {}) {
-  return new Promise((resolve, reject) => {
-    const headers = { host, ...(cookie ? { cookie } : {}) };
-    http
-      .get({ host: "127.0.0.1", port, path, headers }, (res) => {
-        let body = "";
-        res.setEncoding("utf8");
-        res.on("data", (chunk) => (body += chunk));
-        res.on("end", () =>
-          resolve({ status: res.statusCode, location: res.headers.location, headers: res.headers, body }));
-      })
-      .on("error", reject);
-  });
-}
-
-function freePort() {
-  return new Promise((resolve, reject) => {
-    const probe = net.createServer().on("error", reject);
-    probe.listen(0, "127.0.0.1", () => {
-      const { port: free } = probe.address();
-      probe.close(() => resolve(free));
-    });
-  });
-}
+const get = (path, options) => server.get(path, options);
 
 before(async () => {
-  assert.ok(existsSync(`${root}.next/BUILD_ID`), "Эхлээд `npm run build` ажиллуулна уу.");
-  port = await freePort();
-  server = spawn(process.execPath, [require.resolve("next/dist/bin/next"), "start", "-H", "127.0.0.1", "-p", String(port)], {
-    cwd: root,
-    stdio: ["ignore", "ignore", "inherit"],
-  });
-  for (let i = 0; i < 100; i += 1) {
-    if (server.exitCode !== null) throw new Error(`next start зогслоо (${server.exitCode}).`);
-    try {
-      await get("/robots.txt");
-      return;
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }
-  throw new Error("next start 10 секундэд бэлэн болсонгүй.");
+  server = await startNext();
 });
 
-after(() => server?.kill());
+after(() => server?.stop());
 
 test("old WooCommerce URLs answer 404 in a single request", async () => {
   for (const path of ["/shop/?a=1", "/shop", "/product-category/shoes/", "/product/x/", "/my-account/", "/wp-login.php"]) {
@@ -73,7 +29,7 @@ test("old WooCommerce URLs answer 404 in a single request", async () => {
 });
 
 test("shop pages open with and without a trailing slash", async () => {
-  for (const path of ["/", "/cart", "/cart/", "/profile/", "/p/some-id", "/t/ABC123/"]) {
+  for (const path of ["/", "/order/", "/cart", "/cart/", "/profile/", "/t/ABC123/"]) {
     const res = await get(path);
     assert.equal(res.status, 200, path);
     assert.equal(res.location, undefined, path);
@@ -123,15 +79,15 @@ test("admin host only serves the workspace", async () => {
   assert.equal(guest.location, "https://itgelshop.mn/profile?next=%2Fworkspace%2Fshop");
 });
 
-test("robots.txt blocks old, private and AI training access but keeps products open", async () => {
+test("robots.txt blocks old store and AI training access, and lists the sitemap", async () => {
   const res = await get("/robots.txt");
   assert.equal(res.status, 200);
-  const [everyone, training] = res.body.trim().split("\n\n");
+  const [everyone, training, sitemap] = res.body.trim().split("\n\n");
   assert.deepEqual(
     everyone.split("\n"),
     [
       "User-Agent: *",
-      ...["/shop", "/product-category", "/product/", "/my-account", "/wp-", "/workspace", "/checkout", "/cart", "/profile", "/success", "/t"].map(
+      ...["/shop", "/product-category", "/product/", "/my-account", "/wp-"].map(
         (path) => `Disallow: ${path}`,
       ),
     ],
@@ -139,6 +95,18 @@ test("robots.txt blocks old, private and AI training access but keeps products o
   assert.match(training, /^User-Agent: GPTBot$/m);
   assert.match(training, /^User-Agent: ClaudeBot$/m);
   assert.match(training, /^Disallow: \/$/m);
+  assert.equal(sitemap, "Sitemap: https://itgelshop.mn/sitemap.xml");
+});
+
+/** Google noindex-ийг уншихын тулд хуудсыг нээж чаддаг байх ёстой, тиймээс robots.txt-д хориглохгүй. */
+test("private pages are marked noindex and catalog pages are not", async () => {
+  for (const path of ["/cart", "/checkout", "/profile", "/profile/", "/t", "/t/ABC123", "/success/ABC123", "/workspace/shop"]) {
+    const { headers } = await get(path, { cookie: "itgel_admin_session=1" });
+    assert.equal(headers["x-robots-tag"], "noindex", path);
+  }
+  for (const path of ["/", "/order", "/robots.txt", "/logo.png"]) {
+    assert.equal((await get(path)).headers["x-robots-tag"], undefined, path);
+  }
 });
 
 test("every response carries the security headers", async () => {

@@ -5,48 +5,51 @@ import { useCart } from "@/lib/cart";
 import {
   optionValueSoldOut,
   priceForSelections,
-  productClosed,
   productSoldOut,
   selectedSkuStock,
 } from "@/lib/options";
 import { useToast } from "@/lib/toast";
-import type { Product, Store } from "@/types";
+import type { Product } from "@/types";
 
-export function useProductDetail(id: string) {
+function onlyChoices(product: Product | null): Record<string, string> {
+  const choices: Record<string, string> = {};
+  for (const opt of product?.options ?? []) {
+    if (opt.values.length !== 1) continue;
+    const value = opt.values[0]!;
+    if (product!.type === "ready" && optionValueSoldOut(product!.skuStocks, {}, opt.name, value)) continue;
+    choices[opt.name] = value;
+  }
+  return choices;
+}
+
+/** `initial` — серверээс ирсэн бараа. Байвал хөтөч дахин татахгүй. */
+export function useProductDetail(id: string, initial: Product | null) {
   const cart = useCart();
   const toast = useToast();
 
-  const [product, setProduct] = useState<Product | null>(null);
-  const [store, setStore] = useState<Store | null>(null);
-  const [selections, setSelections] = useState<Record<string, string>>({});
+  const [product, setProduct] = useState(initial);
+  const [selections, setSelections] = useState(() => onlyChoices(initial));
   const [qty, setQty] = useState(1);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   useEffect(() => {
-    Promise.all([api.product(id), api.store()])
-      .then(([p, s]) => {
-        setProduct(p);
-        setStore(s);
-        const initial: Record<string, string> = {};
-        for (const opt of p.options ?? []) {
-          if (opt.values.length !== 1) continue;
-          const value = opt.values[0]!;
-          const gone = p.type === "ready" && optionValueSoldOut(p.skuStocks, {}, opt.name, value);
-          if (gone) continue;
-          initial[opt.name] = value;
-        }
-        setSelections(initial);
+    if (initial) return;
+    api
+      .product(id)
+      .then((next) => {
+        setProduct(next);
+        setSelections(onlyChoices(next));
       })
       .catch((e: ApiError) => setError(e.message));
-  }, [id]);
+  }, [id, initial]);
 
   const closeLabel = useCountdown(product?.closeAt ?? null);
 
   const isOrder = product?.type === "order";
   const soldOut = product ? productSoldOut(product) : false;
   const closed = product
-    ? productClosed(product) || closeLabel === "Хаагдсан"
+    ? product.status === "CLOSED" || closeLabel === "Хаагдсан"
     : false;
   const blocked = soldOut || closed;
   const options = product?.options ?? [];
@@ -104,7 +107,6 @@ export function useProductDetail(id: string) {
 
   return {
     product,
-    store,
     selections,
     setSelections,
     qty,

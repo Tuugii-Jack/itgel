@@ -1,15 +1,9 @@
-import { request, type Envelope } from "@/lib/api/client";
+import { request } from "@/lib/api/client";
 import type { Ad, Category, Product, Store } from "@/types";
+import type { HomeCatalog } from "./sections";
 
 export const shopCatalogApi = {
-  home: () =>
-    request<{
-      store: Store;
-      categories: Category[];
-      ads: Ad[];
-      order: Envelope<Product[]>;
-      ready: Envelope<Product[]>;
-    }>("/home").then((r) => r.data),
+  home: () => request<HomeCatalog>("/home").then((r) => r.data),
 
   categories: () => request<Category[]>("/categories").then((r) => r.data),
 

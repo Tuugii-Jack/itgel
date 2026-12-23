@@ -107,8 +107,8 @@ function AdBannerCarousel({
             }, AUTOPLAY_MS);
           }}
         >
-          {ads.map((ad) => (
-            <Slide key={ad.id} ad={ad} />
+          {ads.map((ad, i) => (
+            <Slide key={ad.id} ad={ad} eager={i === 0} />
           ))}
         </div>
 
@@ -144,11 +144,12 @@ function AdBannerCarousel({
    SLIDE
 ========================================================= */
 
-function Slide({ ad }: { ad: Ad }) {
+function Slide({ ad, eager }: { ad: Ad; eager: boolean }) {
   const image = (
     <ProductImage
       src={ad.imageUrl}
       alt={ad.title || "Зар"}
+      eager={eager}
       className='aspect-[2/1] w-full shrink-0 snap-center sm:aspect-[2.4/1] lg:aspect-[3/1]'
     />
   );

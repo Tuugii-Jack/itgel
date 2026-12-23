@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ProductCard } from "@/components/ProductCard";
 import { Button } from "@/components/ui";
-import type { SectionData } from "../../hooks/useHomeCatalog";
+import type { SectionData } from "../../sections";
 import { GUTTER } from "./constants";
 
 export function HomeSection({
