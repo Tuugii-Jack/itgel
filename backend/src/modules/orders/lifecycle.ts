@@ -8,6 +8,7 @@ import type {
 } from '@prisma/client';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
+import { runInBackground } from '../../lib/background.js';
 import { conflict } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { canTransition, ORDER_STATUS_LABEL, previousInFlow, stepsToStatus } from '../../lib/orderStatus.js';
@@ -203,11 +204,9 @@ export async function applyOrderStatus(
     return next;
   });
 
-  // И-мэйл/SMS-ийг хүлээхгүй — админы товч SMTP/SMS провайдерээс гацахгүй.
+  // И-мэйлийг хүлээхгүй — админы товч SMTP-ээс гацахгүй. Төлөв аль хэдийн хадгалагдсан.
   if (to === 'CONFIRMED') {
-    void notifyOrderConfirmed(updated).catch((e) =>
-      console.warn(`[mail] ${updated.code} баталгаажилтын мэдэгдэл алдаа:`, e),
-    );
+    runInBackground(`${updated.code} баталгаажсан и-мэйл`, () => notifyOrderConfirmed(updated));
   }
   return updated;
 }

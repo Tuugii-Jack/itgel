@@ -2,7 +2,7 @@ import { Router, raw as rawBody } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
-import { scheduleCloseExpired } from '../../cron/index.js';
+import { closeExpiredIfDue } from '../../cron/index.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
@@ -65,7 +65,7 @@ adminProductsRouter.get(
   validate({ query: listQuery }),
   asyncHandler(async (req, res) => {
     const q = query<z.infer<typeof listQuery>>(req);
-    if (q.view !== 'templates') scheduleCloseExpired();
+    if (q.view !== 'templates') await closeExpiredIfDue();
 
     const roundFilter: Prisma.ProductRoundWhereInput = {
       deletedAt: null,
