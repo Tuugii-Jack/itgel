@@ -1,17 +1,28 @@
 /** Бараа үзэх урсгал жинхэнэ хөтөч дээр. Эхлээд `npm run build`. */
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
-import { copyBuild, startNext } from "../helpers/nextServer.mjs";
+import { copyBuild, freePort, startNext } from "../helpers/nextServer.mjs";
 import { cartOf, COAT, products, shopApi } from "./shop.mjs";
 
-let build, web, chrome, page;
+/** Сервер зөвхөн энэ барааг мэднэ: HTML-д нь бэлэн ирнэ. Бусад өгөгдлийг хөтөч өөрөө татна. */
+const READY_HTML = { ...products[1], id: "c000000000000000000000009", name: "Сервер дээр зурсан аяга" };
+
+let build, web, chrome, page, catalogServer;
 before(async () => {
   build = copyBuild();
-  [web, chrome] = await Promise.all([startNext({ cwd: build.dir, env: { CATALOG_API_URL: "http://127.0.0.1:9/api" } }), launchChrome()]);
+  const port = await freePort();
+  catalogServer = createServer((req, res) => {
+    const known = req.url === `/api/products/${READY_HTML.id}`;
+    res.writeHead(known ? 200 : 503, { "content-type": "application/json" });
+    res.end(JSON.stringify(known ? { data: READY_HTML } : { error: { code: "DOWN", message: "" } }));
+  }).listen(port, "127.0.0.1");
+  [web, chrome] = await Promise.all([startNext({ cwd: build.dir, env: { CATALOG_API_URL: `http://127.0.0.1:${port}/api` } }), launchChrome()]);
 });
 after(async () => {
   web?.stop();
+  catalogServer?.close();
   await chrome?.close();
   build?.remove();
 });
@@ -113,4 +124,16 @@ test("API унасан бол шалтгаан, дахин оролдох тов
   down = false;
   await page.press("Дахин оролдох");
   await page.text(products[1].name);
+});
+
+test("JS ачаалагдахаас өмнө дарсан товч алдагдахгүй", async () => {
+  page = await chrome.newPage({ origin: web.origin, api: shopApi() });
+  page.slowScripts = 1_500;
+  await page.goto(`/p/${READY_HTML.id}`);
+  await page.text(READY_HTML.name);
+  await page.press("Сагсанд хийх", 3);
+  assert.equal(await page.eval(() => Boolean(document.querySelector(".toasts > div"))), false, "JS хараахан ажиллаагүй байх ёстой");
+  await page.text("Сагсанд нэмлээ");
+  const cart = await page.eval(() => JSON.parse(localStorage.getItem("itgel.cart.v2")));
+  assert.deepEqual(cart.map((line) => [line.name, line.qty]), [[READY_HTML.name, 1]], "гурав дарсан ч нэг удаа");
 });

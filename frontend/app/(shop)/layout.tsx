@@ -1,4 +1,6 @@
 import type { ReactNode } from "react";
+import { EarlyTaps } from "@/components/layout/EarlyTaps";
+import { CATCH_EARLY_TAPS } from "@/components/layout/earlyTapScript";
 import { ShopFooter } from "@/components/layout/ShopFooter";
 import { ShopHeader } from "@/components/layout/ShopHeader";
 import { ShopNav } from "@/components/layout/ShopNav";
@@ -10,6 +12,7 @@ export default async function ShopLayout({ children }: { children: ReactNode }) 
   const store = await loadStore();
   return (
     <SessionProvider>
+      <script dangerouslySetInnerHTML={{ __html: CATCH_EARLY_TAPS }} />
       <CartProvider>
         <div className="shop-shell flex min-h-dvh flex-col bg-bg">
           <ShopHeader store={store} />
@@ -17,6 +20,7 @@ export default async function ShopLayout({ children }: { children: ReactNode }) 
           <ShopFooter store={store} />
         </div>
         <ShopNav />
+        <EarlyTaps />
       </CartProvider>
     </SessionProvider>
   );
