@@ -57,7 +57,7 @@ export function MessageStep<T>({ attempt, danger, back, code, small, ...check }:
     // Компьютерт QR: нэвтрэх хуудсанд хажууд нь, сагс, профайл дотор дээр нь хэвтээгээр.
     <div className={small ? "max-w-[560px]" : "lg:grid lg:grid-cols-[minmax(0,320px)_minmax(0,560px)] lg:items-start lg:gap-14"}>
       <div className={`hidden bg-primary-soft ${small ? "mb-5 items-center gap-5 rounded-[20px] p-5 lg:flex" : "rounded-[28px] p-7 text-center lg:block"}`}>
-        <div className={`aspect-square shrink-0 rounded-[16px] bg-white ${small ? "w-[150px] p-2.5" : "mx-auto w-full max-w-[260px] p-3.5"}`}><Qr value={attempt.smsUri} bare /></div>
+        <div className={`aspect-square shrink-0 rounded-[16px] bg-white ${small ? "w-[150px] p-2.5" : "mx-auto w-full max-w-[260px] p-3.5"}`}><Qr value={attempt.smsUri} label="Мессеж бэлдэж нээх QR код" bare /></div>
         <p className={`mb-0 ${small ? "mt-0" : "mt-4"} text-[17px] leading-[1.45] font-semibold text-secondary`}>Утасныхаа камераар уншуулна. Мессеж бэлэн гарна, илгээх товч л дарна.</p>
       </div>
       <div className="flex flex-col gap-4">

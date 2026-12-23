@@ -45,7 +45,7 @@ it('кодоор нэвтэрнэ, гэхдээ ажилтны дугаар ба
 
 it('нөөц код нээлттэйг вэбд хэлнэ', async () => {
   const reply = (await (await fetch(`${app.url}/api/auth/methods`)).json()) as { data: unknown };
-  expect(reply.data).toEqual({ customer: 'verify', codeFallback: true });
+  expect(reply.data).toEqual({ customer: 'verify', codeFallback: true, operatorFee: 150 });
 });
 
 it('дугаарт өдөрт 3, IP-д өдөрт 10 код', async () => {

@@ -104,7 +104,7 @@ describe('загвар, түлхүүр', () => {
     for (const path of ['/auth/phone/start', '/auth/phone/finish', '/auth/staff/otp', '/auth/staff/verify']) {
       expect((await post(path, { phone: phoneOf(), id: 'x', code: '123456' })).status, path).toBe(404);
     }
-    expect((await get('/auth/methods')).data).toEqual({ customer: 'code', codeFallback: false });
+    expect((await get('/auth/methods')).data).toEqual({ customer: 'code', codeFallback: false, operatorFee: 150 });
     const { admin: staff } = await seed.seedAdmin('STAFF');
     const { phone } = await prisma.adminLoginPhone.findFirstOrThrow({ where: { adminUserId: staff.id } });
     await post('/auth/otp', { phone });

@@ -534,7 +534,7 @@ describe('дугаар солих', () => {
 });
 
 it('вэб аль аргаар нэвтрүүлэхээ асууна', async () => {
-  expect((await browser().get('/auth/methods')).data).toEqual({ customer: 'verify', codeFallback: false });
+  expect((await browser().get('/auth/methods')).data).toEqual({ customer: 'verify', codeFallback: false, operatorFee: 150 });
 });
 
 it('логт код, бүтэн дугаар, түлхүүр байхгүй', async () => {
