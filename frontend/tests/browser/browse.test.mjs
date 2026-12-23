@@ -144,7 +144,7 @@ const storeCalls = () => page.requests.filter((r) => r.path === "/store").length
 test("дэлгүүрийн утас статик хуудсанд өөрөө гарч, цагт нэгээс олон асуухгүй", async () => {
   let phone = "70000000";
   const api = shopApi();
-  await open("/t", { api: (r) => (r.path === "/store" ? { body: { data: { ...store, phone } } } : api(r)) });
+  await open("/t", { width: 1280, height: 800, api: (r) => (r.path === "/store" ? { body: { data: { ...store, phone } } } : api(r)) });
   await page.text("7000-0000");
   assert.equal(storeCalls(), 1);
   await page.goto("/cart");
@@ -165,7 +165,7 @@ test("дэлгүүрийн утас статик хуудсанд өөрөө г�
 test("API унасан үед сүүлд мэдсэн утас нь үлдэнэ", async () => {
   let down = false;
   const api = shopApi();
-  await open("/t", { api: (r) => (down ? { status: 500, body: { error: { code: "INTERNAL", message: "Алдаа" } } } : api(r)) });
+  await open("/t", { width: 1280, height: 800, api: (r) => (down ? { status: 500, body: { error: { code: "INTERNAL", message: "Алдаа" } } } : api(r)) });
   await page.text("7000-0000");
   down = true;
   await page.eval((hour) => {

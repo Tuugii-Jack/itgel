@@ -6,14 +6,14 @@ import { Button, IconButton, LinkPending, Stepper } from "@/components/ui";
 import { TrashIcon } from "@/components/ui/icons";
 import type { CartLine } from "@/lib/cart";
 import { money } from "@/lib/format";
-import { formatSelections } from "@/lib/options";
+import { selectionValues } from "@/lib/options";
 import { overStock } from "../orderRequest";
 
 /** Захиалгад нэг мөрд 50 хүртэл ширхэг (backend: createBody). */
 const MAX_QTY = 50;
 
 export function CartRow({ line, note, onQty, onRemove }: { line: CartLine; note?: string; onQty: (qty: number) => void; onRemove: () => void }) {
-  const options = formatSelections(line.selections, line.size, line.color);
+  const options = selectionValues(line.selections, line.size, line.color);
   const known = line.type === "ready" && line.stock > 0;
   const tooMany = overStock(line);
   return (
@@ -29,8 +29,8 @@ export function CartRow({ line, note, onQty, onRemove }: { line: CartLine; note?
         {note && <div className="text-[14px] text-ink-2 lg:text-[16px]">{note}</div>}
         {known && !line.unavailable && !tooMany && <div className="tnum text-[14px] text-ink-2 lg:text-[16px]">{line.stock} ширхэг үлдсэн</div>}
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 lg:hidden">
-          <Stepper qty={line.qty} max={known ? line.stock : MAX_QTY} onChange={onQty} label={`${line.name}, тоо ширхэг`} />
-          <Price line={line} />
+          <Stepper compact qty={line.qty} max={known ? line.stock : MAX_QTY} onChange={onQty} label={`${line.name}, тоо ширхэг`} />
+          <span className="ml-auto"><Price line={line} /></span>
         </div>
       </div>
 

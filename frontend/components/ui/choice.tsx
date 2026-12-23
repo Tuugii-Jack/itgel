@@ -32,7 +32,7 @@ export function ChoiceCard({
       onClick={onSelect}
       className={`flex w-full gap-3 rounded-[14px] border-2 p-4 text-left disabled:opacity-60 ${selected ? PICKED : UNPICKED}`}
     >
-      {icon ? <span className="text-secondary">{icon}</span> : (
+      {icon ? <span className="text-secondary [&>svg]:size-7">{icon}</span> : (
         <span className="mt-0.5 flex size-[22px] shrink-0 items-center justify-center rounded-full border-2 border-secondary bg-bg">
           {selected && <span className="size-3 rounded-full bg-secondary" />}
         </span>
@@ -143,12 +143,12 @@ export function Tabs<T extends string>({
 }
 
 /** Тоо ширхэг: барааны хуудас, сагс. */
-export function Stepper({ qty, max, onChange, label = "Тоо ширхэг" }: { qty: number; max: number; onChange: (qty: number) => void; label?: string }) {
-  const key = "grid size-12 place-items-center text-[24px] leading-none font-semibold text-secondary active:bg-primary-soft disabled:text-muted";
+export function Stepper({ qty, max, onChange, label = "Тоо ширхэг", compact }: { qty: number; max: number; onChange: (qty: number) => void; label?: string; compact?: boolean }) {
+  const key = `grid ${compact ? "size-11" : "size-12"} place-items-center text-[24px] leading-none font-semibold text-secondary active:bg-primary-soft disabled:text-muted`;
   return (
     <div role="group" aria-label={label} className="inline-flex shrink-0 items-center overflow-hidden rounded-[12px] border border-[#d6d3d1] bg-bg">
       <Pressable aria-label="Хасах" disabled={qty <= 1} onClick={() => onChange(qty - 1)} className={key}>−</Pressable>
-      <span aria-live="polite" className="tnum min-w-10 text-center text-[18px] font-bold">{qty}</span>
+      <span aria-live="polite" className={`tnum text-center font-bold ${compact ? "min-w-7 text-[16px]" : "min-w-10 text-[18px]"}`}>{qty}</span>
       <Pressable aria-label="Нэмэх" disabled={qty >= max} onClick={() => onChange(qty + 1)} className={key}>+</Pressable>
     </div>
   );

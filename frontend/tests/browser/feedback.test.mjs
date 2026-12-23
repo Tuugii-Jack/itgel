@@ -72,10 +72,23 @@ test("захиалга үүсээгүй бол товч идэвхжиж, алд
   assert.equal(writes().length, 2);
 });
 
+test("JS ачаалахаас өмнө бичсэн захиалгын код алга болохгүй", async () => {
+  page = await chrome.newPage({ origin: web.origin, api: shopApi(), storage: SHOPPER });
+  page.slowScripts = 900;
+  await page.goto("/t");
+  await page.waitFor("талбар", () => !!document.querySelector("input"));
+  await page.eval(() => document.querySelector("input").select());
+  await page.type("PH-AAA111");
+  await page.text("Миний захиалга");
+  await sleep(300);
+  assert.equal(await page.eval(() => document.querySelector("input").value), "PH-AAA111");
+});
+
 test("захиалга хайх товч захиалга нээгдтэл хүлээнэ", async () => {
   await open("/t", { storage: SHOPPER, routes: { "GET /orders/PH-AAA111": () => ({ body: { data: myOrder("PH-AAA111") } }) } });
   await page.waitFor("талбар", () => !!document.querySelector("input"));
   await page.eval(() => document.querySelector("input").focus());
+  // «PH-» бэлэн байгаа талбарт SMS-ээс бүтэн кодоо хуулж тавина.
   await page.type("PH-AAA111");
   page.slowPages = 1_500;
   await page.press("Хайх");
@@ -90,7 +103,7 @@ test("мэдэгдэл доод самбарын дээр гарч, товчий
   assert.deepEqual(await covered("Сагсанд хийх"), []);
 
   await page.close();
-  await open("/profile", { storage: SHOPPER, routes: NOT_SAVED });
+  await open("/profile?section=notify", { storage: SHOPPER, routes: NOT_SAVED });
   await failToSave();
   assert.deepEqual(await covered("Нүүр"), []);
 });
@@ -98,7 +111,6 @@ test("мэдэгдэл доод самбарын дээр гарч, товчий
 /** Мэдэгдлийн тохиргоо хадгалагдсангүй: алдааны мэдэгдэл гарна. */
 const NOT_SAVED = { "PATCH /me": () => ({ status: 500, body: { error: { code: "INTERNAL", message: "Алдаа" } } }) };
 const failToSave = async () => {
-  await page.press("Мэдэгдэл");
   await page.waitFor("унтраалга", () => { const found = document.querySelector("[role=switch]"); found?.click(); return Boolean(found); });
   await page.waitFor("алдааны мэдэгдэл", () => !!document.querySelector(".toasts > div"));
   await sleep(250);
@@ -112,7 +124,7 @@ const covered = (name) => page.eval((n) => {
 }, name);
 
 test("алдааны мэдэгдэл өөр хуудас руу дагаж явахгүй", async () => {
-  await open("/profile", { storage: SHOPPER, routes: NOT_SAVED });
+  await open("/profile?section=notify", { storage: SHOPPER, routes: NOT_SAVED });
   await failToSave();
   await page.press("Нүүр");
   await page.waitFor("нүүр", () => location.pathname === "/");
@@ -158,8 +170,8 @@ const visible = (text) => page.eval((t) => [...document.querySelectorAll("[role=
 }), text);
 
 test("явцын зурвас нарийн баганад шатны нэрийг давхцуулахгүй", async () => {
-  await open("/profile", { width: 1280, height: 900, storage: SHOPPER });
-  await page.text("PH-AAA111");
+  await open("/t/PH-AAA111", { width: 420, height: 900, storage: SHOPPER, routes: { "GET /orders/PH-AAA111": () => ({ body: { data: myOrder("PH-AAA111", 2) } }) } });
+  await page.waitFor("явц", () => !!document.querySelector('ol[aria-label="Явц"]'));
   const overlaps = await page.eval(() => [...document.querySelectorAll('ol[aria-label="Явц"]')].flatMap((strip) => {
     const names = [...strip.querySelectorAll("li > span:last-child")].filter((e) => e.getClientRects().length).map((e) => {
       const range = document.createRange(); range.selectNodeContents(e); const r = range.getBoundingClientRect(); return { text: e.innerText, left: r.left, right: r.right };

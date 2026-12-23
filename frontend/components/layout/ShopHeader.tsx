@@ -15,7 +15,7 @@ import { useSession } from "@/lib/session";
 export const telHref = (phone: string) => `tel:${phone.replace(/\D/g, "")}`;
 
 /** Утсанд энэ хуудсууд өөрийн буцах товчтой толгойтой. */
-const ownMobileBar = (path: string) => path === "/order" || path.startsWith("/p/");
+const ownMobileBar = (path: string) => /^\/(order|cart|profile|t|p\/.*|t\/.*|success\/.*)$/.test(path);
 
 export function ShopHeader({ store }: { store: StoreContact | null }) {
   const { me } = useSession();

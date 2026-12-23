@@ -37,7 +37,7 @@ const stages = (at) => ["Захиалсан", "Баталгаажсан", "За�
 export const myOrder = (code, at = 1) => ({
   code, status: "CONFIRMED", statusLabel: "Баталгаажсан", subtotal: 285000, deliveryFee: 0, storageFee: 0, cargoFee: 0, paidAmount: 285000,
   refundedAmount: 0, dueAmount: 0, paymentState: "PAID", isLeasing: false, leasingFee: 0, itemCount: 1, items: [], timeline: [], payPlan: null,
-  canChooseFulfilment: false, fulfilment: null, delivery: null, contact: null, createdAt: "2026-12-20T04:00:00.000Z", splitOrders: [],
+  canChooseFulfilment: false, fulfilment: null, delivery: null, contact: null, createdAt: "2026-12-20T04:00:00.000Z", splitOrders: [], customer: { name: "Болор", phone: "9900****" },
   nextAction: { key: "wait", title: "Одоо юу хийх вэ?", detail: "Бэлтгэж байна.", cta: null, nextPayAmount: null, nextPayAt: null, etaFrom: null, etaTo: null, pickupQr: null, progress: stages(at) },
 });
 export const adminOrder = {

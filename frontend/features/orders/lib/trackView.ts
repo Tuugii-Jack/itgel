@@ -1,0 +1,84 @@
+import { dayLabel, dayTimeLabel, rangeLabel, refundPayoutLabel } from "@/lib/format";
+import { leasingFeeHold, leasingHoldsGoods } from "@/lib/leasing";
+import type { Tone } from "@/components/ui";
+import type { MyOrder, OrderStatus, PublicOrder, TimelineStep } from "@/types";
+
+type AnyOrder = PublicOrder | MyOrder;
+
+export const STATUS_TONE: Record<OrderStatus, Tone> = {
+  NEW: "warn",
+  CONFIRMED: "info",
+  IN_BATCH: "info",
+  IN_TRANSIT: "info",
+  ARRIVED: "ok",
+  HANDED_OVER: "neutral",
+  CANCELLED: "danger",
+};
+
+/** Багцын бодит ирэх огноо. Байхгүй бол таахгүй, `null`. */
+export function etaOf(order: AnyOrder): string | null {
+  const from = order.nextAction?.etaFrom ?? null;
+  const to = order.nextAction?.etaTo ?? null;
+  const first = from ?? to;
+  if (!first) return null;
+  return from && to ? rangeLabel(from, to) : dayLabel(first);
+}
+
+const deliveringOnly = (order: AnyOrder) => {
+  const open = order.items.filter((item) => !item.cancelled && item.itemStatus !== "handed_over" && item.fulfilment);
+  return open.length > 0 && open.every((item) => item.fulfilment === "DELIVERY");
+};
+
+/** Хуудасны гарчиг: захиалга одоо ямар байна, дараа нь юу болох вэ. */
+export function headlineOf(order: AnyOrder): { title: string; detail: string } {
+  const eta = etaOf(order);
+  const detail = order.nextAction?.detail ?? "";
+  const unpaid = order.paymentState === "UNPAID" && order.dueAmount > 0;
+  const waits = eta ? `${eta}-нд ирнэ. Ирмэгц утсанд тань мэдэгдэнэ.` : "Ирэх огноо тодорхой болмогц энд гарна. Ирмэгц утсанд тань мэдэгдэнэ.";
+  if (order.status === "CANCELLED") {
+    return { title: "Захиалга цуцлагдсан", detail: order.refundPayoutOn ? refundPayoutLabel(order.refundPayoutOn, order.refundPaid) : "Асуулт байвал бидэнтэй холбогдоно уу." };
+  }
+  if (leasingFeeHold(order)) return { title: "Шимтгэл хүлээж байна", detail };
+  if (order.status === "HANDED_OVER") return { title: "Бараагаа авсан", detail: "Танд баярлалаа." };
+  if (order.status === "NEW" && unpaid) return { title: "Төлбөр хүлээж байна", detail };
+  if (order.status === "ARRIVED") {
+    if (leasingHoldsGoods(order)) return { title: "Бараа тань ирлээ", detail };
+    if (deliveringOnly(order)) return { title: "Хүргэлтээр очно", detail: "Хүргэлтийн компани тантай холбогдоно." };
+    return { title: "Бараа тань ирлээ", detail };
+  }
+  if (order.status === "IN_TRANSIT" || order.status === "IN_BATCH") return { title: "Замд явж байна", detail: waits };
+  return { title: "Захиалга баталгаажсан", detail: waits };
+}
+
+const STEP_LABEL: Record<TimelineStep["key"], [past: string, future: string]> = {
+  placed: ["Захиалга өгсөн", "Захиалга өгөх"],
+  confirmed: ["Төлбөр баталгаажсан", "Төлбөр баталгаажина"],
+  sent_to_supplier: ["Нийлүүлэгчид захиалсан", "Нийлүүлэгчид захиална"],
+  in_transit: ["Замд гарсан", "Замд гарна"],
+  arrived: ["Дэлгүүрт ирсэн", "Дэлгүүрт ирнэ"],
+  handed_over: ["Таны гарт очсон", "Таны гарт очно"],
+  cancelled: ["Захиалга цуцлагдсан", "Захиалга цуцлагдсан"],
+};
+
+export type TrackStep = { key: string; label: string; when: string; state: TimelineStep["status"] };
+
+/**
+ * Явцын мөрүүд. Болоогүй алхамд серверийн таамаг огноог харуулахгүй: зөвхөн багцын бодит ирэх огноо.
+ * Бэлэн бараа замд гардаггүй: болсон гэж тэмдэглэгдсэн ч огноогүй алхам алгасагдана.
+ */
+export function timelineOf(order: AnyOrder): TrackStep[] {
+  const eta = etaOf(order);
+  const ready = !order.nextAction?.progress?.some((stage) => stage.key === "transit");
+  return (order.timeline ?? [])
+    .filter((step) => step.at || step.status === "current" || (step.status === "pending" && order.status !== "CANCELLED" && !(ready && (step.key === "sent_to_supplier" || step.key === "in_transit"))))
+    .map((step) => {
+      const happened = Boolean(step.at) || step.status !== "pending";
+      const exact = step.key === "placed" || step.key === "confirmed" || step.key === "handed_over" || step.key === "cancelled";
+      return {
+        key: step.key,
+        label: STEP_LABEL[step.key]?.[happened ? 0 : 1] ?? step.label,
+        when: step.at ? (exact ? dayTimeLabel(step.at) : dayLabel(step.at)) : step.key === "arrived" && eta ? eta : "",
+        state: step.status,
+      };
+    });
+}

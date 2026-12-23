@@ -19,7 +19,7 @@ import { CartRow } from "./CartRow";
 
 const WRAP = "mx-auto w-full max-w-[1200px] lg:px-6";
 /** Утсанд хэсгүүдийг өргөн зурвас, компьютерт нарийн зураас тусгаарлана. */
-const SECTION = "border-t-8 border-surface-2 px-4 py-5 first:border-t-0 lg:border-t lg:border-line lg:px-0 lg:py-7";
+const SECTION = "border-t-8 border-surface-2 px-4 py-5 first:border-t-0 lg:border-t lg:border-line lg:px-0 lg:py-7 lg:first:pt-0";
 
 export function CartPage() {
   const cart = useCart();

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { cartOf, CUP, orderServer, products, shopApi, SHOPPER } from "./shop.mjs";
+import { cartOf, CUP, myOrder, orderServer, products, shopApi, SHOPPER } from "./shop.mjs";
 
 const PAY = "Захиалаад төлөх";
 let build, web, chrome, page;
@@ -155,4 +155,78 @@ test("хуучин /checkout хаяг сагс руу очно", async () => {
   await open(orderServer(), { path: "/checkout" });
   await page.text(PAY);
   assert.equal(await path(), "/cart");
+});
+
+const UNPAID = { code: "PH-PAY111", status: "NEW", statusLabel: "Шинэ", paymentState: "UNPAID", paidAmount: 0, subtotal: 285000, dueAmount: 285000 };
+const payServer = (order) => {
+  const server = { order, invoices: 0, checks: 0 };
+  server.dynamic = ({ method, path: at }) => {
+    if (!at.startsWith(`/orders/${order.code}`)) return null;
+    if (at.endsWith("/invoice") || (method === "POST" && at.includes("qpay") && !at.includes("verify"))) {
+      server.invoices += 1;
+      return { body: { data: { invoiceId: "INV", qrText: "qr", qrImage: null, shortUrl: null, urls: [{ name: "Хаан", description: "Хаан банк", logo: null, link: "app://khan" }], amount: server.order.dueAmount, createdAt: null } } };
+    }
+    if (at.includes("verify")) {
+      server.checks += 1;
+      return { body: { data: { paid: server.order.dueAmount === 0, paidAmount: server.order.paidAmount } } };
+    }
+    return { body: { data: server.order } };
+  };
+  server.pay = () => { server.order = { ...server.order, status: "CONFIRMED", paymentState: "PAID", paidAmount: 285000, dueAmount: 0 }; };
+  return server;
+};
+
+test("төлбөр орохыг хуудас өөрөө мэдэж, сагсыг хоослоно", async () => {
+  const server = payServer({ ...myOrder("PH-PAY111", 0), ...UNPAID });
+  await open(server, { path: "/success/PH-PAY111" });
+  await page.text("Төлбөр хүлээж байна");
+  await page.text("Хаан банк");
+  await page.eval(() => sessionStorage.setItem("itgel.checkout.draft", JSON.stringify({ customerId: "customer", note: "", payMethod: "qpay", step: "choose", pendingOrderCode: "PH-PAY111", pendingAlso: [] })));
+  await sleep(300);
+  assert.equal(server.invoices, 1, "нэг QR нэг л удаа үүснэ");
+  // Төлөөгүй байхад шалгавал тодорхой хариу өгнө.
+  await page.press("Төлбөр шалгах");
+  await page.text("Төлбөр хараахан ирээгүй байна");
+  // Банкны апп руу гараад төлж, буцаж ирэв: товч дарахгүй.
+  server.pay();
+  await page.eval(() => window.dispatchEvent(new Event("focus")));
+  await page.text("Төлбөр орлоо, баярлалаа");
+  await page.waitFor("сагс хоосрох", () => localStorage.getItem("itgel.cart.v2") === "[]");
+  assert.equal(server.invoices, 1);
+});
+
+test("авах аргаа 5 удаа баталгаажуулахад нэг хүсэлт явна, алдаа гарвал сонголт хэвээр", async () => {
+  const item = (id, name) => ({ id, productId: id, roundId: id, name, qty: 1, total: 1000, selections: {}, cancelled: false, itemStatus: "arrived", arrivedQty: 1, handedOverQty: 0, pickableQty: 1, waitingQty: 0, cargoFee: 0, fulfilment: null });
+  const order = { ...myOrder("PH-ARR111", 3), status: "ARRIVED", statusLabel: "Ирсэн", canChooseFulfilment: true, items: [item("a", "Ширээ"), item("b", "Аяга")] };
+  let broken = true;
+  const server = { dynamic: ({ method, path: at }) => {
+    if (at !== "/orders/PH-ARR111" && at !== "/orders/PH-ARR111/fulfilment") return null;
+    if (method === "GET") return { body: { data: order } };
+    if (broken) return { drop: true };
+    order.canChooseFulfilment = false;
+    order.items = order.items.map((row) => ({ ...row, fulfilment: "DELIVERY" }));
+    return { delay: 300, body: { data: { code: order.code, dueAmount: 0, canChooseFulfilment: false } } };
+  } };
+  await open(server, { path: "/t/PH-ARR111?choose=1" });
+  await page.text("2 бараа тань ирлээ");
+  await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.startsWith("Хүргүүлнэ")).click());
+  await page.waitFor("хаяг", () => !!document.querySelector("select"));
+  await page.eval(() => {
+    const set = (element, value) => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value").set.call(element, value);
+      element.dispatchEvent(new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
+    };
+    set(document.querySelector("select"), "Хан-Уул");
+    set(document.querySelector("main input:not([type=checkbox])"), "5-р хороо");
+    set(document.querySelector("textarea"), "12-р байр, 40 тоот");
+  });
+  await page.press("Баталгаажуулах");
+  await page.waitFor("алдаа", () => document.querySelector("[role=alert]")?.innerText.trim());
+  assert.equal(await page.eval(() => document.querySelector("textarea").value), "12-р байр, 40 тоот");
+  broken = false;
+  await page.press("Баталгаажуулах", 5);
+  await page.text("Хүргэлтээр очно");
+  const sent = page.requests.filter((r) => r.path === "/orders/PH-ARR111/fulfilment");
+  assert.equal(sent.length, 2, "тасарсан нэг, амжилттай нэг");
+  assert.deepEqual(sent[1].body, { type: "DELIVERY", itemIds: ["a", "b"], district: "Хан-Уул", khoroo: "5-р хороо", address: "12-р байр, 40 тоот" });
 });

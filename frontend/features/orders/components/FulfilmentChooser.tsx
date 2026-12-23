@@ -1,25 +1,26 @@
 "use client";
 
 import { useState } from "react";
-import { Button, LinkButton, Textarea, ChoiceCard } from "@/components/ui";
-import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { LocationFields } from "@/components/LocationFields";
+import { Button, ChoiceCard, ErrorNote, IconButton, LinkButton, Textarea } from "@/components/ui";
+import { BackIcon, StoreIcon, TruckIcon } from "@/components/ui/icons";
+import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { api, ApiError } from "@/lib/api";
-import { UB_DISTRICTS } from "@/lib/locations";
-import { useSession } from "@/lib/session";
 import { money } from "@/lib/format";
-import { itemNeedsFulfilment } from "@/lib/fulfilment";
-import { leasingHoldsGoods } from "@/lib/leasing";
-import { useToast } from "@/lib/toast";
-import type { PublicOrder, Store } from "@/types";
-import { FulfilmentItemRow } from "./FulfilmentItemRow";
-import { FulfilmentField, } from "./FulfilmentUi";
-import { FulfilmentSummary } from "./FulfilmentSummary";
-import { lineCargo, unpaidTowardCargo } from "../lib/cargo";
+import { itemNeedsFulfilment, ITEM_FULFILMENT_LABEL } from "@/lib/fulfilment";
+import { UB_DISTRICTS } from "@/lib/locations";
+import { selectionValues } from "@/lib/options";
 import { pruneSelectedIds } from "@/lib/selectedIds";
+import { useSession } from "@/lib/session";
+import { useToast } from "@/lib/toast";
+import type { OrderItem, PublicOrder, Store } from "@/types";
+import { lineCargo, unpaidTowardCargo } from "../lib/cargo";
+
+const WRAP = "mx-auto w-full max-w-[1200px] px-4 lg:px-6";
+const TITLE = "m-0 text-[20px] leading-tight font-bold tracking-[-0.02em] text-secondary lg:text-[24px]";
 
 /**
- * 06 Бараа ирсэн — авах арга сонгох.
+ * Ирсэн барааг яаж авахаа сонгоно.
  *
  * Чек хийсэн бараанд доорх арга хамаарна. Карго ирж авахад ч тооцогдоно;
  * хүргэлтээр үлдсэн каргог QPay-ээр төлнө.
@@ -27,19 +28,21 @@ import { pruneSelectedIds } from "@/lib/selectedIds";
 export function FulfilmentChooser({
   order,
   store,
+  onBack,
   onDone,
 }: {
   order: PublicOrder;
   store: Store;
-  onDone: (more?: boolean) => void;
+  onBack: () => void;
+  onDone: (more?: boolean) => unknown;
 }) {
   const session = useSession();
   const toast = useToast();
   const [type, setType] = useState<"PICKUP" | "DELIVERY">("PICKUP");
-  const [district, setDistrict] = useState<string | null>(null);
-  const [khoroo, setKhoroo] = useState("");
-  const [address, setAddress] = useState("");
-  const [busy, setBusy] = useState(false);
+  const saved = session.me?.address;
+  const [district, setDistrict] = useState<string | null>(saved?.district || null);
+  const [khoroo, setKhoroo] = useState(saved?.khoroo ?? "");
+  const [address, setAddress] = useState(saved?.addressText ?? "");
   const [error, setError] = useState<string | null>(null);
   const [awaitingQpay, setAwaitingQpay] = useState<(PublicOrder & { stay?: boolean }) | null>(
     null,
@@ -68,7 +71,8 @@ export function FulfilmentChooser({
   );
 
   const pendingKey = pendingItems.map((i) => i.id).sort().join(",");
-  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  // Ихэнх хүн бүгдийг нь зэрэг авна: ирсэн бараа сонгогдсон ирнэ.
+  const [selected, setSelected] = useState<Set<string>>(() => new Set(pendingItems.map((item) => item.id)));
   const [seenPendingKey, setSeenPendingKey] = useState(pendingKey);
   if (pendingKey !== seenPendingKey) {
     setSeenPendingKey(pendingKey);
@@ -79,17 +83,6 @@ export function FulfilmentChooser({
     setType(next);
     setError(null);
   };
-
-  const savedAddress = session.me?.address;
-  const [seenMe, setSeenMe] = useState(session.me);
-  if (session.me !== seenMe) {
-    setSeenMe(session.me);
-    if (savedAddress) {
-      if (savedAddress.district) setDistrict(savedAddress.district);
-      if (savedAddress.khoroo) setKhoroo(savedAddress.khoroo);
-      if (savedAddress.addressText) setAddress(savedAddress.addressText);
-    }
-  }
 
   const toggle = (id: string) => {
     setSelected((prev) => {
@@ -113,18 +106,17 @@ export function FulfilmentChooser({
     setError(null);
     const itemIds = pendingItems.filter((i) => selected.has(i.id)).map((i) => i.id);
     if (itemIds.length === 0) {
-      const message = "Ирсэн бараанаасаа дор хаяж нэгийг чек хийнэ үү.";
-      setError(message);
-      toast.error(message);
+      setError("Авах бараагаа сонгоно уу.");
+      return;
+    }
+    if (type === "DELIVERY" && address.trim() && address.trim().length < 5) {
+      setError("Байр, орц, тоотоо дэлгэрэнгүй бичнэ үү.");
       return;
     }
     if (type === "DELIVERY" && (!district || !khoroo.trim() || !address.trim())) {
-      const message = "Байршил, хороо/сум, хаягаа бөглөнө үү.";
-      setError(message);
-      toast.error(message);
+      setError("Дүүрэг эсвэл аймаг, хороо, хаягаа бүгдийг бөглөнө үү.");
       return;
     }
-    setBusy(true);
     try {
       const result = await api.chooseFulfilment(order.code, {
         type,
@@ -165,244 +157,158 @@ export function FulfilmentChooser({
           ),
           stay: result.canChooseFulfilment,
         });
-        toast.success("QPay-ээр карго төлнө үү.");
-        setBusy(false);
         return;
       }
 
       toast.success(
         result.canChooseFulfilment
-          ? "Сонгосон барааны авах арга хадгалагдлаа. Үлдсэнийг дахин сонгоно уу."
+          ? "Хадгаллаа. Үлдсэн бараагаа сонгоно уу."
           : type === "DELIVERY"
             ? "Хүргэлт сонгогдлоо."
             : "Авах арга хадгалагдлаа.",
       );
-      setBusy(false);
-      onDone(result.canChooseFulfilment);
+      await onDone(result.canChooseFulfilment);
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Хадгалж чадсангүй.";
-      setError(message);
-      toast.error(message);
-      setBusy(false);
+      setError(e instanceof ApiError ? e.message : "Хадгалж чадсангүй. Сонгосон зүйл хэвээр байна.");
     }
   };
 
-  if (leasingHoldsGoods(order)) {
-    return (
-      <div className="px-4 pb-24 pt-6 lg:px-10 lg:pb-12 lg:pt-8">
-        <div className="tnum text-[13px] text-muted">{order.code}</div>
-        <div className="mt-1 text-[24px] font-medium">Лизингийн үлдэгдэл</div>
-        <p className="mt-1 mb-5 text-[14px] leading-[1.5] text-ink-2">
-          Лизингийн данс тусдаа тул үлдэгдэл төлбөрөө эхлээд төлнө үү. Төлсний
-          дараа ирсэн бараагаа авна.
-        </p>
-        <PaymentPanel
-          order={order}
-          store={store}
-          onClaimed={() => {
-            toast.success("Төлбөр орлоо.");
-            onDone(true);
-          }}
-        />
-        <div className="mt-4">
-          <Button variant="ghost" onClick={() => onDone(false)}>
-            Буцах
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
   if (awaitingQpay) {
     return (
-      <div className="px-4 pb-24 pt-6 lg:px-10 lg:pb-12 lg:pt-8">
-        <div className="tnum text-[13px] text-muted">{order.code}</div>
-        <div className="mt-1 text-[24px] font-medium">Карго төлөх</div>
-        <p className="mt-1 mb-5 text-[14px] text-ink-2">
-          Хүргэлтээр авахад карго {money(awaitingQpay.dueAmount)}-г QPay-ээр төлнө үү.
-        </p>
-        <PaymentPanel
-          order={awaitingQpay}
-          store={store}
-          onClaimed={() => {
-            toast.success("Төлбөр орлоо.");
-            onDone(awaitingQpay.stay);
-          }}
-        />
-      </div>
+      <>
+        <StepBar title="Карго төлөх" onBack={() => onDone(false)} />
+        <div className={`${WRAP} flex flex-col gap-6 pt-1 pb-12 lg:pt-11 lg:pb-20`}>
+          <p className="m-0 text-[17px] leading-[1.5] text-ink-2">Хүргэлт сонгогдлоо. Каргогоо одоо төлнө үү.</p>
+          <PaymentPanel
+            order={awaitingQpay}
+            store={store}
+            onClaimed={() => onDone(awaitingQpay.stay)}
+          />
+        </div>
+      </>
     );
   }
 
-  const submitLabel = needsCargoPay ? "QPay-ээр үргэлжлүүлэх" : "Баталгаажуулах";
-  const title =
-    pendingItems.length > 0
-      ? chosenItems.length > 0
-        ? `${pendingItems.length} барааны авах арга`
-        : `${pendingItems.length} бараа ирлээ`
-      : `${chosenItems.length} бараа ирлээ`;
+  const netPaid = order.paidAmount - order.refundedAmount;
+  const goodsDue = Math.max(0, order.subtotal - netPaid);
+  const all = selectedCount === pendingItems.length;
+  const storage = order.storage;
 
   return (
-    <div className="pb-24 lg:px-10 lg:pb-12 lg:pt-8">
-      <div className="px-4 pt-6 lg:max-w-[1120px] lg:px-0 lg:pt-0">
-        <div className="tnum text-[13px] text-muted">{order.code}</div>
-        <div className="mt-1 text-[24px] font-medium lg:text-[28px]">{title}</div>
-        <div className="mt-1 text-[14px] leading-[1.5] text-ink-2 lg:text-[15px]">
-          Авах бараагаа чек хийнэ үү. Чек хийсэнд л доорх арга хамаарна — нэгийг
-          хүргүүлж, нөгөөг нь очиж авч болно.
-          {waitingItems.length > 0 ? " Ирээгүй бараа дараа нь ирнэ." : ""}
-        </div>
-      </div>
+    <>
+      <StepBar title="Бараагаа авах" onBack={onBack} />
+      <div className={`${WRAP} pt-1 pb-10 lg:pt-11 lg:pb-20`}>
+        <LinkButton onClick={onBack} className="mb-4 hidden text-[16px] md:inline-block">Захиалга руу буцах</LinkButton>
+        <h1 className="m-0 text-[30px] leading-[1.12] font-extrabold tracking-[-0.035em] text-secondary lg:text-[44px]">{pendingItems.length > 1 ? `${pendingItems.length} бараа тань ирлээ` : "Бараа тань ирлээ"}</h1>
+        <p className="tnum mt-2 mb-0 text-[17px] leading-[1.5] text-ink-2">Захиалгын код {order.code}</p>
 
-      <div className="lg:mt-7 lg:grid lg:grid-cols-[minmax(0,1fr)_380px] lg:items-start lg:gap-8">
-        <div className="lg:flex lg:flex-col lg:gap-6">
-
-      <div className="flex flex-col gap-2 px-4 pt-5 lg:px-0 lg:pt-0">
-        <div className="flex items-baseline justify-between gap-3">
-          <div className="text-[13px] text-ink-2">Ирсэн бараа — чек хийнэ үү</div>
-          {pendingItems.length > 1 && (
-            <LinkButton
-              className="text-[13px]"
-              onClick={() =>
-                setSelected(
-                  selectedCount === pendingItems.length
-                    ? new Set()
-                    : new Set(pendingItems.map((item) => item.id)),
-                )
-              }
-            >
-              {selectedCount === pendingItems.length ? "Бүгдийг цэвэрлэх" : "Бүгдийг сонгох"}
-            </LinkButton>
-          )}
-        </div>
-        <div className="overflow-hidden rounded-[12px] border border-line">
-          {pendingItems.length === 0 && chosenItems.length === 0 ? (
-            <div className="p-3.5 text-[14px] text-muted">Ирсэн бараа алга.</div>
-          ) : (
-            <>
+        <div className="mt-7 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start lg:gap-14">
+          <div className="flex flex-col gap-8">
+            <section>
+              <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-3">
+                <h2 className={TITLE}>Аль барааг авах вэ</h2>
+                {pendingItems.length > 1 && (
+                  <LinkButton className="text-[15px]" onClick={() => setSelected(all ? new Set() : new Set(pendingItems.map((item) => item.id)))}>
+                    {all ? "Бүгдийг болих" : "Бүгдийг сонгох"}
+                  </LinkButton>
+                )}
+              </div>
               {pendingItems.map((item) => (
-                <FulfilmentItemRow
-                  key={item.id}
-                  item={item}
-                  mode="check"
-                  checked={selected.has(item.id)}
-                  onToggle={() => toggle(item.id)}
-                />
+                <label key={item.id} className="press grid min-h-16 grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-3.5 border-t border-line py-3.5">
+                  <input type="checkbox" className="m-0 size-7 accent-secondary" checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
+                  <ItemText item={item} />
+                </label>
               ))}
               {chosenItems.map((item) => (
-                <FulfilmentItemRow key={item.id} item={item} mode="locked" />
+                <div key={item.id} className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 border-t border-line py-3.5">
+                  <ItemText item={item} />
+                </div>
               ))}
-            </>
-          )}
-        </div>
-      </div>
+              {waitingItems.length > 0 && (
+                <p className="m-0 border-t border-line pt-3.5 text-[16px] leading-[1.5] text-ink-2">{waitingItems.map((item) => item.name).join(", ")} ирээгүй байгаа. Ирэхээр нь дахин мэдэгдэнэ.</p>
+              )}
+              {pendingItems.length > 1 && <p className="mt-3 mb-0 text-[15px] leading-[1.5] text-ink-2">Заримыг нь өөрөө авч, үлдсэнийг хүргүүлж болно: эхлээд нэгийг нь сонгоод баталгаажуулна.</p>}
+            </section>
 
-      {waitingItems.length > 0 && (
-        <div className="flex flex-col gap-2 px-4 pt-5 lg:px-0 lg:pt-0">
-          <div className="text-[13px] text-ink-2">Одоогоор ирээгүй</div>
-          <div className="overflow-hidden rounded-[12px] border border-line">
-            {waitingItems.map((item) => (
-              <FulfilmentItemRow key={item.id} item={item} mode="waiting" />
-            ))}
+            <section>
+              <h2 className={`${TITLE} mb-3`}>Яаж авах вэ</h2>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <ChoiceCard selected={type === "PICKUP"} onSelect={() => choose("PICKUP")} icon={<StoreIcon />} title="Өөрөө очиж авна">
+                  <span className="block">{store.address}</span>
+                  <span className="block">{store.workHours}</span>
+                </ChoiceCard>
+                <ChoiceCard selected={type === "DELIVERY"} onSelect={() => choose("DELIVERY")} icon={<TruckIcon />} title="Хүргүүлнэ">
+                  Хаягаа бичнэ. Хүргэлтийн мөнгийг хүргэлтийн компани авна.
+                </ChoiceCard>
+              </div>
+              {type === "DELIVERY" && (
+                <div className="mt-5 flex flex-col gap-4">
+                  <LocationFields
+                    cityDistricts={districts.length > 0 ? districts : UB_DISTRICTS}
+                    district={district}
+                    onDistrictChange={setDistrict}
+                    khoroo={khoroo}
+                    onKhorooChange={setKhoroo}
+                  />
+                  <label className="flex flex-col gap-1.5">
+                    <span className="text-[16px] font-semibold">Байр, орц, тоот</span>
+                    <Textarea value={address} onChange={setAddress} placeholder="Жишээ: 12-р байр, 2 орц, 40 тоот" rows={2} />
+                  </label>
+                </div>
+              )}
+            </section>
           </div>
-        </div>
-      )}
 
-      <div className="px-4 pt-6 lg:px-0 lg:pt-0">
-        <div className="text-[15px] font-medium lg:text-[17px]">
-          Сонгосон барааг хэрхэн авах вэ
+          <section className="mt-8 border-t-8 border-surface-2 pt-6 max-lg:-mx-4 max-lg:px-4 lg:sticky lg:top-6 lg:mt-0 lg:rounded-[22px] lg:border-0 lg:bg-surface lg:p-[26px]">
+            <dl className="tnum m-0 flex flex-col gap-2.5 text-[16px]">
+              <Sum label="Одоо авах" value={`${selectedCount} бараа`} />
+              <Sum label="Барааны төлбөр" value={goodsDue > 0 ? money(goodsDue) : "Төлсөн"} ok={goodsDue <= 0} />
+              {allCargo > 0 && <Sum label="Карго" value={cargoDue > 0 ? money(cargoDue) : "Төлсөн"} ok={cargoDue <= 0} />}
+              {type === "PICKUP" && (order.storageFee ?? 0) > 0 && <Sum label="Агуулахын хураамж" value={money(order.storageFee)} />}
+              {type === "PICKUP" && storage && storage.feePerDay > 0 && storage.fee <= 0 && storage.freeDaysLeft != null && <Sum label="Хадгалалт" value={`${storage.freeDaysLeft} хоног үнэгүй`} />}
+              <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-line pt-4">
+                <dt className="text-[17px] font-bold">Одоо төлөх</dt>
+                <dd className="m-0 text-[32px] leading-tight font-extrabold tracking-[-0.03em] text-secondary">{money(needsCargoPay ? cargoDue : 0)}</dd>
+              </div>
+            </dl>
+            {type === "PICKUP" && cargoDue > 0 && <p className="mt-2 mb-0 text-[15px] leading-[1.5] text-ink-2">Каргогоо бараагаа авахдаа дэлгүүрт төлнө.</p>}
+            <div className="mt-5 flex flex-col gap-3">
+              {error && <ErrorNote>{error}</ErrorNote>}
+              <Button full size="lg" onClick={submit} disabled={selectedCount === 0} busyText="Хадгалж байна…">{needsCargoPay ? "Карго төлөөд баталгаажуулах" : "Баталгаажуулах"}</Button>
+            </div>
+          </section>
         </div>
       </div>
-
-      <div className="flex flex-col gap-3 px-4 pt-6 lg:grid lg:grid-cols-2 lg:px-0 lg:pt-3">
-        <ChoiceCard
-          selected={type === "PICKUP"}
-          onSelect={() => choose("PICKUP")}
-          title="Өөрөө ирж авах"
-          right={
-            cargoDue > 0 ? (
-              <span className="tnum whitespace-nowrap text-[14px] text-ink-2">
-                Карго {money(cargoDue)}
-              </span>
-            ) : allCargo > 0 ? (
-              <span className="whitespace-nowrap text-[14px] text-ok">Карго төлсөн</span>
-            ) : (
-              <span className="whitespace-nowrap text-[14px] text-ok"></span>
-            )
-          }
-        >
-          <span className="mt-1.5 block text-[14px] leading-[1.5] text-ink-2">{store.address}</span>
-          <span className="mt-0.5 block text-[14px] text-ink-2">{store.workHours}</span>
-          {store.storageFeePerDay > 0 ? (
-            <span className="mt-1.5 block text-[13px] leading-[1.45] text-ink-2">
-              Бараа бүтэн ирснээс{" "}
-              <span className="tnum">{store.storageFreeDays}</span> хоног үнэгүй.
-              Дараа нь аваагүй үлдсэн ширхэгт өдөр бүр{" "}
-              <span className="tnum">{store.storageFeePerDay.toLocaleString("en-US")}</span>
-              ₮. Хэсэгчлэн авахад үнэгүй хугацаа дахин эхлэхгүй.
-            </span>
-          ) : null}
-        </ChoiceCard>
-
-        <ChoiceCard
-          selected={type === "DELIVERY"}
-          onSelect={() => choose("DELIVERY")}
-          title="Хүргүүлэх"
-          right={
-            cargoDue > 0 ? (
-              <span className="tnum whitespace-nowrap text-[14px] text-ink-2">
-                Карго {money(cargoDue)}
-              </span>
-            ) : allCargo > 0 ? (
-              <span className="whitespace-nowrap text-[14px] text-ok">Карго төлсөн</span>
-            ) : selectedCount === 0 ? (
-              <span className="whitespace-nowrap text-[14px] text-ink-2">Чек хийсэн бараанд</span>
-            ) : (
-              <span className="whitespace-nowrap text-[14px] text-ink-2">Компани хүргэнэ</span>
-            )
-          }
-        >
-          <span className="mt-1.5 block text-[14px] leading-[1.5] text-ink-2">
-            Хүргэлтийн төлбөрийг хүргэлтийн компани авна. Үлдсэн каргог QPay-ээр төлнө.
-          </span>
-        </ChoiceCard>
-      </div>
-
-      {type === "DELIVERY" && (
-        <div className="flex flex-col gap-6 px-4 pt-6 lg:rounded-[12px] lg:border lg:border-line lg:px-6 lg:py-6 lg:pt-6">
-          <LocationFields
-            cityDistricts={districts.length > 0 ? districts : UB_DISTRICTS}
-            district={district}
-            onDistrictChange={setDistrict}
-            khoroo={khoroo}
-            onKhorooChange={setKhoroo}
-          />
-
-          <FulfilmentField label="Дэлгэрэнгүй хаяг">
-            <Textarea
-              value={address}
-              onChange={setAddress}
-              placeholder="Байр, орц, тоот, чиглүүлэг"
-              rows={3}
-            />
-          </FulfilmentField>
-        </div>
-      )}
-
-        </div>
-
-        <FulfilmentSummary
-          order={order}
-          type={type}
-          selectedCount={selectedCount}
-          allCargo={allCargo}
-          cargoDue={cargoDue}
-          needsCargoPay={needsCargoPay}
-          submitLabel={submitLabel}
-          busy={busy}
-          error={error}
-          onSubmit={submit}
-        />
-      </div>
-    </div>
+    </>
   );
 }
+
+/** Энэ алхам захиалгын хуудсан дотроо байдаг: буцах нь өмнөх хуудас руу биш, захиалга руу. */
+const StepBar = ({ title, onBack }: { title: string; onBack: () => unknown }) => (
+  <div className="flex items-center gap-1 py-2.5 pr-4 pl-2 text-[17px] font-bold text-secondary md:hidden">
+    <IconButton label="Буцах" onClick={onBack} className="rounded-full! text-secondary!"><BackIcon /></IconButton>
+    {title}
+  </div>
+);
+
+function ItemText({ item }: { item: OrderItem }) {
+  const arrived = item.arrivedQty ?? item.qty;
+  const detail = [
+    selectionValues(item.selections, item.size, item.color),
+    arrived < item.qty ? `${item.qty}-аас ${arrived} нь ирсэн` : `${item.qty} ширхэг`,
+    item.fulfilment ? ITEM_FULFILMENT_LABEL[item.fulfilment].toLowerCase() : lineCargo(item) > 0 && `карго ${money(lineCargo(item))}`,
+  ].filter(Boolean).join(", ");
+  return (
+    <>
+      <span className="min-w-0">
+        <span className="block text-[17px] leading-[1.3] font-semibold wrap-break-word">{item.name}</span>
+        <span className="tnum text-[15px] text-ink-2">{detail}</span>
+      </span>
+      <span className="tnum text-[16px] font-bold">{money(item.total)}</span>
+    </>
+  );
+}
+
+const Sum = ({ label, value, ok }: { label: string; value: string; ok?: boolean }) => (
+  <div className="flex items-baseline justify-between gap-3"><dt className="text-ink-2">{label}</dt><dd className={`m-0 text-right font-semibold ${ok ? "text-ok" : ""}`}>{value}</dd></div>
+);

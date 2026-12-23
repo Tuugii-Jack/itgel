@@ -2,6 +2,12 @@ import { money } from "@/lib/format";
 import type { OptionPrice, ProductOption, SkuStock } from "@/types";
 
 /** Сонголтуудыг «Хэмжээ: M · Өнгө: Хар» хэлбэрээр. */
+/** Хэрэглэгчид нэргүйгээр ойлгомжтой: «160 см, хар». Ажилтанд `formatSelections` нэртэй нь харуулна. */
+export function selectionValues(selections: Record<string, string> | null | undefined, size?: string | null, color?: string | null): string {
+  const values = Object.values(selections ?? {}).filter(Boolean);
+  return (values.length > 0 ? values : [size, color].filter(Boolean)).join(", ");
+}
+
 export function formatSelections(
   selections?: Record<string, string> | null,
   size?: string | null,
