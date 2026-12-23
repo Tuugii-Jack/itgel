@@ -118,14 +118,20 @@ callback, `/api/cron`, `/health` хамаарахгүй. Дээр нь OTP ду�
 
 ## Автомат ажлууд (cron, UB цагаар)
 
-| Хугацаа | Ажил |
-| --- | --- |
-| Өдөр бүр 00:05 | `closeAt` хүрсэн барааг `CLOSED` (`autoCloseOnDeadline` асаалттай үед) |
-| Өдөр бүр 09:00 | 2+ хоног хүлээлгэн өгөөгүй захиалгын сануулга (audit log + console) |
-| Vercel Cron (Hobby: өдөрт 1, `0 0 * * *`) | CallPro SMS хүргэлтийн төлөв (`SmsDispatch`). SMS дахин илгээхгүй. `GET /api/cron/sms-delivery` + `CRON_SECRET`. Админ `POST /api/admin/settings/sms-delivery-check` мөн зөвхөн GET шалгана. |
+Production-д `backend/vercel.json`-ы cron ажиллана (`Authorization: Bearer CRON_SECRET`). Үнэгүй багцад бүртгэл
+бүр өдөрт нэг удаа, төсөлд 100 хүртэл байж болно; тиймээс цаг тутмын ажлыг 24 бүртгэлээр хийсэн.
+
+| Хугацаа (UB) | Зам | Ажил |
+| --- | --- | --- |
+| Цаг тутам | `/api/cron/unpaid-cancel` | Хугацаа дууссан тойрог хаах, төлөөгүй захиалга цуцлах, нээлттэй QR хаах |
+| 04:00–04:59 | `/api/cron/daily` | Агуулахын хураамж, хуучирсан захиалгын тайлан, устгасан захиалгын цэвэрлэгээ |
+| 08:00–08:59 | `/api/cron/sms-delivery` | CallPro SMS хүргэлтийн төлөв. SMS дахин илгээхгүй. Админ `POST /api/admin/settings/sms-delivery-check` мөн зөвхөн GET шалгана |
+
+Локал процесст ижил ажлыг `node-cron` (`src/cron/index.ts` `startCron`) хийнэ. Цэвэрлэгээ анхдагчаар юу ч
+устгахгүй, зөвхөн тоолно; `PURGE_DELETED_ORDERS=delete` тавьсан үед л устгана.
 
 Бараа ирсэн SMS автоматаар явахгүй — админ ачааны багцыг «Агуулахад» болгосны дараа товчоор илгээнэ.
-`CRON_ENABLED=false` болгож унтраана.
+Локал хуваарийг `CRON_ENABLED=false` болгож унтраана.
 
 ## Гадаад үйлчилгээ
 

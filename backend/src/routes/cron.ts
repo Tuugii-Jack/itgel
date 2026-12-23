@@ -3,7 +3,15 @@ import { env, isProd } from '../env.js';
 import { unauthorized } from '../lib/errors.js';
 import { asyncHandler } from '../middleware/validate.js';
 import { pollSmsDeliveries } from '../services/smsDeliveryJob.js';
-import { cancelUnpaidOrders, closeCancelledOrderInvoices } from '../cron/index.js';
+import {
+  accrueStorageFees,
+  cancelUnpaidOrders,
+  closeCancelledOrderInvoices,
+  closeExpiredProducts,
+  reportStaleOrders,
+  runPurge,
+} from '../cron/index.js';
+import { runJobs, type Job, type JobsReport } from '../cron/jobs.js';
 
 export const cronRouter = Router();
 
@@ -37,17 +45,40 @@ cronRouter.post(
   }),
 );
 
-/**
- * GET/POST /api/cron/unpaid-cancel — SMS cron-оос тусдаа.
- * Төлөөгүй бэлэн барааны нөөцийг чөлөөлнө. Браузер шаардахгүй.
- * Мөн админ цуцлах үед QPay ажиллаагүйгээс нээлттэй үлдсэн QR-ыг хаана.
- */
-async function runUnpaidCancel(req: Request, res: Response) {
+/** Бүх ажлыг гүйцэтгэсний дараа хариулна: аль нэг нь унасан бол 500 — Vercel-ийн логт улаан харагдана. */
+async function respond(req: Request, res: Response, jobs: Job[], extra?: (report: JobsReport) => object) {
   assertCron(req);
-  const cancelled = await cancelUnpaidOrders();
-  const invoicesClosed = await closeCancelledOrderInvoices();
-  res.json({ data: { cancelled, invoicesClosed } });
+  const report = await runJobs(jobs);
+  res.status(report.ok ? 200 : 500).json({ data: { ...report, ...extra?.(report) } });
 }
 
-cronRouter.get('/unpaid-cancel', asyncHandler(runUnpaidCancel));
-cronRouter.post('/unpaid-cancel', asyncHandler(runUnpaidCancel));
+const resultOf = (report: JobsReport, name: string) => report.jobs.find((job) => job.name === name)?.result ?? null;
+
+/**
+ * GET/POST /api/cron/unpaid-cancel — цаг тутам (`vercel.json`-д өдөрт нэг удаагийн 24 бүртгэл).
+ * Хугацаа дууссан тойрог хаах → төлөөгүй захиалга цуцлах → нээлттэй үлдсэн QR хаах.
+ * Мөнгө, үлдэгдэлтэй тул зочны хүсэлтийн араас биш, зөвхөн эндээс ажиллана.
+ */
+const unpaidCancel = asyncHandler((req, res) => respond(req, res, [
+  { name: 'close-rounds', run: () => closeExpiredProducts() },
+  { name: 'unpaid-cancel', run: () => cancelUnpaidOrders() },
+  { name: 'close-invoices', run: () => closeCancelledOrderInvoices() },
+], (report) => ({
+  cancelled: resultOf(report, 'unpaid-cancel'),
+  invoicesClosed: resultOf(report, 'close-invoices'),
+})));
+
+/**
+ * GET/POST /api/cron/daily — өдөрт нэг удаа, шөнийн нөөц хуулбарын дараа.
+ * Ажил бүр давтан дуудахад аюулгүй: хураамж хоногоор бодогдоно, тайлан өдөрт нэг бичигдэнэ.
+ */
+const daily = asyncHandler((req, res) => respond(req, res, [
+  { name: 'storage-fees', run: async () => ({ updated: await accrueStorageFees() }) },
+  { name: 'stale-orders', run: async () => ({ count: (await reportStaleOrders()).length }) },
+  { name: 'purge-deleted-orders', run: () => runPurge() },
+]));
+
+cronRouter.get('/unpaid-cancel', unpaidCancel);
+cronRouter.post('/unpaid-cancel', unpaidCancel);
+cronRouter.get('/daily', daily);
+cronRouter.post('/daily', daily);

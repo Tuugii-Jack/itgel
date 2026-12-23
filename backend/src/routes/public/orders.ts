@@ -2,7 +2,6 @@ import { Prisma, type Order } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
-import { scheduleCloseExpired } from '../../cron/index.js';
 import { audit } from '../../lib/audit.js';
 import { createOrderWithUniqueCode } from '../../modules/orders/createWithCode.js';
 import { snapshotOrderLines } from '../../modules/orders/lineSnapshots.js';
@@ -99,7 +98,6 @@ publicOrdersRouter.post(
     );
     const payloadHash = hashCheckoutPayload(body);
     const now = new Date();
-    scheduleCloseExpired();
 
     const customer = await prisma.customer.findUnique({ where: { id: customerId } });
     if (!customer) throw notFound('Хэрэглэгч олдсонгүй.');
@@ -342,8 +340,8 @@ publicOrdersRouter.get(
 
     if (!order) throw notFound('Захиалга олдсонгүй.');
 
-    // Хариуг одоогийн мөрөөс бодно — GET дээр карго/хадгалалт sync хүлээлгэхгүй.
-    // Бохир бол ард нь нэг удаа бичнэ (хэрэглэгчийн хариу хойшлохгүй).
+    // Хариуг одоогийн мөрөөс бодно. Хадгалсан дүн зөрсөн бол хариунаас ӨМНӨ бичнэ: төлөх дүн өөрчлөгддөг
+    // тул Vercel дээр тасарч болох арын ажил болгохгүй. Бичиж чадаагүй ч хариу зөв дүнтэй гарна.
     const settings = await getSettingsCached();
     const storage = peekStorageFee(order, settings);
     const expectedCargo = order.items
@@ -376,7 +374,7 @@ publicOrdersRouter.get(
     const persistStorage = storageFee !== order.storageFee;
     const persistCargo = !frozen && expectedCargo !== order.cargoFee;
     if (persistStorage || persistCargo) {
-      void persistPublicOrderFees(order.id, {
+      await persistPublicOrderFees(order.id, {
         storage: persistStorage,
         cargo: persistCargo,
       });

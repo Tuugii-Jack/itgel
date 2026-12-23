@@ -73,7 +73,12 @@ const schema = z.object({
     .string()
     .default('true')
     .transform((v) => v === 'true'),
-  /** Vercel cron: /api/cron/sms-delivery болон /api/cron/unpaid-cancel — Authorization: Bearer. Production-д заавал. */
+  /**
+   * Устгаад 10 хоносон, мөнгөний ул мөргүй захиалгын цэвэрлэгээ. `preview` юу ч устгахгүй, зөвхөн тоолно.
+   * Production-д `delete` болгохын өмнө audit-ын PURGE_PREVIEW-г үзнэ.
+   */
+  PURGE_DELETED_ORDERS: z.preprocess(emptyToUndef, z.enum(['preview', 'delete']).default('preview')),
+  /** Vercel cron (`/api/cron/*`) — Authorization: Bearer. Production-д заавал. */
   CRON_SECRET: z.preprocess(emptyToUndef, z.string().min(8).optional()),
 
   ADMIN_EMAIL: z.string().email().default('admin@itgel.mn'),

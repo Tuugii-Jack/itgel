@@ -1,4 +1,5 @@
 import cron, { type ScheduledTask } from 'node-cron';
+import { env } from '../env.js';
 import { prisma } from '../prisma.js';
 import { audit } from '../lib/audit.js';
 import { sweepAll } from '../lib/rateLimit.js';
@@ -23,85 +24,70 @@ const tasks: ScheduledTask[] = [];
 
 /**
  * 1. Захиалга хаах — `closeAt` хүрсэн тойргийг CLOSED болгоно.
- * `autoCloseOnDeadline` унтраалттай бол алгасна.
+ * `autoCloseOnDeadline` унтраалттай бол зөвхөн төлвийг солино.
+ *
+ * Төлөвийг ХАМГИЙН СҮҮЛД солино: дундаа тасарвал тойрог ACTIVE үлдэж, дараагийн удаа үргэлжилнэ.
+ * Хугацаа нь дууссан тул тэр хооронд захиалга авахгүй, дэлгүүрт хаалттай харагдана.
  */
-export async function closeExpiredProducts(now = new Date()): Promise<number> {
+export async function closeExpiredProducts(
+  now = new Date(),
+  opts: { budgetMs?: number; finalize?: typeof finalizeRoundClose } = {},
+): Promise<number> {
   const expired = await prisma.productRound.findMany({
     where: { deletedAt: null, status: 'ACTIVE', closeAt: { not: null, lte: now } },
     select: { id: true, roundNo: true, product: { select: { name: true } } },
+    orderBy: { closeAt: 'asc' },
   });
   if (expired.length === 0) return 0;
 
-  await prisma.productRound.updateMany({
-    where: { id: { in: expired.map((r) => r.id) } },
-    data: { status: 'CLOSED' },
-  });
-
-  // Төлөгдөөгүйг цуцлаад, төлснийг «Зам дээр» болгоно.
   const settings = await getSettings();
-  if (settings.autoCloseOnDeadline) {
-    const run = startCancelRun();
-    for (const round of expired) {
-      await finalizeRoundClose(round.id, 'system', run);
+  const finalize = opts.finalize ?? finalizeRoundClose;
+  const run = startCancelRun(opts.budgetMs);
+  const closed: typeof expired = [];
+  for (const round of expired) {
+    try {
+      // Төлөгдөөгүйг цуцлаад, төлснийг «Зам дээр» болгоно.
+      if (settings.autoCloseOnDeadline) await finalize(round.id, 'system', run);
+      const claimed = await prisma.productRound.updateMany({
+        where: { id: round.id, status: 'ACTIVE' },
+        data: { status: 'CLOSED' },
+      });
+      if (claimed.count === 1) closed.push(round);
+    } catch (error) {
+      console.error(`[cron] ${round.id} тойргийг хааж дуусгасангүй, дараа үргэлжлүүлнэ:`, error);
     }
   }
+  if (closed.length === 0) return 0;
 
   await audit({
     actor: 'system',
     action: 'AUTO_CLOSE',
     entity: 'ProductRound',
-    entityId: expired.map((r) => r.id).join(','),
+    entityId: closed.map((r) => r.id).join(','),
     after: {
-      count: expired.length,
-      rounds: expired.map((r) => `${r.product.name} #${r.roundNo}`),
+      count: closed.length,
+      rounds: closed.map((r) => `${r.product.name} #${r.roundNo}`),
       finalized: settings.autoCloseOnDeadline,
     },
   });
 
-  console.info(`[cron] ${expired.length} тойргийн захиалга хаагдлаа.`);
-  return expired.length;
+  console.info(`[cron] ${closed.length} тойргийн захиалга хаагдлаа.`);
+  return closed.length;
 }
 
-let closeInFlight = false;
 let lastCloseAt = 0;
 
 /**
- * Serverless дээр node-cron ажиллахгүй тул дэлгүүрийн хүсэлт дээр
- * хаагдах цаг хүрсэн тойргийг арын ажил болгож хаана.
- * 30 секунд тутамд нэг удаа — жагсаалтыг удаашруулахгүй.
+ * Админ барааны жагсаалт нээхэд хугацаа дууссан тойргийг хариунаас ӨМНӨ хаана — үлдэгдэл, төлөв
+ * хөдөлдөг тул арын ажил болгохгүй. 30 секунд тутамд нэг удаа, QPay-г 5 секундээс удаан хүлээхгүй.
+ * Зочны хүсэлт дээр ажиллуулахгүй: цаг тутмын cron хийнэ.
  */
-export function scheduleCloseExpired(): void {
+export async function closeExpiredIfDue(): Promise<void> {
   const now = Date.now();
-  if (closeInFlight || now - lastCloseAt < 30_000) return;
+  if (now - lastCloseAt < 30_000) return;
   lastCloseAt = now;
-  closeInFlight = true;
-  void closeExpiredProducts()
-    .catch((err) => console.error('[cron] closeExpiredProducts:', err))
-    .finally(() => {
-      closeInFlight = false;
-    });
-}
-
-let unpaidCancelInFlight = false;
-let lastUnpaidCancelAt = 0;
-const UNPAID_CANCEL_THROTTLE_MS = 15 * 60 * 1000;
-
-/**
- * Vercel дээр node-cron ажиллахгүй. SMS cron цуцлалт дууддаггүй.
- * Каталог/нүүрний хүсэлт дээр 15 мин тутам нөхөж ажиллуулна — төлөгчийн браузер шаардахгүй.
- */
-export function scheduleCancelUnpaid(): void {
-  const now = Date.now();
-  if (unpaidCancelInFlight || now - lastUnpaidCancelAt < UNPAID_CANCEL_THROTTLE_MS) return;
-  lastUnpaidCancelAt = now;
-  unpaidCancelInFlight = true;
-  // Хүсэлтийн араас ажилладаг тул богино хязгаартай; үлдсэнийг дараагийн удаа.
-  void cancelUnpaidOrders(new Date(), { limit: 20, budgetMs: 10_000 })
-    .then(() => closeCancelledOrderInvoices({ limit: 20, budgetMs: 10_000 }))
-    .catch((err) => console.error('[cron] cancelUnpaidOrders:', err))
-    .finally(() => {
-      unpaidCancelInFlight = false;
-    });
+  await closeExpiredProducts(new Date(), { budgetMs: 5_000 })
+    .catch((error: unknown) => console.error('[cron] closeExpiredProducts:', error));
 }
 
 /**
@@ -179,16 +165,46 @@ export async function cancelUnpaidOrders(
   return cancelled + retried;
 }
 
+const expiredDeletion = (now: Date) => ({ deletedAt: { not: null, lte: new Date(now.getTime() - DELETED_RETENTION_MS) } });
+const purgeableWhere = (now: Date) => ({ ...expiredDeletion(now), NOT: MONEY_TRAIL_WHERE });
+
+/** Өдөрт нэг удаа бүртгэнэ: cron давхар дуудагдсан ч бүртгэл давхардахгүй. */
+async function auditOncePerDay(action: string, now: Date, after: Record<string, unknown>): Promise<void> {
+  const day = ubDateString(now);
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`daily:${action}:${day}`}))`;
+    if (await tx.auditLog.count({ where: { action, entity: 'Order', entityId: day } })) return;
+    await audit({ actor: 'system', action, entity: 'Order', entityId: day, after }, tx);
+  });
+}
+
+/**
+ * Өдөр тутмын цэвэрлэгээ. `preview` (анхдагч) нь ЮУ Ч УСТГАХГҮЙ: хэдэн захиалга устахыг тоолж, кодыг нь
+ * audit-д бичнэ. Хүн үзээд Vercel-д `PURGE_DELETED_ORDERS=delete` тавьсны дараа л устгана.
+ */
+export async function runPurge(mode = env.PURGE_DELETED_ORDERS, now = new Date()) {
+  if (mode === 'delete') return { mode, deleted: await purgeDeletedOrders(now) };
+  const [wouldDelete, kept, rows] = await Promise.all([
+    prisma.order.count({ where: purgeableWhere(now) }),
+    prisma.order.count({ where: { ...expiredDeletion(now), ...MONEY_TRAIL_WHERE } }),
+    prisma.order.findMany({
+      where: purgeableWhere(now), select: { code: true }, orderBy: { deletedAt: 'asc' }, take: 200,
+    }),
+  ]);
+  await auditOncePerDay('PURGE_PREVIEW', now, { wouldDelete, kept, codes: rows.map((row) => row.code) });
+  console.info(`[cron] цэвэрлэгээ (тоолох горим): ${wouldDelete} захиалга устах байсан, ${kept} үлдэнэ.`);
+  return { mode, wouldDelete, kept };
+}
+
 /**
  * Soft-deleted захиалгыг 10 хоногийн дараа бүрмөсөн устгана (OrderItem, Delivery дагалдана).
  * Төлбөр, QPay нэхэмжлэл, мөнгөний анхааруулгатай захиалга үүрд үлдэнэ; сан ч RESTRICT-ээр хамгаална.
  */
 export async function purgeDeletedOrders(now = new Date()): Promise<number> {
-  const cutoff = new Date(now.getTime() - DELETED_RETENTION_MS);
-
   const stale = await prisma.order.findMany({
-    where: { deletedAt: { not: null, lte: cutoff }, NOT: MONEY_TRAIL_WHERE },
+    where: purgeableWhere(now),
     select: { id: true, code: true },
+    orderBy: { deletedAt: 'asc' },
     take: 200,
   });
   if (stale.length === 0) return 0;
@@ -247,12 +263,10 @@ export async function reportStaleOrders(now = new Date()): Promise<StaleOrderRep
   }));
 
   if (report.length > 0) {
-    await audit({
-      actor: 'system',
-      action: 'STALE_ORDERS_REPORT',
-      entity: 'Order',
-      entityId: ubDateString(now),
-      after: { count: report.length, orders: report },
+    // Хэрэглэгчийн утсыг бүртгэлд хуулахгүй — кодоор нь олно.
+    await auditOncePerDay('STALE_ORDERS_REPORT', now, {
+      count: report.length,
+      orders: report.map(({ customerPhone: _phone, ...row }) => row),
     });
     console.warn(`[cron] ${report.length} захиалга 2+ хоног хүлээлгэн өгөөгүй байна.`);
   }
@@ -279,7 +293,10 @@ export async function accrueStorageFees(now = new Date()): Promise<number> {
   return updated;
 }
 
-/** Бүх cron ажлыг UB цагаар ажиллуулна. */
+/**
+ * Удаан ажилладаг процессын (локал) хуваарь. Vercel дээр энэ АЖИЛЛАХГҮЙ — тэнд `vercel.json`-ы cron
+ * `/api/cron/*`-ыг дуудна. Шинэ ажил нэмбэл хоёуланд нь нэмнэ.
+ */
 export function startCron(): void {
   const options = { timezone: UB_TZ };
 
@@ -305,9 +322,9 @@ export function startCron(): void {
     cron.schedule('*/15 * * * *', () => void accrueStorageFees().catch(console.error), options),
   );
 
-  // Өдөрт нэг — 03:00: 10 хоног өнгөрсөн soft-delete захиалгыг бүрмөсөн устгана.
+  // Өдөрт нэг — 03:00: 10 хоног өнгөрсөн soft-delete захиалгын цэвэрлэгээ (анхдагч нь зөвхөн тоолно).
   tasks.push(
-    cron.schedule('0 3 * * *', () => void purgeDeletedOrders().catch(console.error), options),
+    cron.schedule('0 3 * * *', () => void runPurge().catch(console.error), options),
   );
 
   // Өдөрт нэг — CallPro хүргэлтийн тайлан. SMS дахин илгээхгүй.

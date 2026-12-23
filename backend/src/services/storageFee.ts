@@ -34,6 +34,8 @@ export type StorageFeeBreakdown = {
   feePerDay: number;
 };
 
+const STORAGE_PAGE = 200;
+
 const STORAGE_ITEM_SELECT = {
   arrivedAt: true,
   handedOverAt: true,
@@ -222,40 +224,42 @@ export async function syncOrderStorageFee(
   return breakdown;
 }
 
-/** Cron — нэг query-ээр авч, өөрчлөгдсөнүүдийг л шинэчилнэ. */
-export async function syncAllStorageFees(now = new Date()): Promise<number> {
+/**
+ * Cron — ирсэн, аваагүй бүх захиалгыг хуудаслан шалгаж, өөрчлөгдсөнийг л түгжээтэй шинэчилнэ.
+ * Хураамж хоногоор бодогддог тул давтан ажиллахад нэмэгдэхгүй. Нэг захиалгын алдаа бусдыг зогсоохгүй.
+ */
+export async function syncAllStorageFees(now = new Date(), budgetMs = 40_000): Promise<number> {
   const settings = await getSettingsCached();
   if (settings.storageFeePerDay <= 0) return 0;
 
-  const orders = await prisma.order.findMany({
-    where: {
-      deletedAt: null,
-      status: { in: ['ARRIVED', 'IN_TRANSIT', 'IN_BATCH', 'CONFIRMED'] },
-      items: { some: { arrivedAt: { not: null }, cancelledAt: null } },
-    },
-    select: {
-      id: true,
-      storageFee: true,
-      status: true,
-      items: {
-        select: STORAGE_ITEM_SELECT,
-      },
-    },
-    take: 500,
-  });
-
+  const until = Date.now() + budgetMs;
   let updated = 0;
-  for (const order of orders) {
-    const breakdown = computeStorageFee(
-      order.items,
-      settings.storageFeePerDay,
-      settings.storageFreeDays,
-      now,
-    );
-    const targetFee = targetStorageFee(order, breakdown);
-    if (targetFee === order.storageFee) continue;
-    const fresh = await syncOrderStorageFee(order.id, now);
-    if (fresh.fee !== order.storageFee) updated += 1;
+  let cursor: string | undefined;
+  while (Date.now() < until) {
+    const orders = await prisma.order.findMany({
+      where: {
+        deletedAt: null,
+        status: { in: ['ARRIVED', 'IN_TRANSIT', 'IN_BATCH', 'CONFIRMED'] },
+        items: { some: { arrivedAt: { not: null }, cancelledAt: null } },
+      },
+      select: { id: true, code: true, storageFee: true, status: true, items: { select: STORAGE_ITEM_SELECT } },
+      orderBy: { id: 'asc' },
+      take: STORAGE_PAGE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    for (const order of orders) {
+      const breakdown = computeStorageFee(order.items, settings.storageFeePerDay, settings.storageFreeDays, now);
+      if (targetStorageFee(order, breakdown) === order.storageFee) continue;
+      try {
+        const fresh = await syncOrderStorageFee(order.id, now);
+        if (fresh.fee !== order.storageFee) updated += 1;
+      } catch (error) {
+        console.error(`[cron] ${order.code} хураамж шинэчилж чадсангүй:`, error);
+      }
+    }
+    if (orders.length < STORAGE_PAGE) return updated;
+    cursor = orders.at(-1)!.id;
   }
+  console.warn('[cron] агуулахын хураамж хугацаандаа дуусаагүй, маргааш үргэлжилнэ.');
   return updated;
 }

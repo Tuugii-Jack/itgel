@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
-import { scheduleCloseExpired, scheduleCancelUnpaid } from '../../cron/index.js';
 import { notFound } from '../../lib/errors.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 import { publicProduct } from '../../services/serialize.js';
@@ -29,8 +28,6 @@ publicProductsRouter.get(
   validate({ query: listQuery }),
   asyncHandler(async (req, res) => {
     const q = query<z.infer<typeof listQuery>>(req);
-    scheduleCloseExpired();
-    scheduleCancelUnpaid();
     const result = await listShopRounds(q);
     res.setHeader('Cache-Control', 'public, s-maxage=5, stale-while-revalidate=15');
     res.json(result);
@@ -41,8 +38,6 @@ publicProductsRouter.get(
   '/:id',
   validate({ params: z.object({ id: z.string().min(1) }) }),
   asyncHandler(async (req, res) => {
-    scheduleCloseExpired();
-    scheduleCancelUnpaid();
     const round = await prisma.productRound.findFirst({
       where: {
         id: req.params.id,

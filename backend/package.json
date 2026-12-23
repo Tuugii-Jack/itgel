@@ -29,6 +29,7 @@
     "@aws-sdk/s3-request-presigner": "^3.700.0",
     "@prisma/client": "^6.2.0",
     "@supabase/supabase-js": "^2.112.2",
+    "@vercel/functions": "^4.0.7",
     "bcryptjs": "^2.4.3",
     "compression": "^1.8.2",
     "cors": "^2.8.5",
