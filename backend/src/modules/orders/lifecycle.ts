@@ -390,125 +390,131 @@ export async function revertOrderStatus(
   orderId: string,
   options: StatusChangeOptions,
 ): Promise<Order> {
-  const updated = await prisma.$transaction(async (tx) => {
-    await lockOrder(tx, orderId);
-    const order = await tx.order.findUnique({ where: { id: orderId } });
-    if (!order) throw conflict('Захиалга олдсонгүй.');
-    if (order.deletedAt) throw conflict('Устгасан захиалгын төлөв буцаах боломжгүй.');
+  return prisma.$transaction((tx) => revertOrderStatusInTx(tx, orderId, options));
+}
 
-    let to: OrderStatus | null = null;
-    if (order.status === 'CANCELLED') {
-      to = await previousStatusFromAudit(tx, orderId);
-      if (!to || to === 'CANCELLED') {
-        throw conflict('Цуцлахаас өмнөх төлөвийг олсонгүй. Гараар засаарай.');
-      }
-    } else {
-      to = previousInFlow(order.status);
-      if (!to) {
-        throw conflict(`"${ORDER_STATUS_LABEL[order.status]}" төлвөөс буцаах боломжгүй.`);
-      }
+/** `restoreDeleted` — цуцлагдаад устгасан жагсаалтад орсон захиалгыг хамт сэргээнэ. */
+export async function revertOrderStatusInTx(
+  tx: Prisma.TransactionClient,
+  orderId: string,
+  options: StatusChangeOptions & { restoreDeleted?: boolean },
+): Promise<Order> {
+  await lockOrder(tx, orderId);
+  const order = await tx.order.findUnique({ where: { id: orderId } });
+  if (!order) throw conflict('Захиалга олдсонгүй.');
+  if (order.deletedAt && !options.restoreDeleted) throw conflict('Устгасан захиалгын төлөв буцаах боломжгүй.');
+
+  let to: OrderStatus | null = null;
+  if (order.status === 'CANCELLED') {
+    to = await previousStatusFromAudit(tx, orderId);
+    if (!to || to === 'CANCELLED') {
+      throw conflict('Цуцлахаас өмнөх төлөвийг олсонгүй. Гараар засаарай.');
     }
-
-    const from = order.status;
-    const data: Prisma.OrderUpdateInput = { status: to };
-    const qtyBefore = await tx.orderItem.findMany({
-      where: { orderId, cancelledAt: null },
-      select: { id: true, qty: true, arrivedQty: true, handedOverQty: true, handedOverAt: true, cancelledAt: true },
-    });
-
-    // Одоогийн төлвийн огноог цэвэрлэнэ.
-    const clearField = STATUS_TIMESTAMP[from];
-    if (clearField) (data as Record<string, unknown>)[clearField] = null;
-
-    // Мөрийн нийцүүлэлт
-    if (from === 'HANDED_OVER') {
-      const live = await tx.orderItem.findMany({
-        where: { orderId, cancelledAt: null },
-        select: { qty: true, arrivedQty: true, handedOverQty: true, handedOverAt: true, cancelledAt: true },
-      });
-      if (live.some((item) => handedQtyOf(item) > 0)) {
-        throw conflict('Олгосон барааны түүхийг төлөв буцаалтаар устгахгүй. Бараа буцаалтын хуудсаар бүртгэнэ.', {
-          code: 'HANDOVER_REVERT_BLOCKED',
-        });
-      }
+  } else {
+    to = previousInFlow(order.status);
+    if (!to) {
+      throw conflict(`"${ORDER_STATUS_LABEL[order.status]}" төлвөөс буцаах боломжгүй.`);
     }
-    if (from === 'ARRIVED') {
-      const live = await tx.orderItem.findMany({
-        where: { orderId, cancelledAt: null },
-        select: { qty: true, arrivedQty: true, handedOverQty: true, handedOverAt: true, cancelledAt: true },
-      });
-      if (live.some((item) => handedQtyOf(item) > 0)) {
-        throw conflict('Олгосон ширхэгтэй захиалгын ирсэн төлвийг буцаахгүй. Бараа буцаалтын хуудсаар бүртгэнэ.', {
-          code: 'ARRIVAL_REVERT_BLOCKED',
-        });
-      }
-      // Аваагүй мөрүүдийн arrivedAt-ийг арилгана (буцааж «хүлээж» болгоно).
-      await tx.orderItem.updateMany({
-        where: { orderId, cancelledAt: null, handedOverQty: 0, handedOverAt: null },
-        data: { arrivedAt: null, arrivedQty: 0 },
-      });
-      data.arrivalNotifiedAt = null;
-    }
-    if (from === 'CONFIRMED' && to === 'NEW') {
-      // Бэлэн барааны arrivedAt-ийг баталгаажуулахад тавьсан тул буцаана.
-      await tx.orderItem.updateMany({
-        where: {
-          orderId,
-          cancelledAt: null,
-          handedOverQty: 0,
-          handedOverAt: null,
-          round: { closeAt: null },
-        },
-        data: { arrivedAt: null, arrivedQty: 0 },
-      });
-      data.arrivalNotifiedAt = null;
-      if (order.batchId) data.batch = { disconnect: true };
-    }
-    if (from === 'CANCELLED') {
-      data.cancelledAt = null;
-      await reholdOrderReadyStock(tx, orderId);
-    }
+  }
 
-    const next = await tx.order.update({ where: { id: orderId }, data });
-
-    const qtyAfter = await tx.orderItem.findMany({
-      where: { orderId, cancelledAt: null },
-      select: { id: true, qty: true, arrivedQty: true, handedOverQty: true },
-    });
-
-    await audit(
-      {
-        actor: options.actor,
-        action: 'STATUS_REVERT',
-        entity: 'Order',
-        entityId: orderId,
-        before: {
-          status: from,
-          items: qtyBefore.map((item) => ({
-            id: item.id,
-            qty: item.qty,
-            arrivedQty: item.arrivedQty,
-            handedOverQty: handedQtyOf(item),
-          })),
-        },
-        after: {
-          status: to,
-          reason: options.reason ?? 'Админ буцаасан',
-          items: qtyAfter.map((item) => ({
-            id: item.id,
-            qty: item.qty,
-            arrivedQty: item.arrivedQty,
-            handedOverQty: item.handedOverQty,
-          })),
-        },
-      },
-      tx,
-    );
-
-    return next;
+  const from = order.status;
+  const data: Prisma.OrderUpdateInput = { status: to };
+  const qtyBefore = await tx.orderItem.findMany({
+    where: { orderId, cancelledAt: null },
+    select: { id: true, qty: true, arrivedQty: true, handedOverQty: true, handedOverAt: true, cancelledAt: true },
   });
 
-  return updated;
+  // Одоогийн төлвийн огноог цэвэрлэнэ.
+  const clearField = STATUS_TIMESTAMP[from];
+  if (clearField) (data as Record<string, unknown>)[clearField] = null;
+
+  // Мөрийн нийцүүлэлт
+  if (from === 'HANDED_OVER') {
+    const live = await tx.orderItem.findMany({
+      where: { orderId, cancelledAt: null },
+      select: { qty: true, arrivedQty: true, handedOverQty: true, handedOverAt: true, cancelledAt: true },
+    });
+    if (live.some((item) => handedQtyOf(item) > 0)) {
+      throw conflict('Олгосон барааны түүхийг төлөв буцаалтаар устгахгүй. Бараа буцаалтын хуудсаар бүртгэнэ.', {
+        code: 'HANDOVER_REVERT_BLOCKED',
+      });
+    }
+  }
+  if (from === 'ARRIVED') {
+    const live = await tx.orderItem.findMany({
+      where: { orderId, cancelledAt: null },
+      select: { qty: true, arrivedQty: true, handedOverQty: true, handedOverAt: true, cancelledAt: true },
+    });
+    if (live.some((item) => handedQtyOf(item) > 0)) {
+      throw conflict('Олгосон ширхэгтэй захиалгын ирсэн төлвийг буцаахгүй. Бараа буцаалтын хуудсаар бүртгэнэ.', {
+        code: 'ARRIVAL_REVERT_BLOCKED',
+      });
+    }
+    // Аваагүй мөрүүдийн arrivedAt-ийг арилгана (буцааж «хүлээж» болгоно).
+    await tx.orderItem.updateMany({
+      where: { orderId, cancelledAt: null, handedOverQty: 0, handedOverAt: null },
+      data: { arrivedAt: null, arrivedQty: 0 },
+    });
+    data.arrivalNotifiedAt = null;
+  }
+  if (from === 'CONFIRMED' && to === 'NEW') {
+    // Бэлэн барааны arrivedAt-ийг баталгаажуулахад тавьсан тул буцаана.
+    await tx.orderItem.updateMany({
+      where: {
+        orderId,
+        cancelledAt: null,
+        handedOverQty: 0,
+        handedOverAt: null,
+        round: { closeAt: null },
+      },
+      data: { arrivedAt: null, arrivedQty: 0 },
+    });
+    data.arrivalNotifiedAt = null;
+    if (order.batchId) data.batch = { disconnect: true };
+  }
+  if (from === 'CANCELLED') {
+    data.cancelledAt = null;
+    data.deletedAt = null;
+    await reholdOrderReadyStock(tx, orderId);
+  }
+
+  const next = await tx.order.update({ where: { id: orderId }, data });
+
+  const qtyAfter = await tx.orderItem.findMany({
+    where: { orderId, cancelledAt: null },
+    select: { id: true, qty: true, arrivedQty: true, handedOverQty: true },
+  });
+
+  await audit(
+    {
+      actor: options.actor,
+      action: 'STATUS_REVERT',
+      entity: 'Order',
+      entityId: orderId,
+      before: {
+        status: from,
+        items: qtyBefore.map((item) => ({
+          id: item.id,
+          qty: item.qty,
+          arrivedQty: item.arrivedQty,
+          handedOverQty: handedQtyOf(item),
+        })),
+      },
+      after: {
+        status: to,
+        reason: options.reason ?? 'Админ буцаасан',
+        items: qtyAfter.map((item) => ({
+          id: item.id,
+          qty: item.qty,
+          arrivedQty: item.arrivedQty,
+          handedOverQty: item.handedOverQty,
+        })),
+      },
+    },
+    tx,
+  );
+
+  return next;
 }
 
 async function previousStatusFromAudit(

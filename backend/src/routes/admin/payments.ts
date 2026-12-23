@@ -25,10 +25,10 @@ const idParams = z.object({ id: z.string().min(1) });
 
 const methodEnum = z.enum(['BANK_TRANSFER', 'CASH', 'CARD', 'QPAY', 'OTHER']);
 
-async function loadLiveOrder(orderId: string) {
+async function loadLiveOrder(orderId: string, opts: { includeDeleted?: boolean } = {}) {
   const order = await prisma.order.findFirst({
-    where: { id: orderId, deletedAt: null },
-    select: { id: true, isLeasing: true, payeeKind: true, status: true, debtClosedAt: true },
+    where: { id: orderId, ...(opts.includeDeleted ? {} : { deletedAt: null }) },
+    select: { id: true, isLeasing: true, payeeKind: true, status: true, debtClosedAt: true, deletedAt: true },
   });
   if (!order) throw notFound('Захиалга олдсонгүй.');
   return order;
@@ -42,7 +42,8 @@ adminPaymentsRouter.get(
     const orderId = param(req, 'id');
     const { syncOrderStorageFee } = await import('../../services/storageFee.js');
     await syncOrderStorageFee(orderId);
-    const order = await loadLiveOrder(orderId);
+    // Устгасан захиалгад хоцорч орсон мөнгийг харах боломжтой байна (зөвхөн унших).
+    const order = await loadLiveOrder(orderId, { includeDeleted: true });
     const [payments, totals] = await Promise.all([
       listPayments(orderId),
       loadOrderTotals(orderId),
@@ -121,7 +122,7 @@ adminPaymentsRouter.get(
         paymentStateLabel: PAYMENT_STATE_LABEL[state],
         maxRefundable: mixedOwnership && !isOwnerRole(req.auth?.role) ? 0 : maxRefundable,
         manualPayment: {
-          allowed: req.auth?.role === 'ADMIN' && !leasingPortal && order.status !== 'CANCELLED' && !order.debtClosedAt,
+          allowed: req.auth?.role === 'ADMIN' && !leasingPortal && order.status !== 'CANCELLED' && !order.deletedAt && !order.debtClosedAt,
           recipients: req.auth?.role === 'ADMIN' && !leasingPortal ? manualBankRecipients({ ...order, ...totals }) : [],
           referenceRequired: true,
         },

@@ -114,20 +114,22 @@ export async function reserveOrderReadyStock(tx: Tx, orderId: string): Promise<v
   }
 }
 
-/** Төлбөр ормогц нөөцийг нэг удаа зарлагадана. */
+/**
+ * Төлбөр ормогц нөөцийг нэг удаа зарлагадана. Зөвхөн идэвхтэй захиалгын идэвхтэй мөр:
+ * цуцлагдсан захиалга, мөрийн бараа зарагдахгүй тул үлдэгдлийг хөдөлгөхгүй.
+ */
 export async function commitOrderReadyStock(
   tx: Tx,
   order: { id: string; status: string; deletedAt: Date | null },
   actor: string,
 ): Promise<void> {
+  if (order.status === 'CANCELLED' || order.deletedAt) return;
   const items = await tx.orderItem.findMany({
-    where: { orderId: order.id },
+    where: { orderId: order.id, cancelledAt: null },
     include: {
       round: { include: { skuStocks: true, product: { select: { name: true } } } },
     },
   });
-
-  const cancelled = order.status === 'CANCELLED' || order.deletedAt != null;
 
   for (const item of items) {
     if (!item.round || item.round.closeAt !== null) continue;
@@ -136,13 +138,13 @@ export async function commitOrderReadyStock(
 
     if (item.stockHold === 'CONSUMED') continue;
 
-    if (holdOf(item.stockHold) === 'RESERVED' && !item.cancelledAt) {
+    if (holdOf(item.stockHold) === 'RESERVED') {
       await commitReadyStock(tx, round, item.qty, selections);
       await setItemHold(tx, item.id, 'CONSUMED');
       continue;
     }
 
-    if (item.stockHold === 'RELEASED' || item.cancelledAt || cancelled) {
+    if (item.stockHold === 'RELEASED') {
       try {
         await consumeReadyStock(tx, round, item.qty, selections);
         await setItemHold(tx, item.id, 'CONSUMED', false);
@@ -160,7 +162,7 @@ export async function commitOrderReadyStock(
         await setItemHold(tx, item.id, item.stockHold || 'RELEASED', true);
         await tx.moneyException.create({
           data: {
-            kind: cancelled ? 'LATE_AFTER_CANCEL' : 'STOCK_SHORTFALL',
+            kind: 'STOCK_SHORTFALL',
             orderId: order.id,
             amount: item.unitPrice * item.qty,
             note: `${item.nameSnapshot}: үлдэгдэл хүрэлцэхгүй. Төлбөр бүртгэгдсэн.`,
@@ -182,7 +184,7 @@ export async function commitOrderReadyStock(
       continue;
     }
 
-    if (item.stockHold === 'NONE' && !item.cancelledAt) {
+    if (item.stockHold === 'NONE') {
       await consumeReadyStock(tx, round, item.qty, selections);
       await setItemHold(tx, item.id, 'CONSUMED');
     }

@@ -739,6 +739,8 @@ paths:
       description: |
         Зөвшөөрөгдөх шилжилт: NEW→CONFIRMED→IN_BATCH→IN_TRANSIT→ARRIVED→HANDED_OVER.
         CANCELLED руу HANDED_OVER-с бусад бүх төлвөөс. Буруу шилжилтэд 409.
+        CANCELLED болгохын өмнө QPay-ийн нээлттэй нэхэмжлэлийг шалгаж хаана. Шинэ төлбөр илэрвэл
+        бүртгээд 409 (`details.code: CANCEL_ORDER_PAID`), захиалга хэвээр.
       parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
       requestBody:
         required: true
@@ -752,6 +754,42 @@ paths:
                 reason: { type: string }
       responses:
         '200': { description: Шинэчлэгдсэн захиалга }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/admin/payment-alerts:
+    get:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      summary: Шалгах төлбөр (ADMIN, OWNER)
+      description: Цуцлагдсан захиалгад орсон мөнгө, тооцооны зөрүү. `actions` — энэ эрхээр шийдэж болох арга.
+      parameters:
+        - { name: page, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 100 } }
+      responses:
+        '200': { description: Нээлттэй анхааруулгууд }
+
+  /api/admin/payment-alerts/{id}/resolve:
+    post:
+      tags: [admin]
+      security: [{ bearerAuth: [] }]
+      summary: Анхааруулгыг шийдэх (ADMIN, OWNER)
+      description: |
+        RESTORE — захиалгыг өмнөх төлөвт сэргээнэ, үлдэгдэл хүрэлцэхгүй бол 409.
+        REFUND — дэвтэрт буцаалт бичнэ; QPay, банк руу хүсэлт явуулахгүй. Лизингийн захиалгад зөвхөн OWNER.
+        CLOSE — `note` заавал.
+      parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [RESTORE, REFUND, CLOSE] }
+                note: { type: string, maxLength: 300 }
+      responses:
+        '200': { description: Шийдэгдсэн }
         '409': { $ref: '#/components/responses/Conflict' }
 
   /api/admin/batches:

@@ -82,30 +82,23 @@ describe('хоцорсон төлбөрийн нөөц', () => {
     expect(item.stockHold).toBe('CONSUMED');
   });
 
-  it('үлдэгдэлгүй хоцорсон төлбөрт мөнгөний exception үүсгэж, барааг CONSUMED/хүлээлгэн өгсөн болгохгүй', async () => {
+  // Мөнгөний анхааруулгыг payments.ts үүсгэнэ: latePayment.isolated.test.ts.
+  it.each([
+    ['цуцлагдсан', { status: 'CANCELLED', deletedAt: null }],
+    ['устгасан', { status: 'CANCELLED', deletedAt: new Date('2026-09-18T00:00:00.000Z') }],
+  ])('%s захиалгын барааг хасахгүй, дутагдал гэж тэмдэглэхгүй', async (_name, state) => {
     consumeReadyStockMock.mockReset();
     commitReadyStockMock.mockReset();
-    consumeReadyStockMock.mockRejectedValue(conflict('Цамц: үлдэгдэл хүрэлцэхгүй.'));
-    const item = itemOf('RELEASED', { cancelledAt: new Date('2026-09-18T00:00:00.000Z') });
-    const { tx, exceptions, updates } = txOf(item);
-    await commitOrderReadyStock(
-      tx as never,
-      { id: 'o1', status: 'CANCELLED', deletedAt: null },
-      'qpay',
-    );
-    expect(consumeReadyStockMock).toHaveBeenCalledOnce();
+    for (const hold of ['RELEASED', 'RESERVED', 'NONE']) {
+      const item = itemOf(hold);
+      const { tx, exceptions, updates } = txOf(item);
+      await commitOrderReadyStock(tx as never, { id: 'o1', ...state }, 'qpay');
+      expect(exceptions).toHaveLength(0);
+      expect(updates).toHaveLength(0);
+      expect(item).toMatchObject({ stockHold: hold, stockShortfall: false });
+    }
+    expect(consumeReadyStockMock).not.toHaveBeenCalled();
     expect(commitReadyStockMock).not.toHaveBeenCalled();
-    expect(exceptions).toEqual([
-      expect.objectContaining({
-        kind: 'LATE_AFTER_CANCEL',
-        orderId: 'o1',
-        amount: 33_000,
-      }),
-    ]);
-    expect(item.stockHold).toBe('RELEASED');
-    expect(item.stockShortfall).toBe(true);
-    expect(item.handedOverAt).toBe(null);
-    expect(updates.some((row) => row.stockHold === 'CONSUMED')).toBe(false);
   });
 
   it('цуцлаагүй ч үлдэгдэлгүй бол STOCK_SHORTFALL бүртгэнэ', async () => {

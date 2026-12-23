@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useState } from "react";
 import { Metric, Table, Td, Th } from "@/components/admin/shared";
@@ -189,11 +190,14 @@ export default function AdminLeasingSettlementsPage() {
       )}
       {exceptions.length > 0 && (
         <Card className="mt-4 p-4">
-          <div className="text-[15px] font-medium">Мөнгөний зөрүү / хоцорсон төлбөр</div>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="text-[15px] font-medium">Мөнгөний зөрүү / хоцорсон төлбөр</div>
+            <Link href="/workspace/shop/payment-alerts" className="text-[13px]">Шалгах төлбөр нээх</Link>
+          </div>
           <ul className="mt-2 mb-0 list-disc pl-5 text-[13px]">
             {exceptions.map((row) => (
               <li key={row.id}>
-                {row.kind} · {money(row.amount)}
+                {row.label} · {money(row.amount)}
                 {row.qpayInvoiceId ? ` · invoice ${row.qpayInvoiceId}` : ""}
                 {row.reference ? ` · гүйлгээ ${row.reference}` : ""}
                 {row.note ? ` · ${row.note}` : ""}

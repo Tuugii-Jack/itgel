@@ -161,9 +161,8 @@ export async function findOrderByQpayInvoice(invoiceId: string) {
     }
     return { ...invoice.order, qpayAccount: invoice.account as QpayAccountKind, purpose: invoice.purpose };
   }
-  const order = await prisma.order.findFirst({
-    where: { qpayInvoiceId: invoiceId, deletedAt: null }, select,
-  });
+  // Устгасан захиалгад ч мөнгө нь бүртгэгдэж, «Шалгах төлбөр» үүснэ.
+  const order = await prisma.order.findFirst({ where: { qpayInvoiceId: invoiceId }, select });
   return order ? { ...order, qpayAccount: qpayAccountForOrder(order), purpose: 'ORDER' } : null;
 }
 

@@ -8,6 +8,7 @@ import { unpaidAutoDeleteWhere } from '../../lib/unpaidCancel.js';
 import { getSettings } from '../../services/settings.js';
 import { forbidden } from '../../lib/errors.js';
 import { isQpayReady } from '../../services/qpay.js';
+import { alertLabel } from '../../services/paymentAlertKinds.js';
 import {
   assignMissingSettlementOwners,
   createSettlementPayment,
@@ -216,6 +217,7 @@ adminSettlementsRouter.get(
       data: rows.map((row) => ({
         id: row.id,
         kind: row.kind,
+        label: alertLabel(row.kind),
         orderId: row.orderId,
         settlementPaymentId: row.settlementPaymentId,
         qpayInvoiceId: row.qpayInvoiceId,

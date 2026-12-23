@@ -42,6 +42,21 @@ export interface OrderTotals {
   unallocatedRefunded?: number;
 }
 
+export type PaymentAlertAction = "RESTORE" | "REFUND" | "CLOSE";
+
+/** «Шалгах төлбөр»-ийн нэг мөр. `actions` — энэ эрхээр шийдэж болох арга. */
+export interface PaymentAlert {
+  id: string;
+  label: string;
+  amount: number;
+  note: string | null;
+  reference: string | null;
+  createdAt: string;
+  settlement: boolean;
+  actions: PaymentAlertAction[];
+  order: { id: string; code: string; statusLabel: string; deleted: boolean; customerName: string } | null;
+}
+
 export interface PaymentLedger {
   payments: Payment[];
   totals: OrderTotals;

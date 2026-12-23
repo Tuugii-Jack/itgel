@@ -30,9 +30,16 @@ test("customer bank details and reports are for full admins only", () => {
   }
 });
 
+test("late payment alerts are for full admins only", () => {
+  const path = "/workspace/shop/payment-alerts";
+  for (const role of ["ADMIN", "OWNER"]) assert.equal(canAccessWorkspacePage("shop", role, path), true);
+  for (const role of ["STAFF", "LEASING", "CUSTOMER", null]) assert.equal(canAccessWorkspacePage("shop", role, path), false);
+  assert.equal(activeWorkspaceLink(path, workspaceLinksFor("shop", "ADMIN"))?.label, "Шалгах төлбөр");
+});
+
 test("workspace menus respect every role and deny unknown roles", () => {
-  assert.equal(workspaceLinksFor("shop", "OWNER").length, 20);
-  assert.equal(workspaceLinksFor("shop", "ADMIN").length, 20);
+  assert.equal(workspaceLinksFor("shop", "OWNER").length, 21);
+  assert.equal(workspaceLinksFor("shop", "ADMIN").length, 21);
   assert.equal(workspaceLinksFor("leasing", "OWNER").length, 9);
   assert.equal(workspaceLinksFor("leasing", "LEASING").length, 9);
   for (const role of [null, undefined, "CUSTOMER", "UNKNOWN"]) {
@@ -45,7 +52,7 @@ test("workspace menus respect every role and deny unknown roles", () => {
   const staff = workspaceLinksFor("shop", "STAFF");
   assert.ok(staff.length > 0);
   assert.ok(staff.every((link) => helperAdminCanAccess(link.href)));
-  for (const suffix of ["settings", "products", "reports", "leasing-settlements", "orders/new"]) {
+  for (const suffix of ["settings", "products", "reports", "leasing-settlements", "payment-alerts", "orders/new"]) {
     assert.ok(!staff.some((link) => link.href === `/workspace/shop/${suffix}`));
   }
 });
