@@ -36,7 +36,7 @@ adminRouter.use('/handover', adminHandoverRouter);
 adminRouter.use('/deliveries', requireAdminWrites, adminDeliveriesRouter);
 adminRouter.use('/returns', requireAdminWrites, adminReturnsRouter);
 adminRouter.use('/customers', requireAdminWrites, adminCustomersRouter);
-adminRouter.use('/reports', requireAdminWrites, adminReportsRouter);
+adminRouter.use('/reports', requireAdmin, adminReportsRouter);
 adminRouter.use('/work', requireAdminWrites, adminWorkRouter);
 adminRouter.use('/settings', requireAdmin, adminSettingsRouter);
 adminRouter.use('/qpay', requireAdmin, adminQpayRouter);

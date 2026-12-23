@@ -29,7 +29,7 @@ import {
   Toggle,
 } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
-import { isFullAdmin } from "@/lib/admin-role";
+import { canViewCustomerBank, isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
 import { useDeferredReload } from "@/lib/useDeferredReload";
 import { dayLabel, money, phoneLabel } from "@/lib/format";
@@ -515,6 +515,7 @@ function CustomerDetailView({
               readOnly={!canWrite}
             />
           </div>
+          {canViewCustomerBank(user?.role) && (
           <div className="sm:col-span-2">
             <div className="mb-2 text-[13px] text-ink-2">Буцаалтын данс</div>
             <BankAccountFields
@@ -527,6 +528,7 @@ function CustomerDetailView({
               disabled={!canWrite}
             />
           </div>
+          )}
           {canWrite && (
           <div className="flex items-center justify-between rounded-[8px] border border-line px-3 py-2 sm:col-span-2">
             <Toggle
