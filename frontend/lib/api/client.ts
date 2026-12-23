@@ -5,24 +5,21 @@ import {
   isAdminCatalogMemoKey,
   isAdminCatalogWritePath,
 } from "./cacheTtl";
+import {
+  ApiError,
+  REQUEST_TIMEOUT_MS,
+  send,
+  tooManyRequests,
+  UPLOAD_TIMEOUT_MS,
+  type HttpResult,
+} from "./http";
 import { endSessions, readSession, type SessionKind } from "./sessionMarker";
 
-export { catalogCacheTtlMs };
+export { ApiError, catalogCacheTtlMs };
 export { endSession, readSession, startSession, watchOtherTabs } from "./sessionMarker";
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
-
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    message: string,
-    readonly details?: unknown,
-  ) {
-    super(message);
-  }
-}
 
 export interface Envelope<T> {
   data: T;
@@ -53,8 +50,8 @@ export interface RequestOptions {
   cache?: RequestCache;
 }
 
-async function parseEnvelope<T>(res: Response): Promise<Envelope<T>> {
-  const text = await res.text();
+function parseEnvelope<T>(res: HttpResult): Envelope<T> {
+  const { text } = res;
   let json: Record<string, unknown> = {};
   if (text) {
     try {
@@ -68,11 +65,16 @@ async function parseEnvelope<T>(res: Response): Promise<Envelope<T>> {
     const error = json.error as
       | { code?: string; message?: string; details?: unknown }
       | undefined;
+    if (!error && res.status === 429) throw tooManyRequests(res.retryAfterSec);
     throw new ApiError(
       res.status,
       error?.code ?? "ERROR",
-      error?.message ?? "Алдаа гарлаа.",
+      error?.message ??
+        (res.status >= 502 && res.status <= 504
+          ? "Сервер түр ажиллахгүй байна. Хэдэн минутын дараа дахин оролдоно уу."
+          : "Алдаа гарлаа."),
       error?.details,
+      res.retryAfterSec,
     );
   }
 
@@ -129,23 +131,18 @@ async function fetchEnvelope<T>(
   const headers: Record<string, string> = { ...options.headers };
   if (options.body !== undefined) headers["content-type"] = "application/json";
 
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}${path}${qs(options.query)}`, {
-      method: options.method ?? "GET",
+  const method = options.method ?? "GET";
+  const res = await send(
+    `${API_BASE}${path}${qs(options.query)}`,
+    {
+      method,
       headers,
-      body:
-        options.body === undefined ? undefined : JSON.stringify(options.body),
+      body: options.body === undefined ? undefined : JSON.stringify(options.body),
       cache: options.cache ?? "no-store",
       credentials: "include",
-    });
-  } catch {
-    throw new ApiError(
-      0,
-      "NETWORK",
-      "Сервертэй холбогдож чадсангүй. Интернэтээ шалгана уу.",
-    );
-  }
+    },
+    { timeoutMs: REQUEST_TIMEOUT_MS, purpose: method === "GET" ? "read" : "write" },
+  );
 
   return parseEnvelope<T>(res);
 }
@@ -185,22 +182,11 @@ export async function uploadBinary<T>(path: string, file: Blob): Promise<Envelop
   const headers: Record<string, string> = {
     "content-type": file.type || "application/octet-stream",
   };
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}${path}`, {
-      method: "POST",
-      headers,
-      body: file,
-      cache: "no-store",
-      credentials: "include",
-    });
-  } catch {
-    throw new ApiError(
-      0,
-      "NETWORK",
-      "Сервертэй холбогдож чадсангүй. Интернэтээ шалгана уу.",
-    );
-  }
+  const res = await send(
+    `${API_BASE}${path}`,
+    { method: "POST", headers, body: file, cache: "no-store", credentials: "include" },
+    { timeoutMs: UPLOAD_TIMEOUT_MS, purpose: "upload" },
+  );
 
   return parseEnvelope<T>(res);
 }

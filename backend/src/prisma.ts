@@ -9,8 +9,16 @@ import { addDbQuery } from './lib/requestTiming.js';
 const globalForPrisma = globalThis as unknown as { prisma?: PrismaClient };
 const queryTiming = process.env.PRISMA_QUERY_TIMING === '1';
 
-function datasourceUrl(): string | undefined {
-  const url = process.env.DATABASE_URL;
+/**
+ * Serverless-д нэг ч хүлээлт хязгааргүй байж болохгүй. Утгууд секундээр:
+ *  connect_timeout — холболт; pool_timeout — чөлөөт холболт хүлээх;
+ *  socket_timeout — нэг query. Transaction timeout нь түгжээ хүлээж буй query-г тасалдаггүй, чимээгүй
+ *  тасарсан холболтыг ч мэдэхгүй тул гацахаас ҮҮГЭЭР л хамгаална. Production-ийн `pgbouncer=true`
+ *  горимд хэмжсэн: үхсэн холболтод 1 дахин, түгжээтэй мөрөнд 2 дахин хугацаанд тасардаг (≤14 секунд).
+ */
+const LIMITS = { connect_timeout: '5', pool_timeout: '10', socket_timeout: '7' };
+
+export function datasourceUrl(url = process.env.DATABASE_URL): string | undefined {
   if (!url) return undefined;
   try {
     const u = new URL(url);
@@ -18,8 +26,8 @@ function datasourceUrl(): string | undefined {
     if (!Number.isFinite(current) || current < 5) {
       u.searchParams.set('connection_limit', '5');
     }
-    if (!u.searchParams.has('pool_timeout')) {
-      u.searchParams.set('pool_timeout', isProd ? '10' : '20');
+    for (const [name, seconds] of Object.entries(LIMITS)) {
+      if (!u.searchParams.has(name)) u.searchParams.set(name, seconds);
     }
     return u.toString();
   } catch {

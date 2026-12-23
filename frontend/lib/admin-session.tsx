@@ -14,6 +14,7 @@ import {
 import {
   adminApi,
   api,
+  ApiError,
   clearRequestCache,
   clearSessionClientState,
   endSession,
@@ -85,13 +86,14 @@ export function AdminSessionProvider({
       .catch((error) => {
         if (!isCurrent()) return;
         if (isAuthError(error)) endSession("admin");
+        else if (error instanceof ApiError) toast.error(error.message);
         setUser(null);
       })
       .finally(() => {
         // Энэ хооронд өөр хүн нэвтэрсэн бол шинэ ачаалал нь дуусгана.
         if (isCurrent() || !readSession("admin")) setLoading(false);
       });
-  }, []);
+  }, [toast]);
 
   useEffect(() => deferEffect(load), [load]);
 

@@ -3,7 +3,10 @@ import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { env } from '../env.js';
 import { AppError, badRequest } from '../lib/errors.js';
-import { supabase } from './supabase.js';
+import { STORAGE_TIMEOUT_MS, supabase } from './supabase.js';
+
+const storageTimeout = () =>
+  new AppError(504, 'STORAGE_TIMEOUT', 'Зургийн сан хариу өгсөнгүй. Түр хүлээгээд зургаа дахин оруулна уу.');
 
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/avif']);
 const EXT: Record<string, string> = {
@@ -101,6 +104,8 @@ async function putBytes(key: string, contentType: string, body: Buffer): Promise
   const provider = pickProvider();
 
   if (provider === 'r2') {
+    // Хязгаар нь SDK-ийн дотоод дахин оролдлогыг оруулаад нийт хугацаа. Нэг түлхүүр тул давтахад аюулгүй.
+    const deadline = AbortSignal.timeout(STORAGE_TIMEOUT_MS);
     await r2!.send(
       new PutObjectCommand({
         Bucket: env.R2_BUCKET!,
@@ -108,7 +113,11 @@ async function putBytes(key: string, contentType: string, body: Buffer): Promise
         Body: body,
         ContentType: contentType,
       }),
-    );
+      { abortSignal: deadline },
+    ).catch((error: unknown) => {
+      if (deadline.aborted) throw storageTimeout();
+      throw error;
+    });
     return { publicUrl: r2PublicUrl(key), key, provider };
   }
 
@@ -116,6 +125,7 @@ async function putBytes(key: string, contentType: string, body: Buffer): Promise
     const bucket = supabase!.storage.from(env.SUPABASE_STORAGE_BUCKET);
     const { error } = await bucket.upload(key, body, { contentType, upsert: false });
     if (error) {
+      if (/timeout|aborted/i.test(error.message)) throw storageTimeout();
       throw new AppError(502, 'STORAGE_ERROR', `Supabase storage алдаа: ${error.message}`);
     }
     return { publicUrl: bucket.getPublicUrl(key).data.publicUrl, key, provider };

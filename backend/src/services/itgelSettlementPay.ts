@@ -32,7 +32,7 @@ const SETTLEMENT_QPAY_TIMEOUT_MS = Math.min(
   120_000,
   Math.max(
     500,
-    Number(process.env.SETTLEMENT_QPAY_TIMEOUT_MS || process.env.QPAY_INVOICE_TIMEOUT_MS || 20_000) || 20_000,
+    Number(process.env.SETTLEMENT_QPAY_TIMEOUT_MS || process.env.QPAY_INVOICE_TIMEOUT_MS || 10_000) || 10_000,
   ),
 );
 

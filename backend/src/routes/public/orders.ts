@@ -290,7 +290,8 @@ publicOrdersRouter.post(
           });
           return createdOrders;
         },
-        { timeout: 20_000 },
+        // Вэбийн 15 секундээс өмнө эцсийн хариу гарна: амжихгүй бол бүтнээр нь буцаана.
+        { timeout: 12_000 },
       );
       res.status(201).json({ data: serializeCreated(createdOrders) });
       return;
@@ -529,6 +530,7 @@ publicOrdersRouter.patch(
       const closed = await cancelQpayInvoice(order.qpayInvoiceId, {
         silent: true,
         kind: qpayAccountForOrder(order),
+        deadlineMs: 4_000,
       });
       if (closed) await markQpayInvoicesCancelled(order.id, [order.qpayInvoiceId]);
     }

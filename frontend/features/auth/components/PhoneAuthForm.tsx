@@ -298,7 +298,8 @@ export function PhoneAuthForm({
 }
 
 function verifyErrorMessage(e: unknown): string {
-  if (e instanceof ApiError && e.code === "NETWORK") return e.message;
+  // Сүлжээ, серверийн хугацаа хэтрэхийг кодын хугацаа дууссантай андуурахгүй.
+  if (e instanceof ApiError && (e.code === "NETWORK" || e.code === "TIMEOUT")) return e.message;
   if (e instanceof ApiError) {
     if (e.status === 401) return "Код буруу байна.";
     if (e.status === 429) return e.message;

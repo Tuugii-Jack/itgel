@@ -3,6 +3,14 @@ import type { NextFunction, Request, Response } from 'express';
 import { unwrapAppError } from '../lib/errors.js';
 import { isProd } from '../env.js';
 
+/** Холболт, дараалал, transaction эсвэл query-ийн хугацаа хэтэрсэн. Prisma raw query-д тусдаа кодгүй. */
+function isDatabaseBusy(error: Prisma.PrismaClientKnownRequestError): boolean {
+  return (
+    ['P1001', 'P1002', 'P1008', 'P1017', 'P2024', 'P2028'].includes(error.code) ||
+    (error.code === 'P2010' && /timed out/i.test(error.message))
+  );
+}
+
 export function notFoundHandler(req: Request, res: Response): void {
   res.status(404).json({
     error: { code: 'NOT_FOUND', message: `${req.method} ${req.path} — ийм зам байхгүй.` },
@@ -52,7 +60,8 @@ export function errorHandler(
       });
       return;
     }
-    if (error.code === 'P2028' || error.code === 'P2024') {
+    if (isDatabaseBusy(error)) {
+      console.warn('[db] хугацаа хэтэрлээ', error.code);
       res.status(503).json({
         error: {
           code: 'TIMEOUT',

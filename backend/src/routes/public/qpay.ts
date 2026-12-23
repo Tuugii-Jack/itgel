@@ -31,6 +31,9 @@ import { shopDueAmount, unpaidCargoFee } from '../../services/money.js';
 
 export const publicQpayRouter = Router();
 
+/** Хуучин QR-ыг хаах нь шинийг үүсгэхийг удаашруулахгүй. Хаагдаагүй бол захиалга цуцлахад шалгагдана. */
+const REPLACED_CANCEL_MS = 4_000;
+
 /**
  * Callback-ийг `/:code/...`-аас ӨМНӨ бүртгэнэ — эс бөгөөс code="qpay" гэж тайлбарлагдана.
  */
@@ -215,12 +218,12 @@ publicQpayRouter.post(
         await rememberQpayInvoice(order.id, order.qpayCargoInvoiceId, 'shop', prisma, {
           purpose: 'CARGO',
         });
-        const closed = await cancelQpayInvoice(order.qpayCargoInvoiceId, { silent: true, kind: 'shop' });
+        const closed = await cancelQpayInvoice(order.qpayCargoInvoiceId, { silent: true, kind: 'shop', deadlineMs: REPLACED_CANCEL_MS });
         if (closed) await markQpayInvoicesCancelled(order.id, [order.qpayCargoInvoiceId]);
       }
     } else if (order.qpayInvoiceId) {
       await rememberQpayInvoice(order.id, order.qpayInvoiceId, kind);
-      const closed = await cancelQpayInvoice(order.qpayInvoiceId, { silent: true, kind });
+      const closed = await cancelQpayInvoice(order.qpayInvoiceId, { silent: true, kind, deadlineMs: REPLACED_CANCEL_MS });
       if (closed) await markQpayInvoicesCancelled(order.id, [order.qpayInvoiceId]);
     }
 
@@ -360,8 +363,10 @@ publicQpayRouter.post(
       invoices.push({ id: order.qpayCargoInvoiceId, kind: 'shop' });
     }
 
-    for (const row of invoices) {
-      const check = await checkQpayInvoice(row.id, row.kind);
+    // Зэрэг асууна: дараалуулбал хоёр дуудлага вэбийн хүлээх хугацаанаас хэтэрч болно.
+    const checks = await Promise.all(invoices.map((row) => checkQpayInvoice(row.id, row.kind)));
+    for (const [index, row] of invoices.entries()) {
+      const check = checks[index]!;
       if (check.paid && check.paidAmount > 0) {
         await applyQpayPayment(
           order.id,

@@ -47,7 +47,8 @@ export interface SmsProvider {
 }
 
 export const CALLPRO_SMS_BASE_URL = 'https://api-text.callpro.mn/v1/sms';
-export const SMS_HTTP_TIMEOUT_MS = 8_000;
+/** Нэг багц 8 дугаарыг 4-өөр зэрэг илгээдэг: 2 × 6 секунд нь вэбийн 15 секундэд багтана. */
+export const SMS_HTTP_TIMEOUT_MS = 6_000;
 
 /** POST /send — base аль хэдийн /send-ээр төгссөн бол давхар нэмэхгүй. */
 export function callProSendUrl(baseUrl: string): string {

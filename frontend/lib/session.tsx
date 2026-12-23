@@ -14,6 +14,7 @@ import {
 import {
   adminApi,
   api,
+  ApiError,
   clearRequestCache,
   clearSessionClientState,
   endSession,
@@ -76,12 +77,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     } catch (error) {
       if (!isCurrent()) return;
       if (isAuthError(error)) endSession("customer");
+      // Нэвтрэх маягт гарна — сервер унасныг «гарчихсан» гэж андуурахгүй байх ёстой.
+      else if (error instanceof ApiError) toast.error(error.message);
       setMe(null);
       setWorkspace(null);
     } finally {
       if (version === refreshVersion.current) setLoading(false);
     }
-  }, []);
+  }, [toast]);
 
   useEffect(() => {
     let active = true;

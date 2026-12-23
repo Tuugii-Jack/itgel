@@ -20,6 +20,11 @@ const transporter = smtpReady
       port: env.SMTP_PORT,
       secure: env.SMTP_PORT === 465,
       auth: { user: env.SMTP_USER, pass: env.SMTP_PASS },
+      // Анхдагч нь 2–10 минут. Хүсэлт и-мэйлийг хүлээдэг тул богиносгов.
+      dnsTimeout: 5_000,
+      connectionTimeout: 5_000,
+      greetingTimeout: 5_000,
+      socketTimeout: 8_000,
     })
   : null;
 

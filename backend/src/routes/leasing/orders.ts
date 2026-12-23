@@ -569,11 +569,12 @@ leasingOrdersRouter.post(
     const failed: { id: string; code?: string; message: string }[] = [];
 
     const cancelRun = startCancelRun();
-    for (const id of ids) {
+    // Цуцлалт бүр QPay-гээс асуудаг тул 4-өөр зэрэг явуулж, вэбийн хүлээх хугацаанд багтаана.
+    await mapConcurrent(ids, status === 'CANCELLED' ? 4 : 1, async (id) => {
       const order = byId.get(id);
       if (!order) {
         failed.push({ id, message: 'Захиалга олдсонгүй.' });
-        continue;
+        return;
       }
       try {
         assertCanMutateScopedLeasingOrder(order, order.items, req.auth!);
@@ -592,7 +593,7 @@ leasingOrdersRouter.post(
           message: error instanceof AppError ? error.message : 'Тодорхойгүй алдаа.',
         });
       }
-    }
+    });
 
     res.json({
       data: {

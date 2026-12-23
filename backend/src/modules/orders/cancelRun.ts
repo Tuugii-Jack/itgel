@@ -13,7 +13,8 @@ export interface CancelRun {
   down: Set<QpayAccountKind>;
 }
 
-export function startCancelRun(budgetMs = 40_000): CancelRun {
+/** Анхдагч нь админы хүсэлт: вэб 15 секунд хүлээдэг тул түүнээс өмнө хариулна. */
+export function startCancelRun(budgetMs = 12_000): CancelRun {
   return { until: Date.now() + budgetMs, down: new Set() };
 }
 

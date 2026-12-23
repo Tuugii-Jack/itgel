@@ -278,14 +278,15 @@ describe('админ гараар цуцлах', () => {
   });
 
   it('олноор цуцлахад QPay гацвал захиалга бүрд 10 секунд хүлээхгүй', async () => {
-    const rows = [await seedOrder(), await seedOrder(), await seedOrder()];
+    const rows = await Promise.all(Array.from({ length: 7 }, () => seedOrder()));
     bank.state.mode = 'hang';
     const asked = shortTimeouts();
     const res = await api('/admin/orders/bulk-status', 'POST', admin.headers, {
       ids: rows.map((row) => row.order.id), status: 'CANCELLED',
     });
-    expect(res.json.data.succeeded).toBe(3);
-    expect(asked).toHaveLength(1);
+    expect(res.json.data.succeeded).toBe(7);
+    // Зэрэг явсан эхний дөрөв нэг удаа хүлээнэ, үлдсэн нь огт хүлээхгүй.
+    expect(asked.length).toBeLessThanOrEqual(4);
   });
 
   it('хуучин нэхэмжлэлийг тусад нь цуцлахад идэвхтэй QR хэвээр, давтан цуцлахад алдаагүй', async () => {
