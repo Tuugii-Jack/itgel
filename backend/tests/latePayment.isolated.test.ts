@@ -315,10 +315,10 @@ describe('Мөнгө буцаасан', () => {
     expect((await load(row.order.id)).payments).toHaveLength(2);
   });
 
-  it('буцаалт нь захиалгаас бүртгэгдсэн бол давхар бүртгэхгүй', async () => {
+  it('буцаалт нь өмнө бүртгэгдсэн бол давхар бүртгэхгүй', async () => {
     const row = await late('ready', 'cancelled');
-    const manual = await api(`/admin/orders/${row.order.id}/payments/refunds`, 'POST', admin.headers, { amount: row.amount });
-    expect(manual.status).toBe(201);
+    // Захиалгын хуудас одоо үүнийг зогсоодог; энэ дүрмээс өмнөх бичлэг ингэж үлдсэн байж болно.
+    await payments.recordPayment({ orderId: row.order.id, kind: 'REFUND', amount: row.amount, payeeKind: 'SHOP', actor: 'admin:old' });
     const res = await resolve(row.alertId, { action: 'REFUND' });
     expect(res.status).toBe(409);
     expect(res.json.error?.message).toContain('Хаах');
@@ -395,6 +395,130 @@ describe('Мөнгө буцаасан', () => {
     expect((await resolve(row.alertId, { action: 'REFUND' })).status).toBe(403);
     expect((await resolve(row.alertId, { action: 'REFUND' }, owner.headers)).status).toBe(200);
     expect((await load(row.order.id)).payments.at(-1)).toMatchObject({ kind: 'REFUND', payeeKind: 'LEASING', amount: row.amount });
+  });
+});
+
+describe('захиалгын хуудаснаас буцаалт бүртгэх', () => {
+  const MESSAGE = /Эхлээд «Шалгах төлбөр» хуудсаар шийднэ үү/;
+  /** 50,000 дансаар төлсөн, цуцлагдсан захиалгад 20,000 (лизинг 22,000) QPay-ээр хоцорч орсон. */
+  async function withOtherPayment(kind: Kind = 'preorder') {
+    const row = await seedOrder(kind, 'cancelled');
+    await prisma.payment.create({
+      data: {
+        orderId: row.order.id, kind: 'PAYMENT', amount: 50_000, method: 'BANK_TRANSFER',
+        payeeKind: kind === 'leasing' ? 'LEASING' : 'SHOP', actor: 'test',
+      },
+    });
+    bank.pay(row.invoiceId);
+    expect((await callback(row)).status).toBe(200);
+    const after = await load(row.order.id);
+    return { ...row, alertId: after.moneyExceptions[0]!.id };
+  }
+  const refund = (row: Seeded, amount: number, headers = admin.headers, portal: 'admin' | 'leasing' = 'admin') =>
+    api(`/${portal}/orders/${row.order.id}/payments/refunds`, 'POST', headers, { amount });
+  const refunded = async (row: Seeded) => (await load(row.order.id)).refundedAmount;
+
+  it('нээлттэй анхааруулгатай бол 409 — өөр төлбөр байсан ч, хэдэн төгрөг байсан ч', async () => {
+    const row = await withOtherPayment();
+    for (const amount of [20_000, 50_000, 1]) {
+      const res = await refund(row, amount);
+      expect(res.status).toBe(409);
+      expect(res.json.error?.message).toMatch(MESSAGE);
+    }
+    expect(await refunded(row)).toBe(0);
+    // Анхааруулгаас нэг удаа бүртгэгдэнэ.
+    expect((await resolve(row.alertId, { action: 'REFUND' })).status).toBe(200);
+    expect(await refunded(row)).toBe(20_000);
+  });
+
+  it.each([
+    ['REFUND', { action: 'REFUND' }, 20_000],
+    ['CLOSE', { action: 'CLOSE', note: 'Шинэ захиалгад тооцсон' }, 0],
+  ])('анхааруулга %s-аар шийдэгдсэний дараа хэвийн ажиллана', async (_name, body, already) => {
+    const row = await withOtherPayment();
+    expect((await resolve(row.alertId, body)).status).toBe(200);
+    expect((await refund(row, 50_000)).status).toBe(201);
+    expect(await refunded(row)).toBe(already + 50_000);
+    // Цэвэр орлогын хязгаар урьдын адил.
+    expect((await refund(row, 70_000)).status).toBe(409);
+  });
+
+  /** Захиалгыг түгжиж, хоёр хүсэлтийг түгжээн дээр зэрэгцүүлнэ — дараалал нь санамсаргүй хамаарахгүй. */
+  async function whileLocked(row: Seeded, inside: (tx: any) => Promise<unknown>, requests: () => Promise<{ status: number }>[]) {
+    let release!: () => void;
+    const released = new Promise<void>((done) => { release = done; });
+    const holding = prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "Order" WHERE id = ${row.order.id} FOR UPDATE`;
+      await released;
+      await inside(tx);
+    });
+    await new Promise((done) => setTimeout(done, 50));
+    const pending = requests();
+    setTimeout(release, 250);
+    const statuses = (await Promise.all(pending)).map((res) => res.status);
+    await holding;
+    return statuses;
+  }
+
+  it('анхааруулгыг шийдэхтэй зэрэг ирсэн буцаалт зогсоно — аль нь түрүүлсэн ч', async () => {
+    for (const manualFirst of [true, false]) {
+      const row = await withOtherPayment();
+      const statuses = await whileLocked(row, async () => {}, () => {
+        const calls = [() => refund(row, 20_000), () => resolve(row.alertId, { action: 'REFUND' })];
+        const sent = (manualFirst ? calls : calls.reverse()).map((call) => call());
+        return manualFirst ? sent : sent.reverse();
+      });
+      expect(statuses).toEqual([409, 200]);
+      expect(await refunded(row)).toBe(20_000);
+    }
+  });
+
+  it('буцаалт түгжээ хүлээж байх хооронд хоцорсон мөнгө орвол мөн зогсоно', async () => {
+    const row = await seedOrder('preorder', 'cancelled');
+    await payments.recordPayment({ orderId: row.order.id, kind: 'PAYMENT', amount: 50_000, payeeKind: 'SHOP', actor: 'test' });
+    await prisma.moneyException.deleteMany({ where: { orderId: row.order.id } });
+    const statuses = await whileLocked(
+      row,
+      (tx) => tx.moneyException.create({ data: { kind: 'LATE_AFTER_CANCEL', orderId: row.order.id, amount: 20_000, actor: 'test' } }),
+      () => [refund(row, 20_000)],
+    );
+    expect(statuses).toEqual([409]);
+    expect(await refunded(row)).toBe(0);
+  });
+
+  it('мөр цуцлахтай хамт буцаахыг мөн зогсооно; буцаалтгүй цуцлахыг зөвшөөрнө', async () => {
+    const row = await withOtherPayment();
+    const cancel = (body: object) =>
+      api(`/admin/orders/${row.order.id}/payments/items/${row.order.items[0]!.id}/cancel`, 'POST', admin.headers, body);
+    const blocked = await cancel({ refund: true });
+    expect(blocked.status).toBe(409);
+    expect(blocked.json.error?.message).toMatch(MESSAGE);
+    expect((await load(row.order.id)).items[0]!.cancelledAt).toBeNull();
+    expect((await cancel({ refund: false })).status).toBe(200);
+    expect(await refunded(row)).toBe(0);
+  });
+
+  it('лизинг: LEASING, OWNER хоёулаа зогсоно; шийдэгдсэний дараа бүртгэнэ', async () => {
+    const row = await withOtherPayment('leasing');
+    const operator = row.operator!.headers;
+    const blocked = await refund(row, 22_000, operator, 'leasing');
+    expect(blocked.status).toBe(409);
+    expect(blocked.json.error?.message).toMatch(MESSAGE);
+    // Лизингийн админ тэр хуудсыг нээж чадахгүй тул хэн шийдэхийг хэлнэ.
+    expect(blocked.json.error?.message).toMatch(/үндсэн админ/);
+    expect((await refund(row, 22_000, owner.headers)).status).toBe(409);
+    expect((await resolve(row.alertId, { action: 'REFUND' }, owner.headers)).status).toBe(200);
+    expect((await refund(row, 50_000, operator, 'leasing')).status).toBe(201);
+    expect(await refunded(row)).toBe(72_000);
+  });
+
+  it('анхааруулгагүй захиалга, өөр төрлийн анхааруулга саад болохгүй', async () => {
+    const row = await seedOrder('preorder', 'cancelled');
+    await prisma.payment.create({ data: { orderId: row.order.id, kind: 'PAYMENT', amount: 50_000, payeeKind: 'SHOP', actor: 'test' } });
+    await prisma.moneyException.create({ data: { kind: 'STOCK_SHORTFALL', orderId: row.order.id, amount: 1, actor: 'test' } });
+    const { recalcOrderTotals } = await import('../src/services/money.js');
+    await prisma.$transaction((tx) => recalcOrderTotals(tx, row.order.id));
+    expect((await refund(row, 50_000)).status).toBe(201);
   });
 });
 

@@ -24,6 +24,7 @@ const db = vi.hoisted(() => ({
     },
     payment: { create: vi.fn(), groupBy: vi.fn(), count: vi.fn() },
     qpayInvoice: { count: vi.fn(async () => 0) },
+    moneyException: { count: vi.fn(async () => 0) },
     auditLog: { findMany: vi.fn() },
   },
 }));
@@ -152,6 +153,7 @@ beforeEach(() => {
   });
   db.tx.payment.count.mockImplementation(async () => payments.filter((p) => p.kind === 'PAYMENT').length);
   db.tx.qpayInvoice.count.mockResolvedValue(0);
+  db.tx.moneyException.count.mockResolvedValue(0);
   db.tx.payment.groupBy.mockImplementation(async () => ['PAYMENT', 'REFUND'].map((kind) => ({
     kind,
     payeeKind: 'SHOP',
