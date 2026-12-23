@@ -208,3 +208,33 @@ test("кодын горимд ажилтны хуудас дэлгүүрийн �
   await page.waitFor("профайл", () => location.pathname === "/profile" && location.search === "?next=%2Fworkspace%2Fshop");
   await page.text("Утсаараа нэвтрэх");
 });
+
+test("алхам солигдоход фокус шинэ гарчигт очно; хуудас нээгдэхэд булаахгүй", async () => {
+  const server = authServer();
+  const focused = () => page.eval(() => document.activeElement?.innerText?.trim() ?? "");
+  await startMessage(server);
+  assert.equal(await focused(), "Мессежээ илгээнэ үү");
+  await page.press("Илгээж чадахгүй байна");
+  await page.text("Мессеж ирсэнгүй");
+  assert.equal(await focused(), "Мессеж ирсэнгүй");
+  await page.goto("/profile");
+  await page.text("Мессежээ илгээнэ үү");
+  assert.notEqual(await focused(), "Мессежээ илгээнэ үү", "үргэлжилсэн хуудас нээгдэхэд хэвийн эхэлнэ");
+});
+
+test("бичвэрийг 2 дахин томруулахад илгээх код дундуураа тасрахгүй", async () => {
+  await startMessage(authServer());
+  const broken = await page.eval(() => {
+    const cell = [...document.querySelectorAll("dd")].find((e) => e.innerText.includes("NEVTREH"));
+    for (const e of [cell, ...cell.closest("div").parentElement.querySelectorAll("button")]) e.style.fontSize = `${parseFloat(getComputedStyle(e).fontSize) * 2}px`;
+    const node = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode();
+    return [...node.data.matchAll(/\S+/g)].filter((word) => {
+      const range = document.createRange();
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].length);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1;
+    }).map((word) => word[0]);
+  });
+  assert.deepEqual(broken, []);
+  assert.ok(await page.eval(() => document.documentElement.scrollWidth <= innerWidth), "хэвтээ гүйлтгүй");
+});

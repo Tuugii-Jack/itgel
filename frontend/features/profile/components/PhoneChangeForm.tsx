@@ -55,6 +55,7 @@ export function PhoneChangeForm() {
         <MessageStep
           key={attempt.id}
           small
+          moved={attempt !== resumed}
           attempt={attempt}
           danger="Өөр хүн танаас гуйсан бол энэ мессежийг бүү илгээ. Илгээвэл таны дугаар тэр хүний бүртгэлд холбогдоно."
           back={{ label: "Болих", onClick: () => reset() }}

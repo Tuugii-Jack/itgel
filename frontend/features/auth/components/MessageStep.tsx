@@ -17,7 +17,7 @@ const clock = (until: string): string => {
 };
 
 /** Хэрэглэгч заасан бичвэрийг 144773 руу өөрөө илгээнэ. Мессеж ирмэгц хуудас өөрөө үргэлжилнэ. */
-export function MessageStep<T>({ attempt, danger, back, code, small, ...check }: {
+export function MessageStep<T>({ attempt, danger, back, code, small, moved, ...check }: {
   attempt: Attempt;
   /** Өөр хүний гуйлтаар илгээвэл юу болох. */
   danger: string;
@@ -25,6 +25,8 @@ export function MessageStep<T>({ attempt, danger, back, code, small, ...check }:
   /** Кодоор үргэлжлүүлэх нөөц зам нээлттэй бол. */
   code?: () => Promise<void>;
   small?: boolean;
+  /** Өмнөх алхмаас ирсэн. Дахин нээгдсэн хуудас бол фокус булаахгүй. */
+  moved: boolean;
   finish: (id: string) => Promise<Finish<T>>;
   onVerified: (result: T) => Promise<void> | void;
   onExpired: () => void;
@@ -32,14 +34,15 @@ export function MessageStep<T>({ attempt, danger, back, code, small, ...check }:
 }) {
   const { phase, note, check: checkNow } = useMessageCheck({ attempt, ...check });
   // Мессеж хожуу ирж болох тул «чадахгүй байна» үед ч шалгасаар байна.
-  const [stuck, setStuck] = useState(false);
+  const [stuck, setStuck] = useState<boolean | null>(null);
+  const focus = moved || stuck !== null;
   const phone = <strong className="tnum">{phoneLabel(attempt.phone)}</strong>;
   const fee = <strong className="tnum">{money(attempt.operatorFee)}</strong>;
 
   if (stuck) {
     return (
       <div className="flex max-w-[560px] flex-col gap-5">
-        <StepTitle title="Мессеж ирсэнгүй" small={small}>Дараахыг шалгаад дахин илгээнэ үү.</StepTitle>
+        <StepTitle title="Мессеж ирсэнгүй" small={small} focus>Дараахыг шалгаад дахин илгээнэ үү.</StepTitle>
         <ol className="m-0 flex list-none flex-col gap-3.5 p-0 text-[17px] leading-[1.45]">
           {[<>{phone} дугаараас илгээсэн үү? Өөр SIM байж болно.</>, <>Мессежийн бичвэр яг таарч байна уу?</>, <>Утсанд {fee}-ийн нэгж байна уу?</>].map((text, i) => (
             <li key={i} className="grid grid-cols-[14px_minmax(0,1fr)] gap-3"><span aria-hidden className="slant-mark mt-0.5 h-5 w-3.5 bg-primary" /><span>{text}</span></li>
@@ -61,7 +64,7 @@ export function MessageStep<T>({ attempt, danger, back, code, small, ...check }:
         <p className={`mb-0 ${small ? "mt-0" : "mt-4"} text-[17px] leading-[1.45] font-semibold text-secondary`}>Утасныхаа камераар уншуулна. Мессеж бэлэн гарна, илгээх товч л дарна.</p>
       </div>
       <div className="flex flex-col gap-4">
-        <StepTitle title="Мессежээ илгээнэ үү" small={small}><span className="max-lg:hidden">Эсвэл утаснаасаа гараар бичиж илгээж болно.</span></StepTitle>
+        <StepTitle title="Мессежээ илгээнэ үү" small={small} focus={focus}><span className="max-lg:hidden">Эсвэл утаснаасаа гараар бичиж илгээж болно.</span></StepTitle>
         <dl className="m-0 rounded-[16px] bg-primary-soft px-[18px] py-1">
           <Line label="Энэ дугаараас" value={phoneLabel(attempt.phone)} />
           <Line label="Хэнд" value={attempt.shortcode} copy />
@@ -112,10 +115,11 @@ function Line({ label, value, copy }: { label: string; value: string; copy?: boo
     setTimeout(() => setDone(false), 1500);
   };
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-primary-muted py-3.5 last:border-b-0">
-      <div className="min-w-0">
+    // Томруулсан бичвэрт товч доош бууна: илгээх код дундуураа тасарвал буруу бичнэ.
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-primary-muted py-3.5 last:border-b-0">
+      <div className="grow basis-0">
         <dt className="text-[15px] text-ink-2">{label}</dt>
-        <dd className="tnum m-0 text-[22px] leading-[1.3] font-extrabold tracking-[-0.01em] text-secondary wrap-anywhere">{value}</dd>
+        <dd className="tnum m-0 text-[22px] leading-[1.3] font-extrabold tracking-[-0.01em] text-secondary">{value}</dd>
       </div>
       {copy && <Button size="sm" variant="outline" aria-label={`${label} хуулах`} onClick={onCopy}>{done ? "Хуулсан" : "Хуулах"}</Button>}
     </div>

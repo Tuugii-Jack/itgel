@@ -94,6 +94,7 @@ export function SignIn({ onDone, small }: { onDone?: (workspace: WorkspaceGrant 
         key={step.attempt.id}
         attempt={step.attempt}
         small={small}
+        moved={step.attempt !== resumed}
         danger="Өөр хүн танаас гуйсан бол энэ мессежийг бүү илгээ. Илгээвэл тэр хүн таны нэрээр нэвтэрнэ."
         back={{ label: "Дугаар солих", onClick: () => restart() }}
         code={byCode}
@@ -138,7 +139,7 @@ export function SignIn({ onDone, small }: { onDone?: (workspace: WorkspaceGrant 
     const shopPhone = knownStoreContact()?.phone;
     return (
       <div className="flex max-w-[480px] flex-col gap-5">
-        <StepTitle title={down ? "Одоо нэвтрэх боломжгүй байна" : "Хугацаа дууслаа"} small={small}>
+        <StepTitle title={down ? "Одоо нэвтрэх боломжгүй байна" : "Хугацаа дууслаа"} small={small} focus>
           {down ? "Мессежийн үйлчилгээ түр ажиллахгүй байна. Сагс тань хэвээр байгаа." : "5 минутын дотор мессеж ирсэнгүй. Шинэ мессежээр дахин оролдоно уу."}
         </StepTitle>
         {error && <ErrorNote>{error}</ErrorNote>}

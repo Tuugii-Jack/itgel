@@ -7,12 +7,25 @@ import { MN_PHONE_RE, parseMnPhone } from "@/lib/phone";
 
 /** Нэвтрэлтийн алхмууд: дэлгүүр, утас солих, ажилтан гурвуулаа эндээс авна. */
 
-export const StepTitle = ({ title, children, small }: { title: string; children?: ReactNode; small?: boolean }) => (
-  <header>
-    {small ? <h3 className="m-0 text-[18px] leading-tight font-bold">{title}</h3> : <h1 className="m-0 text-[30px] leading-[1.12] font-extrabold tracking-[-0.035em] text-secondary">{title}</h1>}
-    {children && <div className={`leading-[1.5] text-ink-2 ${small ? "mt-1 text-[15px]" : "mt-2 text-[17px]"}`}>{children}</div>}
-  </header>
-);
+export function StepTitle({ title, children, small, focus }: {
+  title: string;
+  children?: ReactNode;
+  small?: boolean;
+  /** Өмнөх алхмын товч алга болсон: дэлгэц уншигч, Tab эндээс үргэлжилнэ. */
+  focus?: boolean;
+}) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (focus) heading.current?.focus({ preventScroll: true });
+  }, [focus]);
+  const shared = { ref: heading, tabIndex: focus ? -1 : undefined };
+  return (
+    <header>
+      {small ? <h3 {...shared} className="m-0 text-[18px] leading-tight font-bold outline-none">{title}</h3> : <h1 {...shared} className="m-0 text-[30px] leading-[1.12] font-extrabold tracking-[-0.035em] text-secondary outline-none">{title}</h1>}
+      {children && <div className={`leading-[1.5] text-ink-2 ${small ? "mt-1 text-[15px]" : "mt-2 text-[17px]"}`}>{children}</div>}
+    </header>
+  );
+}
 
 const BIG_INPUT = "tnum h-[66px] w-full rounded-[14px] border-2 border-muted bg-bg px-[18px] text-[28px] font-bold placeholder:text-ink-2/80 disabled:bg-surface-2";
 
