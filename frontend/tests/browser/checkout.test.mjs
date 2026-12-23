@@ -80,14 +80,14 @@ test("хариу тасарсны дараа хуудсыг дахин ачаа�
   assert.equal(server.orders[0].isLeasing, true);
 });
 
-test("төлбөрөөс буцаж ирээд дахин дарахад өмнөх захиалга руугаа орно", async () => {
+test("төлбөрөөс буцаж ирээд 5 удаа дарахад өмнөх захиалга руугаа орно", async () => {
   const server = orderServer();
   await open(server);
   await page.press(PAY);
   await arrive("PH-NEW1");
   await page.goto("/cart");
   await page.text("PH-NEW1 захиалга төлбөрөө хүлээж байна");
-  await page.press("Төлбөрөө үргэлжлүүлэх", 3);
+  await page.press("Төлбөрөө үргэлжлүүлэх", 5);
   await arrive("PH-NEW1");
   assert.equal(server.orders.length, 1);
   assert.equal(posts().length, 1);
@@ -176,8 +176,9 @@ const payServer = (order) => {
   return server;
 };
 
-test("төлбөр орохыг хуудас өөрөө мэдэж, сагсыг хоослоно", async () => {
-  const server = payServer({ ...myOrder("PH-PAY111", 0), ...UNPAID });
+test("төлбөр орохыг хуудас өөрөө мэдэж, төлсөн барааг сагснаас хасна", async () => {
+  const items = products.map((p) => ({ id: p.id, productId: p.productId, roundId: p.id, name: p.name, qty: 1, total: p.price, selections: {}, cancelled: false, itemStatus: "waiting" }));
+  const server = payServer({ ...myOrder("PH-PAY111", 0), ...UNPAID, items });
   await open(server, { path: "/success/PH-PAY111" });
   await page.text("Төлбөр хүлээж байна");
   await page.text("Хаан банк");
@@ -229,4 +230,256 @@ test("авах аргаа 5 удаа баталгаажуулахад нэг х�
   const sent = page.requests.filter((r) => r.path === "/orders/PH-ARR111/fulfilment");
   assert.equal(sent.length, 2, "тасарсан нэг, амжилттай нэг");
   assert.deepEqual(sent[1].body, { type: "DELIVERY", itemIds: ["a", "b"], district: "Хан-Уул", khoroo: "5-р хороо", address: "12-р байр, 40 тоот" });
+});
+
+const lines = () => page.eval(() => JSON.parse(localStorage.getItem("itgel.cart.v2")).map((line) => [line.name, line.qty]));
+const button = (text) => page.waitFor(`товч «${text}»`, (t) => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === t && !e.disabled && !e.getAttribute("aria-busy")), text);
+const setCart = (rows) => page.eval((next) => localStorage.setItem("itgel.cart.v2", JSON.stringify(next)), rows);
+const cartRows = (...qty) => JSON.parse(cartOf(...products)["itgel.cart.v2"]).map((line, i) => ({ ...line, qty: qty[i] ?? 0 })).filter((line) => line.qty > 0);
+const NEW_CART = "Өөрчилсөн сагсаараа захиалах";
+/** Сагсаараа захиалга үүсгээд, төлбөр төлөлгүй буцаж ирнэ. `rows` — буцаж ирэхэд байх сагс. */
+const orderAndReturn = async (server, rows, options) => {
+  await open(server, options);
+  await page.press(PAY);
+  await arrive("PH-NEW1");
+  if (rows) await setCart(rows);
+  await page.goto("/cart");
+};
+
+test("цуцлагдсан захиалга мартагдаж, 5 даралтаар нэг шинэ захиалга үүснэ", async () => {
+  const server = orderServer();
+  await orderAndReturn(server);
+  await page.text("PH-NEW1");
+  server.cancel("PH-NEW1");
+  // Цуцлагдсан захиалгаа нээсэн ч сагс хоосрохгүй.
+  for (const at of ["/success/PH-NEW1", "/t/PH-NEW1"]) {
+    await page.goto(at);
+    await page.text("Захиалга цуцлагдсан");
+    assert.equal((await lines()).length, 2, at);
+  }
+  await page.goto("/cart");
+  await button(PAY);
+  assert.equal(await page.eval(() => document.body.innerText.includes("PH-NEW1")), false);
+  await page.press(PAY, 5);
+  await arrive("PH-NEW2");
+  assert.equal(server.orders.length, 2);
+  assert.notEqual(posts()[0].key, posts()[1].key, "шинэ захиалга шинэ түлхүүртэй");
+});
+
+test("хугацаа нь дуусч устсан захиалга ч мартагдаж, сагс хэвээр шинээр захиална", async () => {
+  const server = orderServer();
+  await orderAndReturn(server, cartRows(2, 1));
+  await button(NEW_CART);
+  server.remove("PH-NEW1");
+  await page.goto("/cart");
+  await button(PAY);
+  assert.deepEqual(await lines(), [["Хувцасны өлгүүр", 2], ["Аяга", 1]]);
+  await page.press(PAY, 5);
+  await arrive("PH-NEW2");
+  assert.equal(server.orders.length, 2);
+});
+
+test("сагс нээлттэй байхад захиалга цуцлагдвал мэдэгдээд, дараагийн даралтаар шинээр захиална", async () => {
+  const server = orderServer();
+  await orderAndReturn(server);
+  await button("Төлбөрөө үргэлжлүүлэх");
+  server.cancel("PH-NEW1");
+  await page.press("Төлбөрөө үргэлжлүүлэх");
+  await page.text("PH-NEW1 захиалга цуцлагдсан байна");
+  assert.equal(server.orders.length, 1, "хүн өөрөө дахин дарж шийднэ");
+  server.net = "lost";
+  await page.press(PAY);
+  await page.text("холбогдож чадсангүй");
+  server.net = "ok";
+  await button(PAY);
+  await page.press(PAY, 5);
+  await arrive("PH-NEW2");
+  assert.equal(server.orders.length, 2);
+});
+
+test("өөр газар төлөгдсөн захиалгын бараа л сагснаас хасагдана", async () => {
+  const server = orderServer();
+  await orderAndReturn(server, cartRows(1, 3));
+  await page.text("PH-NEW1");
+  server.pay("PH-NEW1");
+  await page.goto("/cart");
+  await button(PAY);
+  assert.deepEqual(await lines(), [["Аяга", 2]]);
+  await page.press(PAY, 5);
+  await arrive("PH-NEW2");
+  assert.deepEqual(server.orders[1].items.map((row) => row.qty), [2]);
+  assert.equal(server.orders.length, 2);
+});
+
+test("төлбөр ороход зөвхөн тэр захиалгын мөр, тоо хасагдаж, дараа нэмсэн нь үлдэнэ", async () => {
+  const server = orderServer();
+  await orderAndReturn(server, cartRows(2, 1));
+  await button(NEW_CART);
+  await page.goto("/success/PH-NEW1");
+  await page.text("Төлбөр хүлээж байна");
+  server.pay("PH-NEW1");
+  await page.eval(() => window.dispatchEvent(new Event("focus")));
+  await page.text("Төлбөр орлоо, баярлалаа");
+  await page.waitFor("сагс шинэчлэгдэх", () => JSON.parse(localStorage.getItem("itgel.cart.v2")).length === 1);
+  assert.deepEqual(await lines(), [["Хувцасны өлгүүр", 1]]);
+  await sleep(300);
+  await page.goto("/t/PH-NEW1");
+  await page.text("Захиалсан бараа");
+  await page.goto("/success/PH-NEW1");
+  await page.text("Төлбөр орлоо, баярлалаа");
+  assert.deepEqual(await lines(), [["Хувцасны өлгүүр", 1]], "нэг захиалгыг хоёр удаа хасахгүй");
+});
+
+test("сагс өөрчлөгдсөн бол хоёр сонголт гарч, шинээр захиалахад нэг л захиалга нэмэгдэнэ", async () => {
+  const server = orderServer();
+  await orderAndReturn(server, cartRows(2, 1));
+  await button(NEW_CART);
+  await button("PH-NEW1 захиалгаа төлөх, 310,000₮");
+  await page.text("Төлөхгүй бол захиалснаас хойш 12 цагийн дараа өөрөө цуцлагдана");
+  // Өндөр болсон самбар лизингийн сонголтыг халхлахгүй: доош гүйлгэхэд бүтнээрээ харагдана.
+  assert.equal(await page.eval(() => {
+    window.scrollTo(0, document.body.scrollHeight);
+    const choice = [...document.querySelectorAll("button")].find((e) => e.innerText.includes("Лизингээр авах")).getBoundingClientRect();
+    return choice.bottom <= document.querySelector(".page-bar").getBoundingClientRect().top;
+  }), true);
+  server.net = "lost";
+  await page.press(NEW_CART, 5);
+  await page.text("холбогдож чадсангүй");
+  server.net = "ok";
+  await button(NEW_CART);
+  await page.press(NEW_CART, 5);
+  await arrive("PH-NEW2");
+  assert.equal(server.orders.length, 2);
+  const keys = posts().map((r) => r.key);
+  assert.notEqual(keys[0], keys[1], "шинэ захиалга шинэ түлхүүртэй");
+  assert.equal(new Set(keys.slice(1)).size, 1, "давталт ижил түлхүүртэй");
+  assert.equal(server.orders[0].status, "NEW", "өмнөхийг бид цуцлахгүй");
+  assert.deepEqual(page.requests.filter((r) => /cancel/.test(r.path) || r.method === "DELETE"), []);
+});
+
+test("сагс өөрчлөгдсөн ч өмнөх захиалгаа төлж болно", async () => {
+  const server = orderServer();
+  await orderAndReturn(server, cartRows(2, 1));
+  await button(NEW_CART);
+  await page.press("PH-NEW1 захиалгаа төлөх, 310,000₮", 5);
+  await arrive("PH-NEW1");
+  await page.text("310,000₮");
+  assert.equal(server.orders.length, 1);
+  // Тоогоо буцааж ижил болговол сонголт алга болно.
+  await page.goto("/cart");
+  await button(NEW_CART);
+  await page.eval(() => [...document.querySelectorAll('[aria-label="Хасах"]')].find((e) => e.getClientRects().length && !e.disabled).click());
+  await button("Төлбөрөө үргэлжлүүлэх");
+});
+
+test("хариу нь тасарсан захиалгыг олж, техникийн бичвэргүйгээр хоёр сонголт гаргана", async () => {
+  const server = orderServer();
+  server.net = "lost";
+  await open(server);
+  await page.press(PAY);
+  await page.text("холбогдож чадсангүй");
+  await setCart(cartRows(1, 2));
+  await page.goto("/cart");
+  server.net = "ok";
+  await button(PAY);
+  await page.press(PAY, 5);
+  await button(NEW_CART);
+  await button("PH-NEW1 захиалгаа төлөх, 310,000₮");
+  assert.equal(server.orders.length, 1, "хүн сонгох хүртэл захиалга нэмэгдэхгүй");
+  assert.doesNotMatch(await page.eval(() => document.body.innerText), /idempotency|key|ашиглагдсан/i);
+  server.net = "lost";
+  await page.press(NEW_CART, 5);
+  await page.text("холбогдож чадсангүй");
+  server.net = "ok";
+  await button(NEW_CART);
+  await page.press(NEW_CART, 5);
+  await arrive("PH-NEW2");
+  assert.equal(server.orders.length, 2);
+});
+
+test("бараа нь өөрийнх нь захиалгад нөөцлөгдсөн бол тайлбарлаж, тэр захиалга руу оруулна", async () => {
+  const server = orderServer();
+  const create = server.routes["POST /orders"];
+  let holds = false;
+  const routes = {
+    "POST /cart/quote": () => ({ body: { data: holds ? [{ productId: CUP, selections: {}, available: false, price: null, stock: null }] : [] } }),
+    "POST /orders": (body, request) => (holds ? { status: 409, body: { error: { code: "CONFLICT", message: "...", details: { code: "HELD_BY_OWN_ORDER", orderCode: "PH-NEW1" } } } } : create(body, request)),
+  };
+  await open(server, { routes });
+  await page.press(PAY);
+  await arrive("PH-NEW1");
+  holds = true;
+  // Ижил сагс: нөөцлөгдсөн бараа нь саад болохгүй, төлбөрөө үргэлжлүүлнэ.
+  await page.goto("/cart");
+  await button("Төлбөрөө үргэлжлүүлэх");
+  await page.press("Төлбөрөө үргэлжлүүлэх", 5);
+  await arrive("PH-NEW1");
+  await setCart(cartRows(2, 1));
+  await page.goto("/cart");
+  await page.text("PH-NEW1 захиалгад тань нөөцлөгдсөн");
+  await button(NEW_CART);
+  await page.press(NEW_CART, 5);
+  await page.waitFor("тайлбар", () => document.querySelector("[role=alert]")?.innerText.includes("PH-NEW1"));
+  assert.equal(server.orders.length, 1);
+  await page.eval(() => document.querySelector("[role=alert] a").click());
+  await arrive("PH-NEW1");
+});
+
+test("доод самбар сонгосон төлбөрийн хэлбэрийг хэлж, дарахад тэр хэсэг рүү гүйлгэнэ", async () => {
+  await open(orderServer(), { height: 640 });
+  await button(PAY);
+  const seen = () => page.eval(() => { const r = [...document.querySelectorAll("h2")].find((e) => e.innerText === "Төлбөрийн хэлбэр").getBoundingClientRect(); return r.top >= 0 && r.bottom < innerHeight - 100; });
+  assert.equal(await seen(), false, "эхэндээ харагдахгүй байгаа");
+  await page.eval(() => window.scrollTo(0, 0));
+  await page.eval(() => [...document.querySelectorAll(".page-bar button")].find((e) => /^Төлбөр: QPay/.test(e.innerText)).click());
+  await page.waitFor("төлбөрийн хэлбэр дэлгэц дээр", () => { const r = [...document.querySelectorAll("h2")].find((e) => e.innerText === "Төлбөрийн хэлбэр").getBoundingClientRect(); return r.top >= 0 && r.bottom < innerHeight - 100; });
+  await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.includes("Лизингээр авах")).click());
+  await page.waitFor("лизинг", () => [...document.querySelectorAll(".page-bar button")].some((e) => /^Төлбөр: Лизинг/.test(e.innerText)));
+});
+
+const BANKS = ["Хаан банк", "Голомт банк", "Худалдаа хөгжлийн банк", "Төрийн банк", "Хас банк", "Капитрон банк", "Богд банк", "Ариг банк", "Мост мони", "Чингис хаан банк", "Үндэсний хөрөнгө оруулалтын банк", "М банк"];
+const slowly = (answer, ms) => async (...args) => ({ ...(await answer(...args)), delay: ms });
+
+for (const [name, size] of [["утсан", { width: 390, height: 844 }], ["компьютер", { width: 1280, height: 900 }]]) {
+  test(`төлбөрийн хуудас ${name} дээр ачаалах үедээ үсрэхгүй`, async () => {
+    const order = { ...myOrder("PH-PAY111", 0), ...UNPAID, items: [{ id: "a", productId: "a", roundId: "a", name: "Хувцасны өлгүүр тавиур", qty: 1, total: 285000, selections: { Өнгө: "Хар" }, cancelled: false, itemStatus: "waiting" }] };
+    const dynamic = ({ path: at }) => {
+      if (at === "/orders/PH-PAY111") return { delay: 700, body: { data: order } };
+      if (at.startsWith("/orders/PH-PAY111")) return { delay: 1_300, body: { data: { invoiceId: "INV", qrText: "qr", qrImage: null, shortUrl: "https://qpay.mn/s", urls: BANKS.map((bank) => ({ name: bank, description: bank, logo: null, link: `app://${bank}` })), amount: 285000, createdAt: null } } };
+      return null;
+    };
+    const base = shopApi();
+    page = await chrome.newPage({ origin: web.origin, storage: SHOPPER, ...size, api: (request) => dynamic(request) ?? slowly(base, { "/me": 500, "/store": 900 }[request.path] ?? 200)(request) });
+    page.slowScripts = 250;
+    await page.goto("/success/PH-PAY111");
+    await page.text("Төлбөр шалгах");
+    await page.waitFor("нэхэмжлэл", () => !document.querySelector("[data-qr-waiting]") && document.body.innerText.includes("Банкны апп-аараа"));
+    await sleep(500);
+    const cls = await page.eval(() => new Promise((done) => {
+      let sum = 0;
+      new PerformanceObserver((list) => { for (const entry of list.getEntries()) if (!entry.hadRecentInput) sum += entry.value; }).observe({ type: "layout-shift", buffered: true });
+      setTimeout(() => done(sum), 100);
+    }));
+    assert.ok(cls < 0.05, `CLS ${cls.toFixed(3)}`);
+  });
+}
+
+test("бүтэн төлсөн, ажилтан баталгаажуулаагүй захиалга бүх хэсэгт нэг мөр харагдана", async () => {
+  const progress = ["Захиалсан", "Баталгаажсан", "Замд", "Ирсэн", "Олгосон"].map((label, i) => ({ key: ["placed", "confirmed", "transit", "arrived", "handed"][i], label, reached: i <= 1, current: i === 1 }));
+  const step = (key, status, at) => ({ key, label: key, status, at, estimatedAt: null });
+  const base = myOrder("PH-PAID11", 1);
+  const order = {
+    ...base, status: "NEW", statusLabel: "Төлсөн", itemCount: 3, items: [{ id: "a", productId: "a", roundId: "a", name: "Ширээ", qty: 3, total: 285000, selections: {}, cancelled: false, itemStatus: "waiting" }], nextAction: { ...base.nextAction, progress },
+    timeline: [step("placed", "done", "2026-12-20T04:00:00.000Z"), step("confirmed", "current", null), step("in_transit", "pending", null), step("arrived", "pending", null)],
+  };
+  await open({ dynamic: ({ path: at }) => (at === "/orders/PH-PAID11" ? { body: { data: order } } : null), routes: { "GET /me/orders": () => ({ body: { data: [order], meta: { totalSpent: 0, activeCount: 1 } } }) } }, { path: "/t/PH-PAID11" });
+  await page.waitFor("гарчиг", () => document.querySelector("h1")?.innerText === "Төлбөр баталгаажсан");
+  const text = await page.eval(() => document.querySelector("main").innerText);
+  assert.doesNotMatch(text, /баталгаажина|Төлөх/);
+  assert.equal(await page.eval(() => document.querySelector('ol[aria-label="Явц"] [aria-current]').innerText.trim() || "Баталгаажсан"), "Баталгаажсан");
+  await page.goto("/profile");
+  await page.text("PH-PAID11");
+  const row = await page.eval(() => [...document.querySelectorAll("a")].find((e) => e.innerText.includes("PH-PAID11")).innerText);
+  assert.match(row, /Төлсөн/);
+  assert.doesNotMatch(row, /Шинэ|болон/);
 });

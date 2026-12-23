@@ -18,6 +18,7 @@ type Props = {
   label: string;
   /** Утсанд доор нь, өргөн дэлгэцэд QR-ын хажууд гарна. */
   children?: ReactNode;
+  footer?: ReactNode;
   onPaid?: () => void;
   onPayAttempt?: () => void;
   /** Автомат шалгалт 10 минутын дараа зогссон. */
@@ -27,7 +28,7 @@ type Props = {
 };
 
 /** Дүн, QR, банкны апп, хүлээж буй мэдээлэл. Өргөн газарт хоёр багана болно. */
-export function QpayPay({ order, store, ready, purpose = "ORDER", label, children, onPaid, onPayAttempt, stopped, onCheck }: Props) {
+export function QpayPay({ order, store, ready, purpose = "ORDER", label, children, footer, onPaid, onPayAttempt, stopped, onCheck }: Props) {
   const pay = useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt });
   const phone = order.contact?.phone ?? store.phone;
   const amount = pay.invoice?.amount ?? pay.amount;
@@ -50,6 +51,9 @@ export function QpayPay({ order, store, ready, purpose = "ORDER", label, childre
     );
   }
 
+  // Нэхэмжлэл ирэхэд банкны жагсаалт нэмэгддэг: доорх зүйлийг тэр болтол зурахгүй, эс бөгөөс доош үсэрнэ.
+  const settled = Boolean(pay.invoice || pay.error || pay.split);
+
   const check = async () => {
     onCheck?.();
     await pay.verify("user");
@@ -66,9 +70,10 @@ export function QpayPay({ order, store, ready, purpose = "ORDER", label, childre
           {(pay.invoice || (!pay.split && !pay.error)) && <QrPanel invoice={pay.invoice} />}
           {pay.error && <ErrorNote onRetry={() => pay.issue(pay.split || pay.fee ? pay.amount : undefined, "user")}>{pay.error}</ErrorNote>}
           {pay.invoice && <BankLinks invoice={pay.invoice} onOpen={() => onPayAttempt?.()} />}
+          {!settled && <BanksSkeleton />}
         </div>
 
-        <div className="flex flex-col gap-5 @3xl:col-start-2">
+        <div className={`flex-col gap-5 @3xl:col-start-2 @3xl:flex ${settled ? "flex" : "hidden"}`}>
           {/* Утсанд төлөх, шалгах нь түрүүлж, тайлбар нь доор. */}
           <div className="order-last flex flex-col gap-5 empty:hidden @3xl:order-none">{children}</div>
           {pay.invoice && (
@@ -80,16 +85,25 @@ export function QpayPay({ order, store, ready, purpose = "ORDER", label, childre
               </div>
             </>
           )}
+          {!settled && <Skeleton className="h-[176px] w-full" />}
+          {settled && footer}
         </div>
       </div>
     </div>
   );
 }
 
+const BanksSkeleton = () => (
+  <div aria-hidden className="flex flex-col gap-3 @3xl:hidden">
+    <Skeleton className="h-6 w-44" />
+    <div className="grid grid-cols-2 gap-2">{Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className="h-14" />)}</div>
+  </div>
+);
+
 function QrPanel({ invoice }: { invoice: QpayInvoice | null }) {
   const image = invoice?.qrImage && (invoice.qrImage.startsWith("data:") ? invoice.qrImage : `data:image/png;base64,${invoice.qrImage}`);
   return (
-    <div className="rounded-[20px] bg-primary-soft px-4 pt-[22px] pb-5 text-center text-secondary @3xl:rounded-[28px] @3xl:px-7 @3xl:py-9">
+    <div data-qr-waiting={invoice ? undefined : ""} className="rounded-[20px] bg-primary-soft px-4 pt-[22px] pb-5 text-center text-secondary @3xl:rounded-[28px] @3xl:px-7 @3xl:py-9">
       <div className="mx-auto grid aspect-square w-full max-w-[236px] place-items-center overflow-hidden rounded-[14px] bg-white p-3 @3xl:max-w-[340px]">
         {!invoice ? <Skeleton className="size-full" />
           // QPay base64 PNG. Өргөн дэлгэцэд ч тод үлдэнэ.
@@ -98,7 +112,11 @@ function QrPanel({ invoice }: { invoice: QpayInvoice | null }) {
             : invoice.qrText ? <Qr value={invoice.qrText} bare /> : null}
       </div>
       <p role="status" className="mx-auto mt-4 mb-0 max-w-[330px] text-[16px] leading-[1.45] @3xl:text-[18px]">
-        {invoice ? <>Банкны апп-аараа уншуулна уу. <span className="pointer-fine:@3xl:hidden">Утаснаасаа төлөх бол доороос банкаа сонгоно.</span></> : "QR үүсгэж байна…"}
+        {/* Хоёр бичвэр нэг зайд: QR ирэхэд самбарын өндөр өөрчлөгдөхгүй. */}
+        <span className="grid *:col-start-1 *:row-start-1">
+          <span className={invoice ? "" : "invisible"}>Банкны апп-аараа уншуулна уу. <span className="pointer-fine:@3xl:hidden">Утаснаасаа төлөх бол доороос банкаа сонгоно.</span></span>
+          {!invoice && <span>QR үүсгэж байна…</span>}
+        </span>
       </p>
     </div>
   );

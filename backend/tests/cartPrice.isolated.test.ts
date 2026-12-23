@@ -14,7 +14,7 @@ type Item = { productId: string; qty: number; selections?: Record<string, string
 type Reply = {
   status: number;
   data?: { code: string; subtotal: number };
-  error?: { code: string; message: string; details?: { code?: string; items?: { productId: string; selections: object; price: number }[] } };
+  error?: { code: string; message: string; details?: { code?: string; orderCode?: string; splitCodes?: string[]; items?: { productId: string; selections: object; price: number }[] } };
 };
 
 /** Урьдчилсан захиалгын бараа, 20,000₮. */
@@ -34,7 +34,11 @@ async function shop() {
     });
     return { status: response.status, ...((await response.json()) as object) };
   };
-  return { ...seed, id: seed.round.id, order, orders: () => prisma.order.count({ where: { customerId: customer.id } }) };
+  const get = async (path: string) => {
+    const response = await fetch(`${server.url}/api${path}`, { headers: { Authorization: `Bearer ${token}`, 'X-Forwarded-For': randomIp() } });
+    return ((await response.json()) as { data: never }).data;
+  };
+  return { ...seed, id: seed.round.id, order, get, orders: () => prisma.order.count({ where: { customerId: customer.id } }) };
 }
 const setPrice = (id: string, sellPrice: number) => prisma.productRound.update({ where: { id }, data: { sellPrice } });
 
@@ -197,5 +201,84 @@ describe('сагсны үнийг нэг хүсэлтээр шинэчлэх', (
   it('хязгааргүй том жагсаалт хүлээж авахгүй', async () => {
     expect((await quote(Array.from({ length: 31 }, () => ({ productId: 'x' })))).status).toBe(400);
     expect((await quote([])).status).toBe(400);
+  });
+});
+
+describe('өмнөх, төлөөгүй захиалгатай хүн', () => {
+  const HIDDEN = /idempotency|key|түлхүүр/i;
+
+  it('өөр агуулгатай давтвал аль захиалга үүссэнийг хэлнэ, техникийн бичвэргүй', async () => {
+    const s = await shop();
+    const key = randomUUID();
+    const first = await s.order([{ productId: s.id, qty: 1 }], key);
+    const other = await s.order([{ productId: s.id, qty: 2 }], key);
+    expect(other.status).toBe(409);
+    expect(other.error?.details).toEqual({ code: 'IDEMPOTENCY_KEY_REUSED', orderCode: first.data!.code, splitCodes: [] });
+    expect(other.error?.message).not.toMatch(HIDDEN);
+    expect(await s.orders()).toBe(1);
+  });
+
+  for (const [name, second] of [['ижил түлхүүргүй шинэ захиалга', 1], ['үлдсэнээс олон', 2]] as const) {
+    it(`бараа нь өөрийнх нь захиалгад нөөцлөгдсөн бол тэр захиалгыг хэлнэ (${name})`, async () => {
+      const s = await shop();
+      await makeReady(s.id, second);
+      const held = await s.order([{ productId: s.id, qty: 1 }], randomUUID());
+      expect(held.status).toBe(201);
+      const refused = await s.order([{ productId: s.id, qty: second }], randomUUID());
+      expect(refused.status).toBe(409);
+      expect(refused.error?.details).toEqual({ code: 'HELD_BY_OWN_ORDER', orderCode: held.data!.code });
+      expect(refused.error?.message).toContain(held.data!.code);
+      expect(await s.orders()).toBe(1);
+      expect(await prisma.productRound.findUniqueOrThrow({ where: { id: s.id } })).toMatchObject({ reserved: 1, available: second - 1 });
+    });
+  }
+
+  it('сонголт бүрийн нөөцийг ялгана: M нөөцлөгдсөн ч XL дууссаныг өөрийнх гэж хэлэхгүй', async () => {
+    const s = await shop();
+    await addSizes(s, { M: 20_000, XL: 20_000 });
+    await makeReady(s.id, 1);
+    await prisma.roundSkuStock.createMany({ data: [{ roundId: s.id, skuKey: skuKeyOf({ Хэмжээ: 'M' }), selections: { Хэмжээ: 'M' }, stock: 1, available: 1 }, { roundId: s.id, skuKey: skuKeyOf({ Хэмжээ: 'XL' }), selections: { Хэмжээ: 'XL' }, stock: 0, available: 0 }] });
+    await prisma.productRound.update({ where: { id: s.id }, data: { stock: 2, available: 2 } });
+    const held = await s.order([{ productId: s.id, qty: 1, selections: { Хэмжээ: 'M' } }], randomUUID());
+    expect(held.status).toBe(201);
+    expect((await s.order([{ productId: s.id, qty: 1, selections: { Хэмжээ: 'XL' } }])).error?.details?.orderCode).toBeUndefined();
+    expect((await s.order([{ productId: s.id, qty: 1, selections: { Хэмжээ: 'M' } }])).error?.details?.orderCode).toBe(held.data!.code);
+  });
+
+  it('өөр хүний захиалгыг хэзээ ч хэлэхгүй, төлсөн захиалга нөөц биш', async () => {
+    const mine = await shop();
+    const theirs = await shop();
+    await makeReady(mine.id, 1);
+    const held = await theirs.order([{ productId: mine.id, qty: 1 }], randomUUID());
+    expect(held.status).toBe(201);
+    const refused = await mine.order([{ productId: mine.id, qty: 1 }], randomUUID());
+    expect(refused.status).toBe(409);
+    expect(JSON.stringify(refused.error)).not.toContain(held.data!.code);
+    await prisma.order.updateMany({ where: { code: held.data!.code }, data: { status: 'CONFIRMED' } });
+    expect((await theirs.order([{ productId: mine.id, qty: 1 }], randomUUID())).error?.details?.orderCode).toBeUndefined();
+  });
+});
+
+describe('ажилтан баталгаажуулаагүй, бүтэн төлсөн захиалга', () => {
+  type View = { status: string; statusLabel: string; paidAmount: number; timeline: { key: string; label: string; status: string; at: string | null; estimatedAt: string | null }[]; nextAction: { progress: { key: string; current: boolean }[] } };
+
+  it('бүх хэсэгт «төлсөн» гэж нэг мөр харагдана; бодит төлөв, мөнгө хөдлөхгүй', async () => {
+    const s = await shop();
+    const { code } = (await s.order([{ productId: s.id, qty: 1 }], randomUUID())).data!;
+    const views = async (): Promise<View[]> => [await s.get(`/orders/${code}`), (await s.get('/me/orders') as View[])[0]!];
+    for (const view of await views()) {
+      expect(view.statusLabel).toBe('Шинэ');
+      expect(view.nextAction.progress.find((row) => row.current)?.key).toBe('placed');
+      expect(view.timeline.find((row) => row.key === 'confirmed')?.status).toBe('pending');
+    }
+
+    await prisma.order.update({ where: { code }, data: { paidAmount: 20_000, dueAmount: 0 } });
+    for (const view of await views()) {
+      expect(view).toMatchObject({ status: 'NEW', statusLabel: 'Төлсөн', paidAmount: 20_000 });
+      expect(view.nextAction.progress.find((row) => row.current)?.key).toBe('confirmed');
+      expect(view.timeline.find((row) => row.key === 'placed')?.status).toBe('done');
+      expect(view.timeline.find((row) => row.key === 'confirmed')).toMatchObject({ label: 'Төлбөр баталгаажсан', status: 'current', at: null, estimatedAt: null });
+    }
+    expect(await prisma.order.findUniqueOrThrow({ where: { code } })).toMatchObject({ status: 'NEW', confirmedAt: null });
   });
 });

@@ -94,6 +94,21 @@ export function mergeCartLine(prev: CartLine[], line: CartLine): CartLine[] {
 const quoteKey = (row: { productId: string; selections?: Record<string, string> }) =>
   JSON.stringify([row.productId, Object.entries(row.selections ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))]);
 
+/** Нэг бараа, нэг сонголт эсэх. Захиалгын мөрд `roundId`, сагсанд `productId` нь тойргийн дугаар. */
+export const sameGoods = (line: CartLine, item: OrderedGoods): boolean =>
+  quoteKey(line) === quoteKey({ productId: item.roundId, selections: item.selections });
+
+export type OrderedGoods = { roundId: string; qty: number; selections: Record<string, string>; cancelled?: boolean };
+
+/** Төлөгдсөн захиалгад орсон мөр, тоог л хасна. Захиалсны дараа нэмсэн бараа, тоо үлдэнэ. */
+export function subtractOrdered(lines: CartLine[], items: OrderedGoods[]): CartLine[] {
+  return lines.flatMap((line) => {
+    const ordered = items.filter((item) => !item.cancelled && sameGoods(line, item)).reduce((sum, item) => sum + item.qty, 0);
+    if (ordered === 0) return [line];
+    return line.qty > ordered ? [{ ...line, qty: line.qty - ordered }] : [];
+  });
+}
+
 /** Серверийн үнэ, үлдэгдлийг сагсанд буулгана. Хариуд байхгүй мөр хэвээр үлдэнэ. */
 export function applyCartQuotes(lines: CartLine[], quotes: CartQuote[]): CartLine[] {
   const byKey = new Map(quotes.map((quote) => [quoteKey(quote), quote]));

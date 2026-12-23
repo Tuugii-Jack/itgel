@@ -20,7 +20,7 @@ export function OrderRows({ orders }: { orders: MyOrder[] }) {
       {orders.map((order) => {
         const live = order.items.filter((item) => !item.cancelled);
         const name = (live[0] ?? order.items[0])?.name;
-        const more = Math.max(0, order.itemCount - 1);
+        const more = Math.max(0, live.length - 1);
         const note = noteOf(order);
         return (
           <li key={order.code} className="border-t border-line">

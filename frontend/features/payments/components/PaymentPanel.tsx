@@ -15,11 +15,13 @@ import { QpayPay } from "./QpayPay";
  * Захиалгын төлбөр: QPay, лизингийн шимтгэл, хуваарьт төлөлт, карго. Лизингийн мөнгө лизингийн QPay-ээр,
  * карго, дэлгүүрийн бараа Итгэлийн QPay-ээр орно: хоёр данс тусдаа.
  */
-export function PaymentPanel({ order, store, detailed, onClaimed, onPayAttempt, stopped, onCheck }: {
+export function PaymentPanel({ order, store, detailed, footer, onClaimed, onPayAttempt, stopped, onCheck }: {
   order: PublicOrder;
   store: Store;
   /** Төлбөрийн хуудсанд бараа, дүн, хуваарийг хамт харуулна. Явцын хуудсанд тусдаа хэсэгтэй. */
   detailed?: boolean;
+  /** Хамгийн доорх товч: QR-ын дараа гарна. */
+  footer?: ReactNode;
   onClaimed?: () => void;
   /** Банк, QR, шалгах — хэрэглэгч өөрөө эхэлсэн оролдлого. */
   onPayAttempt?: () => void;
@@ -34,7 +36,7 @@ export function PaymentPanel({ order, store, detailed, onClaimed, onPayAttempt, 
   const ready = leasingAccount ? (store.leasingQpay?.ready ?? false) : shopReady;
   const owesLeasing = !leasing || !order.leasingFeePaid || (order.leasingPrincipalDue ?? 0) > 0 || cargoDue <= 0;
   const owesCargo = Boolean(leasing && order.leasingFeePaid && cargoDue > 0 && !feeHold);
-  const shared = { order, store, onPaid: onClaimed, onPayAttempt, stopped, onCheck };
+  const shared = { order, store, footer, onPaid: onClaimed, onPayAttempt, stopped, onCheck };
 
   return (
     <div className="flex flex-col gap-9">

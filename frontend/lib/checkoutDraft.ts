@@ -10,6 +10,8 @@ export type CheckoutDraft = {
   step: CheckoutStep;
   pendingOrderCode: string;
   pendingAlso: string[];
+  /** Сагсаа өөрчлөөд шинээр захиалсан: өмнөх нь төлөгдөөгүй хэвээр. */
+  earlier: string[];
 };
 
 const empty = (customerId = ""): CheckoutDraft => ({
@@ -19,6 +21,7 @@ const empty = (customerId = ""): CheckoutDraft => ({
   step: "choose",
   pendingOrderCode: "",
   pendingAlso: [],
+  earlier: [],
 });
 
 function storage(): Storage | null {
@@ -38,6 +41,9 @@ function parseStep(raw: unknown, payMethod: CheckoutPayMethod | null): CheckoutS
   return raw === "pay" && payMethod ? "pay" : "choose";
 }
 
+const parseCodes = (raw: unknown): string[] =>
+  (Array.isArray(raw) ? raw.filter((code): code is string => typeof code === "string" && code.length > 0) : []);
+
 export function readCheckoutDraft(customerId: string): CheckoutDraft {
   if (!customerId) return empty();
   try {
@@ -55,9 +61,8 @@ export function readCheckoutDraft(customerId: string): CheckoutDraft {
       payMethod,
       step: parseStep(v.step, payMethod),
       pendingOrderCode: typeof v.pendingOrderCode === "string" ? v.pendingOrderCode : "",
-      pendingAlso: Array.isArray(v.pendingAlso)
-        ? v.pendingAlso.filter((code): code is string => typeof code === "string" && code.length > 0)
-        : [],
+      pendingAlso: parseCodes(v.pendingAlso),
+      earlier: parseCodes(v.earlier),
     };
   } catch {
     return empty(customerId);
@@ -79,6 +84,7 @@ export function writeCheckoutDraft(draft: CheckoutDraft): void {
       step: resolveCheckoutStep(draft),
       pendingOrderCode: draft.pendingOrderCode,
       pendingAlso: draft.pendingAlso,
+      earlier: draft.earlier,
     }),
   );
 }
@@ -90,12 +96,25 @@ export function patchCheckoutDraft(customerId: string, patch: Partial<CheckoutDr
   return next;
 }
 
-export function consumeCheckoutPending(customerId: string, orderCode: string): boolean {
+/** Сагснаас үүссэн захиалга. Өмнөх төлөөгүйг нь ч санана: хожим төлбөл барааг нь сагснаас хасна. */
+export function rememberCheckoutOrder(customerId: string, code: string, also: string[] = []): void {
+  const now = [code, ...also];
+  patchCheckoutDraft(customerId, {
+    pendingOrderCode: code,
+    pendingAlso: also,
+    earlier: checkoutOrderCodes(readCheckoutDraft(customerId)).filter((row) => !now.includes(row)).slice(0, 5),
+  });
+}
+
+export const checkoutOrderCodes = (draft: CheckoutDraft): string[] =>
+  [draft.pendingOrderCode, ...draft.pendingAlso, ...draft.earlier].filter(Boolean);
+
+/** Дууссан захиалгыг мартана. Санаагүй захиалгад `false`: нэг захиалгыг хоёр удаа тооцохгүй. */
+export function forgetCheckoutOrder(customerId: string, code: string): boolean {
   const draft = readCheckoutDraft(customerId);
-  if (!draft.pendingOrderCode) return false;
-  const codes = [draft.pendingOrderCode, ...draft.pendingAlso];
-  if (!codes.includes(orderCode)) return false;
-  clearCheckoutDraft();
+  if (!checkoutOrderCodes(draft).includes(code)) return false;
+  const [pendingOrderCode = "", ...pendingAlso] = [draft.pendingOrderCode, ...draft.pendingAlso].filter((row) => row && row !== code);
+  patchCheckoutDraft(customerId, { pendingOrderCode, pendingAlso, earlier: draft.earlier.filter((row) => row !== code) });
   return true;
 }
 

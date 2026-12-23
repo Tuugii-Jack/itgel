@@ -27,6 +27,7 @@ import {
 } from '../lib/options.js';
 import { leasingFeeHold } from '../lib/leasing.js';
 import { itemQtyStatusOf, qtySnapshotOf } from '../lib/itemQty.js';
+import { goodsPaid } from './money.js';
 import { BATCH_STAGE_LABEL, ORDER_STATUS_LABEL } from '../lib/orderStatus.js';
 import { publicSkuStocks } from '../lib/skuStock.js';
 import { lineCargoFee } from './cargoFee.js';
@@ -323,5 +324,6 @@ export function customerFacingStatusLabel(order: Parameters<typeof leasingFeeHol
   status: Order['status'];
 }): string {
   if (leasingFeeHold(order)) return 'Шимтгэл хүлээгдэж байна';
+  if (order.status === 'NEW' && goodsPaid(order)) return 'Төлсөн';
   return orderStatusLabel(order.status);
 }

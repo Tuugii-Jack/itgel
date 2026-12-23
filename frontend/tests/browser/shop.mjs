@@ -69,7 +69,7 @@ export function orderServer() {
       if (server.net === "offline") return { drop: true };
       const text = JSON.stringify(body);
       const saved = byKey.get(key);
-      if (saved && saved.text !== text) return send({ status: 409, body: { error: { code: "CONFLICT", message: "Захиалгын түлхүүр давхардсан.", details: { code: "IDEMPOTENCY_KEY_REUSED" } } } });
+      if (saved && saved.text !== text) return send({ status: 409, body: { error: { code: "CONFLICT", message: "Энэ Idempotency-Key өөр захиалгад ашиглагдсан.", details: { code: "IDEMPOTENCY_KEY_REUSED", orderCode: saved.order.code, splitCodes: [] } } } });
       if (saved) return send({ status: 201, body: { data: saved.order } });
       const order = {
         ...myOrder(`PH-NEW${server.orders.length + 1}`, 0), status: "NEW", statusLabel: "Төлбөр хүлээж байна", paymentState: "UNPAID", paidAmount: 0,
@@ -82,10 +82,19 @@ export function orderServer() {
     },
     "GET /me/orders": () => ({ body: { data: server.orders, meta: { totalSpent: 0, activeCount: server.orders.length } } }),
   };
+  const change = (code, patch) => Object.assign(server.orders.find((row) => row.code === code), patch);
+  /** Хугацаа нь дуусч устсан захиалга: 404 (backend/src/cron). */
+  server.remove = (code) => { server.removed = code; };
+  server.cancel = (code) => change(code, { status: "CANCELLED", statusLabel: "Цуцлагдсан" });
+  server.pay = (code) => {
+    const { subtotal } = server.orders.find((row) => row.code === code);
+    change(code, { paymentState: "PAID", paidAmount: subtotal, dueAmount: 0, statusLabel: "Төлсөн" });
+  };
   /** Хожуу үүссэн захиалгын зам: `/orders/PH-NEW1`, `/orders/PH-NEW1/pay-method`. */
   server.dynamic = ({ method, path, body }) => {
     const order = server.orders.find((row) => path.startsWith(`/orders/${row.code}`));
     if (!order) return null;
+    if (order.code === server.removed) return { status: 404, body: { error: { code: "NOT_FOUND", message: "Захиалга олдсонгүй." } } };
     if (method === "PATCH") order.isLeasing = body.leasing;
     if (path.endsWith("/qpay/invoice")) return { body: { data: { invoiceId: "INV", qrText: "qr", qrImage: null, shortUrl: null, urls: [], amount: order.dueAmount, createdAt: null } } };
     return { body: { data: order } };

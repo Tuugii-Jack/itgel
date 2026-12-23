@@ -6,10 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackBar } from "@/components/layout/BackBar";
 import { buttonClass, ErrorNote, LinkPending, Skeleton } from "@/components/ui";
 import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
+import { useSettleOrder } from "@/features/checkout/useSettleOrder";
 import { api, ApiError } from "@/lib/api";
-import { useCart } from "@/lib/cart";
-import { consumeCheckoutPending } from "@/lib/checkoutDraft";
-import { clearCheckoutIdempotencyKey } from "@/lib/checkoutIdempotency";
 import { deferEffect } from "@/lib/deferEffect";
 import { leasingFeeHold } from "@/lib/leasing";
 import { shouldPollSuccess } from "@/lib/orderPolling";
@@ -27,7 +25,7 @@ export function PayPage({ code }: { code: string }) {
   const also = useSearchParams().get("also") ?? "";
   const alsoCodes = useMemo(() => also.split(",").map((value) => value.trim()).filter(Boolean), [also]);
   const session = useSession();
-  const cart = useCart();
+  const settle = useSettleOrder();
   const [orders, setOrders] = useState<PublicOrder[]>([]);
   const [store, setStore] = useState<Store | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -62,12 +60,8 @@ export function PayPage({ code }: { code: string }) {
   usePolling(load, 10_000, shouldPollSuccess(order ?? null, extras), { restartKey: restart, onStopped: setStopped });
 
   useEffect(() => {
-    if (!me || !order || pending) return;
-    if (consumeCheckoutPending(me.id, order.code)) {
-      cart.clear();
-      clearCheckoutIdempotencyKey();
-    }
-  }, [me, order, pending, cart]);
+    orders.forEach(settle);
+  }, [orders, settle]);
 
   if (!session.loading && !me) {
     return (
@@ -94,12 +88,13 @@ export function PayPage({ code }: { code: string }) {
       <BackBar title="Төлбөр" href="/cart" />
       <div className={`${WRAP} flex flex-col gap-10 pt-2 pb-12 lg:pt-11 lg:pb-20`}>
         {several && <p className="m-0 text-[16px] leading-[1.5] text-ink-2">Барааны эзэн өөр тул {orders.length} тусдаа захиалга болсон. Тус бүрд нь төлнө үү.</p>}
-        {waiting.map((row) => (
+        {waiting.map((row, i) => (
           <PaymentPanel
             key={row.code}
             order={row}
             store={store!}
             detailed
+            footer={i === waiting.length - 1 && !leasingFeeHold(order) && <Link href={`/t/${order.code}`} className={buttonClass({ variant: "outline", size: "bar" })}>Захиалгаа харах<LinkPending /></Link>}
             onClaimed={reload}
             stopped={stopped === "max_duration"}
             onCheck={() => {
@@ -108,7 +103,6 @@ export function PayPage({ code }: { code: string }) {
             }}
           />
         ))}
-        {!leasingFeeHold(order) && <Link href={`/t/${order.code}`} className={`${buttonClass({ variant: "outline", size: "bar" })} self-stretch lg:self-start`}>Захиалгаа харах<LinkPending /></Link>}
       </div>
     </>
   );

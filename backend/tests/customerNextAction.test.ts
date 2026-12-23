@@ -55,6 +55,22 @@ describe('хэрэглэгчийн захиалгын явц', () => {
     expect(at('CONFIRMED', true)).toEqual(['placed', 'confirmed']);
   });
 
+  it('барааны үнэ бүрэн төлөгдсөн шинэ захиалгыг баталгаажсан гэж харуулна', () => {
+    const items = [{ qty: 1, arrivedAt: null, arrivedQty: 0, handedOverAt: null }];
+    const current = (totals: OrderTotals, status = 'NEW', readyStock = false) =>
+      customerNextActionOf({ code: 'PH-AAAAAA', status, items, totals, readyStock }).progress.find((s) => s.current)?.key;
+    expect(current(paid)).toBe('confirmed');
+    expect(current(paid, 'NEW', true)).toBe('confirmed');
+    expect(current({ ...paid, paidAmount: 0, netPaid: 0, dueAmount: 100_000 })).toBe('placed');
+    expect(current({ ...paid, paidAmount: 99_999, netPaid: 99_999, dueAmount: 1 })).toBe('placed');
+    // Буцаасан мөнгө төлсөнд тооцогдохгүй; лизингийн шимтгэл дангаараа барааны үнэ биш.
+    expect(current({ ...paid, refundedAmount: 40_000, netPaid: 60_000, dueAmount: 40_000 })).toBe('placed');
+    expect(current({ ...paid, leasingFee: 10_000, total: 110_000, paidAmount: 10_000, netPaid: 10_000, dueAmount: 100_000 })).toBe('placed');
+    // Карго, хураамж дараа нэмэгдсэн ч барааны үнэ төлөгдсөн хэвээр.
+    expect(current({ ...paid, cargoFee: 5_000, total: 105_000, dueAmount: 5_000 })).toBe('confirmed');
+    expect(customerNextActionOf({ code: 'PH-AAAAAA', status: 'CANCELLED', items, totals: paid }).progress.every((s) => !s.reached)).toBe(true);
+  });
+
   it('олгох боломжтой үед л pickup QR өгнө', () => {
     const waiting = customerNextActionOf({
       code: 'PH-AAAAAA',

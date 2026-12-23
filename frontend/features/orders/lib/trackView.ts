@@ -24,6 +24,9 @@ export function etaOf(order: AnyOrder): string | null {
   return from && to ? rangeLabel(from, to) : dayLabel(first);
 }
 
+/** Бэлэн бараа замд гардаггүй: серверийн шатуудад «Замд» байхгүй. */
+const isReadyStock = (order: AnyOrder) => !order.nextAction?.progress?.some((stage) => stage.key === "transit");
+
 const deliveringOnly = (order: AnyOrder) => {
   const open = order.items.filter((item) => !item.cancelled && item.itemStatus !== "handed_over" && item.fulfilment);
   return open.length > 0 && open.every((item) => item.fulfilment === "DELIVERY");
@@ -46,6 +49,8 @@ export function headlineOf(order: AnyOrder): { title: string; detail: string } {
     if (deliveringOnly(order)) return { title: "Хүргэлтээр очно", detail: "Хүргэлтийн компани тантай холбогдоно." };
     return { title: "Бараа тань ирлээ", detail };
   }
+  // Бүтэн төлсөн, ажилтан хараахан баталгаажуулаагүй. Бэлэн бараанд ирэх огноо гэж байхгүй.
+  if (order.status === "NEW") return { title: "Төлбөр баталгаажсан", detail: isReadyStock(order) && !eta ? detail : waits };
   if (order.status === "IN_TRANSIT" || order.status === "IN_BATCH") return { title: "Замд явж байна", detail: waits };
   return { title: "Захиалга баталгаажсан", detail: waits };
 }
@@ -68,7 +73,7 @@ export type TrackStep = { key: string; label: string; when: string; state: Timel
  */
 export function timelineOf(order: AnyOrder): TrackStep[] {
   const eta = etaOf(order);
-  const ready = !order.nextAction?.progress?.some((stage) => stage.key === "transit");
+  const ready = isReadyStock(order);
   return (order.timeline ?? [])
     .filter((step) => step.at || step.status === "current" || (step.status === "pending" && order.status !== "CANCELLED" && !(ready && (step.key === "sent_to_supplier" || step.key === "in_transit"))))
     .map((step) => {

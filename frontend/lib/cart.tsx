@@ -16,7 +16,9 @@ import {
   mergeCartLine,
   parseCartJson,
   type CartLine,
+  subtractOrdered,
   type CartQuote,
+  type OrderedGoods,
 } from "./cartParse";
 
 export type { CartLine };
@@ -33,8 +35,8 @@ interface CartContext {
   add: (line: CartLine) => void;
   setQty: (index: number, qty: number) => void;
   remove: (index: number) => void;
-  clear: () => void;
   applyQuotes: (quotes: CartQuote[]) => void;
+  removeOrdered: (items: OrderedGoods[]) => void;
 }
 
 const Ctx = createContext<CartContext | null>(null);
@@ -121,10 +123,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
     setCartLines(snapshot.lines.filter((_, i) => i !== index));
   }, []);
 
-  const clear = useCallback(() => setCartLines([]), []);
-
   const applyQuotes = useCallback((quotes: CartQuote[]) => {
     setCartLines(applyCartQuotes(snapshot.lines, quotes));
+  }, []);
+
+  const removeOrdered = useCallback((items: OrderedGoods[]) => {
+    hydrateCart();
+    setCartLines(subtractOrdered(snapshot.lines, items));
   }, []);
 
   const value = useMemo<CartContext>(
@@ -136,10 +141,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
       add,
       setQty,
       remove,
-      clear,
       applyQuotes,
+      removeOrdered,
     }),
-    [lines, ready, add, setQty, remove, clear, applyQuotes],
+    [lines, ready, add, setQty, remove, applyQuotes, removeOrdered],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

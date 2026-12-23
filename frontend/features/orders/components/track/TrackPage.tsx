@@ -9,12 +9,10 @@ import { OrderContact } from "@/components/shop/OrderContact";
 import { PickupQrCard } from "@/components/shop/PickupQrCard";
 import { Badge, Button, buttonClass, ErrorNote, LinkPending, ProgressStrip, Skeleton } from "@/components/ui";
 import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
+import { useSettleOrder } from "@/features/checkout/useSettleOrder";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { PaySchedule } from "@/features/payments/components/PaySchedule";
 import { ApiError } from "@/lib/api";
-import { useCart } from "@/lib/cart";
-import { consumeCheckoutPending } from "@/lib/checkoutDraft";
-import { clearCheckoutIdempotencyKey } from "@/lib/checkoutIdempotency";
 import { dayLabel, money } from "@/lib/format";
 import { itemNeedsFulfilment } from "@/lib/fulfilment";
 import { leasingHoldsGoods } from "@/lib/leasing";
@@ -52,8 +50,7 @@ export function TrackPage({ code }: { code: string }) {
 
 function TrackDetail({ code }: { code: string }) {
   const { store, trackedOrders, syncOrder } = useTrackShell();
-  const { me } = useSession();
-  const cart = useCart();
+  const settle = useSettleOrder();
   // Профайлын «Авах аргаа сонгох» шууд сонголт руу оруулна.
   const wantsChoice = useSearchParams().get("choose") === "1";
   const [order, setOrder] = useState<PublicOrder | null>(() => trackedOrders.peek(code));
@@ -97,12 +94,8 @@ function TrackDetail({ code }: { code: string }) {
   usePolling(load, 15_000, polling, { restartKey: restart, onStopped: setStopped });
 
   useEffect(() => {
-    if (!me || !order || unpaid) return;
-    if (consumeCheckoutPending(me.id, order.code)) {
-      cart.clear();
-      clearCheckoutIdempotencyKey();
-    }
-  }, [me, order, unpaid, cart]);
+    if (order) settle(order);
+  }, [order, settle]);
 
   if (error && !order) {
     return (
