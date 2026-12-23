@@ -1,0 +1,57 @@
+name: Backup check
+
+# Нөөцлөх, сэргээх скриптийг жишиг өгөгдөл, хуурамч storage-оор шалгана. Secret, production ашиглахгүй.
+on:
+  pull_request:
+    paths:
+      - ops/backup/**
+      - .github/workflows/backup*.yml
+      - backend/prisma/migrations/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-check-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  backup-check:
+    name: backup-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: itgel
+          POSTGRES_PASSWORD: itgel
+          POSTGRES_DB: itgel_backup_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U itgel -d itgel_backup_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://itgel:itgel@127.0.0.1:5432/itgel_backup_test
+      DIRECT_URL: postgresql://itgel:itgel@127.0.0.1:5432/itgel_backup_test
+      ITGEL_BACKUP_TEST_DATABASE_URL: postgresql://itgel:itgel@127.0.0.1:5432/itgel_backup_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: ops/backup/install-tools.sh
+      - run: npm ci
+        working-directory: backend
+      - run: npx prisma migrate deploy
+        working-directory: backend
+      - run: npm run seed
+        working-directory: backend
+      - run: node --test ops/backup/backup.test.mjs
