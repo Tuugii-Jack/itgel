@@ -1,4 +1,4 @@
-import { dayKey, daysBetween } from "@/lib/format";
+import { dayKey, daysBetween, money } from "@/lib/format";
 import { wholeTugrikFee } from "./leasingMoney";
 import type { LeasingPayPlan, LeasingPlanStep, LeasingPlanStepStatus } from "@/types";
 
@@ -91,6 +91,15 @@ export function fillLeasingCopy(
     .replaceAll("{percent}", formatLeasingPercent(vars.percent))
     .replaceAll("{rate}", formatLeasingPercent(vars.percent))
     .replaceAll("{fee}", vars.feeText);
+}
+
+/** Сагсан дээрх «Лизингээр авах» сонголтын тайлбар. Тохиргоо ирээгүй бол дүн таахгүй. */
+export function leasingChoiceHint(subtotal: number, leasing: { feeTiers?: LeasingFeeTier[]; choiceHint?: string } | null | undefined): string {
+  if (!leasing) return "Шимтгэлээ одоо төлөөд, үлдсэнийг хувааж төлнө.";
+  const stored = leasing.choiceHint?.trim();
+  const template = !stored || stored === LEGACY_LEASING_CHOICE_HINT ? DEFAULT_LEASING_CHOICE_HINT : stored;
+  const fee = leasingFeeOf(subtotal, leasing.feeTiers);
+  return fillLeasingCopy(template, { percent: leasingRatePercent(subtotal, leasing.feeTiers), fee, feeText: money(fee) });
 }
 
 export const SMS_TEMPLATE_MAX = 400;

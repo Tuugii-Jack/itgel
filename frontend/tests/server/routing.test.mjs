@@ -100,7 +100,7 @@ test("robots.txt blocks old store and AI training access, and lists the sitemap"
 
 /** Google noindex-ийг уншихын тулд хуудсыг нээж чаддаг байх ёстой, тиймээс robots.txt-д хориглохгүй. */
 test("private pages are marked noindex and catalog pages are not", async () => {
-  for (const path of ["/cart", "/checkout", "/profile", "/profile/", "/t", "/t/ABC123", "/success/ABC123", "/workspace/shop"]) {
+  for (const path of ["/cart", "/profile", "/profile/", "/t", "/t/ABC123", "/success/ABC123", "/workspace/shop"]) {
     const { headers } = await get(path, { cookie: "itgel_admin_session=1" });
     assert.equal(headers["x-robots-tag"], "noindex", path);
   }
@@ -139,7 +139,7 @@ test("every response carries the security headers", async () => {
 
 test("shop pages stay prerendered, so the policy adds no server work", () => {
   const { routes } = JSON.parse(readFileSync(`${root}.next/prerender-manifest.json`, "utf8"));
-  for (const path of ["/", "/cart", "/checkout", "/profile", "/order"]) assert.ok(routes[path], path);
+  for (const path of ["/", "/cart", "/profile", "/order"]) assert.ok(routes[path], path);
 });
 
 test("proxy does not run for ordinary shop pages", () => {

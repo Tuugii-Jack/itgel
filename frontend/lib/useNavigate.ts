@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useTransition } from "react";
 const settle = (waiting: (() => void)[]) => waiting.splice(0).forEach((resolve) => resolve());
 
 /**
- * Хуудас солигдож дуусахад биелэх Promise өгнө. Товчны handler-аас `return navigate("/checkout")`
+ * Хуудас солигдож дуусахад биелэх Promise өгнө. Товчны handler-аас `return navigate("/cart")`
  * гэвэл дарсан товч шинэ хуудас нээгдтэл хүлээнэ: үйлдэл дуусаад хуудас нь ачаалж байхад ч хоосон бүдгэрэхгүй.
  */
 export function useNavigate(): (href: string, options?: { replace?: boolean }) => Promise<void> {
