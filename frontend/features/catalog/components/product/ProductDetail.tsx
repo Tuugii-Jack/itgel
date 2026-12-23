@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { use } from "react";
 import { ProductGallery } from "@/components/ProductGallery";
 import { ShopPrice } from "@/components/ShopPrice";
 import {
@@ -17,17 +16,12 @@ import type { Product } from "@/types";
 import { useProductDetail } from "../../hooks/useProductDetail";
 import { FACT_ICONS, KeyFacts } from "./KeyFacts";
 import { ProductDescription } from "./ProductDescription";
+import { ProductUnavailable } from "./ProductUnavailable";
 import { Stepper } from "./Stepper";
 
-export function ProductDetail({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = use(params);
+export function ProductDetail({ id, initial }: { id: string; initial: Product | null }) {
   const {
     product,
-    store,
     selections,
     setSelections,
     qty,
@@ -47,22 +41,11 @@ export function ProductDetail({
     cannotBuy,
     qtyMax,
     total,
-  } = useProductDetail(id);
+  } = useProductDetail(id, initial);
 
-  if (error) {
-    return (
-      <div className='p-4'>
-        <ErrorNote>{error}</ErrorNote>
-        <Link href='/' className='no-underline'>
-          <Button className='mt-4' variant='outline'>
-            Нүүр хуудас
-          </Button>
-        </Link>
-      </div>
-    );
-  }
+  if (error) return <ProductUnavailable message={error} />;
 
-  if (!product || !store) {
+  if (!product) {
     return (
       <div className='page pb-28 lg:pb-12'>
         <div className='mx-auto grid w-full max-w-[1100px] gap-8 px-4 pt-6 sm:px-6 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:items-start lg:gap-10 lg:px-10 lg:pt-8'>

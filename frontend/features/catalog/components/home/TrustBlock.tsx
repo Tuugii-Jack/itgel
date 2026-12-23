@@ -1,10 +1,11 @@
 import Image from "next/image";
 import type { ReactNode } from "react";
 import { Divider } from "@/components/ui";
-import type { Store } from "@/types";
+import { dayKey } from "@/lib/format";
+import type { StoreContact } from "../../sections";
 import { GUTTER } from "./constants";
 
-export function TrustBlock({ store }: { store: Store }) {
+export function TrustBlock({ store }: { store: StoreContact }) {
   return (
     <section
       className='
@@ -112,7 +113,7 @@ export function TrustBlock({ store }: { store: Store }) {
               sm:text-[13px]
             '
           >
-            © {new Date().getFullYear()} {store.storeName}
+            © {dayKey(new Date()).slice(0, 4)} {store.storeName}
           </p>
         </div>
       </div>

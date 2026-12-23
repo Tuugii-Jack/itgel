@@ -14,8 +14,16 @@ const nextConfig: NextConfig = {
         source: "/:path*",
         headers: securityHeaders({ apiUrl, dev: process.env.NODE_ENV === "development" }),
       },
+      {
+        // Сагс, төлбөр, профайл, захиалга хянах, амжилттай хуудас, удирдлага — хайлтад гарахгүй.
+        source: "/:page(cart|checkout|profile|success|t|workspace)/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex" }],
+      },
     ];
   },
+  // Каталогийн хуудас 60 секунд тутам шинэчлэгдэнэ. Удаан хүн ороогүй бол 5 минутаас хуучин үнэ,
+  // үлдэгдэл харуулахгүй: дараагийн хүн шинэ хуудсыг хүлээж авна.
+  expireTime: 300,
   // Lockfile хайж дээш явахгүй, энэ хавтсыг төслийн үндэс гэж үзнэ.
   turbopack: { root: __dirname },
   // /shop/ мэт хуучин хаяг 308-гүйгээр шууд 404 өгнө — ботын хүсэлт хоёр дахин болохгүй.

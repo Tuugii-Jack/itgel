@@ -1,63 +1,41 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
-import type { Ad, Category, Product, Store } from "@/types";
+import { EMPTY_SECTION, toSection, type HomeCatalog, type SectionData } from "../sections";
 
 export const ORDER_PREVIEW = 8;
 export const PAGE_SIZE = 20;
 
-export interface SectionData {
-  items: Product[];
-  total: number;
-  page: number;
-  pages: number;
-}
-
-const EMPTY_SECTION: SectionData = {
-  items: [],
-  total: 0,
-  page: 1,
-  pages: 1,
-};
-
-export function useHomeCatalog() {
-  const [store, setStore] = useState<Store | null>(null);
-  const [ads, setAds] = useState<Ad[]>([]);
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [orderData, setOrderData] = useState<SectionData>(EMPTY_SECTION);
-  const [readyData, setReadyData] = useState<SectionData>(EMPTY_SECTION);
+/** `initial` — серверээс ирсэн өгөгдөл. Байвал хөтөч дахин татахгүй. */
+export function useHomeCatalog(initial: HomeCatalog | null) {
+  const [home, setHome] = useState(initial);
+  const [orderData, setOrderData] = useState<SectionData>(() =>
+    initial ? toSection(initial.order) : EMPTY_SECTION,
+  );
+  const [readyData, setReadyData] = useState<SectionData>(() =>
+    initial ? toSection(initial.ready) : EMPTY_SECTION,
+  );
 
   const [category, setCategory] = useState<string | null>(null);
-  const [booting, setBooting] = useState(true);
-  const [loading, setLoading] = useState(true);
+  const [booting, setBooting] = useState(!initial);
+  const [loading, setLoading] = useState(!initial);
   const [moreLoading, setMoreLoading] = useState<"order" | "ready" | null>(
     null,
   );
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (initial) return;
     let alive = true;
     (async () => {
       setBooting(true);
       setLoading(true);
       setError(null);
       try {
-        const home = await api.home();
+        const next = await api.home();
         if (!alive) return;
-        setStore(home.store);
-        setCategories(home.categories);
-        setAds(home.ads);
-        setOrderData({
-          items: home.order.data,
-          total: home.order.meta?.total ?? home.order.data.length,
-          page: home.order.meta?.page ?? 1,
-          pages: home.order.meta?.pages ?? 1,
-        });
-        setReadyData({
-          items: home.ready.data,
-          total: home.ready.meta?.total ?? home.ready.data.length,
-          page: home.ready.meta?.page ?? 1,
-          pages: home.ready.meta?.pages ?? 1,
-        });
+        setHome(next);
+        setOrderData(toSection(next.order));
+        setReadyData(toSection(next.ready));
       } catch (e) {
         if (alive) {
           setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
@@ -72,7 +50,7 @@ export function useHomeCatalog() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [initial]);
 
   const skipCategoryReload = useRef(true);
 
@@ -86,12 +64,7 @@ export function useHomeCatalog() {
         sort: type === "order" ? "closing" : undefined,
       });
 
-      return {
-        items: result.data,
-        total: result.meta?.total ?? result.data.length,
-        page: result.meta?.page ?? page,
-        pages: result.meta?.pages ?? 1,
-      };
+      return toSection(result, page);
     },
     [category],
   );
@@ -151,9 +124,9 @@ export function useHomeCatalog() {
   const filtering = category !== null;
 
   return {
-    store,
-    ads,
-    categories,
+    store: home?.store ?? null,
+    ads: home?.ads ?? [],
+    categories: home?.categories ?? [],
     orderData,
     readyData,
     category,

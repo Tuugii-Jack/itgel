@@ -22,11 +22,11 @@ export function KeyFacts({
   return (
     <div className='lg:hidden'>
       <div className='divide-y divide-line rounded-[12px] border border-line'>
-        {isOrder && !closed && closeLabel && (
+        {isOrder && !closed && product.closeAt && (
           <Fact
             icon='clock'
             label='Захиалга хаагдах'
-            value={closeLabel}
+            value={closeLabel || "\u00a0"}
             tone='warn'
           />
         )}

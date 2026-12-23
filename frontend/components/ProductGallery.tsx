@@ -31,6 +31,7 @@ export function ProductGallery({
         <ProductImage
           src={list[index]}
           alt={alt}
+          eager
           className='h-full w-full object-contain'
         />
         {overlay}

@@ -4,22 +4,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui";
-import { api } from "@/lib/api";
 import { useSession } from "@/lib/session";
-import type { Store } from "@/types";
 
 export function ShopHeader() {
   const { me } = useSession();
-  const [store, setStore] = useState<Store | null>(null);
   const hidden = useHideOnScroll(500);
   const displayName = me?.name?.trim() || "";
-
-  useEffect(() => {
-    api
-      .store()
-      .then(setStore)
-      .catch(() => {});
-  }, []);
 
   return (
     <header
@@ -36,7 +26,7 @@ export function ShopHeader() {
         <span className='relative flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] transition-transform duration-300 ease-out group-hover:scale-105 sm:h-14 sm:w-14 lg:h-16 lg:w-16 xl:h-[68px] xl:w-[68px]'>
           <Image
             src='/logo.webp'
-            alt={store?.storeName ?? "Итгэл"}
+            alt='Итгэл'
             width={68}
             height={68}
             priority
