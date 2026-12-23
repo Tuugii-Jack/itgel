@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 /** Supabase Auth-ийн орлуулагч: хүчинтэй JWKS өгдөг локал сервер. */
 const supabaseKey = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 let jwksHits = 0;
+let clientIp = '';
 let jwks: http.Server;
 let app: { url: string; close: () => Promise<void> };
 let prisma: typeof import('../src/prisma.js').prisma;
@@ -19,6 +20,7 @@ async function call(method: string, path: string, opts: { token?: string; body?:
     method,
     headers: {
       'Content-Type': 'application/json',
+      'X-Forwarded-For': clientIp,
       ...(opts.token ? { Authorization: `Bearer ${opts.token}` } : {}),
     },
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
@@ -69,7 +71,8 @@ beforeAll(async () => {
   ({ prisma } = await import('../src/prisma.js'));
   ({ signCustomerToken } = await import('../src/lib/jwt.js'));
   ({ seedAdmin } = await import('./helpers/seedAdmin.js'));
-  const { startApp } = await import('./helpers/httpApp.js');
+  const { randomIp, startApp } = await import('./helpers/httpApp.js');
+  clientIp = randomIp();
   app = await startApp();
 });
 

@@ -22,6 +22,8 @@ Object.assign(testEnv, {
   DATABASE_URL: databaseUrl, DIRECT_URL: databaseUrl,
   JWT_SECRET: 'isolated-test-secret', CRON_SECRET: 'isolated-test-cron',
   SMS_PROVIDER: 'console', SHOP_SMS_PROVIDER: 'console', STORAGE_PROVIDER: 'mock', CRON_ENABLED: 'false',
+  // Локал .env байгаа эсэхээс тестийн үр дүн хамаарахгүй.
+  CORS_ORIGIN: 'http://localhost:3000',
   SMTP_PORT: '465', QPAY_ENABLED: 'false', LEASING_QPAY_ENABLED: 'false',
   QPAY_BASE_URL: 'http://127.0.0.1:9/v2', LEASING_QPAY_BASE_URL: 'http://127.0.0.1:9/v2',
   QPAY_CALLBACK_URL: 'http://127.0.0.1:9/api/orders/qpay/callback',

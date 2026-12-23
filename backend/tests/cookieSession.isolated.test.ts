@@ -3,7 +3,7 @@ import http from 'node:http';
 import jwt from 'jsonwebtoken';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../src/prisma.js';
-import { startApp } from './helpers/httpApp.js';
+import { randomIp, startApp } from './helpers/httpApp.js';
 import { seedAdmin } from './helpers/seedAdmin.js';
 
 const ORIGIN = 'http://localhost:3000';
@@ -27,6 +27,7 @@ async function call(
     method,
     headers: {
       'Content-Type': 'application/json',
+      'X-Forwarded-For': randomIp(),
       ...(origin ? { Origin: origin } : {}),
       ...(opts.cookie ? { Cookie: opts.cookie } : {}),
       ...(opts.bearer ? { Authorization: `Bearer ${opts.bearer}` } : {}),
