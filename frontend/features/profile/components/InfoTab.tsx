@@ -4,7 +4,6 @@ import { useState } from "react";
 import { Button, Card, ErrorNote } from "@/components/ui";
 import { EmailChangeForm } from "@/features/profile/components/EmailChangeForm";
 import { NotificationToggles } from "@/features/profile/components/NotificationToggles";
-import { PasswordChangeForm } from "@/features/profile/components/PasswordChangeForm";
 import { PhoneChangeForm } from "@/features/profile/components/PhoneChangeForm";
 import {
   AddressCard,
@@ -27,10 +26,6 @@ export function InfoTab({ store }: { store: Store | null }) {
       <PersonalInfoCard me={me} name={details.name} onName={details.setName} />
 
       <BankSummaryCard me={me} />
-
-      {me.hasPassword && (
-      <PasswordChangeForm busy={credBusy} setBusy={setCredBusy} />
-      )}
 
       <EmailChangeForm busy={credBusy} setBusy={setCredBusy} />
 

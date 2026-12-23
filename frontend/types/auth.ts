@@ -4,7 +4,6 @@ export interface Me {
   phone: string | null;
   name: string | null;
   emailVerified: boolean;
-  hasPassword: boolean;
   address: {
     district: string | null;
     khoroo: string | null;
@@ -26,7 +25,8 @@ export interface AdminCustomer {
   phone: string | null;
   name: string | null;
   emailVerified: boolean;
-  hasPassword: boolean;
+  /** false бол утасны OTP-оор энэ бүртгэлдээ нэвтэрч чадахгүй. */
+  phoneVerified: boolean;
   address?: {
     district: string | null;
     khoroo: string | null;

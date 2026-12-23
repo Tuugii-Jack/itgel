@@ -188,6 +188,54 @@ paths:
       responses:
         '200': { description: Шинэчлэгдсэн профайл }
 
+  /api/me/email/change:
+    post:
+      tags: [public]
+      security: [{ bearerAuth: [] }]
+      summary: Холбоо барих и-мэйл рүү код илгээх. Баталгаажих хүртэл хуучин хаяг хэвээр.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email }
+      responses:
+        '200': { description: Код илгээгдлээ }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  /api/me/email/verify:
+    post:
+      tags: [public]
+      security: [{ bearerAuth: [] }]
+      summary: Өөрийн хүссэн и-мэйлийн кодыг баталгаажуулах. Шинэ токен олгохгүй.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code]
+              properties:
+                email: { type: string, format: email }
+                code: { type: string, pattern: '^\d{6}$' }
+      responses:
+        '200':
+          description: Шинэчлэгдсэн профайл
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data: { $ref: '#/components/schemas/Me' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
   /api/me/phone/change:
     post:
       tags: [public]
@@ -919,6 +967,10 @@ paths:
       summary: Хэрэглэгчид — захиалгын тоо, нийт зарцуулалт, сүүлд
       parameters:
         - { name: q, in: query, schema: { type: string } }
+        - name: phone
+          in: query
+          description: unverified — утасгүй эсвэл утас нь баталгаажаагүй хэрэглэгч
+          schema: { type: string, enum: [unverified] }
         - { name: page, in: query, schema: { type: integer } }
         - { name: pageSize, in: query, schema: { type: integer } }
       responses:
@@ -1002,8 +1054,8 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        Манай JWT (`/api/auth/verify` эсвэл `/api/admin/auth/login`) эсвэл
-        Supabase Auth-ийн access token (JWKS-ээр шалгагдана).
+        Манай JWT. Хэрэглэгч, админ хоёул утасны OTP-оор (`/api/auth/verify`) авна.
+        Нууц үг, Supabase Auth-ийн токеноор нэвтрэхгүй.
 
   responses:
     BadRequest:

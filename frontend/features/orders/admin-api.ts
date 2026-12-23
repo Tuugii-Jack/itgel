@@ -165,7 +165,6 @@ export const adminOrdersApi = {
     email: string;
     name?: string | null;
     phone?: string | null;
-    password?: string;
     emailVerified?: boolean;
   }) =>
     request<AdminCustomer>("/admin/customers", {
@@ -180,7 +179,6 @@ export const adminOrdersApi = {
       email: string;
       name: string | null;
       phone: string | null;
-      password: string;
       emailVerified: boolean;
       district: string | null;
       khoroo: string | null;

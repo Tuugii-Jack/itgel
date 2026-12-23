@@ -228,19 +228,14 @@ curl -s -o /dev/null -w "%{http_code}\n" -X OPTIONS \
 | Хэсэг | Төлөв |
 | --- | --- |
 | Postgres | Идэвхтэй — shared pooler (`6543` апп, `5432` migration). |
-| Auth (JWKS) | Supabase-ийн access token-ыг `SUPABASE_JWKS_URL`-ээр шалгана. |
+| Auth | Ашиглахгүй. Supabase-ийн токеноор нэвтрэхгүй (401). |
 | Storage | Ашиглагдахгүй — зураг **Cloudflare R2** дээр. Supabase-ыг сонговол `product-images` bucket автоматаар үүснэ. |
 
 Холболтын мөрөнд нууц үгийн тусгай тэмдэгтийг URL-encode хийнэ (`@` → `%40`).
 
-**Auth.** Манай утас+OTP урсгал үндсэн хэвээр. Supabase token нэмэлт гарц болж ажиллана:
-эхлээд өөрийн JWT-г шалгаж, амжилтгүй бол JWKS-ээр Supabase token-ыг шалгана
-([supabaseAuth.ts](src/lib/supabaseAuth.ts)).
-
-- Утасны дугаартай token → `CUSTOMER` (Customer мөр байхгүй бол үүснэ).
-- `app_metadata.role` нь `admin`/`staff` **бөгөөд** тухайн и-мэйлээр идэвхтэй `AdminUser`
-  бүртгэлтэй үед → админ. Бүртгэлгүй бол эрх олгохгүй — зөвхөн Supabase дээр role
-  бичсэнээр админ болох боломжгүй.
+**Auth.** Нэвтрэлт зөвхөн утасны OTP. Нууц үг, и-мэйл, Supabase токеноор нэвтрэх зам байхгүй.
+И-мэйл нь зөвхөн холбоо барих хаяг: `POST /api/me/email/change` → `POST /api/me/email/verify`.
+`Customer.passwordHash` багана хуучин өгөгдлийн хамт үлдсэн, уншигдахгүй.
 
 **Postgres руу шилжих.** Dashboard → Project Settings → Database → Connection string → Prisma
 хэсгээс хоёр мөрийг хуулж `.env`-д тавиад:

@@ -18,10 +18,8 @@ vi.mock('../src/services/mail.js', () => ({
 }));
 vi.mock('../src/lib/jwt.js', () => ({ signCustomerToken: () => 'new-session-token' }));
 vi.mock('../src/middleware/auth.js', () => ({ requireCustomer: vi.fn() }));
-vi.mock('bcryptjs', () => ({ default: { compare: async () => true } }));
 
 import { publicMeRouter } from '../src/routes/public/me.js';
-import { publicAuthRouter } from '../src/routes/public/auth.js';
 import { adminCustomersRouter } from '../src/routes/admin/customers.js';
 import { leasingCustomersRouter } from '../src/routes/leasing/customers.js';
 import { issueEmailChange, verifyEmailChange } from '../src/services/emailChange.js';
@@ -155,28 +153,10 @@ describe('customer partial updates', () => {
 });
 
 describe('email changes', () => {
-  it('preserves ordinary account verification even when an abandoned change targets that address', async () => {
-    customer.emailVerifiedAt = null;
-    otps.push({
-      id: 'ordinary', email: customer.email, purpose: 'VERIFY', code: '123456',
-      createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000), usedAt: null, attempts: 0,
-    }, {
-      id: 'abandoned', email: customer.email, purpose: 'CHANGE_EMAIL', code: '654321',
-      createdAt: new Date(), expiresAt: new Date(Date.now() + 60_000), usedAt: null, attempts: 0,
-      customerId: 'other', previousEmail: 'other@example.com',
-    });
-    const response = await invoke(publicAuthRouter, 'post', '/email/verify', {
-      email: customer.email, code: '123456',
-    });
-    expect(response.data.customer.emailVerified).toBe(true);
-    expect(customer.email).toBe('old@example.com');
-    expect(otps[1]!.usedAt).toBeNull();
-  });
-
-  it('keeps the original login address and verification state when delivery fails', async () => {
+  it('keeps the original address and verification state when delivery fails', async () => {
     mocks.sendMail.mockResolvedValue({ ok: false, error: 'Mail unavailable' });
     await expect(invoke(publicMeRouter, 'post', '/email/change', {
-      email: 'new@example.com', password: 'password',
+      email: 'new@example.com',
     })).rejects.toMatchObject({ status: 400 });
     expect(customer.email).toBe('old@example.com');
     expect(customer.emailVerifiedAt).toEqual(new Date('2026-01-01'));
@@ -184,31 +164,22 @@ describe('email changes', () => {
     expect(mocks.customer.update).not.toHaveBeenCalled();
   });
 
-  it('keeps the current address until the existing verify endpoint accepts the new-address OTP', async () => {
+  it('keeps the current address until the signed-in verify endpoint accepts the new-address OTP', async () => {
     const requested = await invoke(publicMeRouter, 'post', '/email/change', {
-      email: ' NEW@example.com ', password: 'password',
+      email: ' NEW@example.com ',
     });
     expect(requested.data).toMatchObject({ email: 'new@example.com', resendAfterSec: 60 });
     expect(customer.email).toBe('old@example.com');
     expect(otps[0]).toMatchObject({
       customerId: customer.id, previousEmail: 'old@example.com', purpose: 'CHANGE_EMAIL',
     });
-    const verified = await invoke(publicAuthRouter, 'post', '/email/verify', {
+    const verified = await invoke(publicMeRouter, 'post', '/email/verify', {
       email: 'new@example.com', code: otps[0]!.code,
     });
-    expect(verified.data).toMatchObject({ token: 'new-session-token', customer: { email: 'new@example.com', emailVerified: true } });
+    expect(verified.data).toMatchObject({ id: customer.id, email: 'new@example.com', emailVerified: true });
+    expect(verified.data).not.toHaveProperty('token');
     expect(customer.email).toBe('new@example.com');
     expect(otps[0]!.usedAt).toBeInstanceOf(Date);
-  });
-
-  it('resends pending changes through the existing endpoint without changing the account', async () => {
-    await issueEmailChange(customer as any, 'new@example.com');
-    otps[0]!.createdAt = new Date(Date.now() - 61_000);
-    const response = await invoke(publicAuthRouter, 'post', '/email/resend', { email: 'new@example.com' });
-    expect(response.data.email).toBe('new@example.com');
-    expect(mocks.sendMail).toHaveBeenCalledTimes(2);
-    expect(mocks.sendMail.mock.calls[1]![0]).toMatchObject({ to: 'new@example.com', text: otps[0]!.code });
-    expect(customer.email).toBe('old@example.com');
   });
 
   it('rejects wrong and expired codes without changing the email', async () => {
@@ -272,22 +243,11 @@ describe('email changes', () => {
     });
     expect(customer.email).toBeNull();
 
-    otps[0]!.createdAt = new Date(Date.now() - 61_000);
-    const resent = await invoke(publicAuthRouter, 'post', '/email/resend', {
-      email: 'new@example.com',
-    });
-    expect(resent.data.email).toBe('new@example.com');
-    expect(mocks.sendMail).toHaveBeenCalledTimes(2);
-    expect(customer.email).toBeNull();
-
-    const verified = await invoke(publicAuthRouter, 'post', '/email/verify', {
+    const verified = await invoke(publicMeRouter, 'post', '/email/verify', {
       email: 'new@example.com',
       code: otps[0]!.code,
     });
-    expect(verified.data).toMatchObject({
-      token: 'new-session-token',
-      customer: { email: 'new@example.com', emailVerified: true },
-    });
+    expect(verified.data).toMatchObject({ email: 'new@example.com', emailVerified: true });
     expect(customer.email).toBe('new@example.com');
     expect(otps[0]!.usedAt).toBeInstanceOf(Date);
   });

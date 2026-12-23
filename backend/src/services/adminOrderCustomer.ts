@@ -1,6 +1,6 @@
 import { prisma } from '../prisma.js';
 import { conflict, badRequest } from '../lib/errors.js';
-import { staffPhoneFields } from './phoneOtp.js';
+import { isPhoneLoginVerified, staffPhoneFields } from './phoneOtp.js';
 
 /** Утас/и-мэйл давхцах үед хоёр бүртгэлийг автоматаар нийлүүлэхгүй. */
 export async function resolveAdminOrderCustomer(input: { email?: string; phone?: string; name?: string }) {
@@ -10,10 +10,14 @@ export async function resolveAdminOrderCustomer(input: { email?: string; phone?:
     const byPhone = input.phone ? await tx.customer.findUnique({ where: { phone: input.phone } }) : null;
     if (byEmail && byPhone && byEmail.id !== byPhone.id) throw conflict('Утас болон и-мэйл хоёр өөр хэрэглэгчтэй холбогдсон. Бүртгэлтэй хэрэглэгчээ сонгоно уу.');
     if (!byEmail && byPhone?.email && input.email && byPhone.email !== input.email) throw conflict('Энэ утас өөр и-мэйлтэй бүртгэлд байна. Бүртгэлтэй хэрэглэгчээ сонгоно уу.');
+    // И-мэйл нь эзнийг нь нотлохгүй: өмнө нь хэн ч бусдын и-мэйлээр бүртгүүлж болдог байсан.
+    // Нэвтрэх утсыг зөвхөн и-мэйл таарснаар холбохгүй, солихгүй.
+    if (byEmail && input.phone && !(isPhoneLoginVerified(byEmail) && byEmail.phone === input.phone)) {
+      throw conflict('Энэ и-мэйлтэй бүртгэлийн утас баталгаажаагүй эсвэл өөр байна. «Бүртгэлтэй хэрэглэгч»-ээс хайж сонгоно уу.');
+    }
     const existing = byEmail ?? byPhone;
     if (existing) {
       const updated = await tx.customer.update({ where: { id: existing.id }, data: {
-        ...(input.phone && existing.phone !== input.phone ? staffPhoneFields(input.phone) : {}),
         ...(input.email && !existing.email ? { email: input.email, emailVerifiedAt: new Date() } : {}),
         ...(input.name ? { name: input.name } : {}),
       } });

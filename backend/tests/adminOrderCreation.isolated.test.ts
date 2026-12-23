@@ -42,6 +42,34 @@ describe('админы хялбар захиалга үүсгэх', () => {
     expect((await prisma.customer.findUniqueOrThrow({ where: { id: seed.customer.id } })).email).toBeNull();
     expect(await prisma.order.count({ where: { customerId: other.id } })).toBe(0);
   });
+  it('и-мэйлээр олдсон, утас нь баталгаажаагүй бүртгэлд утас холбохгүй, 409 буцаана', async () => {
+    const seed = await fixture(); const phone = seed.customer.phone!;
+    await prisma.customer.update({ where: { id: seed.customer.id }, data: { phone: null } });
+    for (const existing of [{ phone: null }, { phone }]) {
+      const account = await prisma.customer.create({ data: { email: randomUUID() + '@ui.itgel.test', ...existing } });
+      const result = await submit({ email: account.email, phone, items: [{ productId: seed.round.id, qty: 1 }] });
+      expect(result.status).toBe(409);
+      const after = await prisma.customer.findUniqueOrThrow({ where: { id: account.id } });
+      expect(after.phone).toBe(existing.phone); expect(after.phoneVerifiedAt).toBeNull();
+      expect(await prisma.order.count({ where: { customerId: account.id } })).toBe(0);
+      // Админ бүртгэлийг өөрөө сонговол захиалга үүснэ, утас мөн л өөрчлөгдөхгүй.
+      const picked = await submit({ customerId: account.id, items: [{ productId: seed.round.id, qty: 1 }] });
+      expect(picked.status).toBe(201);
+      expect((await prisma.customer.findUniqueOrThrow({ where: { id: account.id } })).phoneVerifiedAt).toBeNull();
+    }
+  });
+  it('и-мэйлээр олдсон бүртгэлийн баталгаажсан утсыг өөр дугаараар солихгүй', async () => {
+    const seed = await fixture(); const phone = seed.customer.phone!;
+    await prisma.customer.update({ where: { id: seed.customer.id }, data: { phone: null } });
+    const account = await prisma.customer.create({ data: { email: randomUUID() + '@ui.itgel.test', phone, phoneVerifiedAt: new Date() } });
+    const other = '6' + phone.slice(1);
+    const refused = await submit({ email: account.email, phone: other, items: [{ productId: seed.round.id, qty: 1 }] });
+    expect(refused.status).toBe(409);
+    expect((await prisma.customer.findUniqueOrThrow({ where: { id: account.id } })).phone).toBe(phone);
+    const same = await submit({ email: account.email, phone, items: [{ productId: seed.round.id, qty: 1 }] });
+    expect(same.status).toBe(201);
+    expect(same.json.data.customer.id).toBe(account.id);
+  });
   it('QPay төлбөрөөс өмнө гараар бэлэн орлого бүртгэхийг хориглоно', async () => {
     const seed = await fixture();
     const result = await submit({ customerId: seed.customer.id, status: 'CONFIRMED', markPaid: true, items: [{ productId: seed.round.id, qty: 1 }] });

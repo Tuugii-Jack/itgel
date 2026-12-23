@@ -42,7 +42,7 @@ const schema = z.object({
   SHOP_SMS_API_KEY: z.preprocess(emptyToUndef, z.string().optional()),
   SHOP_SMS_FROM: z.preprocess(emptyToUndef, z.string().optional()),
 
-  /** Gmail SMTP — нууц үг сэргээх / и-мэйл солих. */
+  /** Gmail SMTP — холбоо барих и-мэйл баталгаажуулах, захиалгын мэдэгдэл. */
   SMTP_HOST: z.preprocess(emptyToUndef, z.string().optional()),
   SMTP_PORT: z.coerce.number().int().positive().default(465),
   SMTP_USER: z.preprocess(emptyToUndef, z.string().optional()),
@@ -53,7 +53,6 @@ const schema = z.object({
   SUPABASE_URL: z.preprocess(emptyToUndef, z.string().url().optional()),
   SUPABASE_PUBLISHABLE_KEY: z.preprocess(emptyToUndef, z.string().optional()),
   SUPABASE_SECRET_KEY: z.preprocess(emptyToUndef, z.string().optional()),
-  SUPABASE_JWKS_URL: z.preprocess(emptyToUndef, z.string().url().optional()),
   SUPABASE_STORAGE_BUCKET: z.string().default('product-images'),
 
   /** auto — тохируулсан нь ажиллана (R2 → supabase → mock). Тодорхой заавал болно. */

@@ -1,5 +1,4 @@
 import { Router } from 'express';
-import bcrypt from 'bcryptjs';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
@@ -8,12 +7,10 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { toIso } from '../../lib/date.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
-import { staffPhoneFields } from '../../services/phoneOtp.js';
+import { isPhoneLoginVerified, staffPhoneFields } from '../../services/phoneOtp.js';
 import { orderStatusLabel, publicOrderItem } from '../../services/serialize.js';
 
 export const adminCustomersRouter = Router();
-
-const BCRYPT_ROUNDS = 10;
 
 const emailSchema = z
   .string()
@@ -40,7 +37,7 @@ function serializeAdminCustomer(customer: {
   phone: string | null;
   name: string | null;
   emailVerifiedAt: Date | null;
-  passwordHash: string | null;
+  phoneVerifiedAt: Date | null;
   district: string | null;
   khoroo: string | null;
   addressText: string | null;
@@ -59,7 +56,8 @@ function serializeAdminCustomer(customer: {
     phone: customer.phone,
     name: customer.name,
     emailVerified: Boolean(customer.emailVerifiedAt),
-    hasPassword: Boolean(customer.passwordHash),
+    /** false бол OTP-оор энэ бүртгэлдээ нэвтэрч чадахгүй. */
+    phoneVerified: isPhoneLoginVerified(customer),
     address: {
       district: customer.district,
       khoroo: customer.khoroo,
@@ -82,6 +80,7 @@ function serializeAdminCustomer(customer: {
 
 const listQuery = z.object({
   q: z.string().trim().min(1).max(60).optional(),
+  phone: z.enum(['unverified']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -92,7 +91,7 @@ adminCustomersRouter.get(
   asyncHandler(async (req, res) => {
     const q = query<z.infer<typeof listQuery>>(req);
 
-    const where: Prisma.CustomerWhereInput = q.q
+    const search: Prisma.CustomerWhereInput = q.q
       ? {
           OR: [
             { phone: { contains: q.q } },
@@ -101,6 +100,10 @@ adminCustomersRouter.get(
           ],
         }
       : {};
+    const where: Prisma.CustomerWhereInput =
+      q.phone === 'unverified'
+        ? { AND: [search, { OR: [{ phone: null }, { phoneVerifiedAt: null }] }] }
+        : search;
 
     const [total, customers] = await Promise.all([
       prisma.customer.count({ where }),
@@ -150,7 +153,6 @@ adminCustomersRouter.post(
       email: emailSchema,
       name: z.string().trim().min(1).max(80).nullable().optional(),
       phone: phoneOptional,
-      password: z.string().min(6).max(100).optional(),
       emailVerified: z.boolean().optional(),
       district: z.string().trim().max(60).nullable().optional(),
       khoroo: z.string().trim().max(30).nullable().optional(),
@@ -162,7 +164,6 @@ adminCustomersRouter.post(
       email: string;
       name?: string | null;
       phone?: string | null;
-      password?: string;
       emailVerified?: boolean;
       district?: string | null;
       khoroo?: string | null;
@@ -181,7 +182,6 @@ adminCustomersRouter.post(
         email: body.email,
         name: body.name ?? null,
         ...staffPhoneFields(body.phone ?? null),
-        passwordHash: body.password ? await bcrypt.hash(body.password, BCRYPT_ROUNDS) : null,
         emailVerifiedAt: body.emailVerified === false ? null : new Date(),
         district: body.district ?? null,
         khoroo: body.khoroo ?? null,
@@ -246,7 +246,6 @@ adminCustomersRouter.patch(
       email: emailSchema.optional(),
       name: z.string().trim().min(1).max(80).nullable().optional(),
       phone: phoneOptional,
-      password: z.string().min(6).max(100).optional(),
       emailVerified: z.boolean().optional(),
       district: z.string().trim().max(60).nullable().optional(),
       khoroo: z.string().trim().max(30).nullable().optional(),
@@ -265,7 +264,6 @@ adminCustomersRouter.patch(
       email?: string;
       name?: string | null;
       phone?: string | null;
-      password?: string;
       emailVerified?: boolean;
       district?: string | null;
       khoroo?: string | null;
@@ -293,7 +291,6 @@ adminCustomersRouter.patch(
     }
 
     if (
-      body.password === undefined &&
       body.email === undefined &&
       body.name === undefined &&
       body.phone === undefined &&
@@ -329,9 +326,6 @@ adminCustomersRouter.patch(
           : {}),
         ...(body.bankAccountName !== undefined
           ? { bankAccountName: body.bankAccountName ?? "" }
-          : {}),
-        ...(body.password !== undefined
-          ? { passwordHash: await bcrypt.hash(body.password, BCRYPT_ROUNDS) }
           : {}),
         ...(body.emailVerified !== undefined
           ? { emailVerifiedAt: body.emailVerified ? new Date() : null }

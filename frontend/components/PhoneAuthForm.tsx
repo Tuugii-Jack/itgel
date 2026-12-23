@@ -1,1 +1,1 @@
-export { PhoneAuthForm, EmailAuthForm } from "@/features/auth/components/PhoneAuthForm";
+export { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";

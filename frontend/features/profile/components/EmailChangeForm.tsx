@@ -14,15 +14,12 @@ export function EmailChangeForm({
   const {
     newEmail,
     setNewEmail,
-    emailPassword,
-    setEmailPassword,
     emailCode,
     setEmailCode,
     emailStep,
     setEmailStep,
     requestEmailChange,
     confirmEmailChange,
-    hasPassword,
     email,
   } = useEmailChange(setBusy);
 
@@ -37,22 +34,11 @@ export function EmailChangeForm({
             <Field label={email ? "Шинэ и-мэйл" : "И-мэйл"}>
               <Input value={newEmail} onChange={setNewEmail} type='email' />
             </Field>
-            {hasPassword && (
-              <Field label='Одоогийн нууц үг'>
-                <Input
-                  value={emailPassword}
-                  onChange={setEmailPassword}
-                  type='password'
-                />
-              </Field>
-            )}
           </div>
           <Button
             onClick={requestEmailChange}
             loading={busy}
-            disabled={
-              !newEmail.trim() || (hasPassword && emailPassword.length < 1)
-            }
+            disabled={!newEmail.trim()}
           >
             Код илгээх
           </Button>

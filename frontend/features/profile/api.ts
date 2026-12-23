@@ -27,14 +27,7 @@ export const shopProfileApi = {
       bearer: token,
     }).then((r) => r.data),
 
-  changePassword: (currentPassword: string, newPassword: string) =>
-    request<Me>("/me/password", {
-      method: "POST",
-      body: { currentPassword, newPassword },
-      auth: "customer",
-    }).then((r) => r.data),
-
-  changeEmail: (email: string, password?: string) =>
+  changeEmail: (email: string) =>
     request<{
       email: string;
       expiresInSec: number;
@@ -42,7 +35,14 @@ export const shopProfileApi = {
       message?: string;
     }>("/me/email/change", {
       method: "POST",
-      body: { email, ...(password ? { password } : {}) },
+      body: { email },
+      auth: "customer",
+    }).then((r) => r.data),
+
+  verifyEmailChange: (email: string, code: string) =>
+    request<Me>("/me/email/verify", {
+      method: "POST",
+      body: { email, code },
       auth: "customer",
     }).then((r) => r.data),
 
