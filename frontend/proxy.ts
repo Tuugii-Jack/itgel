@@ -45,7 +45,7 @@ function isRetiredStaffPath(pathname: string): boolean {
  * Дэлгүүр: itgelshop.mn
  * Удирдлага: /workspace. Хуучин /admin, /leasing — 404, шинэ замыг илчлэхгүй.
  */
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const host = requestHost(request);
   const { pathname, search } = request.nextUrl;
 
