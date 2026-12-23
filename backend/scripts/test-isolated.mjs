@@ -16,7 +16,7 @@ const testEnv = { ...process.env, NODE_ENV: 'test' };
 // .env дахь үйлчилгээний түлхүүрүүд dotenv-оор тестэд нэвтрэхээс хамгаална.
 const source = readFileSync(new URL('src/env.ts', backend), 'utf8');
 for (const [, name] of source.matchAll(/^  ([A-Z][A-Z0-9_]+):/gm)) {
-  if (/^(SMS_|SHOP_SMS_|SHOP_OTP_|SHOP_ARRIVAL_|VERIFY_|SMTP_|SUPABASE_|R2_|QPAY_|LEASING_QPAY_)/.test(name)) testEnv[name] = '';
+  if (/^(SMS_|SHOP_SMS_|SHOP_OTP_|SHOP_ARRIVAL_|VERIFY_|PHONE_|SMTP_|SUPABASE_|R2_|QPAY_|LEASING_QPAY_)/.test(name)) testEnv[name] = '';
 }
 Object.assign(testEnv, {
   DATABASE_URL: databaseUrl, DIRECT_URL: databaseUrl,

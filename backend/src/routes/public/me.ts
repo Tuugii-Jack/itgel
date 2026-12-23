@@ -33,7 +33,9 @@ import {
 } from "../../services/emailChange.js";
 import { issuePhoneChange, resendPhoneChange, verifyPhoneChange } from "../../services/phoneChange.js";
 import { signCustomerToken } from "../../lib/jwt.js";
-import { setSessionCookies } from "../../lib/sessionCookies.js";
+import { readPhoneVerifyCookie, setPhoneVerifyCookie, setSessionCookies } from "../../lib/sessionCookies.js";
+import { requireCodeLogin, requireVerifyLogin } from "../../lib/phoneAuthMode.js";
+import { finishPhoneChange, newBrowserSecret, startPhoneVerification } from "../../services/phoneVerification.js";
 import { peekWorkspace, revokeWorkspaceSessions } from "../../services/workspaceAuth.js";
 import { audit } from "../../lib/audit.js";
 
@@ -202,6 +204,7 @@ const phoneChangeBody = z.object({
 /** POST /api/me/phone/change — шинэ дугаар руу OTP. Хуучин дугаар хэвээр. */
 publicMeRouter.post(
   "/phone/change",
+  requireCodeLogin,
   validate({ body: phoneChangeBody }),
   asyncHandler(async (req, res) => {
     const { phone } = req.body as { phone: string };
@@ -222,6 +225,7 @@ publicMeRouter.post(
 /** POST /api/me/phone/resend */
 publicMeRouter.post(
   "/phone/resend",
+  requireCodeLogin,
   validate({ body: phoneChangeBody }),
   asyncHandler(async (req, res) => {
     const { phone } = req.body as { phone: string };
@@ -237,6 +241,7 @@ publicMeRouter.post(
 /** POST /api/me/phone/verify — шинэ сессийн cookie тавина. */
 publicMeRouter.post(
   "/phone/verify",
+  requireCodeLogin,
   validate({
     body: phoneChangeBody.extend({
       code: z.string().regex(/^\d{6}$/, "Код 6 оронтой байна."),
@@ -258,6 +263,48 @@ publicMeRouter.post(
       }),
     });
     res.json({ data: { customer: serializeCustomer(updated) } });
+  }),
+);
+
+/** POST /api/me/phone/start — ШИНЭ дугаараас мессеж илгээж батална. */
+publicMeRouter.post(
+  "/phone/start",
+  requireVerifyLogin,
+  validate({ body: phoneChangeBody }),
+  asyncHandler(async (req, res) => {
+    const customer = await prisma.customer.findUnique({ where: { id: req.auth!.sub } });
+    if (!customer) throw notFound("Хэрэглэгч олдсонгүй.");
+    const secret = readPhoneVerifyCookie(req) ?? newBrowserSecret();
+    const data = await startPhoneVerification({
+      phone: (req.body as { phone: string }).phone,
+      purpose: "CHANGE_PHONE",
+      browserSecret: secret,
+      ip: req.ip,
+      customer,
+    });
+    setPhoneVerifyCookie(req, res, secret);
+    res.json({ data });
+  }),
+);
+
+/** POST /api/me/phone/finish — бусад төхөөрөмж гарна, энэ төхөөрөмж шинэ cookie авна. */
+publicMeRouter.post(
+  "/phone/finish",
+  requireVerifyLogin,
+  validate({ body: z.object({ id: z.string().min(1).max(64) }) }),
+  asyncHandler(async (req, res) => {
+    const customer = await prisma.customer.findUnique({ where: { id: req.auth!.sub } });
+    if (!customer) throw notFound("Хэрэглэгч олдсонгүй.");
+    const result = await finishPhoneChange((req.body as { id: string }).id, readPhoneVerifyCookie(req), customer);
+    if (result.status !== "VERIFIED") {
+      res.json({ data: { status: result.status } });
+      return;
+    }
+    const updated = result.customer;
+    setSessionCookies(req, res, {
+      customer: signCustomerToken({ sub: updated.id, email: updated.email, phone: updated.phone, tv: updated.tokenVersion }),
+    });
+    res.json({ data: { status: "VERIFIED", customer: serializeCustomer(updated) } });
   }),
 );
 

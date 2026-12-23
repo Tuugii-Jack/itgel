@@ -6,10 +6,24 @@ import { signCustomerToken } from '../../lib/jwt.js';
 import { asyncHandler, validate } from '../../middleware/validate.js';
 import { consumePhoneOtp, issuePhoneOtp } from '../../services/phoneOtp.js';
 import { openWorkspaceSession, revokeWorkspaceSessions } from '../../services/workspaceAuth.js';
-import { setSessionCookies } from '../../lib/sessionCookies.js';
+import { forbidden } from '../../lib/errors.js';
+import { requireCodeLogin, requireVerifyLogin, verifyLoginEnabled } from '../../lib/phoneAuthMode.js';
+import { ipRateLimit } from '../../lib/rateLimit.js';
+import {
+  cookieMutationAllowed,
+  readPhoneVerifyCookie,
+  setPhoneVerifyCookie,
+  setSessionCookies,
+} from '../../lib/sessionCookies.js';
 import { resolveAuth } from '../../middleware/auth.js';
+import { finishPhoneLogin, newBrowserSecret, startPhoneVerification } from '../../services/phoneVerification.js';
+import { requestStaffOtp, verifyStaffOtp } from '../../services/staffLogin.js';
 
 export const publicAuthRouter = Router();
+
+/** Төлөв асуух нь хөтчийн ажил; энд зөвхөн дуусгана. */
+const finishLimit = ipRateLimit(120, 60_000);
+const staffLimit = ipRateLimit(60, 60 * 60_000);
 
 function publicCustomer(c: {
   id: string;
@@ -36,6 +50,7 @@ const phoneRequired = z
 /** POST /api/auth/otp — утас руу 6 оронтой код. Хэрэглэгч кодыг баталгаажуулсны дараа үүснэ. */
 publicAuthRouter.post(
   '/otp',
+  requireCodeLogin,
   validate({
     body: z.object({
       phone: phoneRequired,
@@ -56,6 +71,7 @@ publicAuthRouter.post(
 /** POST /api/auth/verify — код шалгаад нэвтрүүлнэ / бүртгэнэ. Токеныг зөвхөн HttpOnly cookie-оор өгнө. */
 publicAuthRouter.post(
   '/verify',
+  requireCodeLogin,
   validate({
     body: z.object({
       phone: phoneRequired,
@@ -72,7 +88,8 @@ publicAuthRouter.post(
       phone: customer.phone,
       tv: customer.tokenVersion,
     });
-    const workspace = customer.phone ? await openWorkspaceSession(customer.phone) : null;
+    // Мессежээр нэвтрэх горимд ажилтан зөвхөн /auth/staff-аар нэвтэрнэ.
+    const workspace = customer.phone && !verifyLoginEnabled() ? await openWorkspaceSession(customer.phone) : null;
     setSessionCookies(req, res, { customer: token, admin: workspace?.token ?? null });
     await audit({
       actor: `customer:${customer.id}`,
@@ -87,6 +104,81 @@ publicAuthRouter.post(
         workspace: workspace ? { user: workspace.user } : null,
       },
     });
+  }),
+);
+
+/**
+ * POST /api/auth/phone/start — хэрэглэгч 144773 руу илгээх бичвэр. Хөтөч төлөвийг verify.mn-ээс
+ * (`GET /sessions/{sessionId}`) өөрөө асууж, баталгаажмагц /finish дуудна.
+ */
+publicAuthRouter.post(
+  '/phone/start',
+  requireVerifyLogin,
+  validate({ body: z.object({ phone: phoneRequired }) }),
+  asyncHandler(async (req, res) => {
+    const secret = readPhoneVerifyCookie(req) ?? newBrowserSecret();
+    const data = await startPhoneVerification({
+      phone: (req.body as { phone: string }).phone,
+      purpose: 'LOGIN',
+      browserSecret: secret,
+      ip: req.ip,
+    });
+    setPhoneVerifyCookie(req, res, secret);
+    res.json({ data });
+  }),
+);
+
+/** POST /api/auth/phone/finish — сервер мессежийг өөрөө шалгаад нэвтрүүлнэ. Админы сесс хэзээ ч нээхгүй. */
+publicAuthRouter.post(
+  '/phone/finish',
+  requireVerifyLogin,
+  validate({ body: z.object({ id: z.string().min(1).max(64) }) }),
+  finishLimit,
+  asyncHandler(async (req, res) => {
+    if (!cookieMutationAllowed(req, true)) throw forbidden();
+    const result = await finishPhoneLogin((req.body as { id: string }).id, readPhoneVerifyCookie(req));
+    if (result.status !== 'VERIFIED') {
+      res.json({ data: { status: result.status } });
+      return;
+    }
+    const { customer } = result;
+    setSessionCookies(req, res, {
+      customer: signCustomerToken({ sub: customer.id, email: customer.email, phone: customer.phone, tv: customer.tokenVersion }),
+      admin: null,
+    });
+    await audit({
+      actor: `customer:${customer.id}`,
+      action: 'AUTH_PHONE_LOGIN',
+      entity: 'Customer',
+      entityId: customer.id,
+      after: { workspace: false, method: 'verify' },
+    });
+    res.json({ data: { status: 'VERIFIED', customer: publicCustomer(customer), workspace: null } });
+  }),
+);
+
+/** POST /api/auth/staff/otp — дугаар ажилтных эсэхээс үл хамааран хариу ижил. */
+publicAuthRouter.post(
+  '/staff/otp',
+  requireVerifyLogin,
+  staffLimit,
+  validate({ body: z.object({ phone: phoneRequired }) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: requestStaffOtp((req.body as { phone: string }).phone, req.ip) });
+  }),
+);
+
+/** POST /api/auth/staff/verify — зөвхөн админы сесс нээнэ. */
+publicAuthRouter.post(
+  '/staff/verify',
+  requireVerifyLogin,
+  staffLimit,
+  validate({ body: z.object({ phone: phoneRequired, code: z.string().regex(/^\d{6}$/, 'Код 6 оронтой байна.') }) }),
+  asyncHandler(async (req, res) => {
+    const { phone, code } = req.body as { phone: string; code: string };
+    const session = await verifyStaffOtp(phone, code);
+    setSessionCookies(req, res, { admin: session.token });
+    res.json({ data: { workspace: { user: session.user } } });
   }),
 );
 

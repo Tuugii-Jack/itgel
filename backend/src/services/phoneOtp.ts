@@ -8,6 +8,7 @@ import {
   throwOtpClaim,
   type OtpClaimStore,
 } from '../lib/otpClaim.js';
+import { codeFallbackEnabled } from '../lib/phoneAuthMode.js';
 import { smsPhoneOf, smsTemplates } from './sms.js';
 import { dispatchSms } from './smsDispatch.js';
 
@@ -19,6 +20,8 @@ const OTP_TTL_MS = 5 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 const OTP_PHONE_HOUR_LIMIT = 5;
 const OTP_IP_HOUR_LIMIT = 60;
+/** Мессежээр нэвтрэх үндсэн арга ажиллаж байхад код бол зөвхөн нөөц: зардал, халдлагыг хязгаарлана. */
+const FALLBACK_DAY_LIMITS = { phone: 3, ip: 10, total: 200 };
 
 export function publicPhoneOtp(
   phone: string,
@@ -67,7 +70,7 @@ export function staffPhoneChange(existing: { phone: string | null }, phone: stri
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
-function phoneOtpStore(
+export function phoneOtpStore(
   db: Db,
   phone: string,
   purpose: string,
@@ -99,7 +102,7 @@ function phoneOtpStore(
   };
 }
 
-async function lockPhone(tx: Prisma.TransactionClient, phone: string, purpose: string) {
+export async function lockPhone(tx: Prisma.TransactionClient, phone: string, purpose: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`phone-otp:${purpose}:${phone}`}))`;
 }
 
@@ -149,6 +152,22 @@ async function persistPhoneOtp(
       expiresAt: data.expiresAt,
     },
   });
+}
+
+async function assertFallbackLimits(tx: Prisma.TransactionClient, phone: string, ip: string | null, now: Date) {
+  // Нийт тоог зэрэг хүсэлтээс хамгаална. Дугаар, IP-ийн түгжээний ДАРАА авна.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('phone-otp-fallback'))`;
+  const today = {
+    purpose: { in: [PHONE_OTP_LOGIN, PHONE_OTP_CHANGE] },
+    createdAt: { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) },
+  };
+  const over =
+    (await tx.phoneOtp.count({ where: { ...today, phone } })) >= FALLBACK_DAY_LIMITS.phone ||
+    (ip !== null && (await tx.phoneOtp.count({ where: { ...today, ip } })) >= FALLBACK_DAY_LIMITS.ip) ||
+    (await tx.phoneOtp.count({ where: today })) >= FALLBACK_DAY_LIMITS.total;
+  if (over) {
+    throw tooManyRequests('Өнөөдөр кодоор нэвтрэх боломж дууссан. Мессеж илгээж нэвтэрнэ үү.', { retryAfterSec: 24 * 3600 });
+  }
 }
 
 export async function issuePhoneOtp(input: {
@@ -211,6 +230,10 @@ export async function issuePhoneOtp(input: {
       }
     }
 
+    if (codeFallbackEnabled() && (purpose === PHONE_OTP_LOGIN || purpose === PHONE_OTP_CHANGE)) {
+      await assertFallbackLimits(tx, phone, ip, now);
+    }
+
     const code = generateOtp();
     const otp = await persistPhoneOtp(tx, {
       phone,
@@ -237,7 +260,7 @@ export async function issuePhoneOtp(input: {
     phone,
     text: smsTemplates.otp(issued.otp.code),
     template: {
-      type: purpose === PHONE_OTP_LOGIN ? 'otp.login' : 'otp.confirm',
+      type: purpose === PHONE_OTP_CHANGE || purpose === PHONE_OTP_ADMIN_PHONE ? 'otp.confirm' : 'otp.login',
       data: { code: issued.otp.code, minutes: OTP_TTL_MS / 60_000 },
     },
     relatedType: 'phone_otp',
@@ -259,7 +282,7 @@ export async function issuePhoneOtp(input: {
   };
 }
 
-async function attachVerifiedPhone(
+export async function attachVerifiedPhone(
   tx: Prisma.TransactionClient,
   phone: string,
   displayName: string | null,

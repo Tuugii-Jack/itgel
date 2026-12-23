@@ -12,6 +12,7 @@ import {
   runPurge,
 } from '../cron/index.js';
 import { runJobs, type Job, type JobsReport } from '../cron/jobs.js';
+import { purgePhoneVerifications } from '../services/phoneVerification.js';
 
 export const cronRouter = Router();
 
@@ -76,6 +77,7 @@ const daily = asyncHandler((req, res) => respond(req, res, [
   { name: 'storage-fees', run: async () => ({ updated: await accrueStorageFees() }) },
   { name: 'stale-orders', run: async () => ({ count: (await reportStaleOrders()).length }) },
   { name: 'purge-deleted-orders', run: () => runPurge() },
+  { name: 'purge-phone-verifications', run: () => purgePhoneVerifications() },
 ]));
 
 cronRouter.get('/unpaid-cancel', unpaidCancel);

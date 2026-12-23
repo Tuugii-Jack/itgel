@@ -3,9 +3,12 @@ import { env, isProd } from '../env.js';
 
 export const CUSTOMER_SESSION_COOKIE = 'itgel_c';
 export const ADMIN_SESSION_COOKIE = 'itgel_a';
+/** Мессежээр нэвтрэлтийг эхлүүлсэн хөтчийг таних нууц. */
+export const PHONE_VERIFY_COOKIE = 'itgel_v';
 
 const CUSTOMER_MAX_AGE_SEC = 30 * 24 * 60 * 60;
 const ADMIN_MAX_AGE_SEC = 12 * 60 * 60;
+const PHONE_VERIFY_MAX_AGE_SEC = 10 * 60;
 
 /** Локал http хөгжүүлэлтээс бусад үед үргэлж Secure. */
 function cookieSecure(req: Request): boolean {
@@ -64,6 +67,15 @@ export function setSessionCookies(
   } else if (tokens.admin === null) {
     res.append('Set-Cookie', cookieHeader(ADMIN_SESSION_COOKIE, '', req, 0));
   }
+}
+
+export function readPhoneVerifyCookie(req: Request): string | undefined {
+  const value = parseCookies(req.headers.cookie)[PHONE_VERIFY_COOKIE];
+  return value && /^[\w-]{43}$/.test(value) ? value : undefined;
+}
+
+export function setPhoneVerifyCookie(req: Request, res: Response, secret: string): void {
+  res.append('Set-Cookie', cookieHeader(PHONE_VERIFY_COOKIE, secret, req, PHONE_VERIFY_MAX_AGE_SEC));
 }
 
 /** CORS_ORIGIN тодорхой биш үед production-д зөвшөөрөх цорын ганц хоёр хаяг. */
