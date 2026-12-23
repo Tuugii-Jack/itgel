@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { mergeCartLine, parseCartJson } from "../lib/cartParse.ts";
+import { applyCartQuotes, mergeCartLine, parseCartJson } from "../lib/cartParse.ts";
 
 test("keeps a valid v2 cart and drops broken rows", () => {
   const lines = parseCartJson(
@@ -75,4 +75,39 @@ test("does not let a ready line exceed remaining stock when merging", () => {
     },
   );
   assert.equal(merged[0].qty, 3);
+});
+
+const cart = () => parseCartJson(JSON.stringify([
+  { productId: "p1", name: "Куртка", price: 265000, qty: 2, selections: { Өнгө: "Хар", Хэмжээ: "XL" } },
+  { productId: "p1", name: "Куртка", price: 250000, qty: 1, selections: { Өнгө: "Хар", Хэмжээ: "M" } },
+  { productId: "p2", name: "Аяга", price: 25000, qty: 1, type: "ready", stock: 9 },
+]));
+
+test("a refreshed cart takes the new price per option and remembers the one shown before", () => {
+  const lines = applyCartQuotes(cart(), [
+    { productId: "p1", selections: { Хэмжээ: "XL", Өнгө: "Хар" }, price: 280000, available: true, stock: null },
+    { productId: "p1", selections: { Хэмжээ: "M", Өнгө: "Хар" }, price: 250000, available: true, stock: null },
+    { productId: "p2", selections: {}, price: 25000, available: true, stock: 3 },
+  ]);
+  assert.deepEqual(lines.map((l) => [l.price, l.priceWas]), [[280000, 265000], [250000, undefined], [25000, undefined]]);
+  assert.equal(lines[2].stock, 3);
+
+  // Дараагийн шинэчлэлт өөрчлөлтгүй ирэхэд мэдэгдэл алга болохгүй.
+  const again = applyCartQuotes(lines, [{ productId: "p1", selections: { Хэмжээ: "XL", Өнгө: "Хар" }, price: 280000 }]);
+  assert.equal(again[0].priceWas, 265000);
+});
+
+test("an unsellable line is marked and keeps its price, others are untouched", () => {
+  const before = cart();
+  const lines = applyCartQuotes(before, [{ productId: "p2", selections: {}, price: null, available: false, stock: null }]);
+  assert.equal(lines[2].unavailable, true);
+  assert.equal(lines[2].price, 25000);
+  assert.equal(lines[0], before[0]);
+  assert.equal(applyCartQuotes(lines, [{ productId: "p2", selections: {}, price: 25000, available: true, stock: 1 }])[2].unavailable, false);
+});
+
+test("price and availability notes are not restored from storage", () => {
+  const [line] = parseCartJson(JSON.stringify([{ productId: "p1", name: "Цамц", price: 1, priceWas: 2, unavailable: true }]));
+  assert.equal(line.priceWas, undefined);
+  assert.equal(line.unavailable, undefined);
 });

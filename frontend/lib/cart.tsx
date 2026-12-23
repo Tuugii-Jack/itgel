@@ -12,9 +12,11 @@ import {
 import {
   CART_LEGACY_KEY,
   CART_STORAGE_KEY,
+  applyCartQuotes,
   mergeCartLine,
   parseCartJson,
   type CartLine,
+  type CartQuote,
 } from "./cartParse";
 
 export type { CartLine };
@@ -32,6 +34,7 @@ interface CartContext {
   setQty: (index: number, qty: number) => void;
   remove: (index: number) => void;
   clear: () => void;
+  applyQuotes: (quotes: CartQuote[]) => void;
 }
 
 const Ctx = createContext<CartContext | null>(null);
@@ -120,6 +123,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const clear = useCallback(() => setCartLines([]), []);
 
+  const applyQuotes = useCallback((quotes: CartQuote[]) => {
+    setCartLines(applyCartQuotes(snapshot.lines, quotes));
+  }, []);
+
   const value = useMemo<CartContext>(
     () => ({
       lines,
@@ -130,8 +137,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
       setQty,
       remove,
       clear,
+      applyQuotes,
     }),
-    [lines, ready, add, setQty, remove, clear],
+    [lines, ready, add, setQty, remove, clear, applyQuotes],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

@@ -7,7 +7,10 @@ import { PayMethodChoice } from "@/components/PayMethodChoice";
 import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
 import { Button, ErrorNote, Spinner } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
+import { CartLineNotice } from "@/features/checkout/CartLineNotice";
+import { useCartRefresh } from "@/features/checkout/useCartRefresh";
 import { useCart, type CartLine } from "@/lib/cart";
+import type { CartQuote } from "@/lib/cartParse";
 import {
   checkoutIdempotencyKey,
   rotateCheckoutIdempotencyKey,
@@ -34,6 +37,8 @@ export default function CheckoutPage() {
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [, setDraftTick] = useState(0);
+
+  useCartRefresh();
 
   const draft = session.me ? readCheckoutDraft(session.me.id) : null;
   const pendingCode = draft?.pendingOrderCode ?? "";
@@ -112,6 +117,7 @@ export default function CheckoutPage() {
           selections: line.selections ?? undefined,
           size: line.size ?? undefined,
           color: line.color ?? undefined,
+          expectedPrice: line.price,
         })),
       };
       const order = await api.createOrder(body, { idempotencyKey });
@@ -141,6 +147,8 @@ export default function CheckoutPage() {
         }
         rotateCheckoutIdempotencyKey();
       }
+      // Зөвхөн дэлгэц дээрх үнийг шинэчилнэ. Шинэ дүнгээр захиалах эсэхийг хэрэглэгч дахин дарж шийднэ.
+      cart.applyQuotes(changedPricesOf(e));
       const option = fieldOptionOf(e);
       const message =
         e instanceof ApiError ? e.message : "Захиалга үүсгэж чадсангүй.";
@@ -211,6 +219,14 @@ export default function CheckoutPage() {
               <span>Нийт</span>
               <span>{money(cart.subtotal)}</span>
             </div>
+            {cart.lines
+              .filter((line) => line.unavailable || line.priceWas !== undefined)
+              .map((line) => (
+                <div key={`${line.productId}-${JSON.stringify(line.selections)}`} className="text-[13px] leading-[1.5]">
+                  <div className="text-ink-2">{line.name}</div>
+                  <CartLineNotice line={line} />
+                </div>
+              ))}
           </div>
 
           {canChooseLeasing ? (
@@ -255,6 +271,13 @@ function SumRow({ label, value }: { label: string; value: string }) {
       <span>{value}</span>
     </div>
   );
+}
+
+/** 409 PRICE_CHANGED — үнэ нь зөрсөн мөрүүд. Бусад алдаанд хоосон. */
+function changedPricesOf(e: unknown): CartQuote[] {
+  if (!(e instanceof ApiError)) return [];
+  const details = e.details as { code?: string; items?: CartQuote[] } | null | undefined;
+  return details?.code === "PRICE_CHANGED" ? (details.items ?? []) : [];
 }
 
 function fieldOptionOf(e: unknown): string | null {

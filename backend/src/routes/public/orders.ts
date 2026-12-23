@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { createOrderWithUniqueCode } from '../../modules/orders/createWithCode.js';
+import { assertExpectedPrices, checkOrderable, loadCheckout } from '../../modules/orders/checkoutLines.js';
 import { snapshotOrderLines } from '../../modules/orders/lineSnapshots.js';
 import { startOfUbDay } from '../../lib/date.js';
 import {
@@ -29,17 +30,9 @@ import { syncOrderCargoFee, lineCargoFee } from '../../services/cargoFee.js';
 import { getSettings, getSettingsCached, districtNames, leasingFeeFromSettings, leasingTiersOf, leasingPayGapsOf } from '../../services/settings.js';
 import { snapshotLeasingOperatorAdminId } from '../../services/itgelSettlement.js';
 import { peekStorageFee, syncOrderStorageFee } from '../../services/storageFee.js';
-import { comboLabel, findSku } from '../../lib/skuStock.js';
-import {
-  indexExpiredReserved,
-  loadExpiredReservedHolds,
-  sellableAvailable,
-  skuExpiredKey,
-  unpaidHoldCutoff,
-} from '../../lib/expiredReadyHold.js';
 import { itemNeedsFulfilment, orderCanChooseFulfilment, syncOrderFulfilment } from '../../lib/itemFulfilment.js';
 import { normalizeDeliveryPlace } from '../../lib/locations.js';
-import { itemSelections, normalizeSelections, optionsFromVariants } from '../../lib/options.js';
+import { itemSelections } from '../../lib/options.js';
 import { leasingFlagOf, leasingHoldsGoods, serializeLeasing } from '../../lib/leasing.js';
 import {
   orderContactKindOf,
@@ -56,6 +49,16 @@ import {
 
 export const publicOrdersRouter = Router();
 
+export const MAX_CHECKOUT_LINES = 30;
+
+export const checkoutLineBody = z.object({
+  productId: z.string().min(1),
+  selections: z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(40)).optional(),
+  /** Хуучин клиент. */
+  size: z.string().trim().max(40).optional(),
+  color: z.string().trim().max(40).optional(),
+});
+
 const createBody = z.object({
   /** Хуучин клиент. Эзэн болон профайлыг энэ талбараар солихгүй. */
   name: z.string().trim().min(1).max(80).optional(),
@@ -70,17 +73,14 @@ const createBody = z.object({
     .optional(),
   items: z
     .array(
-      z.object({
-        productId: z.string().min(1),
+      checkoutLineBody.extend({
         qty: z.coerce.number().int().min(1).max(50),
-        selections: z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(40)).optional(),
-        /** Хуучин клиент. */
-        size: z.string().trim().max(40).optional(),
-        color: z.string().trim().max(40).optional(),
+        /** Хэрэглэгчийн харсан нэгж үнэ. Зөрвөл захиалга үүсгэхгүй. Хуучин клиент илгээдэггүй. */
+        expectedPrice: z.number().int().min(0).optional(),
       }),
     )
     .min(1, 'Дор хаяж нэг бараа сонгоно уу.')
-    .max(30),
+    .max(MAX_CHECKOUT_LINES),
 });
 
 /** POST /api/orders — нэвтэрсэн хэрэглэгч. IP-ээр 10 минутад 10 захиалга. */
@@ -97,84 +97,37 @@ publicOrdersRouter.post(
       body.idempotencyKey,
     );
     const payloadHash = hashCheckoutPayload(body);
-    const now = new Date();
+
+    /** Энэ түлхүүрээр аль хэдийн үүссэн захиалга. */
+    const savedOrder = async () => {
+      if (!idempotencyKey) return null;
+      const existing = await prisma.checkoutIdempotency.findUnique({
+        where: { customerId_idempotencyKey: { customerId, idempotencyKey } },
+      });
+      if (!existing) return null;
+      if (existing.payloadHash !== payloadHash) throw idempotencyKeyReused();
+      if (existing.response == null) throw idempotencyInFlight();
+      return existing.response;
+    };
+    // Үнэ, үлдэгдэл шалгахаас өмнө: давтан хүсэлт хариу нь хүрээгүй захиалгаа авна, тэр захиалга
+    // өөрөө сүүлийн үлдэгдлийг авсан байсан ч.
+    const repeated = await savedOrder();
+    if (repeated) {
+      res.status(201).json({ data: repeated });
+      return;
+    }
 
     const customer = await prisma.customer.findUnique({ where: { id: customerId } });
     if (!customer) throw notFound('Хэрэглэгч олдсонгүй.');
 
-    // `productId` нь дэлгүүрийн зүгээс ТОЙРГИЙН id — /products тэрийг буцаадаг.
-    const rounds = await prisma.productRound.findMany({
-      where: { id: { in: body.items.map((i) => i.productId) }, deletedAt: null },
-      include: { product: { include: { variants: true } }, optionPrices: true, skuStocks: true },
-    });
-    const byId = new Map(rounds.map((r) => [r.id, r]));
-    const holdCutoff = unpaidHoldCutoff((await getSettingsCached()).unpaidCancelHours, now);
-    const readyIds = rounds.filter((round) => round.closeAt === null).map((round) => round.id);
-    const expiredIndex = holdCutoff
-      ? indexExpiredReserved(await loadExpiredReservedHolds(prisma, holdCutoff, readyIds))
-      : indexExpiredReserved([]);
+    const checkout = await loadCheckout(body.items);
+    const { byId, readyIds, holdCutoff } = checkout;
 
     // Захиалахын өмнө бүх мөрийг шалгана — хэсэгчилсэн захиалга үүсгэхгүй.
     for (const item of body.items) {
-      const round = byId.get(item.productId);
-      if (!round) throw badRequest(`Бараа олдсонгүй: ${item.productId}`);
-      const name = round.product.name;
-
-      if (round.product.deletedAt !== null) throw conflict(`"${name}" олдсонгүй.`);
-      const sellableRound = sellableAvailable(
-        round.available ?? Math.max(0, round.stock - (round.reserved ?? 0)),
-        expiredIndex.byRound.get(round.id) ?? 0,
-      );
-      if (round.status !== 'ACTIVE' && !(round.closeAt === null && round.status === 'SOLD_OUT' && sellableRound > 0)) {
-        throw conflict(`"${name}" одоогоор захиалах боломжгүй байна.`);
-      }
-      if (round.closeAt && round.closeAt <= now) {
-        throw conflict(`"${name}" барааны захиалга хаагдсан байна.`);
-      }
-      const options = optionsFromVariants(round.product.variants);
-      const selections = normalizeSelections({
-        selections: item.selections,
-        size: item.size,
-        color: item.color,
-      });
-      for (const opt of options) {
-        const value = selections[opt.name];
-        if (!value || !opt.values.includes(value)) {
-          throw badRequest(`"${name}" барааны ${opt.name}-г сонгоно уу.`, {
-            option: opt.name,
-            values: opt.values,
-          });
-        }
-      }
-      if (round.closeAt === null) {
-        const picked = Object.fromEntries(options.map((opt) => [opt.name, selections[opt.name]!]));
-        if (round.skuStocks.length > 0) {
-          const sku = findSku(round.skuStocks, picked);
-          if (!sku) {
-            throw conflict(`"${name}" барааны сонголтыг сонгоно уу.`);
-          }
-          const stored = sku.available ?? Math.max(0, sku.stock - (sku.reserved ?? 0));
-          const available = sellableAvailable(
-            stored,
-            expiredIndex.bySku.get(skuExpiredKey(round.id, sku.skuKey)) ?? 0,
-          );
-          if (available < item.qty) {
-            throw conflict(
-              `"${name}" — ${comboLabel(picked)} үлдэгдэл хүрэлцэхгүй байна (${available}).`,
-            );
-          }
-        } else if (
-          sellableAvailable(
-            round.available ?? Math.max(0, round.stock - (round.reserved ?? 0)),
-            expiredIndex.byRound.get(round.id) ?? 0,
-          ) < item.qty
-        ) {
-          const available = sellableAvailable(
-            round.available ?? Math.max(0, round.stock - (round.reserved ?? 0)),
-            expiredIndex.byRound.get(round.id) ?? 0,
-          );
-          throw conflict(`"${name}" барааны үлдэгдэл хүрэлцэхгүй байна (${available}).`);
-        }
+      const { label, stock } = checkOrderable(item, checkout);
+      if (stock !== null && stock < item.qty) {
+        throw conflict(`${label} үлдэгдэл хүрэлцэхгүй байна (${stock}).`);
       }
     }
 
@@ -196,6 +149,8 @@ publicOrdersRouter.post(
     );
 
     const persistOrders = async (tx: Prisma.TransactionClient) => {
+      // Түлхүүр бүртгэсний дараа: зэрэг ирсэн ижил хүсэлт үнийн алдаа биш, түрүүлсэн захиалгыг авна.
+      assertExpectedPrices(body.items, items);
       await releaseExpiredReadyHoldsForRounds(tx, readyIds, holdCutoff);
       for (const mapped of items) {
         const round = byId.get(mapped.roundId)!;
@@ -297,13 +252,9 @@ publicOrdersRouter.post(
       if (!isUniqueConstraintError(error)) throw error;
     }
 
-    const existing = await prisma.checkoutIdempotency.findUnique({
-      where: { customerId_idempotencyKey: { customerId, idempotencyKey } },
-    });
-    if (!existing) throw conflict('Захиалга давхардсан байна. Дахин оролдоно уу.');
-    if (existing.payloadHash !== payloadHash) throw idempotencyKeyReused();
-    if (existing.response == null) throw idempotencyInFlight();
-    res.status(201).json({ data: existing.response });
+    const saved = await savedOrder();
+    if (!saved) throw conflict('Захиалга давхардсан байна. Дахин оролдоно уу.');
+    res.status(201).json({ data: saved });
   }),
 );
 

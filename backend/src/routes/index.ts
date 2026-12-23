@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { adminRouter } from './admin/index.js';
 import { publicAdsRouter } from './public/ads.js';
 import { publicAuthRouter } from './public/auth.js';
+import { publicCartRouter } from './public/cart.js';
 import { publicCategoriesRouter } from './public/categories.js';
 import { publicDeliveryRouter } from './public/delivery.js';
 import { publicHomeRouter } from './public/home.js';
@@ -19,6 +20,7 @@ apiRouter.use('/home', publicHomeRouter);
 apiRouter.use('/ads', publicAdsRouter);
 apiRouter.use('/categories', publicCategoriesRouter);
 apiRouter.use('/products', publicProductsRouter);
+apiRouter.use('/cart', publicCartRouter);
 apiRouter.use('/auth', publicAuthRouter);
 apiRouter.use('/me', publicMeRouter);
 // QPay callback/invoice — /orders/qpay/callback нийцүүлэхийн тулд orders-оос өмнө.

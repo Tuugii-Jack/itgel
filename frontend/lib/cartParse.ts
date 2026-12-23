@@ -14,6 +14,19 @@ export interface CartLine {
   arriveTo: string;
   stock: number;
   ownerKind?: InventoryOwnerKind;
+  /** Сагс нээгдсэний дараа үнэ өөрчлөгдсөн бол өмнө харагдаж байсан үнэ. Хуудас дахин ачаалахад мартана. */
+  priceWas?: number;
+  /** Сервер энэ барааг одоо захиалах боломжгүй гэсэн. Хуудас дахин ачаалахад дахин асууна. */
+  unavailable?: boolean;
+}
+
+/** Сагсны мөрийн одоогийн үнэ — `/cart/quote`, эсвэл 409 PRICE_CHANGED. */
+export interface CartQuote {
+  productId: string;
+  selections: Record<string, string>;
+  price: number | null;
+  available?: boolean;
+  stock?: number | null;
 }
 
 export const CART_STORAGE_KEY = "itgel.cart.v2";
@@ -76,4 +89,20 @@ export function mergeCartLine(prev: CartLine[], line: CartLine): CartLine[] {
   }
   next[index] = merged;
   return next;
+}
+
+const quoteKey = (row: { productId: string; selections?: Record<string, string> }) =>
+  JSON.stringify([row.productId, Object.entries(row.selections ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))]);
+
+/** Серверийн үнэ, үлдэгдлийг сагсанд буулгана. Хариуд байхгүй мөр хэвээр үлдэнэ. */
+export function applyCartQuotes(lines: CartLine[], quotes: CartQuote[]): CartLine[] {
+  const byKey = new Map(quotes.map((quote) => [quoteKey(quote), quote]));
+  return lines.map((line) => {
+    const quote = byKey.get(quoteKey(line));
+    if (!quote) return line;
+    if (quote.available === false) return { ...line, unavailable: true };
+    const next = { ...line, unavailable: false, stock: quote.stock ?? line.stock };
+    if (quote.price === null || quote.price === line.price) return next;
+    return { ...next, price: quote.price, priceWas: line.price };
+  });
 }

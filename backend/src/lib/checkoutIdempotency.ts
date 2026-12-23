@@ -9,6 +9,7 @@ export type CheckoutItemPayload = {
   selections?: Record<string, string>;
   size?: string;
   color?: string;
+  expectedPrice?: number;
 };
 
 export type CheckoutPayload = {
@@ -28,7 +29,7 @@ function sortRecord(value: Record<string, string> | undefined): Record<string, s
   );
 }
 
-/** Ижил сагс өөр дараалалтай ирэхэд ижил hash гаргана. */
+/** Ижил сагс өөр дараалалтай ирэхэд ижил hash гаргана. expectedPrice орохгүй: үнэ шинэчилсэн давталт ижил захиалга. */
 export function canonicalCheckoutPayload(body: CheckoutPayload): unknown {
   const items = body.items.map((item) => ({
     productId: item.productId,
