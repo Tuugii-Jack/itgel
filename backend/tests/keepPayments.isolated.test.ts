@@ -126,15 +126,23 @@ describe('сангийн түвшний хамгаалалт', () => {
     expect(await prisma.qpayInvoice.count({ where: { orderId: order.id } })).toBe(kind === 'invoice' ? 1 : 0);
   });
 
-  it('төлбөрийн гурван холбоос RESTRICT', async () => {
+  it('буцаалт олгосон бүртгэлтэй хэрэглэгчийг сан устгуулахгүй', async () => {
+    const { customer } = await seed.seedCatalog();
+    await prisma.refundPayout.create({ data: { customerId: customer.id, payoutDay: '2026-12-20', amount: 1, actor: 'test' } });
+    await expect(prisma.customer.delete({ where: { id: customer.id } })).rejects.toThrow();
+    expect(await prisma.refundPayout.count({ where: { customerId: customer.id } })).toBe(1);
+  });
+
+  it('төлбөрийн дөрвөн холбоос RESTRICT', async () => {
     const rows = await prisma.$queryRaw<{ name: string; rule: string }[]>`
       SELECT conname AS name, confdeltype::text AS rule FROM pg_constraint
-      WHERE conname IN ('Payment_orderId_fkey', 'QpayInvoice_orderId_fkey', 'ItgelSettlementPaymentLine_paymentId_fkey')
+      WHERE conname IN ('Payment_orderId_fkey', 'QpayInvoice_orderId_fkey', 'ItgelSettlementPaymentLine_paymentId_fkey', 'RefundPayout_customerId_fkey')
       ORDER BY conname`;
     expect(rows).toEqual([
       { name: 'ItgelSettlementPaymentLine_paymentId_fkey', rule: 'r' },
       { name: 'Payment_orderId_fkey', rule: 'r' },
       { name: 'QpayInvoice_orderId_fkey', rule: 'r' },
+      { name: 'RefundPayout_customerId_fkey', rule: 'r' },
     ]);
   });
 });
@@ -145,7 +153,7 @@ describe('бусад устгах замууд', () => {
     const offenders = readdirSync(root, { recursive: true, encoding: 'utf8' })
       .filter((file) => file.endsWith('.ts'))
       .filter((file) =>
-        /\b(payment|qpayInvoice|moneyException|itgelSettlement\w*)\.delete(Many)?\(|DELETE\s+FROM|TRUNCATE/i.test(readFileSync(root + file, 'utf8')));
+        /\b(payment|qpayInvoice|moneyException|refundPayout|itgelSettlement\w*)\.delete(Many)?\(|DELETE\s+FROM|TRUNCATE/i.test(readFileSync(root + file, 'utf8')));
     expect(offenders).toEqual([]);
   });
 
