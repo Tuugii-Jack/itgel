@@ -371,15 +371,15 @@ export function ArrivalRegister({
       {((canReceive && !correcting) || (canCorrect && correcting)) && (
         <div className="mt-3 flex flex-wrap justify-end gap-2">
           {correcting ? (
-            <Button onClick={() => void saveCorrection()} loading={busy} className="min-w-[160px]">
+            <Button disabled={busy} onClick={saveCorrection} className="min-w-[160px]">
               Засвар хадгалах
             </Button>
           ) : preview ? (
-            <Button onClick={() => void confirmAdds()} loading={busy} className="min-w-[160px]">
+            <Button disabled={busy} onClick={confirmAdds} className="min-w-[160px]">
               {arrivedTotal > 0 ? "Үлдсэн ачаа хүлээн авах" : "Ачаа хүлээн авах"}
             </Button>
           ) : (
-            <Button onClick={() => void runPreview()} loading={busy} className="min-w-[160px]">
+            <Button disabled={busy} onClick={runPreview} className="min-w-[160px]">
               Хуваарилалт шалгах
             </Button>
           )}

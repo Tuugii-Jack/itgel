@@ -4,7 +4,7 @@ import { deferEffect } from "@/lib/deferEffect";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { ProductCard } from "@/components/ProductCard";
-import { Button, Empty, ErrorNote, Skeleton } from "@/components/ui";
+import { Button, Empty, ErrorNote, Skeleton, Tabs } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import type { Category } from "@/types";
 import { EMPTY_SECTION, ORDER_PAGE_SIZE, toSection, type OrderCatalog, type SectionData } from "../sections";
@@ -103,22 +103,14 @@ function OrderProducts({
         </p>
       </div>
 
-      <div
-        className={`no-scrollbar flex gap-2 overflow-x-auto ${GUTTER} pt-4 lg:pt-5`}
-      >
-        <Chip active={category === null} onClick={() => setCategory(null)}>
-          Бүгд
-        </Chip>
-        {categories.map((c) => (
-          <Chip
-            key={c.id}
-            active={category === c.id}
-            onClick={() => setCategory(c.id)}
-          >
-            {c.name}
-          </Chip>
-        ))}
-      </div>
+      <Tabs
+        chips
+        label='Барааны ангилал'
+        className={`${GUTTER} pt-4 lg:pt-5`}
+        items={[{ id: "", label: "Бүгд" }, ...categories.map((c) => ({ id: c.id, label: c.name }))]}
+        value={category ?? ""}
+        onChange={(id) => setCategory(id || null)}
+      />
 
       {error && (
         <div className={`${GUTTER} pt-4`}>
@@ -172,30 +164,5 @@ function OrderProducts({
         </>
       )}
     </div>
-  );
-}
-
-function Chip({
-  children,
-  active,
-  onClick,
-}: {
-  children: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type='button'
-      onClick={onClick}
-      className={`h-10 shrink-0 cursor-pointer whitespace-nowrap rounded-[8px] border px-4 text-[14px] leading-tight transition-all
-        ${
-          active
-            ? "border-primary bg-primary text-white shadow-sm shadow-primary/20"
-            : "border-line bg-bg text-ink hover:border-primary-muted hover:bg-primary-soft hover:text-primary"
-        }`}
-    >
-      {children}
-    </button>
   );
 }

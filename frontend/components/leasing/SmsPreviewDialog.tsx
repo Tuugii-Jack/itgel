@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useOnKeyChange } from "@/lib/syncKey";
-import { Button, ErrorNote, Textarea } from "@/components/ui";
+import { Button, ErrorNote, LinkButton, Textarea } from "@/components/ui";
 import { phoneLabel } from "@/lib/format";
 
 export const SMS_SEND_MAX_CHARS = 210;
@@ -79,13 +79,11 @@ export function SmsPreviewDialog({
                 <span className={`tnum ${over ? "text-danger" : "text-muted"}`}>
                   {chars}/{SMS_SEND_MAX_CHARS}
                 </span>
-                <button
-                  type="button"
-                  className="cursor-pointer border-0 bg-transparent p-0 text-muted underline"
+                <LinkButton
                   onClick={() => setText(defaultText)}
                 >
                   Үндсэн бичвэр
-                </button>
+                </LinkButton>
               </div>
               <p className="m-0 text-[12px] leading-5 text-muted">
                 Энэ хүнд нэг удаа засна. Дараагийн удаа үндсэн загвараар явна.

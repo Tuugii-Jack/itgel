@@ -2,11 +2,20 @@
 
 import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { TaskTabs } from "@/components/admin/TaskTabs";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { PageHead } from "@/components/admin/shared";
 import { LeasingPaySchedule } from "@/components/LeasingPaySchedule";
-import { Button, Card, ErrorNote, Field, Input, Spinner, Textarea } from "@/components/ui";
+import {
+  Button,
+  Card,
+  ErrorNote,
+  Field,
+  Input,
+  LinkButton,
+  Spinner,
+  Tabs,
+  Textarea,
+} from "@/components/ui";
 import { leasingApi, ApiError } from "@/lib/api";
 import { money } from "@/lib/format";
 import {
@@ -204,7 +213,7 @@ export default function LeasingSettingsPage() {
         hint="Шимтгэл, үндсэн төлбөрийн хоногийн зай, холбоо барих, SMS загвар"
       />
 
-      <TaskTabs value={section} onChange={setSection} items={[
+      <Tabs className="mb-5" label="Ажлын хэсэг" value={section} onChange={setSection} items={[
         { id: "terms", label: "Шимтгэл ба хуваарь" }, { id: "contact", label: "Холбоо барих" },
         { id: "payment", label: "Данс ба хариуцагч" }, { id: "copy", label: "Нөхцөлийн бичвэр" },
         { id: "sms", label: "SMS загвар" }, { id: "preview", label: "Тооцоо турших" },
@@ -507,7 +516,7 @@ export default function LeasingSettingsPage() {
               smsOverdue.length > SMS_TEMPLATE_MAX ||
               smsArrivedUnpaid.length > SMS_TEMPLATE_MAX
             }
-            onClick={() => void save()}
+            onClick={save}
           >
             Хадгалах
           </Button>
@@ -536,13 +545,11 @@ function SmsTemplateField({
         <span className={`tnum ${over ? "text-danger" : "text-muted"}`}>
           {value.length}/{SMS_TEMPLATE_MAX}
         </span>
-        <button
-          type="button"
-          className="cursor-pointer border-0 bg-transparent p-0 text-muted underline"
+        <LinkButton
           onClick={() => onChange(fallback)}
         >
           Анхны бичвэр
-        </button>
+        </LinkButton>
       </div>
     </Field>
   );

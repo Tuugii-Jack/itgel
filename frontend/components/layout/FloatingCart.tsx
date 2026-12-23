@@ -44,7 +44,7 @@ export function FloatingCart() {
       <Link
         href='/cart'
         aria-label={`Сагс · ${cart.count} бараа · ${money(cart.subtotal)}`}
-        className={`flex items-center gap-3 rounded-[12px] border border-primary bg-primary px-3.5 py-2.5 text-white no-underline transition-transform duration-200 ${
+        className={`flex items-center gap-3 rounded-[12px] border border-primary bg-primary px-3.5 py-2.5 text-secondary no-underline transition-transform duration-200 ${
           bump ? "cart-bump" : ""
         }`}
       >
@@ -64,13 +64,13 @@ export function FloatingCart() {
             <circle cx='9' cy='17.4' r='1.15' />
             <circle cx='15.6' cy='17.4' r='1.15' />
           </svg>
-          <span className='tnum absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-white px-1 text-[10px] font-medium leading-none text-primary'>
+          <span className='tnum absolute -right-2 -top-2 flex h-4 min-w-4 items-center justify-center rounded-full bg-secondary px-1 text-[11px] font-bold leading-none text-white'>
             {cart.count}
           </span>
         </span>
         <span className='flex min-w-0 flex-col leading-tight'>
-          <span className='text-[11px] text-white/80'>Сагс</span>
-          <span className='tnum text-[14px] font-medium'>{money(cart.subtotal)}</span>
+          <span className='text-[12px] font-medium'>Сагс</span>
+          <span className='tnum text-[15px] font-bold'>{money(cart.subtotal)}</span>
         </span>
       </Link>
     </div>

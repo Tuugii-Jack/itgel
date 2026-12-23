@@ -69,7 +69,7 @@ export function PaymentSummary({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => void onOpenPaySms()}
+              onClick={onOpenPaySms}
               loading={busyKey === "leasing-sms" && !smsOpen}
               disabled={busy || !order.customer.phone || order.dueAmount <= 0 || Boolean(order.debtClosedAt)}
             >

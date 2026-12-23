@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Button, ErrorNote } from "@/components/ui";
+import { Button, ErrorNote, Pressable } from "@/components/ui";
 import { InfoTab } from "@/features/profile/components/InfoTab";
 import { OrdersTab } from "@/features/profile/components/OrdersTab";
 import { PaymentsTab } from "@/features/profile/components/PaymentsTab";
@@ -79,40 +79,30 @@ export function ProfileShell() {
         {/* Мобайл — хэвтээ таб; laptop — босоо цэс */}
         <div className='flex gap-2 px-4 pt-4 lg:flex-col lg:gap-1.5 lg:px-0 lg:pt-0'>
           {tabs.map(([key, label]) => (
-            <button
+            <Pressable
               key={key}
-              type='button'
+              aria-pressed={tab === key}
               onClick={() => setTab(key)}
-              className={`h-9 flex-1 cursor-pointer rounded-[8px] border text-[14px] lg:h-11 lg:flex-none lg:px-3.5 lg:text-left lg:text-[15px]
-                ${tab === key ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"}`}
+              className={`h-11 flex-1 rounded-[10px] border text-[15px] font-semibold lg:flex-none lg:px-3.5 lg:text-left
+                ${tab === key ? "border-secondary-soft bg-secondary-soft text-secondary" : "border-line bg-bg text-ink"}`}
             >
               {label}
-            </button>
+            </Pressable>
           ))}
         </div>
 
-        <button
-          type='button'
+        <Pressable
           onClick={session.signOut}
-          className='hidden h-11 cursor-pointer rounded-[8px] border border-line bg-bg text-[14px] text-ink-2 lg:block'
+          className='hidden h-11 rounded-[8px] border border-line bg-bg text-[14px] text-ink-2 lg:block'
         >
           Гарах
-        </button>
+        </Pressable>
       </div>
 
       <div className='lg:min-w-0'>
         {error && (
           <div className='px-4 pt-4 lg:px-0 lg:pt-0'>
-            <ErrorNote>
-              {error}{" "}
-              <button
-                type='button'
-                onClick={() => void load()}
-                className='cursor-pointer border-0 bg-transparent p-0 text-danger underline'
-              >
-                Дахин оролдох
-              </button>
-            </ErrorNote>
+            <ErrorNote onRetry={load}>{error}</ErrorNote>
           </div>
         )}
         {loading ? (

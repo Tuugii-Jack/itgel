@@ -234,7 +234,7 @@ export default function CheckoutPage() {
               <PayMethodChoice
                 leasing={null}
                 loading={busy}
-                onChange={(nextLeasing) => void placeOrder(nextLeasing)}
+                onChange={placeOrder}
                 subtotal={shopSubtotal}
                 feeTiers={store?.leasing?.feeTiers}
                 choiceHint={store?.leasing?.choiceHint}
@@ -242,7 +242,7 @@ export default function CheckoutPage() {
             </div>
           ) : (
             <div className="mt-5">
-              <Button full size="bar" loading={busy} onClick={() => void placeOrder(false)}>
+              <Button full size="bar" loading={busy} busyText="Захиалга үүсгэж байна…" onClick={() => placeOrder(false)}>
                 QPay-ээр төлөх
               </Button>
             </div>

@@ -10,10 +10,19 @@ import { ProductOrderCard } from "@/features/orders/components/ProductOrderCard"
 import { ProductOrderExport } from "@/features/orders/components/ProductOrderExport";
 import { productOrderDateFilters, mapProductOrderExport } from "@/features/orders/productOrderView";
 import { SearchField } from "@/components/admin/SearchField";
-import { TaskTabs } from "@/components/admin/TaskTabs";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { CalendarDays, ChevronRight, RotateCcw } from "lucide-react";
-import { Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
+import {
+  Button,
+  Card,
+  Empty,
+  ErrorNote,
+  LinkButton,
+  Pressable,
+  Skeleton,
+  Stale,
+  Tabs,
+} from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { money } from "@/lib/format";
 import {
@@ -294,7 +303,7 @@ export default function OrdersByProductPage() {
         disabled={listLoading || moreLoading || rows.length === 0} onExport={(mode) => void runExport(mode)}
         scopeLabel={"Харагдаж буй " + rows.length + " гаргалтыг хэвлэнэ. Дараагийн хуудсыг ачаалаагүй бол экспортод орохгүй."} />}
 
-      <TaskTabs value={closed} onChange={(value) => updateWorkspaceQuery({ closed: value === "closed" ? null : value, year: null, month: null, days: null })} items={CLOSED_TABS.map((tab) => ({ id: tab.value, label: tab.label }))} label="Гаргалтын шүүлт" />
+      <Tabs className="mb-5" value={closed} onChange={(value) => updateWorkspaceQuery({ closed: value === "closed" ? null : value, year: null, month: null, days: null })} items={CLOSED_TABS.map((tab) => ({ id: tab.value, label: tab.label }))} label="Гаргалтын шүүлт" />
       <Card className="mb-4 p-4 sm:p-5">
         <div className="flex flex-wrap items-center gap-3">
           <SearchField value={search} onChange={setSearch} maxLength={80} placeholder="Барааны нэрээр хайх" className="min-w-48 flex-1" />
@@ -306,7 +315,7 @@ export default function OrdersByProductPage() {
           {datesLoading ? <Skeleton className="h-10 rounded-lg" /> : datesError ? <div className="flex flex-wrap items-center gap-3 text-[13px] text-warn">Огнооны сонголт ачаалсангүй.<Button size="sm" variant="outline" onClick={() => setDatesReload((value) => value + 1)}>Дахин ачаалах</Button></div> : years.length === 0 ? <p className="text-[13px] text-muted">Огноотой гаргалт алга.</p> : <div className="space-y-4">
             <div><div className="mb-2 text-[12px] text-muted">Он</div><div className="flex flex-wrap gap-2">{years.map((value) => <Chip key={value} active={year === value} onClick={() => pickYear(value)}>{value}</Chip>)}</div></div>
             {months.length > 0 && <div><div className="mb-2 text-[12px] text-muted">Сар</div><div className="flex flex-wrap gap-2">{months.map((value) => <Chip key={value} active={month === value} onClick={() => pickMonth(value)}>{value}-р сар</Chip>)}</div></div>}
-            {dayOptions.length > 0 && <div><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-[12px] text-muted">Өдөр · жижиг тоо нь гаргалтын тоо</span><button type="button" onClick={() => setSelectedDays(dayOptions.every((day) => selectedDays.includes(day.day)) ? [] : dayOptions.map((day) => day.day))} className="min-h-9 text-[12px] text-secondary underline">{dayOptions.every((day) => selectedDays.includes(day.day)) ? "Өдрүүдийг арилгах" : "Бүх өдрийг сонгох"}</button></div><div className="flex flex-wrap gap-2">{dayOptions.map((day) => <Chip key={day.date} active={selectedDays.includes(day.day)} onClick={() => toggleDay(day.day)}>{day.day}<span className="ml-2 text-[11px] opacity-70">{day.count}</span></Chip>)}</div></div>}
+            {dayOptions.length > 0 && <div><div className="mb-2 flex flex-wrap items-center justify-between gap-2"><span className="text-[12px] text-muted">Өдөр · жижиг тоо нь гаргалтын тоо</span><LinkButton onClick={() => setSelectedDays(dayOptions.every((day) => selectedDays.includes(day.day)) ? [] : dayOptions.map((day) => day.day))} className="text-[12px]">{dayOptions.every((day) => selectedDays.includes(day.day)) ? "Өдрүүдийг арилгах" : "Бүх өдрийг сонгох"}</LinkButton></div><div className="flex flex-wrap gap-2">{dayOptions.map((day) => <Chip key={day.date} active={selectedDays.includes(day.day)} onClick={() => toggleDay(day.day)}>{day.day}<span className="ml-2 text-[11px] opacity-70">{day.count}</span></Chip>)}</div></div>}
           </div>}
           {year !== null && <Button size="sm" variant="ghost" className="mt-3" onClick={clearDate}>Огноог цэвэрлэх</Button>}
         </details>
@@ -314,11 +323,12 @@ export default function OrdersByProductPage() {
 
       {error && (
         <div className="mb-4">
-          <ErrorNote>{error}</ErrorNote><Button size="sm" variant="outline" className="mt-3" onClick={() => void load()}>Дахин ачаалах</Button>
+          <ErrorNote>{error}</ErrorNote><Button size="sm" variant="outline" className="mt-3" onClick={load}>Дахин ачаалах</Button>
         </div>
       )}
 
-      {listLoading ? (
+      <Stale busy={listLoading}>
+      {listLoading && rows.length === 0 ? (
         <div className="flex flex-col gap-3">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-28 w-full rounded-[12px]" />
@@ -332,13 +342,14 @@ export default function OrdersByProductPage() {
           {rows.map((row) => <ProductOrderCard key={row.roundId} row={row} onOpen={() => setOpenRoundId(row.roundId)} />)}
           {pageMeta.page < pageMeta.pages && (
             <div className="flex justify-center pt-2">
-              <Button variant="outline" onClick={() => void loadMore()} loading={moreLoading}>
+              <Button variant="outline" onClick={loadMore} loading={moreLoading}>
                 Цааш үзэх · {Math.max(0, pageMeta.total - rows.length)} гаргалт
               </Button>
             </div>
           )}
         </div>
       )}
+      </Stale>
     </div>
   );
 }
@@ -353,15 +364,14 @@ function Chip({
   children: React.ReactNode;
 }) {
   return (
-    <button
-      type="button"
+    <Pressable
       onClick={onClick}
       aria-pressed={active}
-      className={`h-9 cursor-pointer rounded-[8px] border px-3 text-[13px] ${
-        active ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"
+      className={`min-h-11 rounded-full border px-[15px] text-[15px] font-semibold ${
+        active ? "border-primary bg-primary text-secondary" : "border-[#d6d3d1] bg-bg text-ink active:bg-primary-soft"
       }`}
     >
       {children}
-    </button>
+    </Pressable>
   );
 }

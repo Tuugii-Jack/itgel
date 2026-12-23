@@ -207,7 +207,7 @@ export default function LeasingSmsPage() {
         </Field>
         {error && <ErrorNote>{error}</ErrorNote>}
         {!draft ? (
-          <Button full onClick={() => void preview()} loading={busy} disabled={!canPreview}>
+          <Button full onClick={preview} disabled={busy || !canPreview}>
             Урьдчилан харах
           </Button>
         ) : (
@@ -225,7 +225,7 @@ export default function LeasingSmsPage() {
               <Button variant="outline" full onClick={() => setDraft(null)} disabled={busy}>
                 Засах
               </Button>
-              <Button full onClick={() => void send()} loading={busy}>
+              <Button disabled={busy} full onClick={send}>
                 {draft.phones.length} дугаарт илгээх
               </Button>
             </div>

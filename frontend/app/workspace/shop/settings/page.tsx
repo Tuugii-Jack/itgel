@@ -2,7 +2,6 @@
 
 import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useState } from "react";
-import { TaskTabs } from "@/components/admin/TaskTabs";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { PageHead, Select } from "@/components/admin/shared";
 import {
@@ -13,6 +12,7 @@ import {
   Field,
   Input,
   Spinner,
+  Tabs,
   Textarea,
   Toggle,
 } from "@/components/ui";
@@ -37,7 +37,6 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [checkingDelivery, setCheckingDelivery] = useState(false);
-  const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
@@ -62,7 +61,7 @@ export default function SettingsPage() {
 
   useEffect(() => deferEffect(() => { void load(); }), [load]);
 
-  if (!loading && !settings && error) return <ErrorNote>{error}<Button variant="outline" onClick={() => void load()}>Дахин оролдох</Button></ErrorNote>;
+  if (!loading && !settings && error) return <ErrorNote>{error}<Button variant="outline" onClick={load}>Дахин оролдох</Button></ErrorNote>;
 
   if (loading || !settings) {
     return (
@@ -106,13 +105,9 @@ export default function SettingsPage() {
       setSettings(updated);
       setOriginal(JSON.stringify({ settings: updated, districts: Object.keys(updated.deliveryFees ?? {}) }));
       setDistricts(Object.keys(updated.deliveryFees ?? {}));
-      setSaved(true);
-      toast.success("Тохиргоо хадгалагдлаа.");
-      setTimeout(() => setSaved(false), 2000);
+      return true;
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Хадгалж чадсангүй.";
-      setError(message);
-      toast.error(message);
+      setError(e instanceof ApiError ? e.message : "Хадгалж чадсангүй.");
     } finally {
       setBusy(false);
     }
@@ -140,7 +135,7 @@ export default function SettingsPage() {
     <div className="max-w-[760px]">
       <PageHead title="Тохиргоо" hint="Дэлгүүрийн мэдээлэл, төлбөр, хүргэлт" />
 
-      <TaskTabs value={section} onChange={setSection} items={[
+      <Tabs className="mb-5" label="Ажлын хэсэг" value={section} onChange={setSection} items={[
         { id: "store", label: "Дэлгүүр" }, { id: "payment", label: "Төлбөр ба агуулах" },
         { id: "delivery", label: "Хүргэлт" }, { id: "automation", label: "Автомат үйлдэл" },
         { id: "account", label: "Ажилтнууд, нэвтрэх" }, { id: "history", label: "Өөрчлөлтийн түүх" },
@@ -162,7 +157,7 @@ export default function SettingsPage() {
               <Button
                 variant="outline"
                 loading={checkingDelivery}
-                onClick={() => void checkDelivery()}
+                onClick={checkDelivery}
               >
                 Хүргэлт шалгах
               </Button>
@@ -355,9 +350,9 @@ export default function SettingsPage() {
 
         <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-bg p-3" hidden={section === "account" || section === "history"}>
           <span className="flex-1 text-[13px] text-ink-2">{dirty ? "Хадгалаагүй өөрчлөлт байна" : "Өөрчлөлт хадгалагдсан"}</span>
-          <Button variant="ghost" disabled={busy || !dirty} onClick={() => void load()}>Өөрчлөлтийг буцаах</Button>
+          <Button variant="ghost" disabled={busy || !dirty} onClick={load}>Өөрчлөлтийг буцаах</Button>
           <Button size="lg" onClick={save} loading={busy} disabled={!dirty}>
-            {saved ? "Хадгалсан" : "Хадгалах"}
+            Хадгалах
           </Button>
         </div>
 
@@ -476,7 +471,7 @@ function StaffAccountsCard() {
               size="sm"
               loading={busy}
               disabled={!name.trim() || !email.trim()}
-              onClick={() => void create()}
+              onClick={create}
             >
               Үүсгэх
             </Button>
@@ -525,7 +520,7 @@ function StaffAccountsCard() {
                       <Button
                         size="sm"
                         variant="ghost"
-                        onClick={() => void toggleActive(row)}
+                        onClick={() => toggleActive(row)}
                       >
                         {row.isActive ? "Идэвхгүй" : "Идэвхжүүлэх"}
                       </Button>

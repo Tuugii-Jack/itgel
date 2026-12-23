@@ -36,7 +36,8 @@
   --color-danger: #b91c1c;
   --color-danger-bg: #fef2f2;
 
-  --font-sans: var(--font-inter), system-ui, sans-serif;
+  /* Onest-д ₮ байхгүй: түүнийг дараагийн фонт зурна. */
+  --font-sans: var(--font-onest), system-ui, Roboto, sans-serif;
 
   --radius-card: 12px;
   --radius-ctl: 8px;
@@ -133,8 +134,8 @@ body {
 
 body {
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 1.6;
+  font-size: 16px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -142,18 +143,70 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-.workspace-dialog::backdrop { background: rgb(28 25 23 / 35%); }
-.workspace-ui :is(button, a, input, select, textarea):focus-visible {
+:is(button, a, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--color-secondary);
-  outline-offset: 3px;
+  outline-offset: 2px;
 }
+
+/* Дарсан нь 0.1 секундийн дотор харагдана. Өнгийг товч бүр өөрөө `active:`-аар өгнө. */
+.press {
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 0.1s, border-color 0.1s, color 0.1s, transform 0.1s;
+}
+.press:active:not(:disabled, [aria-disabled="true"]) { transform: scale(0.985); }
+.press:is(:disabled, [aria-disabled="true"]) { cursor: default; }
+
+/* Логоны налуу хэлбэр. */
+.slant { clip-path: polygon(22% 0, 100% 0, 78% 100%, 0 100%); }
+.slant-end { clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
+.step-slant { margin-left: -5px; clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+li:first-child > .step-slant { margin-left: 0; border-radius: 8px 0 0 8px; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+li:last-child > .step-slant { border-radius: 0 8px 8px 0; clip-path: polygon(12px 0, 100% 0, 100% 100%, 0 100%); }
+
+.toasts { bottom: calc(1.25rem + env(safe-area-inset-bottom)); }
+@media (max-width: 767px) {
+  body:has(.bottom-nav) { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); }
+  body:has(.bottom-nav) .toasts { bottom: calc(5rem + env(safe-area-inset-bottom)); }
+}
+
+.link-pending {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+.link-pending[data-on] { background: rgb(255 255 255 / 55%); }
+.link-pending[data-on]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 22px;
+  height: 22px;
+  margin: auto;
+  border: 2.5px solid var(--color-secondary);
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite, appear 0s 0.2s both;
+}
+@keyframes appear { from { opacity: 0; } }
+
+@keyframes sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(320%); }
+}
+.sweep { animation: sweep 1.3s ease-in-out infinite; }
+
+.workspace-dialog::backdrop { background: rgb(28 25 23 / 35%); }
+.workspace-dialog[open] { animation: toast-in 0.16s ease-out; }
 .workspace-table thead { position: sticky; top: 0; z-index: 2; }
 .workspace-table tbody tr:hover { background: var(--color-surface); }
 .workspace-table tbody tr:has(input[type="checkbox"]:checked) { background: var(--color-primary-soft); }
 .workspace-table { overscroll-behavior: contain; scrollbar-width: thin; }
 @media (max-width: 640px) {
   .workspace-ui :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea) { font-size: 16px; }
-  .workspace-ui main :is(button, select, input:not([type="checkbox"]):not([type="radio"])) { min-height: 44px; }
+  .workspace-ui main :is(button:not([role="switch"]), select, input:not([type="checkbox"]):not([type="radio"])) { min-height: 44px; }
 }
 
 .screen,
@@ -177,8 +230,8 @@ input:focus,
 textarea:focus,
 select:focus {
   outline: none;
-  border-color: var(--color-primary-muted);
-  box-shadow: 0 0 0 3px var(--color-primary-soft);
+  border-color: var(--color-secondary);
+  box-shadow: 0 0 0 3px var(--color-primary-muted);
 }
 
 .clamp-2 {
@@ -251,4 +304,10 @@ select:focus {
   * {
     @apply border-border outline-ring/50;
   }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .press:active { transform: none !important; }
+  .spin, .link-pending[data-on]::after { animation-duration: 3s, 0s; }
+  .shimmer, .sweep, .toast-in, .cart-bump, .workspace-dialog[open] { animation: none; }
 }

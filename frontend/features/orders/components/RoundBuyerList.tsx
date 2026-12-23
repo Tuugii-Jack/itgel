@@ -4,8 +4,7 @@ import { useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { OrderBadge, Table, Td, Th } from '@/components/admin/shared';
 import { SearchField } from '@/components/admin/SearchField';
-import { TaskTabs } from '@/components/admin/TaskTabs';
-import { Badge, Button, Card, Empty } from '@/components/ui';
+import { Badge, Button, Card, Empty, LinkButton, Tabs } from "@/components/ui";
 import { filterRoundBuyers, roundBuyerCounts, type BuyerScope } from '../productOrderView';
 import { customerNameLabel, dayLabel, money, phoneLabel } from '@/lib/format';
 import { formatSelections } from '@/lib/options';
@@ -33,7 +32,7 @@ export function RoundBuyerList({ orders, onOpenOrder }: { orders: RoundBuyer[]; 
       <h2 className="m-0 text-[16px] font-medium">Худалдан авагчид</h2>
       <span className="text-[12px] text-muted">{shown.length} барааны мөр харагдаж байна</span>
     </div>
-    <TaskTabs value={scope} onChange={(value) => setScope(value as BuyerScope)} label="Худалдан авагчийн шүүлт" items={[
+    <Tabs className="mb-5" value={scope} onChange={(value) => setScope(value as BuyerScope)} label="Худалдан авагчийн шүүлт" items={[
       { id: 'active', label: 'Идэвхтэй', count: counts.active },
       { id: 'unpaid', label: 'Үлдэгдэлтэй', count: counts.unpaid },
       { id: 'cancelled', label: 'Цуцлагдсан мөр', count: counts.cancelledRows },
@@ -51,7 +50,7 @@ export function RoundBuyerList({ orders, onOpenOrder }: { orders: RoundBuyer[]; 
               <div className="font-medium">{customerNameLabel(buyer.customer.name)}</div>
               <div className="mt-1 tnum text-[13px] text-muted">{phoneLabel(buyer.customer.phone)}</div>
               <div className="mt-2 flex flex-wrap items-center gap-2 text-[12px]">
-                {onOpenOrder ? <button type="button" onClick={() => onOpenOrder(buyer.orderId)} className="tnum font-medium text-secondary hover:underline">{buyer.code}</button> : <span className="tnum">{buyer.code}</span>}
+                {onOpenOrder ? <LinkButton onClick={() => onOpenOrder(buyer.orderId)} className="tnum">{buyer.code}</LinkButton> : <span className="tnum">{buyer.code}</span>}
                 <span className="text-muted">{dayLabel(buyer.createdAt)}</span>
               </div>
             </Td>

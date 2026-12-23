@@ -8,7 +8,7 @@ import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { OrderContactCard } from "@/components/shop/OrderContactCard";
 import { Qr } from "@/components/Qr";
-import { Button, Card, ErrorNote, Skeleton, Spinner } from "@/components/ui";
+import { Card, ErrorNote, Pressable, Skeleton, Spinner, buttonClass, LinkPending } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { money, phoneLabel, rangeLabel } from "@/lib/format";
 import { formatSelections } from "@/lib/options";
@@ -271,10 +271,9 @@ function Pending({
         <div className="flex flex-col gap-4 lg:sticky lg:top-6">
           <div className="flex flex-col items-center gap-3 pt-1 lg:pt-0">
             {!feeHold && (
-              <Link href={`/t/${order.code}`} className="w-full no-underline">
-                <Button full size="bar" variant="outline">
-                  Захиалгаа хянах
-                </Button>
+              <Link href={`/t/${order.code}`} className={buttonClass({ variant: "outline", size: "bar", full: true })}>
+                Захиалгаа хянах
+                <LinkPending />
               </Link>
             )}
             {order.contact && (
@@ -537,10 +536,9 @@ function Confirmed({
       <div className="mt-6 h-px bg-line lg:hidden" />
 
       <div className="flex flex-col items-center gap-3 px-4 pb-8 pt-6 lg:px-0 lg:pb-0 lg:pt-0">
-        <Link href={`/t/${order.code}`} className="w-full no-underline">
-          <Button full size="bar" variant="outline">
-            Захиалгаа хянах
-          </Button>
+        <Link href={`/t/${order.code}`} className={buttonClass({ variant: "outline", size: "bar", full: true })}>
+          Захиалгаа хянах
+          <LinkPending />
         </Link>
         {trackUrl && (
           <span className="break-all text-center text-[13px] text-ink-2 lg:hidden">{trackUrl}</span>
@@ -586,13 +584,12 @@ function CopyButton({ value, small }: { value: string; small?: boolean }) {
   };
 
   return (
-    <button
-      type="button"
+    <Pressable
       onClick={copy}
-      className={`shrink-0 cursor-pointer rounded-[8px] border border-line bg-bg text-[13px] leading-tight text-ink
+      className={`shrink-0 rounded-[8px] border border-line bg-bg text-[13px] leading-tight text-ink
         ${small ? "h-8 px-2.5" : "h-9 px-3"}`}
     >
       {done ? "Хуулсан" : "Хуулах"}
-    </button>
+    </Pressable>
   );
 }

@@ -1,5 +1,4 @@
 "use client";
-import { TaskTabs } from "@/components/admin/TaskTabs";
 import { money } from "@/lib/format";
 import { parseMoneyInput } from "@/lib/moneyInput";
 import { parseWholeQuantity } from "@/lib/adminWorkflow";
@@ -10,7 +9,7 @@ import { PageHead, Select } from "@/components/admin/shared";
 import { OptionPriceEditor, seedOptionPriceDrafts } from "./OptionPriceEditor";
 import { SkuStockEditor, seedSkuStockDrafts } from "./SkuStockEditor";
 import { ProductImage } from "@/components/ProductImage";
-import { Button, Card, ErrorNote, Field, Input, Textarea } from "@/components/ui";
+import { Button, Card, ErrorNote, Field, Input, Pressable, Tabs, Textarea } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 import { fromDatetimeLocal } from "@/lib/format";
@@ -233,7 +232,7 @@ export function ReleaseForm({
         }
       />
 
-      <TaskTabs value={section} onChange={setSection} items={[{ id: "sale", label: "Үнэ, огноо ба үлдэгдэл" }, { id: "variants", label: "Сонголт тус бүрээр" }, { id: "more", label: "Төлөв ба тэмдэглэл" }]} />
+      <Tabs className="mb-5" label="Ажлын хэсэг" value={section} onChange={setSection} items={[{ id: "sale", label: "Үнэ, огноо ба үлдэгдэл" }, { id: "variants", label: "Сонголт тус бүрээр" }, { id: "more", label: "Төлөв ба тэмдэглэл" }]} />
       <div className="flex flex-col gap-4">
         {error && <ErrorNote>{error}</ErrorNote>}
 
@@ -296,10 +295,9 @@ export function ReleaseForm({
                 <ul className="m-0 max-h-[280px] list-none overflow-y-auto p-0">
                   {hits.map((hit) => (
                     <li key={hit.id} className="border-b border-line last:border-b-0">
-                      <button
-                        type="button"
+                      <Pressable
                         onClick={() => pickProduct(hit)}
-                        className={`flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-3 py-2.5 text-left hover:bg-surface ${
+                        className={`flex w-full items-center gap-3 border-0 bg-transparent px-3 py-2.5 text-left hover:bg-surface ${
                           hit.id === productId ? "bg-primary-soft" : ""
                         }`}
                       >
@@ -320,7 +318,7 @@ export function ReleaseForm({
                             </span>
                           )}
                         </span>
-                      </button>
+                      </Pressable>
                     </li>
                   ))}
                 </ul>
@@ -406,7 +404,7 @@ export function ReleaseForm({
       </div>
       <div className="sticky bottom-3 z-10 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-bg p-4">
         <span className="text-[14px]">{product?.name ?? "Бараа сонгоно уу"} · {money(sell)} · {status === "ACTIVE" ? "Худалдаанд гарна" : "Нуугдсан / ноорог"}</span>
-        <Button loading={busy} disabled={!canSave || loading} onClick={() => void save()}>Худалдаанд гаргах</Button>
+        <Button loading={busy} disabled={!canSave || loading} onClick={save}>Худалдаанд гаргах</Button>
       </div>
     </div>
   );

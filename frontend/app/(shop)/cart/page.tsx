@@ -7,12 +7,7 @@ import { ProductImage } from "@/components/ProductImage";
 import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
 import { CartLineNotice } from "@/features/checkout/CartLineNotice";
 import { useCartRefresh } from "@/features/checkout/useCartRefresh";
-import {
-  Button,
-  Empty,
-  Spinner,
-  Textarea,
-} from "@/components/ui";
+import { Button, Empty, LinkButton, Pressable, Spinner, Textarea, buttonClass, LinkPending } from "@/components/ui";
 import { useCart, type CartLine } from "@/lib/cart";
 import { patchCheckoutDraft, readCheckoutDraft } from "@/lib/checkoutDraft";
 import { useSession } from "@/lib/session";
@@ -57,10 +52,9 @@ export default function CartPage() {
       <div className='screen'>
         <Empty>Сагс хоосон байна.</Empty>
         <div className='px-4'>
-          <Link href='/' className='no-underline'>
-            <Button full variant='outline'>
-              Бараа үзэх
-            </Button>
+          <Link href='/' className={buttonClass({ variant: "outline", full: true })}>
+            Бараа үзэх
+            <LinkPending />
           </Link>
         </div>
       </div>
@@ -132,13 +126,12 @@ export default function CartPage() {
                     <span className='tnum truncate text-[15px]'>
                       {session.me.phone ? formatMnPhone(session.me.phone) : "—"}
                     </span>
-                    <button
-                      type='button'
+                    <LinkButton
                       onClick={() => session.signOut()}
-                      className='cursor-pointer border-0 bg-transparent p-0 text-[13px] text-ink-2 underline'
+                      className='text-[13px]'
                     >
                       Гарах
-                    </button>
+                    </LinkButton>
                   </div>
                 </div>
 
@@ -199,25 +192,23 @@ function CartRow({
     <div
       className={`flex items-center rounded-[8px] border border-line ${size === "lg" ? "h-9" : "h-8"}`}
     >
-      <button
-        type='button'
+      <Pressable
         aria-label='Хасах'
         onClick={() => onQty(line.qty - 1)}
         disabled={line.qty <= 1}
-        className={`h-full cursor-pointer border-0 bg-transparent text-[15px] text-ink-2 disabled:opacity-30 ${size === "lg" ? "w-9" : "w-8"}`}
+        className={`h-full border-0 bg-transparent text-[15px] text-ink-2 disabled:opacity-30 ${size === "lg" ? "w-9" : "w-8"}`}
       >
         −
-      </button>
+      </Pressable>
       <span className='tnum w-7 text-center text-[14px]'>{line.qty}</span>
-      <button
-        type='button'
+      <Pressable
         aria-label='Нэмэх'
         onClick={() => onQty(line.qty + 1)}
         disabled={line.qty >= max}
-        className={`h-full cursor-pointer border-0 bg-transparent text-[15px] text-ink-2 disabled:opacity-30 ${size === "lg" ? "w-9" : "w-8"}`}
+        className={`h-full border-0 bg-transparent text-[15px] text-ink-2 disabled:opacity-30 ${size === "lg" ? "w-9" : "w-8"}`}
       >
         +
-      </button>
+      </Pressable>
     </div>
   );
 
@@ -271,11 +262,10 @@ function CartRow({
           {money(line.price * line.qty)}
         </div>
 
-        <button
-          type='button'
+        <Pressable
           onClick={onRemove}
           aria-label='Устгах'
-          className='flex size-8 cursor-pointer items-center justify-center rounded-[8px] border border-line bg-bg text-muted'
+          className='flex size-8 items-center justify-center rounded-[8px] border border-line bg-bg text-muted'
         >
           <svg
             width='12'
@@ -288,7 +278,7 @@ function CartRow({
           >
             <path d='M3 3 9 9 M9 3 3 9' />
           </svg>
-        </button>
+        </Pressable>
       </div>
     </>
   );
@@ -296,11 +286,10 @@ function CartRow({
 
 function RemoveButton({ onRemove }: { onRemove: () => void }) {
   return (
-    <button
-      type='button'
+    <Pressable
       onClick={onRemove}
       aria-label='Устгах'
-      className='-my-2.5 flex h-11 w-11 shrink-0 cursor-pointer items-center justify-end border-0 bg-transparent text-muted'
+      className='-my-2.5 flex h-11 w-11 shrink-0 items-center justify-end border-0 bg-transparent text-muted'
     >
       <svg
         width='16'
@@ -313,7 +302,7 @@ function RemoveButton({ onRemove }: { onRemove: () => void }) {
       >
         <path d='M4 4 L12 12 M12 4 L4 12' />
       </svg>
-    </button>
+    </Pressable>
   );
 }
 

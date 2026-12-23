@@ -4,7 +4,7 @@ import Link from "next/link";
 import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useState } from "react";
 import { Metric, Table, Td, Th } from "@/components/admin/shared";
-import { Button, Card, ErrorNote } from "@/components/ui";
+import { Button, Card, ErrorNote, LinkButton } from "@/components/ui";
 import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { ItgelWorkspace } from "@/features/leasing/settlements/ItgelWorkspace";
 import { adminApi, ApiError } from "@/lib/api";
@@ -124,13 +124,11 @@ export default function AdminLeasingSettlementsPage() {
                       />
                     </Td>
                     <Td className="tnum">
-                      <button
-                        type="button"
-                        className="cursor-pointer border-0 bg-transparent p-0 underline"
+                      <LinkButton
                         onClick={() => setOpenOrderId(row.id)}
                       >
                         {row.code}
-                      </button>
+                      </LinkButton>
                     </Td>
                     <Td>{row.customerName}</Td>
                     <Td className="tnum">{money(row.amount)}</Td>
@@ -161,7 +159,7 @@ export default function AdminLeasingSettlementsPage() {
               className="min-h-11 w-full sm:w-auto"
               loading={busyId === "assign"}
               disabled={!assignOwnerId || selectedMissing.size === 0}
-              onClick={() => void assign()}
+              onClick={assign}
             >
               Тооцоо нөхөн үүсгэх
             </Button>

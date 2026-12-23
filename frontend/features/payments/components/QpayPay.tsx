@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { deferEffect } from "@/lib/deferEffect";
 import { useOnKeyChange } from "@/lib/syncKey";
 import { Qr } from "@/components/Qr";
-import { Button, Input } from "@/components/ui";
+import { Button, ChoiceGroup, Input } from "@/components/ui";
 import { api, ApiError } from "@/lib/api";
 import { money } from "@/lib/format";
 import { leasingFeePercentOf, formatLeasingPercent, leasingNowPayAmount, isLeasingSplitPay } from "@/lib/leasing";
@@ -245,25 +245,19 @@ export function QpayPay({
             <div className="mb-2 text-[13px] text-ink-2">
               Хуваарьт дүн {money(suggestedSplit || maxSplit)}. Хүсвэл өөр дүн оруулж болно.
             </div>
-            <div className="mb-2 flex flex-wrap gap-2">
-              {presets.map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  onClick={() => {
-                    invoiceRequest.current++; setBusy(false);
-                    setSplitAmount(String(n));
-                    setInvoice(null);
-                  }}
-                  className={`h-9 cursor-pointer rounded-[8px] border px-3 text-[13px] ${
-                    chosenSplit === n
-                      ? "border-ink bg-ink text-white"
-                      : "border-line bg-bg text-ink"
-                  }`}
-                >
-                  {n === maxSplit ? "Бүгд" : n === suggestedSplit && n !== maxSplit ? "Хуваарь" : money(n)}
-                </button>
-              ))}
+            <div className="mb-2">
+              <ChoiceGroup
+                options={presets.map((n) => ({
+                  value: String(n),
+                  label: n === maxSplit ? "Бүгд" : n === suggestedSplit ? "Хуваарь" : money(n),
+                }))}
+                value={String(chosenSplit)}
+                onChange={(next) => {
+                  invoiceRequest.current++; setBusy(false);
+                  setSplitAmount(next);
+                  setInvoice(null);
+                }}
+              />
             </div>
             <Input
               value={splitAmount}
@@ -280,7 +274,7 @@ export function QpayPay({
           <Row label={payLabel} value={money(payAmount)} big />
           {payAmount > 0 && !invoice && (
             <Button
-              onClick={() => void loadInvoice(payAmount, "user")}
+              onClick={() => loadInvoice(payAmount, "user")}
               loading={busy}
               disabled={payAmount < 1 || payAmount > maxSplit}
             >
@@ -380,7 +374,7 @@ export function QpayPay({
             size="sm"
             onClick={() => {
               onPayAttempt?.();
-              void verifyPaid();
+              return verifyPaid();
             }}
             loading={checking}
           >
@@ -396,7 +390,7 @@ export function QpayPay({
             variant="outline"
             size="sm"
             onClick={() =>
-              void loadInvoice(splitPay || feeFirst ? payAmount : undefined, "user")
+              loadInvoice(splitPay || feeFirst ? payAmount : undefined, "user")
             }
             loading={busy}
             disabled={splitPay && payAmount < 1}

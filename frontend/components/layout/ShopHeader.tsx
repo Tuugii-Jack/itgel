@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Button } from "@/components/ui";
+import { buttonClass, LinkPending } from "@/components/ui";
 import { useSession } from "@/lib/session";
 
 export function ShopHeader() {
@@ -57,24 +57,19 @@ export function ShopHeader() {
       </nav>
 
       {/* Right side */}
-      <div className='ml-auto flex items-center gap-2 lg:gap-4'>
+      <div className='ml-auto flex min-w-0 items-center gap-2 lg:gap-4'>
         {displayName ? (
           <Link
             href='/profile'
-            className='max-w-[120px] truncate text-[13px] font-medium text-ink no-underline transition-colors hover:text-primary sm:max-w-[180px] sm:text-[14px] lg:text-[15px]'
+            className='relative max-w-[120px] min-w-0 truncate text-[15px] font-medium text-ink no-underline transition-colors hover:text-primary sm:max-w-[180px]'
           >
             {displayName}
           </Link>
         ) : null}
 
-        <Link href='/profile' className='no-underline'>
-          <Button
-            variant='outline'
-            size='sm'
-            className='h-10 border-[#2a2a65]/20 text-[#2a2a65] hover:border-primary hover:bg-primary/[0.08] hover:text-primary lg:h-11 lg:px-5 lg:text-[15px] xl:h-12'
-          >
-            Профайл
-          </Button>
+        <Link href='/profile' className={`${buttonClass({ variant: "outline", size: "sm" })} shrink-0`}>
+          Профайл
+          <LinkPending />
         </Link>
       </div>
     </header>
@@ -120,7 +115,7 @@ function NavLink({
   children: string;
 }) {
   const className =
-    "flex items-center gap-2 rounded-[10px] px-4 py-2.5 text-[16px] font-semibold text-ink no-underline transition-colors hover:bg-primary-soft hover:text-primary lg:gap-2.5 lg:px-5 lg:py-3 lg:text-[18px] xl:px-6 xl:py-3.5 xl:text-[19px]";
+    "relative flex items-center gap-2 rounded-[10px] px-4 py-2.5 text-[16px] font-semibold text-ink no-underline transition-colors hover:bg-primary-soft hover:text-primary lg:gap-2.5 lg:px-5 lg:py-3 lg:text-[18px] xl:px-6 xl:py-3.5 xl:text-[19px]";
   const iconEl = (
     <svg
       width='22'
@@ -151,6 +146,7 @@ function NavLink({
     <Link href={href} className={className}>
       {iconEl}
       {children}
+      <LinkPending />
     </Link>
   );
 }

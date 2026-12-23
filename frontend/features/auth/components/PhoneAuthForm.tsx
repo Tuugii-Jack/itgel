@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { Button, ErrorNote, Input } from "@/components/ui";
+import { Button, ErrorNote, Input, LinkButton } from "@/components/ui";
 import { api, ApiError, clearSessionClientState } from "@/lib/api";
 import { formatMnPhone, MN_PHONE_RE, parseMnPhone } from "@/lib/phone";
 import { smsStatusLabel } from "@/lib/smsStatus";
@@ -196,8 +196,8 @@ export function PhoneAuthForm({
             aria-describedby={describedBy}
           />
           {error && <ErrorNote id={errorId}>{error}</ErrorNote>}
-          <Button full type="submit" loading={busy} disabled={!MN_PHONE_RE.test(phone)}>
-            {busy ? "Код илгээж байна" : "Код авах"}
+          <Button full type="submit" loading={busy} busyText="Код илгээж байна…" disabled={!MN_PHONE_RE.test(phone)}>
+            Код авах
           </Button>
         </>
       )}
@@ -235,26 +235,24 @@ export function PhoneAuthForm({
             aria-describedby={describedBy}
           />
           {error && <ErrorNote id={errorId}>{error}</ErrorNote>}
-          <Button full type="submit" loading={busy} disabled={code.length !== 6}>
-            {busy ? "Шалгаж байна" : "Үргэлжлүүлэх"}
+          <Button full type="submit" loading={busy} busyText="Шалгаж байна…" disabled={code.length !== 6}>
+            Үргэлжлүүлэх
           </Button>
           <div className="flex flex-col">
-            <button
-              type="button"
+            <LinkButton
               disabled={cooldown > 0 || busy}
-              onClick={() => void send()}
-              className="min-h-11 cursor-pointer border-0 bg-transparent px-0 text-left text-[13px] text-ink-2 underline disabled:cursor-default disabled:no-underline disabled:opacity-60"
+              onClick={() => send()}
+              className="self-start py-3 text-[15px]"
             >
               {cooldown > 0 ? `Код дахин авах · ${cooldown} сек` : "Код дахин авах"}
-            </button>
-            <button
-              type="button"
+            </LinkButton>
+            <LinkButton
               disabled={busy}
               onClick={editPhone}
-              className="min-h-11 cursor-pointer border-0 bg-transparent px-0 text-left text-[13px] text-ink-2 underline disabled:opacity-60"
+              className="self-start py-3 text-[15px]"
             >
               Дугаар засах
-            </button>
+            </LinkButton>
           </div>
         </>
       )}
@@ -288,8 +286,8 @@ export function PhoneAuthForm({
             aria-describedby={describedBy}
           />
           {error && <ErrorNote id={errorId}>{error}</ErrorNote>}
-          <Button full type="submit" loading={busy} disabled={!name.trim()}>
-            {busy ? "Хадгалж байна" : "Үргэлжлүүлэх"}
+          <Button full type="submit" loading={busy} busyText="Хадгалж байна…" disabled={!name.trim()}>
+            Үргэлжлүүлэх
           </Button>
         </>
       )}

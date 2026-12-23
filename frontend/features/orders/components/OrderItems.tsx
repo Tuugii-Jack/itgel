@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { Package } from 'lucide-react';
-import { Badge, Card } from "@/components/ui";
+import { Badge, Card, LinkButton } from "@/components/ui";
 import { money } from "@/lib/format";
 import { formatSelections } from "@/lib/options";
 import type { AdminOrderDetail } from "@/types";
@@ -49,13 +49,11 @@ export function OrderItems({
                 <div className="text-[13px] text-ink-2">
                   Хэрэглэгч: {order.paymentStateLabel}
                   {" · "}
-                  <button
-                    type="button"
-                    className="cursor-pointer border-0 bg-transparent p-0 underline"
+                  <LinkButton
                     onClick={() => setOpenItgel((id) => (id === item.id ? null : item.id))}
                   >
                     Итгэлд: {item.itgel.statusLabel}
-                  </button>
+                  </LinkButton>
                 </div>
                 {openItgel === item.id && (
                   <div className="mt-1 text-[12px] text-ink-2">

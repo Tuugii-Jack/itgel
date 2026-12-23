@@ -1,7 +1,7 @@
 "use client";
 
 import { AdBanner } from "@/components/AdBanner";
-import { Empty, ErrorNote } from "@/components/ui";
+import { Empty, ErrorNote, Tabs } from "@/components/ui";
 import { ORDER_PREVIEW, useHomeCatalog } from "../../hooks/useHomeCatalog";
 import type { HomeCatalog } from "../../sections";
 import { FeatureHighlights } from "./FeatureHighlights";
@@ -43,23 +43,14 @@ export function HomePage({ initial }: { initial: HomeCatalog | null }) {
       )}
 
       {/* Categories */}
-      <div
-        className={`no-scrollbar flex gap-2 overflow-x-auto ${GUTTER} pt-4 lg:pt-6`}
-      >
-        <Chip active={category === null} onClick={() => setCategory(null)}>
-          Бүгд
-        </Chip>
-
-        {categories.map((c) => (
-          <Chip
-            key={c.id}
-            active={category === c.id}
-            onClick={() => setCategory(c.id)}
-          >
-            {c.name}
-          </Chip>
-        ))}
-      </div>
+      <Tabs
+        chips
+        label='Барааны ангилал'
+        className={`${GUTTER} pt-4 lg:pt-6`}
+        items={[{ id: "", label: "Бүгд" }, ...categories.map((c) => ({ id: c.id, label: c.name }))]}
+        value={category ?? ""}
+        onChange={(id) => setCategory(id || null)}
+      />
 
       {/* Error */}
       {error && (
@@ -118,35 +109,5 @@ export function HomePage({ initial }: { initial: HomeCatalog | null }) {
       {/* Store information */}
       {store && <TrustBlock store={store} />}
     </div>
-  );
-}
-
-function Chip({
-  children,
-  active,
-  onClick,
-}: {
-  children: string;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type='button'
-      onClick={onClick}
-      className={`
-        h-10 shrink-0 cursor-pointer
-        whitespace-nowrap rounded-[8px]
-        border px-4 text-[14px]
-        leading-tight transition-all
-        ${
-          active
-            ? "border-primary bg-primary text-white shadow-sm shadow-primary/20"
-            : "border-line bg-bg text-ink hover:border-primary-muted hover:bg-primary-soft hover:text-primary"
-        }
-      `}
-    >
-      {children}
-    </button>
   );
 }

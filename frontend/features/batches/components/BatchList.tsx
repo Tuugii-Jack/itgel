@@ -1,7 +1,7 @@
 "use client";
 
 import { BATCH_STAGE_LABEL } from "@/components/admin/shared";
-import { Badge } from "@/components/ui";
+import { Badge, Pressable } from "@/components/ui";
 import { dayLabel, rangeLabel } from "@/lib/format";
 import type { AdminBatch, BatchProgress } from "@/types";
 import { StageBar } from "./StageBar";
@@ -27,11 +27,10 @@ export function BatchList({
         const linked = batch.linkedQty ?? 0;
         const remaining = batch.remainingQty ?? Math.max(0, linked - (batch.arrivedQty ?? 0));
         return (
-          <button
+          <Pressable
             key={batch.id}
-            type="button"
             onClick={() => onOpen(batch.id)}
-            className="cursor-pointer rounded-[12px] border border-line bg-bg p-4 text-left transition-colors hover:border-ink/30"
+            className="rounded-[12px] border border-line bg-bg p-4 text-left transition-colors hover:border-ink/30"
           >
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
@@ -71,7 +70,7 @@ export function BatchList({
                 </span>
               )}
             </div>
-          </button>
+          </Pressable>
         );
       })}
     </div>

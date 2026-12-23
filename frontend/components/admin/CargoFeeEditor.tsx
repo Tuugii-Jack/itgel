@@ -118,7 +118,7 @@ export function CargoFeeEditor({
           </p>
         </div>
         {canEdit && (
-          <Button size="sm" onClick={() => void save()} loading={busy}>
+          <Button size="sm" onClick={save} loading={busy}>
             Карго хадгалах
           </Button>
         )}

@@ -3,19 +3,12 @@
 import Link from "next/link";
 import { useState } from "react";
 import { ArrowLeft, CalendarDays, ClipboardList, CreditCard, Package, UserRound } from 'lucide-react';
-import { TaskTabs } from "@/components/admin/TaskTabs";
 import { ORDER_STATUS_LABEL, OrderBadge, PageHead, LeasingBadge, LeasingGoodsBadge } from "@/components/admin/shared";
 import { OrderQpayCard } from "@/components/admin/OrderQpay";
 import { OrderExportPanel } from "@/components/admin/OrderExportPanel";
 import { LeasingReadyTransfer } from "@/components/leasing/LeasingReadyTransfer";
 import { SmsPreviewDialog } from "@/components/leasing/SmsPreviewDialog";
-import {
-  Badge,
-  Button,
-  Card,
-  ErrorNote,
-  Spinner,
-} from "@/components/ui";
+import { Badge, Button, Card, ErrorNote, Pressable, Spinner, Tabs } from "@/components/ui";
 import { adminApi } from "@/lib/api";
 import { useAdminSession } from "@/lib/admin-session";
 import { useToast } from "@/lib/toast";
@@ -97,7 +90,7 @@ export function OrderDetail({
   });
 
   if (!loading && error && (!order || !ledger || order.id !== orderId)) {
-    return <Card className="max-w-[860px] p-5"><ErrorNote>{error}</ErrorNote><div className="mt-4 flex gap-2"><Button variant="outline" onClick={() => void load()}>Дахин оролдох</Button><Button variant="ghost" onClick={onClose}>Буцах</Button></div></Card>;
+    return <Card className="max-w-[860px] p-5"><ErrorNote>{error}</ErrorNote><div className="mt-4 flex gap-2"><Button variant="outline" onClick={load}>Дахин оролдох</Button><Button variant="ghost" onClick={onClose}>Буцах</Button></div></Card>;
   }
   if (loading || !order || !ledger || order.id !== orderId) {
     return (
@@ -113,7 +106,7 @@ export function OrderDetail({
 
   return (
     <div className="mx-auto max-w-[1180px]">
-      <button type="button" onClick={onClose} className="mb-4 inline-flex min-h-9 items-center gap-2 text-[13px] text-ink-2 hover:text-ink"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{backLabel}</button>
+      <Pressable onClick={onClose} className="mb-4 inline-flex min-h-9 items-center gap-2 text-[13px] text-ink-2 hover:text-ink"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{backLabel}</Pressable>
       <Card className="mb-5 p-5 sm:p-6 [&_.workspace-pagehead]:mb-4">
       <PageHead
         title={order.code}
@@ -243,7 +236,7 @@ export function OrderDetail({
         <Card className="p-5"><div className="mb-2 flex items-center gap-2 text-[12px] text-muted"><CreditCard className="h-4 w-4" aria-hidden="true" />Орсон төлбөр</div><div className="tnum text-[24px] font-medium tracking-tight">{money(totals.paidAmount)}</div><div className="mt-2 text-[12px] text-ink-2">{totals.refundedAmount > 0 ? `Буцаасан ${money(totals.refundedAmount)}` : 'Төлбөрийн дэвтрийн дүн'}</div></Card>
         <Card className="p-5"><div className="mb-2 flex items-center gap-2 text-[12px] text-muted"><ClipboardList className="h-4 w-4" aria-hidden="true" />Захиалгын нийт дүн</div><div className="tnum text-[24px] font-medium tracking-tight">{money(totals.total)}</div><div className="mt-2 text-[12px] text-ink-2">Бараа болон хамаарах хураамжууд</div></Card>
       </div>
-      <TaskTabs value={view} onChange={setSection} items={[
+      <Tabs className="mb-5" label="Ажлын хэсэг" value={view} onChange={setSection} items={[
         { id: "payment", label: "Төлбөр" },
         { id: "goods", label: "Бараа ба олголт", count: order.items.filter((item) => !item.cancelled).length },
         { id: "history", label: "Түүх", count: ledger.payments.length },
@@ -251,10 +244,10 @@ export function OrderDetail({
       {leasingPortal && <div className="mb-4 flex flex-wrap gap-2">
         <Button size="sm" variant="outline" onClick={() => setSection("payment")}>Төлбөр, буцаалт</Button>
         {order.isLeasing && !order.isResale && <Button size="sm" variant="outline" onClick={() => setSection("goods")}>Бэлэн бараанд шилжүүлэх</Button>}
-        {canWritePayments && order.dueAmount > 0 && <Button size="sm" variant="outline" loading={busyKey === "leasing-sms"} disabled={busy} onClick={() => void openPaySms()}>SMS сануулах</Button>}
+        {canWritePayments && order.dueAmount > 0 && <Button size="sm" variant="outline" loading={busyKey === "leasing-sms"} disabled={busy} onClick={openPaySms}>SMS сануулах</Button>}
         <Link href="/workspace/leasing/itgel" className="inline-flex min-h-9 items-center rounded-lg border border-line px-3 text-[13px] text-ink no-underline">Итгэлд төлөх</Link>
       </div>}
-      {view === "payment" && totals.dueAmount > 0 && <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 p-4"><p className="m-0 text-[13px] text-ink-2">Хэрэглэгч барааны төлбөрөө {order.isLeasing || order.payeeKind === "LEASING" ? "лизингийн" : "Итгэлийн"} QPay-ээр төлнө. Карго Итгэлийн QPay-д орно.</p><Button size="sm" variant="outline" onClick={() => { void navigator.clipboard.writeText(`${window.location.origin}/t/${encodeURIComponent(order.code)}`).then(() => toast.success("Төлбөрийн холбоос хууллаа.")).catch(() => toast.error("Холбоос хуулж чадсангүй.")); }}>Төлбөрийн холбоос хуулах</Button></Card>}
+      {view === "payment" && totals.dueAmount > 0 && <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 p-4"><p className="m-0 text-[13px] text-ink-2">Хэрэглэгч барааны төлбөрөө {order.isLeasing || order.payeeKind === "LEASING" ? "лизингийн" : "Итгэлийн"} QPay-ээр төлнө. Карго Итгэлийн QPay-д орно.</p><Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(`${window.location.origin}/t/${encodeURIComponent(order.code)}`).then(() => toast.success("Төлбөрийн холбоос хууллаа.")).catch(() => toast.error("Холбоос хуулж чадсангүй."))}>Төлбөрийн холбоос хуулах</Button></Card>}
       <div className={view === "history" ? "" : "grid gap-4 lg:grid-cols-[1fr_360px] lg:items-start"}>
         <div className="flex flex-col gap-4">
           <div hidden={view !== "goods"}>

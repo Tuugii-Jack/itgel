@@ -7,7 +7,7 @@ import {
   PRODUCT_STATUS_LABEL,
   PRODUCT_STATUS_TONE,
 } from "@/components/admin/shared";
-import { Badge, Button, Divider } from "@/components/ui";
+import { Badge, Button, Divider, Pressable } from "@/components/ui";
 import { arrivalLabel, countdown } from "@/lib/format";
 import { priceLabel, productClosed } from "@/lib/options";
 import type { AdminProduct, AdminRound, ProductStatus } from "@/types";
@@ -122,12 +122,11 @@ export function StorefrontCard({
           )}
         </div>
 
-        <button
-          type="button"
+        <Pressable
           onClick={onOpenBuyers}
           disabled={round.customerCount === 0}
           className={`mt-1 rounded-[8px] border border-line px-2.5 py-2 text-left text-[13px]
-            ${round.customerCount > 0 ? "cursor-pointer bg-surface hover:bg-surface-2" : "bg-bg text-muted"}`}
+            ${round.customerCount > 0 ? "bg-surface hover:bg-surface-2" : "bg-bg text-muted"}`}
         >
           {round.customerCount > 0 ? (
             <>
@@ -137,7 +136,7 @@ export function StorefrontCard({
           ) : (
             "Захиалга алга"
           )}
-        </button>
+        </Pressable>
 
         <div className="mt-auto flex flex-col gap-1.5 pt-2">
           {expired ? (

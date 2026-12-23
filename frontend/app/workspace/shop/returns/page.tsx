@@ -4,7 +4,18 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { deferEffect } from "@/lib/deferEffect";
 import { useOnKeyChange } from "@/lib/syncKey";
 import { Metric, PageHead, Select, Table, Td, Th } from "@/components/admin/shared";
-import { Badge, Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  Confirm,
+  Empty,
+  ErrorNote,
+  LinkButton,
+  Pressable,
+  Skeleton,
+  Tabs,
+} from "@/components/ui";
 import { useAdminSession } from "@/lib/admin-session";
 import { canViewCustomerBank, isFullAdmin } from "@/lib/admin-role";
 import { adminApi, ApiError } from "@/lib/api";
@@ -74,7 +85,6 @@ export default function AdminReturnsPage() {
   const [printOpts, setPrintOpts] = useState<ReturnsPrintOptions>(DEFAULT_RETURNS_PRINT);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [ask, setAsk] = useState(false);
-  const [confirming, setConfirming] = useState(false);
 
   const years = useMemo(() => {
     const list: number[] = [];
@@ -175,7 +185,6 @@ export default function AdminReturnsPage() {
   const confirmPaid = async () => {
     const ids = [...checked].filter((id) => unpaidPayouts.some((p) => p.customerId === id));
     if (ids.length === 0 || selected.length === 0) return;
-    setConfirming(true);
     setError(null);
     try {
       const next = await adminApi.confirmReturnPayouts(selected, ids);
@@ -184,8 +193,6 @@ export default function AdminReturnsPage() {
       setAsk(false);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Баталгаажуулж чадсангүй.");
-    } finally {
-      setConfirming(false);
     }
   };
 
@@ -242,15 +249,14 @@ export default function AdminReturnsPage() {
                 : "10, 20, 30-г дарж сонгоно. Олон өдөр сонгож болно."}
             </div>
             {selectable.length > 0 && (
-              <button
-                type="button"
+              <LinkButton
                 onClick={() =>
                   setSelected(selected.length === selectable.length ? [] : [...selectable])
                 }
-                className="cursor-pointer border-0 bg-transparent p-0 text-[12px] text-ink-2 underline"
+                className="text-[12px]"
               >
                 {selected.length === selectable.length ? "Арилгах" : "10, 20, 30-г сонгох"}
-              </button>
+              </LinkButton>
             )}
           </div>
           <div className="grid grid-cols-7 gap-1">
@@ -267,16 +273,15 @@ export default function AdminReturnsPage() {
               const isToday = date === todayKey;
               const payout = Boolean(stats);
               return (
-                <button
+                <Pressable
                   key={date}
-                  type="button"
                   disabled={!payout}
                   onClick={() => toggleDay(date)}
                   className={`min-h-[64px] rounded-[8px] border p-1.5 text-left ${
                     active
                       ? "border-ink bg-ink text-white"
                       : payout
-                        ? "cursor-pointer border-line bg-bg hover:border-primary-muted"
+                        ? "border-line bg-bg hover:border-primary-muted"
                         : "cursor-default border-transparent bg-transparent text-muted"
                   } ${isToday && !active ? "ring-1 ring-ink/30" : ""}`}
                 >
@@ -288,7 +293,7 @@ export default function AdminReturnsPage() {
                         : "буцаалт"}
                     </div>
                   )}
-                </button>
+                </Pressable>
               );
             })}
           </div>
@@ -363,26 +368,13 @@ export default function AdminReturnsPage() {
             />
           </div>
 
-          <div className="mb-4 flex gap-2">
-            <button
-              type="button"
-              onClick={() => setTab("products")}
-              className={`h-10 cursor-pointer rounded-[8px] border px-4 text-[14px] ${
-                tab === "products" ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"
-              }`}
-            >
-              Бараа
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab("payouts")}
-              className={`h-10 cursor-pointer rounded-[8px] border px-4 text-[14px] ${
-                tab === "payouts" ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"
-              }`}
-            >
-              {showBank ? "Данс" : "Хэрэглэгч"}
-            </button>
-          </div>
+          <Tabs
+            className="mb-4"
+            label="Буцаалтын хэсэг"
+            items={[{ id: "products", label: "Бараа" }, { id: "payouts", label: showBank ? "Данс" : "Хэрэглэгч" }]}
+            value={tab}
+            onChange={setTab}
+          />
 
           {tab === "products" ? (
             grouped.length === 0 ? (
@@ -429,24 +421,13 @@ export default function AdminReturnsPage() {
               {canWrite && unpaidPayouts.length > 0 && (
                 <Card className="mt-3 p-4">
                   {ask ? (
-                    <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="text-[14px]">
-                        Сонгосон {checked.size} хэрэглэгчийн данс руу мөнгө шилжүүлсэн үү?
-                      </div>
-                      <div className="flex gap-2">
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={confirming}
-                          onClick={() => setAsk(false)}
-                        >
-                          Үгүй
-                        </Button>
-                        <Button size="sm" loading={confirming} onClick={() => void confirmPaid()}>
-                          Тийм
-                        </Button>
-                      </div>
-                    </div>
+                    <Confirm
+                      question={`Сонгосон ${checked.size} хэрэглэгчийн данс руу мөнгө шилжүүлсэн үү?`}
+                      yes="Тийм, шилжүүлсэн"
+                      busyText="Тэмдэглэж байна…"
+                      onNo={() => setAsk(false)}
+                      onYes={confirmPaid}
+                    />
                   ) : (
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                       <div className="text-[13px] text-ink-2">

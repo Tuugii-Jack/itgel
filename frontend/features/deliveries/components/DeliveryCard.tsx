@@ -90,7 +90,7 @@ export function DeliveryCard({
           <div className="min-w-[180px] flex-1">
             <Input value={courier} onChange={onCourier} placeholder="Жолоочийн нэр" />
           </div>
-          <Button
+          <Button disabled={busy}
             variant="outline"
             onClick={() =>
               onSave(row.id, {
@@ -98,11 +98,10 @@ export function DeliveryCard({
                 status: courier.trim() ? "ASSIGNED" : "PENDING",
               })
             }
-            loading={busy}
           >
             Хадгалах
           </Button>
-          <Button onClick={() => onSave(row.id, { status: "DELIVERED" })} loading={busy}>
+          <Button disabled={busy} onClick={() => onSave(row.id, { status: "DELIVERED" })}>
             Хүргэсэн
           </Button>
         </div>

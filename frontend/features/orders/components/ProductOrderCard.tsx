@@ -3,7 +3,7 @@
 import { ChevronRight, Package, Users } from 'lucide-react';
 import { ProductStatusBadge } from '@/components/admin/shared';
 import { ProductImage } from '@/components/ProductImage';
-import { Button, Card } from '@/components/ui';
+import { Button, Card, Pressable } from "@/components/ui";
 import { money } from '@/lib/format';
 import { formatSelections } from '@/lib/options';
 import { closeHint } from '@/lib/printing/roundPrint';
@@ -15,7 +15,7 @@ export function ProductOrderCard({ row, onOpen }: { row: OrdersByProductRow; onO
       <ProductImage src={row.image} alt={row.name} className="h-16 w-16 shrink-0 rounded-xl sm:h-20 sm:w-20" />
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted"><span>#{row.roundNo} гаргалт</span><ProductStatusBadge status={row.status} /></div>
-        <button type="button" onClick={onOpen} className="mt-2 text-left text-[16px] font-medium leading-snug text-ink hover:text-primary">{row.name}</button>
+        <Pressable onClick={onOpen} className="mt-2 text-left text-[16px] font-medium leading-snug text-ink hover:text-primary">{row.name}</Pressable>
         <div className="mt-2 text-[12px] leading-relaxed text-ink-2">{closeHint(row)}</div>
       </div>
       <div className="shrink-0 rounded-xl bg-secondary-soft px-3 py-2 text-center text-secondary"><div className="tnum text-[22px] font-medium">{row.qty}</div><div className="text-[11px]">ширхэг</div></div>

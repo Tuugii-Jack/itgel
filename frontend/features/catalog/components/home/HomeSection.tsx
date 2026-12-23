@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { ProductCard } from "@/components/ProductCard";
-import { Button } from "@/components/ui";
+import { Button, buttonClass, LinkPending } from "@/components/ui";
 import type { SectionData } from "../../sections";
 import { GUTTER } from "./constants";
 
@@ -84,8 +84,9 @@ export function HomeSection({
 
       {hasMore && moreHref && (
         <div className={`flex justify-center pt-6 ${GUTTER}`}>
-          <Link href={moreHref} className='no-underline'>
-            <Button variant='outline'>{moreLabel ?? "Бүгдийг үзэх"}</Button>
+          <Link href={moreHref} className={buttonClass({ variant: "outline" })}>
+            {moreLabel ?? "Бүгдийг үзэх"}
+            <LinkPending />
           </Link>
         </div>
       )}

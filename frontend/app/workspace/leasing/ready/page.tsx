@@ -12,7 +12,7 @@ import {
 } from "@/components/admin/shared";
 import { LeasingReadyForm } from "@/features/leasing/components/ReadyForm";
 import { ProductImage } from "@/components/ProductImage";
-import { Button, Card, Empty, ErrorNote, Input, Skeleton } from "@/components/ui";
+import { Button, Card, Empty, ErrorNote, Input, Skeleton, Stale } from "@/components/ui";
 import { leasingApi, ApiError } from "@/lib/api";
 import { isOwner } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
@@ -158,7 +158,8 @@ export default function LeasingReadyPage() {
           <ErrorNote>{error}</ErrorNote>
         </div>
       )}
-      {loading ? (
+      <Stale busy={loading}>
+      {loading && rows.length === 0 ? (
         <div className="flex flex-col gap-3">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-16 w-full rounded-[12px]" />
@@ -209,14 +210,14 @@ export default function LeasingReadyPage() {
                   </Td>
                   <Td>
                     <div className="flex flex-wrap justify-end gap-2">
-                      <Button size="sm" variant="outline" loading={busyId === `edit:${product.id}`} onClick={() => void openEdit(product)}>
+                      <Button size="sm" variant="outline" loading={busyId === `edit:${product.id}`} onClick={() => openEdit(product)}>
                         Засах
                       </Button>
                       {round.status === "HIDDEN" ? (
                         <Button
                           size="sm"
                           loading={busyId === round.id}
-                          onClick={() => void setStatus({ product, round }, "ACTIVE")}
+                          onClick={() => setStatus({ product, round }, "ACTIVE")}
                         >
                           Идэвхжүүлэх
                         </Button>
@@ -225,7 +226,7 @@ export default function LeasingReadyPage() {
                           size="sm"
                           variant="outline"
                           loading={busyId === round.id}
-                          onClick={() => void setStatus({ product, round }, "HIDDEN")}
+                          onClick={() => setStatus({ product, round }, "HIDDEN")}
                         >
                           Нуух
                         </Button>
@@ -238,6 +239,7 @@ export default function LeasingReadyPage() {
           </Table>
         </Card>
       )}
+      </Stale>
     </div>
   );
 }

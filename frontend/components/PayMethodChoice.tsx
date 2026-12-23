@@ -35,7 +35,8 @@ export function PayMethodChoice({
   locked,
 }: {
   leasing: boolean | null;
-  onChange?: (leasing: boolean) => void;
+  /** Promise буцаавал дарсан товч нь хүлээнэ. */
+  onChange?: (leasing: boolean) => unknown;
   disabled?: boolean;
   loading?: boolean;
   subtotal?: number;
@@ -110,7 +111,7 @@ export function PayMethodChoice({
             full
             size="bar"
             disabled={busy}
-            loading={loading}
+            busyText="Захиалга үүсгэж байна…"
             onClick={() => onChange?.(false)}
           >
             QPay-ээр төлөх
@@ -121,7 +122,7 @@ export function PayMethodChoice({
             size="bar"
             variant="outline"
             disabled={busy}
-            loading={loading}
+            busyText="Захиалга үүсгэж байна…"
             onClick={() => onChange?.(true)}
           >
             Лизингээр авах

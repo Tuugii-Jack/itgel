@@ -46,7 +46,7 @@ export function PhoneChangeForm({
             />
           </Field>
           <Button
-            onClick={() => void requestPhoneChange()}
+            onClick={requestPhoneChange}
             loading={busy}
             disabled={newPhone.length !== 8}
           >
@@ -68,7 +68,7 @@ export function PhoneChangeForm({
           </Field>
           <div className='flex flex-wrap gap-2'>
             <Button
-              onClick={() => void confirmPhoneChange()}
+              onClick={confirmPhoneChange}
               loading={busy}
               disabled={phoneCode.length !== 6}
             >
@@ -76,7 +76,7 @@ export function PhoneChangeForm({
             </Button>
             <Button
               variant='ghost'
-              onClick={() => void resendPhoneChange()}
+              onClick={resendPhoneChange}
               disabled={busy}
             >
               Дахин код авах

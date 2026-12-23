@@ -2,7 +2,7 @@
 
 import { deferEffect } from "@/lib/deferEffect";
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Metric,
   PageHead,
@@ -16,7 +16,17 @@ import { ReleaseForm } from "@/features/catalog/components/ReleaseForm";
 import { RoundBuyers } from "@/components/admin/RoundBuyers";
 import { RoundForm } from "@/features/catalog/components/RoundForm";
 import { ProductImage } from "@/components/ProductImage";
-import { Button, Card, Empty, ErrorNote, Input, Skeleton } from "@/components/ui";
+import {
+  Button,
+  Card,
+  Confirm,
+  Empty,
+  ErrorNote,
+  Input,
+  Skeleton,
+  Stale,
+  Tabs,
+} from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { countdown, dayTimeLabel } from "@/lib/format";
 import { priceLabel, productClosed } from "@/lib/options";
@@ -74,6 +84,7 @@ export function ReleasesPage({ kind }: { kind: ReleaseKind }) {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [asking, setAsking] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [roundFor, setRoundFor] = useState<ReleaseRow | null>(null);
@@ -157,13 +168,6 @@ export function ReleasesPage({ kind }: { kind: ReleaseKind }) {
       (kind === "ready" && round.stock === 0 && round.status === "ACTIVE"));
 
   const archive = async (row: ReleaseRow) => {
-    if (
-      !window.confirm(
-        `"${row.product.name}" #${row.round.roundNo} гаргалтыг архивлах уу? Дэлгүүрээс харагдахгүй.`,
-      )
-    ) {
-      return;
-    }
     setBusyId(row.round.id);
     try {
       await adminApi.updateRound(row.round.id, { status: "ARCHIVED" });
@@ -173,8 +177,21 @@ export function ReleasesPage({ kind }: { kind: ReleaseKind }) {
       toast.error(e instanceof ApiError ? e.message : "Архивлаж чадсангүй.");
     } finally {
       setBusyId(null);
+      setAsking(null);
     }
   };
+
+  const archiveQuestion = (row: ReleaseRow) => (
+    <Confirm
+      question={`«${row.product.name}» #${row.round.roundNo} гаргалтыг архивлах уу?`}
+      yes="Тийм, архивлах"
+      busyText="Архивлаж байна…"
+      onNo={() => setAsking(null)}
+      onYes={() => archive(row)}
+    >
+      Дэлгүүрээс харагдахгүй.
+    </Confirm>
+  );
 
   if (openOrderId) {
     return (
@@ -249,32 +266,19 @@ export function ReleasesPage({ kind }: { kind: ReleaseKind }) {
       </div>
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        {(
-          [
-            { id: "open" as const, label: "Ажиллаж буй", count: counts.open },
-            {
-              id: "closed" as const,
-              label: kind === "ready" ? "Дууссан" : "Хаагдсан",
-              count: counts.closed,
-            },
-            { id: "archived" as const, label: "Архив", count: counts.archived },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setTab(t.id)}
-            className={`h-10 cursor-pointer rounded-[8px] border px-3 text-[14px]
-              ${tab === t.id ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink-2"}`}
-          >
-            {t.label}
-            <span className="tnum ml-1.5 opacity-70">{t.count}</span>
-          </button>
-        ))}
+        <Tabs
+          label="Гаргалтын төлөв"
+          items={[
+            { id: "open", label: "Ажиллаж буй", count: counts.open },
+            { id: "closed", label: kind === "ready" ? "Дууссан" : "Хаагдсан", count: counts.closed },
+            { id: "archived", label: "Архив", count: counts.archived },
+          ]}
+          value={tab}
+          onChange={setTab}
+        />
         <div className="min-w-[200px] flex-1">
           <Input value={search} onChange={setSearch} placeholder="Барааны нэрээр хайх" />
         </div>
-        {refreshing && <span className="text-[13px] text-muted">Шинэчилж байна…</span>}
       </div>
 
       {error && (
@@ -283,6 +287,7 @@ export function ReleasesPage({ kind }: { kind: ReleaseKind }) {
         </div>
       )}
 
+      <Stale busy={refreshing}>
       {loading && products.length === 0 ? (
         <div className="flex flex-col gap-3">
           {Array.from({ length: 5 }).map((_, i) => (
@@ -316,7 +321,8 @@ export function ReleasesPage({ kind }: { kind: ReleaseKind }) {
               </thead>
               <tbody>
                 {rows.map(({ product, round }) => (
-                  <tr key={round.id}>
+                  <Fragment key={round.id}>
+                  <tr>
                     <Td>
                       <div className="flex items-center gap-2.5">
                         <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[6px] border border-line">
@@ -380,7 +386,7 @@ export function ReleasesPage({ kind }: { kind: ReleaseKind }) {
                       />
                     </Td>
                     <Td className="whitespace-nowrap">
-                      <div className="flex flex-wrap gap-1.5">
+                      <div className="flex min-w-[190px] flex-wrap gap-0.5">
                         <Button
                           size="sm"
                           variant="outline"
@@ -401,7 +407,7 @@ export function ReleasesPage({ kind }: { kind: ReleaseKind }) {
                             variant="ghost"
                             loading={busyId === round.id}
                             disabled={busyId !== null}
-                            onClick={() => void archive({ product, round })}
+                            onClick={() => setAsking(round.id)}
                           >
                             Архивлах
                           </Button>
@@ -409,6 +415,12 @@ export function ReleasesPage({ kind }: { kind: ReleaseKind }) {
                       </div>
                     </Td>
                   </tr>
+                  {asking === round.id && (
+                    <tr>
+                      <Td colSpan={kind === "order" ? 7 : 6}>{archiveQuestion({ product, round })}</Td>
+                    </tr>
+                  )}
+                  </Fragment>
                 ))}
               </tbody>
             </Table>
@@ -468,17 +480,19 @@ export function ReleasesPage({ kind }: { kind: ReleaseKind }) {
                       className="flex-1"
                       loading={busyId === round.id}
                       disabled={busyId !== null}
-                      onClick={() => void archive({ product, round })}
+                      onClick={() => setAsking(round.id)}
                     >
                       Архивлах
                     </Button>
                   )}
+                  {asking === round.id && archiveQuestion({ product, round })}
                 </div>
               </Card>
             ))}
           </div>
         </>
       )}
+      </Stale>
     </div>
   );
 }

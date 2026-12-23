@@ -1,11 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { TaskTabs } from "@/components/admin/TaskTabs";
 import { ProductImage } from "@/components/ProductImage";
 import type { ReleaseKind } from "./ReleaseForm";
 import { PageHead } from "@/components/admin/shared";
-import { Button, ErrorNote } from "@/components/ui";
+import { Button, ErrorNote, Tabs } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { assertImageUnderLimit, prepareAdminImage } from "@/lib/imageUpload";
 import { useToast } from "@/lib/toast";
@@ -206,14 +205,14 @@ export function ProductForm({
             <Button variant="ghost" onClick={onClose}>
               Болих
             </Button>
-            <Button onClick={() => void save()} loading={busy} disabled={uploading || !name.trim() || !categoryId}>
+            <Button onClick={save} disabled={busy || uploading || !name.trim() || !categoryId}>
               Хадгалах
             </Button>
           </>
         }
       />
 
-      <TaskTabs value={section} onChange={setSection} items={[
+      <Tabs className="mb-5" label="Ажлын хэсэг" value={section} onChange={setSection} items={[
         { id: "basics", label: "Нэр ба ангилал" }, { id: "images", label: "Зураг", count: images.length },
         { id: "options", label: "Өнгө, хэмжээ", count: options.length }, { id: "size", label: "Хэмжээний хүснэгт", count: sizeChart.length },
       ]} />
@@ -264,9 +263,9 @@ export function ProductForm({
       </div>
       <div className="sticky bottom-3 z-10 mt-5 flex flex-wrap justify-end gap-2 rounded-xl border border-line bg-bg p-3">
         <Button variant="ghost" disabled={busy || uploading} onClick={onClose}>Болих</Button>
-        <Button variant="outline" onClick={() => void save()} loading={busy} disabled={uploading || !name.trim() || !categoryId}>Хадгалах</Button>
-        <Button variant="outline" onClick={() => void save("preorder")} disabled={busy || uploading || !name.trim() || !categoryId}>Хадгалаад урьдчилсан захиалга нээх</Button>
-        <Button onClick={() => void save("ready")} disabled={busy || uploading || !name.trim() || !categoryId}>Хадгалаад бэлэн гаргах</Button>
+        <Button variant="outline" onClick={save} disabled={busy || uploading || !name.trim() || !categoryId}>Хадгалах</Button>
+        <Button variant="outline" onClick={() => save("preorder")} disabled={busy || uploading || !name.trim() || !categoryId}>Хадгалаад урьдчилсан захиалга нээх</Button>
+        <Button onClick={() => save("ready")} disabled={busy || uploading || !name.trim() || !categoryId}>Хадгалаад бэлэн гаргах</Button>
       </div>
     </div>
   );

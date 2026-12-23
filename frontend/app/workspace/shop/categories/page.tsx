@@ -154,7 +154,7 @@ export default function CategoriesPage() {
                 </>
               ) : (
                 <>
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 basis-40">
                     <div className="text-[15px]">{row.name}</div>
                     <div className="text-[13px] text-muted">{row.productCount} бараа</div>
                   </div>

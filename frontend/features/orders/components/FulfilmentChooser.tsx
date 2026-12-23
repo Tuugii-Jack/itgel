@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, ErrorNote, Textarea } from "@/components/ui";
+import { Button, ErrorNote, LinkButton, Textarea, ChoiceCard } from "@/components/ui";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { LocationFields } from "@/components/LocationFields";
 import { api, ApiError } from "@/lib/api";
@@ -13,7 +13,7 @@ import { leasingHoldsGoods } from "@/lib/leasing";
 import { useToast } from "@/lib/toast";
 import type { PublicOrder, Store } from "@/types";
 import { FulfilmentItemRow } from "./FulfilmentItemRow";
-import { FulfilmentField, FulfilmentOptionCard } from "./FulfilmentUi";
+import { FulfilmentField, } from "./FulfilmentUi";
 import { FulfilmentSummary } from "./FulfilmentSummary";
 import { lineCargo, unpaidTowardCargo } from "../lib/cargo";
 import { pruneSelectedIds } from "@/lib/selectedIds";
@@ -260,9 +260,8 @@ export function FulfilmentChooser({
         <div className="flex items-baseline justify-between gap-3">
           <div className="text-[13px] text-ink-2">Ирсэн бараа — чек хийнэ үү</div>
           {pendingItems.length > 1 && (
-            <button
-              type="button"
-              className="text-[13px] text-ink-2 underline-offset-2 hover:underline"
+            <LinkButton
+              className="text-[13px]"
               onClick={() =>
                 setSelected(
                   selectedCount === pendingItems.length
@@ -272,7 +271,7 @@ export function FulfilmentChooser({
               }
             >
               {selectedCount === pendingItems.length ? "Бүгдийг цэвэрлэх" : "Бүгдийг сонгох"}
-            </button>
+            </LinkButton>
           )}
         </div>
         <div className="overflow-hidden rounded-[12px] border border-line">
@@ -315,7 +314,7 @@ export function FulfilmentChooser({
       </div>
 
       <div className="flex flex-col gap-3 px-4 pt-6 lg:grid lg:grid-cols-2 lg:px-0 lg:pt-3">
-        <FulfilmentOptionCard
+        <ChoiceCard
           selected={type === "PICKUP"}
           onSelect={() => choose("PICKUP")}
           title="Өөрөө ирж авах"
@@ -342,9 +341,9 @@ export function FulfilmentChooser({
               ₮. Хэсэгчлэн авахад үнэгүй хугацаа дахин эхлэхгүй.
             </span>
           ) : null}
-        </FulfilmentOptionCard>
+        </ChoiceCard>
 
-        <FulfilmentOptionCard
+        <ChoiceCard
           selected={type === "DELIVERY"}
           onSelect={() => choose("DELIVERY")}
           title="Хүргүүлэх"
@@ -365,7 +364,7 @@ export function FulfilmentChooser({
           <span className="mt-1.5 block text-[14px] leading-[1.5] text-ink-2">
             Хүргэлтийн төлбөрийг хүргэлтийн компани авна. Үлдсэн каргог QPay-ээр төлнө.
           </span>
-        </FulfilmentOptionCard>
+        </ChoiceCard>
       </div>
 
       {type === "DELIVERY" && (

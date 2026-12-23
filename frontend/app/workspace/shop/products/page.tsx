@@ -3,7 +3,7 @@
 import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Metric, PageHead, Select, Table, Td, Th } from "@/components/admin/shared";
-import { Button, Card, Empty, ErrorNote, Input, Skeleton } from "@/components/ui";
+import { Button, Card, Empty, ErrorNote, Input, Skeleton, Stale } from "@/components/ui";
 import { ProductForm } from "@/features/catalog/components/ProductForm";
 import { ReleaseForm, type ReleaseKind } from "@/features/catalog/components/ReleaseForm";
 import { ProductImage } from "@/components/ProductImage";
@@ -198,7 +198,6 @@ export default function ProductsPage() {
         <div className="min-w-[200px] flex-1">
           <Input value={search} onChange={setSearch} placeholder="Барааны нэрээр хайх" />
         </div>
-        {refreshing && <span className="text-[13px] text-muted">Шинэчилж байна…</span>}
       </div>
 
       {selected.size > 0 && (
@@ -227,6 +226,7 @@ export default function ProductsPage() {
         </div>
       )}
 
+      <Stale busy={refreshing}>
       {loading && rows.length === 0 ? (
         <div className="flex flex-col gap-3">
           {Array.from({ length: 6 }).map((_, i) => (
@@ -346,6 +346,7 @@ export default function ProductsPage() {
           )}
         </>
       )}
+      </Stale>
     </div>
   );
 }

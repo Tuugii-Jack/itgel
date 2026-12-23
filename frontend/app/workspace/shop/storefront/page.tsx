@@ -10,7 +10,17 @@ import { RoundBuyers } from "@/components/admin/RoundBuyers";
 import { RoundForm } from "@/features/catalog/components/RoundForm";
 import { StorefrontCard, type ShelfItem } from "@/components/admin/StorefrontCard";
 import { ProductImage } from "@/components/ProductImage";
-import { Button, Card, Empty, ErrorNote, Input, Skeleton, Toggle } from "@/components/ui";
+import {
+  Button,
+  Card,
+  Empty,
+  ErrorNote,
+  Input,
+  Skeleton,
+  Stale,
+  Tabs,
+  Toggle,
+} from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 import { useDeferredReload } from "@/lib/useDeferredReload";
@@ -241,7 +251,6 @@ export default function StorefrontPage() {
           checked={asCustomer}
           onChange={setAsCustomer}
         />
-        {refreshing && <span className="text-[13px] text-muted">Шинэчилж байна…</span>}
       </div>
 
       {error && (
@@ -252,17 +261,16 @@ export default function StorefrontPage() {
 
       <AdStrip ads={ads} busyId={busyId} onToggle={toggleAd} asCustomer={asCustomer} />
 
-      <div className="no-scrollbar mb-5 flex gap-2 overflow-x-auto">
-        <Chip active={category === null} onClick={() => setCategory(null)}>
-          Бүгд
-        </Chip>
-        {categories.map((c) => (
-          <Chip key={c.id} active={category === c.id} onClick={() => setCategory(c.id)}>
-            {c.name}
-          </Chip>
-        ))}
-      </div>
+      <Tabs
+        chips
+        className="mb-5"
+        label="Барааны ангилал"
+        items={[{ id: "", label: "Бүгд" }, ...categories.map((c) => ({ id: c.id, label: c.name }))]}
+        value={category ?? ""}
+        onChange={(id) => setCategory(id || null)}
+      />
 
+      <Stale busy={refreshing}>
       {loading && products.length === 0 ? (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
           {Array.from({ length: 8 }).map((_, i) => (
@@ -299,6 +307,7 @@ export default function StorefrontPage() {
           />
         </div>
       )}
+      </Stale>
     </div>
   );
 }
@@ -399,26 +408,5 @@ function AdStrip({
         ))}
       </div>
     </Card>
-  );
-}
-
-function Chip({
-  active,
-  onClick,
-  children,
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`h-9 shrink-0 cursor-pointer whitespace-nowrap rounded-[8px] border px-3.5 text-[14px]
-        ${active ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"}`}
-    >
-      {children}
-    </button>
   );
 }

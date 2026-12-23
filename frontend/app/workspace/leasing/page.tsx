@@ -15,7 +15,15 @@ import {
   Td,
   Th,
 } from "@/components/admin/shared";
-import { Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
+import {
+  Button,
+  Card,
+  Empty,
+  ErrorNote,
+  LinkButton,
+  Skeleton,
+  Stale,
+} from "@/components/ui";
 import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { LeasingScheduleSms } from "@/components/admin/LeasingScheduleSms";
 import { leasingApi, ApiError } from "@/lib/api";
@@ -197,57 +205,17 @@ export default function LeasingOrdersPage() {
 
       {summary && (
         <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
-          <button type="button" className="text-left" onClick={() => selectGoods("pay_due_today")}>
-            <div className={goods === "pay_due_today" ? "rounded-[12px] ring-2 ring-ink" : ""}>
-              <Metric
-                label="Өнөөдөр төлөгдөөгүй"
-                value={String(summary.payDueToday ?? 0)}
-                tone="warn"
-              />
-            </div>
-          </button>
-          <button type="button" className="text-left" onClick={() => selectGoods("pay_overdue")}>
-            <div className={goods === "pay_overdue" ? "rounded-[12px] ring-2 ring-ink" : ""}>
-              <Metric
-                label="Хуваарь хоцорсон"
-                value={String(summary.payOverdue ?? 0)}
-                tone="danger"
-              />
-            </div>
-          </button>
-          <button type="button" className="text-left" onClick={() => selectGoods("arrived_unpaid")}>
-            <div className={goods === "arrived_unpaid" ? "rounded-[12px] ring-2 ring-ink" : ""}>
-              <Metric
-                label="Ирсэн · төлөөгүй"
-                value={String(summary.arrivedUnpaid)}
-                tone="danger"
-              />
-            </div>
-          </button>
-          <button type="button" className="text-left" onClick={() => selectGoods("arrived")}>
-            <div className={goods === "arrived" ? "rounded-[12px] ring-2 ring-ink" : ""}>
-              <Metric
-                label="Ирсэн"
-                value={String(summary.arrivedUnpaid + summary.arrivedPaid)}
-                tone="ok"
-              />
-            </div>
-          </button>
-          <button type="button" className="text-left" onClick={() => selectGoods("not_arrived")}>
-            <div className={goods === "not_arrived" ? "rounded-[12px] ring-2 ring-ink" : ""}>
-              <Metric label="Ирээгүй" value={String(summary.notArrived)} />
-            </div>
-          </button>
-          <button type="button" className="text-left" onClick={() => selectGoods("all")}>
-            <div className={goods === "all" ? "rounded-[12px] ring-2 ring-ink" : ""}>
-              <Metric label="Нийт" value={String(summary.total)} />
-            </div>
-          </button>
-          <button type="button" className="text-left" onClick={() => selectGoods("resale")}>
-            <div className={goods === "resale" ? "rounded-[12px] ring-2 ring-ink" : ""}>
-              <Metric label="Бэлэн борлуулалт" value={String(summary.resaleCount ?? 0)} />
-            </div>
-          </button>
+          {([
+            ["pay_due_today", "Өнөөдөр төлөгдөөгүй", summary.payDueToday ?? 0, "warn"],
+            ["pay_overdue", "Хуваарь хоцорсон", summary.payOverdue ?? 0, "danger"],
+            ["arrived_unpaid", "Ирсэн · төлөөгүй", summary.arrivedUnpaid, "danger"],
+            ["arrived", "Ирсэн", summary.arrivedUnpaid + summary.arrivedPaid, "ok"],
+            ["not_arrived", "Ирээгүй", summary.notArrived, undefined],
+            ["all", "Нийт", summary.total, undefined],
+            ["resale", "Бэлэн борлуулалт", summary.resaleCount ?? 0, undefined],
+          ] as const).map(([key, label, value, tone]) => (
+            <Metric key={key} label={label} value={String(value)} tone={tone} active={goods === key} onClick={() => selectGoods(key)} />
+          ))}
         </div>
       )}
 
@@ -261,11 +229,13 @@ export default function LeasingOrdersPage() {
         </div>
       )}
 
+      <Stale busy={loading}>
       {smsKind ? (
         <>
           <LeasingScheduleSms
             key={`${goods}:${query}`}
             kind={smsKind}
+            // Шүүлт солигдож байхад хуучин нэрсийг үлдээхгүй: буруу хүмүүст SMS явж болно.
             orders={loading ? [] : orders}
             loading={loading}
             emptyText={emptyText}
@@ -273,7 +243,7 @@ export default function LeasingOrdersPage() {
           />
           {pageMeta.page < pageMeta.pages && (
             <div className="flex justify-center pt-4">
-              <Button variant="outline" onClick={() => void loadMore()} loading={moreLoading}>
+              <Button variant="outline" onClick={loadMore} loading={moreLoading}>
                 Цааш үзэх
               </Button>
             </div>
@@ -321,13 +291,12 @@ export default function LeasingOrdersPage() {
                       }
                     >
                       <Td className="whitespace-nowrap">
-                        <button
-                          type="button"
+                        <LinkButton
                           onClick={() => setOpenId(order.id)}
-                          className="tnum cursor-pointer border-0 bg-transparent p-0 text-ink underline"
+                          className="tnum"
                         >
                           {order.code}
-                        </button>
+                        </LinkButton>
                         <div className="mt-1 flex flex-wrap gap-1">
                           {order.isResale ? (
                             <span className="text-[12px] text-ink-2">Бэлэн борлуулалт</span>
@@ -395,13 +364,12 @@ export default function LeasingOrdersPage() {
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <button
-                      type="button"
+                    <LinkButton
                       onClick={() => setOpenId(order.id)}
-                      className="tnum cursor-pointer border-0 bg-transparent p-0 text-[15px] font-medium text-ink underline"
+                      className="tnum text-[15px]"
                     >
                       {order.code}
-                    </button>
+                    </LinkButton>
                     <LeasingGoodsBadge status={order.status} dueAmount={order.dueAmount} />
                   </div>
                   <div className="mt-2 text-[14px]">{customerNameLabel(order.customer.name)}</div>
@@ -428,13 +396,14 @@ export default function LeasingOrdersPage() {
 
           {pageMeta.page < pageMeta.pages && (
             <div className="flex justify-center pt-4">
-              <Button variant="outline" onClick={() => void loadMore()} loading={moreLoading}>
+              <Button variant="outline" onClick={loadMore} loading={moreLoading}>
                 Цааш үзэх
               </Button>
             </div>
           )}
         </>
       )}
+      </Stale>
     </div>
   );
 }

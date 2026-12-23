@@ -101,7 +101,7 @@ export function PaymentAlerts() {
       />
       {error && (
         <div className="mb-4">
-          <ErrorNote>{error} <button type="button" className="underline" onClick={() => void load()}>Дахин оролдох</button></ErrorNote>
+          <ErrorNote onRetry={load}>{error}</ErrorNote>
         </div>
       )}
       {rows === null && !error && <Skeleton className="h-40" />}
@@ -163,7 +163,7 @@ export function PaymentAlerts() {
             {dialogError && <div className="mt-3"><ErrorNote>{dialogError}</ErrorNote></div>}
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="ghost" disabled={busy} onClick={() => setOpen(null)}>Болих</Button>
-              <Button loading={busy} disabled={busy || (open.action === "CLOSE" && !note.trim())} onClick={() => void submit()}>
+              <Button loading={busy} disabled={busy || (open.action === "CLOSE" && !note.trim())} onClick={submit}>
                 {config.label}
               </Button>
             </div>

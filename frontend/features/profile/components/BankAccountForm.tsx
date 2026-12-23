@@ -40,7 +40,7 @@ export function BankAccountForm() {
         <span className='text-[12px] text-muted'>
           {saved ? "Өөрчлөлт хадгалагдлаа." : "Хадгалсны дараа буцаалтад ашиглагдана."}
         </span>
-        <Button size='sm' onClick={() => void saveBank()} loading={saving} disabled={!complete}>
+        <Button size='sm' onClick={saveBank} loading={saving} disabled={!complete}>
           Хадгалах
         </Button>
       </div>

@@ -12,7 +12,7 @@ import {
   PageHead,
   Select,
 } from "@/components/admin/shared";
-import { Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
+import { Button, Card, Empty, ErrorNote, Skeleton, Stale, Tabs, buttonClass } from "@/components/ui";
 import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { OrdersList } from "@/features/orders/components/OrdersList";
 import { OrderExportPanel } from "@/components/admin/OrderExportPanel";
@@ -293,20 +293,20 @@ export default function AdminOrdersPage() {
             </Button>
             <Link
               href="/workspace/shop/orders/by-product"
-              className="inline-flex h-9 items-center rounded-[8px] border border-line bg-bg px-3 text-[13px] text-ink"
+              className={buttonClass({ size: "sm", variant: "outline" })}
             >
               Бараагаар
             </Link>
             <Link
               href="/workspace/shop/returns"
-              className="inline-flex h-9 items-center rounded-[8px] border border-line bg-bg px-3 text-[13px] text-ink"
+              className={buttonClass({ size: "sm", variant: "outline" })}
             >
               Буцаалт
             </Link>
             {canWrite && !showDeleted && (
               <Link
                 href="/workspace/shop/orders/new"
-                className="inline-flex h-9 items-center rounded-[8px] border border-primary bg-primary px-3 text-[13px] text-white"
+                className={buttonClass({ size: "sm" })}
               >
                 Захиалга оруулах
               </Link>
@@ -352,31 +352,20 @@ export default function AdminOrdersPage() {
       )}
 
       <Card className="mb-4 flex flex-wrap items-center gap-3 p-4">
-        <button
-          type="button"
-          aria-pressed={!showDeleted}
-          onClick={() => setShowDeleted(false)}
-          className={`h-10 cursor-pointer rounded-[8px] border px-3 text-[13px] ${
-            !showDeleted ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"
-          }`}
-        >
-          Идэвхтэй
-        </button>
-        <button
-          type="button"
-          aria-pressed={showDeleted}
-          onClick={() => {
-            setShowDeleted(true);
+        <Tabs
+          chips
+          label="Идэвхтэй, устсан захиалга"
+          items={[{ id: "active", label: "Идэвхтэй" }, { id: "deleted", label: "Устсан" }]}
+          value={showDeleted ? "deleted" : "active"}
+          onChange={(next) => {
+            const deleted = next === "deleted";
+            setShowDeleted(deleted);
+            if (!deleted) return;
             setSelected(new Set());
             setStatus("");
             setBatch("");
           }}
-          className={`h-10 cursor-pointer rounded-[8px] border px-3 text-[13px] ${
-            showDeleted ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"
-          }`}
-        >
-          Устсан
-        </button>
+        />
         {!showDeleted && (
           <>
             <Select
@@ -402,9 +391,6 @@ export default function AdminOrdersPage() {
         </div>
         {(search || status || batch || showDeleted || claimed) && <Button size="sm" variant="ghost" onClick={() => updateWorkspaceQuery({ q: null, status: null, batch: null, deleted: null, claimed: null })}>Шүүлт цэвэрлэх</Button>}
         <span className="text-[12px] text-muted">{pageMeta.total} захиалга</span>
-        {refreshing && (
-          <span className="text-[13px] text-muted">Шинэчилж байна…</span>
-        )}
       </Card>
 
       {canWrite && selected.size > 0 && !showDeleted && (
@@ -453,7 +439,7 @@ export default function AdminOrdersPage() {
           </div>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" disabled={busy} onClick={() => setCancelIds([])}>Болих</Button>
-            <Button variant="danger" disabled={busy} onClick={() => { const ids = cancelIds; setCancelIds([]); void advanceSelected("CANCELLED", ids); }}>{cancelIds.length} захиалга цуцлах</Button>
+            <Button variant="danger" disabled={busy} onClick={async () => { await advanceSelected("CANCELLED", cancelIds); setCancelIds([]); }}>{cancelIds.length} захиалга цуцлах</Button>
           </div>
         </div>
       </WorkspaceDialog>
@@ -464,6 +450,7 @@ export default function AdminOrdersPage() {
         </div>
       )}
 
+      <Stale busy={refreshing}>
       {loading && orders.length === 0 ? (
         <div className="flex flex-col gap-3">
           {Array.from({ length: 6 }).map((_, i) => (
@@ -485,6 +472,7 @@ export default function AdminOrdersPage() {
           )}
         </>
       )}
+      </Stale>
     </div>
   );
 }
