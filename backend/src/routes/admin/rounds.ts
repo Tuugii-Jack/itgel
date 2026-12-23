@@ -13,7 +13,7 @@ import {
   detachOrdersForRound,
   resyncArrivalsForBatch,
 } from '../../services/batches.js';
-import { finalizeRoundClose } from '../../services/orders.js';
+import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { adminRound } from '../../services/serialize.js';
 import { replaceRoundOptionPrices } from '../../lib/optionPrices.js';
 import { replaceRoundSkuStocks, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
@@ -319,8 +319,9 @@ adminRoundsRouter.post(
         select: { id: true },
       });
       const actor = actorOf(req);
+      const run = startCancelRun();
       for (const round of closed) {
-        await finalizeRoundClose(round.id, actor);
+        await finalizeRoundClose(round.id, actor, run);
       }
     }
 

@@ -3,8 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   order: { findFirst: vi.fn(), findUniqueOrThrow: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
-  $transaction: vi.fn(),
+  $transaction: vi.fn(), $queryRaw: vi.fn(async () => []),
   findOrderByQpayInvoice: vi.fn(), rememberQpayInvoice: vi.fn(),
+  markQpayInvoicesCancelled: vi.fn(),
   checkQpayInvoice: vi.fn(), applyQpayPayment: vi.fn(),
   cancelQpayInvoice: vi.fn(), createQpayInvoice: vi.fn(),
 }));
@@ -103,10 +104,9 @@ describe('QPay callback and invoice lifecycle', () => {
 
   it('does not clear the active new invoice when an admin cancels an old one', async () => {
     await invoke(adminQpayRouter, 'delete', '/invoices/:invoiceId');
-    expect(mocks.order.updateMany).toHaveBeenCalledWith({
-      where: { id: 'o1', qpayInvoiceId: 'old' },
-      data: { qpayInvoiceId: null, qpayInvoiceAt: null },
-    });
+    // Зөвхөн хуучин нэхэмжлэлийг тэмдэглэнэ; идэвхтэй QR үлдэхийг qpayCancel.isolated шалгана.
+    expect(mocks.markQpayInvoicesCancelled).toHaveBeenCalledWith('o1', ['old']);
+    expect(mocks.order.updateMany).not.toHaveBeenCalled();
   });
 
   it('manual verification still reconciles payments when balance is zero', async () => {

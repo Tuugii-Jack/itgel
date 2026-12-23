@@ -15,7 +15,7 @@
  * POST /invoice/list-ээр хайна. payment/check-ийг callback/гараар шалгахад л дуудна.
  */
 import { env } from '../../env.js';
-import { conflict, isQpayTimeoutError, qpayTimeout } from '../../lib/errors.js';
+import { AppError, conflict, isQpayTimeoutError, qpayTimeout } from '../../lib/errors.js';
 import { addQpayDuration } from '../../lib/requestTiming.js';
 
 export interface QpayBankLink {
@@ -117,6 +117,18 @@ function decodeJwtPayload(token: string): { exp?: number } | null {
   }
 }
 
+/** QPay-ийн алдааны код (INVOICE_PAID гэх мэт). HTTP статус нь баримтуудад зөрдөг тул кодоор нь ялгана. */
+function qpayErrorCode(body: string): string | undefined {
+  try {
+    const parsed = JSON.parse(body) as { message?: unknown; error?: unknown };
+    return [parsed.error, parsed.message].find(
+      (value): value is string => typeof value === 'string' && /^[A-Z][A-Z_]+$/.test(value.trim()),
+    )?.trim();
+  } catch {
+    return undefined;
+  }
+}
+
 function qpayErrorMessage(status: number, body: string): string {
   try {
     const parsed = JSON.parse(body) as { message?: unknown; error?: unknown };
@@ -193,7 +205,7 @@ function storeToken(
   return data.access_token;
 }
 
-async function fetchAccessToken(kind: QpayAccountKind): Promise<string> {
+async function fetchAccessToken(kind: QpayAccountKind, signal?: AbortSignal): Promise<string> {
   const creds = accountCreds(kind);
   const basic = Buffer.from(`${creds.username}:${creds.password}`).toString('base64');
   const res = await fetch(`${creds.baseUrl}/auth/token`, {
@@ -202,6 +214,7 @@ async function fetchAccessToken(kind: QpayAccountKind): Promise<string> {
       Authorization: `Basic ${basic}`,
       'Content-Type': 'application/json',
     },
+    signal,
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
@@ -211,7 +224,11 @@ async function fetchAccessToken(kind: QpayAccountKind): Promise<string> {
   return storeToken(kind, await readJson<TokenResponse>(res, '/auth/token'));
 }
 
-async function refreshAccessToken(kind: QpayAccountKind, refreshToken: string): Promise<string> {
+async function refreshAccessToken(
+  kind: QpayAccountKind,
+  refreshToken: string,
+  signal?: AbortSignal,
+): Promise<string> {
   const creds = accountCreds(kind);
   const res = await fetch(`${creds.baseUrl}/auth/refresh`, {
     method: 'POST',
@@ -219,6 +236,7 @@ async function refreshAccessToken(kind: QpayAccountKind, refreshToken: string): 
       Authorization: `Bearer ${refreshToken}`,
       'Content-Type': 'application/json',
     },
+    signal,
   });
   if (!res.ok) {
     const body = await res.text().catch(() => '');
@@ -228,29 +246,41 @@ async function refreshAccessToken(kind: QpayAccountKind, refreshToken: string): 
   return storeToken(kind, await readJson<TokenResponse>(res, '/auth/refresh'));
 }
 
-async function getAccessToken(kind: QpayAccountKind): Promise<string> {
+async function getAccessToken(kind: QpayAccountKind, signal?: AbortSignal): Promise<string> {
   assertReady(kind);
   const state = accounts[kind];
   const now = Date.now();
   if (state.cache && state.cache.expiresAt > now + 60_000) return state.cache.access;
-  if (state.inflight) return state.inflight;
+  if (state.inflight) return withSignal(state.inflight, signal);
 
   state.inflight = (async () => {
     try {
       if (state.cache?.refresh) {
         try {
-          return await refreshAccessToken(kind, state.cache.refresh);
-        } catch {
+          return await refreshAccessToken(kind, state.cache.refresh, signal);
+        } catch (error) {
+          if (signal?.aborted) throw error;
           state.cache = null;
         }
       }
-      return await fetchAccessToken(kind);
+      return await fetchAccessToken(kind, signal);
     } finally {
       state.inflight = null;
     }
   })();
 
   return state.inflight;
+}
+
+/** Өөр дуудлагын эхлүүлсэн хүсэлтийг хүлээхдээ ч өөрийн хугацаанаас хэтрэхгүй. */
+function withSignal<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return work;
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener('abort', abort, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+  });
 }
 
 function qpaySafePath(path: string): string {
@@ -261,9 +291,14 @@ async function qpayFetch<T>(
   path: string,
   init: RequestInit = {},
   kind: QpayAccountKind = 'shop',
-  opts?: { timeoutMs?: number },
+  /** timeoutMs — зөвхөн хүсэлт; deadlineMs — токен авахыг оруулаад нийт. */
+  opts?: { timeoutMs?: number; deadlineMs?: number },
 ): Promise<T> {
-  const token = await getAccessToken(kind);
+  const deadline = opts?.deadlineMs ? AbortSignal.timeout(opts.deadlineMs) : undefined;
+  const token = await getAccessToken(kind, deadline).catch((error: unknown) => {
+    if (deadline?.aborted) throw qpayTimeout('QPay хариу өгсөнгүй.');
+    throw error;
+  });
   const creds = accountCreds(kind);
   const timeoutMs = opts?.timeoutMs;
   const ac = timeoutMs ? new AbortController() : null;
@@ -274,7 +309,7 @@ async function qpayFetch<T>(
   try {
     const res = await fetch(`${creds.baseUrl}${path}`, {
       ...init,
-      signal: ac?.signal ?? init.signal,
+      signal: ac?.signal ?? deadline ?? init.signal,
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
@@ -285,7 +320,10 @@ async function qpayFetch<T>(
     if (!res.ok) {
       const body = await res.text().catch(() => '');
       console.error(`[qpay:${kind}]`, qpaySafePath(path), res.status);
-      throw conflict(qpayErrorMessage(res.status, body), { qpayStatus: res.status });
+      throw conflict(qpayErrorMessage(res.status, body), {
+        qpayStatus: res.status,
+        qpayCode: qpayErrorCode(body),
+      });
     }
 
     return await readJson<T>(res, path);
@@ -452,20 +490,34 @@ export async function getQpayInvoice(
   );
 }
 
-/** DELETE /v2/invoice/{invoice_id} */
+export function qpayErrorCodeOf(error: unknown): string | undefined {
+  const details = error instanceof AppError ? (error.details as { qpayCode?: string } | undefined) : undefined;
+  return details?.qpayCode;
+}
+
+/** Аль хэдийн цуцлагдсан эсвэл манай данс дээр байхгүй нэхэмжлэлийг төлөх боломжгүй. */
+const QPAY_INVOICE_GONE = new Set(['INVOICE_ALREADY_CANCELED', 'INVOICE_ALREADY_CANCELLED', 'INVOICE_NOTFOUND']);
+
+/**
+ * DELETE /v2/invoice/{invoice_id}. Дахин цуцлахад алдаа болохгүй.
+ * Буцаах утга: нэхэмжлэл хаалттай нь батлагдсан эсэх (silent үед алдаа гарвал false).
+ */
 export async function cancelQpayInvoice(
   invoiceId: string,
-  opts?: { silent?: boolean; kind?: QpayAccountKind },
-): Promise<void> {
-  if (!invoiceId) return;
+  opts?: { silent?: boolean; kind?: QpayAccountKind; deadlineMs?: number },
+): Promise<boolean> {
+  if (!invoiceId) return false;
   try {
     await qpayFetch(
       `/invoice/${encodeURIComponent(invoiceId)}`,
       { method: 'DELETE' },
       opts?.kind ?? 'shop',
+      opts?.deadlineMs ? { deadlineMs: opts.deadlineMs } : undefined,
     );
+    return true;
   } catch (e) {
-    if (opts?.silent) return;
+    if (QPAY_INVOICE_GONE.has(qpayErrorCodeOf(e) ?? '')) return true;
+    if (opts?.silent) return false;
     throw e;
   }
 }
@@ -485,6 +537,7 @@ export function toQpayDateTime(value: string): string {
 export async function checkQpayInvoice(
   invoiceId: string,
   kind: QpayAccountKind = 'shop',
+  opts?: { deadlineMs?: number },
 ): Promise<QpayCheckResult> {
   assertReady(kind);
 
@@ -503,6 +556,7 @@ export async function checkQpayInvoice(
       }),
     },
     kind,
+    opts,
   );
 
   const rows = data.rows ?? [];

@@ -42,6 +42,23 @@ export async function rememberQpayInvoice(
   }
 }
 
+/** QPay дээр хаагдсан нь батлагдсан нэхэмжлэлийг тэмдэглэж, захиалгын идэвхтэй QR-аас салгана. */
+export async function markQpayInvoicesCancelled(orderId: string, invoiceIds: string[]): Promise<void> {
+  if (invoiceIds.length === 0) return;
+  await prisma.qpayInvoice.updateMany({
+    where: { id: { in: invoiceIds }, cancelledAt: null },
+    data: { cancelledAt: new Date() },
+  });
+  await prisma.order.updateMany({
+    where: { id: orderId, qpayInvoiceId: { in: invoiceIds } },
+    data: { qpayInvoiceId: null, qpayInvoiceAt: null },
+  });
+  await prisma.order.updateMany({
+    where: { id: orderId, qpayCargoInvoiceId: { in: invoiceIds } },
+    data: { qpayCargoInvoiceId: null },
+  });
+}
+
 /** amount is QPay's cumulative paid amount for this invoice, never the order balance. */
 export async function applyQpayPayment(
   orderId: string,
@@ -167,10 +184,7 @@ export async function cancelStoredQpayInvoice(
     kind: qpayAccountForOrder(order),
   });
 
-  await prisma.order.updateMany({
-    where: { id: order.id, qpayInvoiceId: order.qpayInvoiceId },
-    data: { qpayInvoiceId: null, qpayInvoiceAt: null },
-  });
+  await markQpayInvoicesCancelled(order.id, [order.qpayInvoiceId]);
 
   await audit({
     actor,

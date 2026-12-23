@@ -34,6 +34,11 @@ export type OrderWorkspaceApi = {
   refundOrderQpayPayment: typeof adminApi.refundOrderQpayPayment;
 };
 
+/** Цуцлах гэтэл QPay төлбөр орсон байсан — сервер бүртгэсэн тул дэвтрийг дахин ачаална. */
+function paidWhileCancelling(error: unknown): boolean {
+  return error instanceof ApiError && (error.details as { code?: string } | undefined)?.code === "CANCEL_ORDER_PAID";
+}
+
 export function useOrderDetail({
   orderId,
   onChanged,
@@ -130,6 +135,7 @@ export function useOrderDetail({
       await load(true);
       onChanged();
     } catch (e) {
+      if (paidWhileCancelling(e)) await load(true);
       const message = e instanceof ApiError ? e.message : "Гүйцэтгэж чадсангүй.";
       setError(message);
       toast.error(message);
@@ -202,6 +208,7 @@ export function useOrderDetail({
       onChanged();
     } catch (e) {
       if (e instanceof ApiError) {
+        if (paidWhileCancelling(e)) await load(true);
         setError(e.message);
         toast.error(e.message);
         const missing = (e.details as { missing?: number } | undefined)?.missing;

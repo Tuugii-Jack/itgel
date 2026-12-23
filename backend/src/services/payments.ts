@@ -181,6 +181,21 @@ export async function cancelOrderItem(input: {
   /** Мөрийн дүнг автоматаар буцаах эсэх. */
   refund: boolean;
 }): Promise<{ totals: OrderTotals; orderCancelled: boolean; refunded: number }> {
+  // Сүүлийн мөр бол захиалга бүхэлдээ цуцлагдана — QPay-ийн QR-ыг transaction-аас өмнө хаана.
+  const live = await prisma.orderItem.findMany({
+    where: {
+      orderId: input.orderId, cancelledAt: null,
+      order: { deletedAt: null, status: { notIn: ['HANDED_OVER', 'CANCELLED'] } },
+    },
+    select: { id: true, qty: true, handedOverQty: true, handedOverAt: true },
+  });
+  const [last] = live;
+  // (cancel → qpay → payments тойргийг таслахын тулд дуудах үедээ ачаална.)
+  const { assertCancelStillSafe, prepareOrderCancel } = await import('../modules/orders/cancel.js');
+  const closed = live.length === 1 && last!.id === input.itemId && handedQtyOf(last!) === 0
+    ? await prepareOrderCancel(input.orderId, { mode: 'manual' })
+    : null;
+
   const result = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, input.orderId);
     const order = await tx.order.findFirst({
@@ -254,6 +269,8 @@ export async function cancelOrderItem(input: {
 
     let orderCancelled = false;
     if (remaining === 0 && order.status !== 'CANCELLED') {
+      if (!closed) throw conflict('Захиалгын мөрүүд өөрчлөгдсөн байна. Дахин ачаалаад оролдоно уу.');
+      await assertCancelStillSafe(tx, order.id, closed);
       await tx.order.update({
         where: { id: order.id },
         data: { status: 'CANCELLED', cancelledAt: new Date() },

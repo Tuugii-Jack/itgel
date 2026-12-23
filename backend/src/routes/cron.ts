@@ -3,7 +3,7 @@ import { env, isProd } from '../env.js';
 import { unauthorized } from '../lib/errors.js';
 import { asyncHandler } from '../middleware/validate.js';
 import { pollSmsDeliveries } from '../services/smsDeliveryJob.js';
-import { cancelUnpaidOrders } from '../cron/index.js';
+import { cancelUnpaidOrders, closeCancelledOrderInvoices } from '../cron/index.js';
 
 export const cronRouter = Router();
 
@@ -40,11 +40,13 @@ cronRouter.post(
 /**
  * GET/POST /api/cron/unpaid-cancel — SMS cron-оос тусдаа.
  * Төлөөгүй бэлэн барааны нөөцийг чөлөөлнө. Браузер шаардахгүй.
+ * Мөн админ цуцлах үед QPay ажиллаагүйгээс нээлттэй үлдсэн QR-ыг хаана.
  */
 async function runUnpaidCancel(req: Request, res: Response) {
   assertCron(req);
   const cancelled = await cancelUnpaidOrders();
-  res.json({ data: { cancelled } });
+  const invoicesClosed = await closeCancelledOrderInvoices();
+  res.json({ data: { cancelled, invoicesClosed } });
 }
 
 cronRouter.get('/unpaid-cancel', asyncHandler(runUnpaidCancel));

@@ -13,6 +13,7 @@ import {
   getQpayPayment,
   listQpayPayments,
   qpayPublicStatus,
+  markQpayInvoicesCancelled,
   rememberQpayInvoice,
   reverseQpayPayment,
 } from '../../services/qpay.js';
@@ -151,10 +152,7 @@ adminQpayRouter.delete(
     await cancelQpayInvoice(invoiceId);
 
     if (order) {
-      await prisma.order.updateMany({
-        where: { id: order.id, qpayInvoiceId: invoiceId },
-        data: { qpayInvoiceId: null, qpayInvoiceAt: null },
-      });
+      await markQpayInvoicesCancelled(order.id, [invoiceId]);
       await audit({
         actor: actorOf(req),
         action: 'QPAY_INVOICE_CANCELLED',

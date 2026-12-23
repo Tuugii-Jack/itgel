@@ -48,7 +48,12 @@ import {
   serializeOrderContact,
 } from '../../lib/leasingContact.js';
 import { checkoutFlagsForGroup, splitCheckoutGroups } from '../../lib/inventoryOwner.js';
-import { cancelQpayInvoice, qpayAccountForOrder, rememberQpayInvoice } from '../../services/qpay.js';
+import {
+  cancelQpayInvoice,
+  markQpayInvoicesCancelled,
+  qpayAccountForOrder,
+  rememberQpayInvoice,
+} from '../../services/qpay.js';
 
 export const publicOrdersRouter = Router();
 
@@ -521,10 +526,11 @@ publicOrdersRouter.patch(
 
     if (order.qpayInvoiceId) {
       await rememberQpayInvoice(order.id, order.qpayInvoiceId, qpayAccountForOrder(order));
-      await cancelQpayInvoice(order.qpayInvoiceId, {
+      const closed = await cancelQpayInvoice(order.qpayInvoiceId, {
         silent: true,
         kind: qpayAccountForOrder(order),
       });
+      if (closed) await markQpayInvoicesCancelled(order.id, [order.qpayInvoiceId]);
     }
 
     const totals = await prisma.$transaction(async (tx) => {

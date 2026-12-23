@@ -6,11 +6,17 @@ import { addDays, startOfUbDay, ubDateString, UB_TZ } from '../lib/date.js';
 import {
   changeOrderStatus,
   finalizeRoundClose,
+  isCancelDeferred,
+  retryDeferredRoundCancels,
+  startCancelRun,
 } from '../services/orders.js';
+import { closeCancelledOrderInvoices } from '../modules/orders/cancel.js';
 import { getSettings } from '../services/settings.js';
 import { syncAllStorageFees } from '../services/storageFee.js';
 import { unpaidAutoDeleteWhere } from '../lib/unpaidCancel.js';
 import { pollSmsDeliveries } from '../services/smsDeliveryJob.js';
+
+export { closeCancelledOrderInvoices };
 
 const tasks: ScheduledTask[] = [];
 
@@ -33,8 +39,9 @@ export async function closeExpiredProducts(now = new Date()): Promise<number> {
   // Төлөгдөөгүйг цуцлаад, төлснийг «Зам дээр» болгоно.
   const settings = await getSettings();
   if (settings.autoCloseOnDeadline) {
+    const run = startCancelRun();
     for (const round of expired) {
-      await finalizeRoundClose(round.id, 'system');
+      await finalizeRoundClose(round.id, 'system', run);
     }
   }
 
@@ -87,7 +94,9 @@ export function scheduleCancelUnpaid(): void {
   if (unpaidCancelInFlight || now - lastUnpaidCancelAt < UNPAID_CANCEL_THROTTLE_MS) return;
   lastUnpaidCancelAt = now;
   unpaidCancelInFlight = true;
-  void cancelUnpaidOrders()
+  // Хүсэлтийн араас ажилладаг тул богино хязгаартай; үлдсэнийг дараагийн удаа.
+  void cancelUnpaidOrders(new Date(), { limit: 20, budgetMs: 10_000 })
+    .then(() => closeCancelledOrderInvoices({ limit: 20, budgetMs: 10_000 }))
     .catch((err) => console.error('[cron] cancelUnpaidOrders:', err))
     .finally(() => {
       unpaidCancelInFlight = false;
@@ -109,27 +118,40 @@ export async function sendArrivalNotifications(): Promise<number> {
  * захиалгад хамаарна. QPay / шилжүүлэг / бэлэн — ямар ч орлого орсон бол үлдэнэ.
  * «Шилжүүлсэн» гэж мэдэгдсэн нь мөнгө биш тул хамгаалахгүй.
  * Устгасны дараа «Устсан захиалга»-д 10 хоног үлдэж, дараа нь бүрмөсөн устгана.
+ *
+ * QPay-ээс заавал асууна: төлөгдсөн бол бүртгээд үлдээнэ, хариу өгөхгүй бол
+ * алгасаж дараагийн удаа оролдоно. Нэг удаад `limit` захиалга, `budgetMs` хугацаа.
  */
-export async function cancelUnpaidOrders(now = new Date()): Promise<number> {
+export async function cancelUnpaidOrders(
+  now = new Date(),
+  opts: { limit?: number; budgetMs?: number } = {},
+): Promise<number> {
+  const limit = opts.limit ?? 100;
+  const run = startCancelRun(opts.budgetMs ?? 25_000);
+  const retried = await retryDeferredRoundCancels(run);
   const settings = await getSettings();
-  if (settings.unpaidCancelHours <= 0) return 0;
+  if (settings.unpaidCancelHours <= 0) return retried;
 
   const cutoff = new Date(now.getTime() - settings.unpaidCancelHours * 60 * 60 * 1000);
 
   const expired = await prisma.order.findMany({
     where: unpaidAutoDeleteWhere(cutoff),
     select: { id: true, code: true, subtotal: true },
+    orderBy: { createdAt: 'asc' },
     take: 200,
   });
-  if (expired.length === 0) return 0;
 
   let cancelled = 0;
+  let deferred = 0;
   for (const order of expired) {
+    if (cancelled >= limit) break;
     try {
       await changeOrderStatus(order.id, 'CANCELLED', {
         actor: 'system',
         reason: `Төлбөр ${settings.unpaidCancelHours} цагийн дотор ороогүй.`,
         now,
+        cancelMode: 'auto',
+        cancelRun: run,
       });
       await prisma.order.update({
         where: { id: order.id },
@@ -144,14 +166,16 @@ export async function cancelUnpaidOrders(now = new Date()): Promise<number> {
       });
       cancelled += 1;
     } catch (error) {
-      console.error(`[cron] ${order.code} цуцлаж чадсангүй:`, error);
+      if (isCancelDeferred(error)) deferred += 1;
+      else console.error(`[cron] ${order.code} цуцлаж чадсангүй:`, error);
     }
   }
+  if (deferred > 0) console.warn(`[cron] ${deferred} захиалгын цуцлалт QPay-ээс болж дараагийн удаа хойшиллоо.`);
 
   if (cancelled > 0) {
     console.info(`[cron] ${cancelled} төлөгдөөгүй захиалга устгагдлаа (10 хоног хадгална).`);
   }
-  return cancelled;
+  return cancelled + retried;
 }
 
 const DELETED_RETENTION_DAYS = 10;
@@ -268,9 +292,13 @@ export function startCron(): void {
   // Өдөрт нэг — 09:00
   tasks.push(cron.schedule('0 9 * * *', () => void reportStaleOrders().catch(console.error), options));
 
-  // Цаг тутам — төлөгдөөгүй захиалгыг цуцлах (тохиргоо асаалттай үед л).
+  // Цаг тутам — төлөгдөөгүй захиалгыг цуцлах (тохиргоо асаалттай үед л), хаагдаагүй QR-ыг дахин хаах.
   tasks.push(
-    cron.schedule('15 * * * *', () => void cancelUnpaidOrders().catch(console.error), options),
+    cron.schedule(
+      '15 * * * *',
+      () => void cancelUnpaidOrders().then(() => closeCancelledOrderInvoices()).catch(console.error),
+      options,
+    ),
   );
 
   // 15 минут тутам — агуулахын хадгалалтын хураамж (request path дээр sync хийхгүй)
