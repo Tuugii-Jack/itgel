@@ -13,6 +13,7 @@ import {
 import { closeCancelledOrderInvoices } from '../modules/orders/cancel.js';
 import { getSettings } from '../services/settings.js';
 import { syncAllStorageFees } from '../services/storageFee.js';
+import { DELETED_RETENTION_MS, MONEY_TRAIL_WHERE } from '../lib/orderRetention.js';
 import { unpaidAutoDeleteWhere } from '../lib/unpaidCancel.js';
 import { pollSmsDeliveries } from '../services/smsDeliveryJob.js';
 
@@ -117,7 +118,7 @@ export async function sendArrivalNotifications(): Promise<number> {
  * Зөвхөн NEW, огт мөнгө ороогүй (paidAmount 0, төлбөрийн мөр байхгүй)
  * захиалгад хамаарна. QPay / шилжүүлэг / бэлэн — ямар ч орлого орсон бол үлдэнэ.
  * «Шилжүүлсэн» гэж мэдэгдсэн нь мөнгө биш тул хамгаалахгүй.
- * Устгасны дараа «Устсан захиалга»-д 10 хоног үлдэж, дараа нь бүрмөсөн устгана.
+ * Устгасны дараа «Устсан захиалга»-д 10 хоног үлдэнэ. QR үүсгэсэн бол тэнд үүрд үлдэнэ.
  *
  * QPay-ээс заавал асууна: төлөгдсөн бол бүртгээд үлдээнэ, хариу өгөхгүй бол
  * алгасаж дараагийн удаа оролдоно. Нэг удаад `limit` захиалга, `budgetMs` хугацаа.
@@ -178,17 +179,15 @@ export async function cancelUnpaidOrders(
   return cancelled + retried;
 }
 
-const DELETED_RETENTION_DAYS = 10;
-
 /**
- * Soft-deleted захиалгыг 10 хоногийн дараа бүрмөсөн устгана.
- * Payment / OrderItem / Delivery cascade-аар дагалдана.
+ * Soft-deleted захиалгыг 10 хоногийн дараа бүрмөсөн устгана (OrderItem, Delivery дагалдана).
+ * Төлбөр, QPay нэхэмжлэл, мөнгөний анхааруулгатай захиалга үүрд үлдэнэ; сан ч RESTRICT-ээр хамгаална.
  */
 export async function purgeDeletedOrders(now = new Date()): Promise<number> {
-  const cutoff = new Date(now.getTime() - DELETED_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const cutoff = new Date(now.getTime() - DELETED_RETENTION_MS);
 
   const stale = await prisma.order.findMany({
-    where: { deletedAt: { not: null, lte: cutoff } },
+    where: { deletedAt: { not: null, lte: cutoff }, NOT: MONEY_TRAIL_WHERE },
     select: { id: true, code: true },
     take: 200,
   });

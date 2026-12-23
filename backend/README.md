@@ -44,7 +44,7 @@ npm run dev                   # http://localhost:4000
 | `npm run test:isolated` | `ITGEL_TEST_DATABASE_URL`-д заасан тусдаа локал санд бүх тест; QPay/SMS/storage mock |
 | `npm run test:e2e` | Бүтэн урсгалын тест — сервер ажиллаж байх шаардлагатай |
 | `npm run typecheck` | TypeScript шалгалт |
-| `npm run seed -- --force` | Өгөгдлийг **бүхэлд нь устгаад** шинээр үүсгэнэ |
+| `npm run seed` | Өгөгдлийг **бүхэлд нь устгаад** шинээр үүсгэнэ. Зөвхөн локал сан дээр ажиллана |
 | `npm run backfill:payments` | Хуучин захиалгуудыг төлбөрийн дэвтэрт буулгана |
 
 ## Бүтэц
@@ -246,8 +246,7 @@ Production-д `CORS_ORIGIN` хоосон эсвэл `*` бол зөвхөн `htt
 хэсгээс хоёр мөрийг хуулж `.env`-д тавиад:
 
 ```bash
-npx prisma migrate deploy   # эсвэл шинэ орчинд: npx prisma migrate dev
-npm run seed                # (сонголтоор) жишиг өгөгдөл
+npx prisma migrate deploy
 ```
 
 `SUPABASE_SECRET_KEY` нь RLS-ийг тойрдог тул зөвхөн backend дээр, `.env`-д (git-д ордоггүй)
