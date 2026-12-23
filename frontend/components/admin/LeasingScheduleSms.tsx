@@ -4,7 +4,15 @@ import { useEffect, useMemo, useState } from "react";
 import { sendSmsChunks, smsSubsetToken, SmsBatchError } from "@/lib/smsBatch";
 import { deferEffect } from "@/lib/deferEffect";
 import { useOnKeyChange } from "@/lib/syncKey";
-import { Button, Card, ErrorNote, Skeleton, Textarea } from "@/components/ui";
+import {
+  Button,
+  Card,
+  ErrorNote,
+  LinkButton,
+  Pressable,
+  Skeleton,
+  Textarea,
+} from "@/components/ui";
 import { SmsPreviewDialog } from "@/components/leasing/SmsPreviewDialog";
 import { leasingApi, ApiError } from "@/lib/api";
 import { smsStatusLabel, smsToastForSend } from "@/lib/smsStatus";
@@ -378,30 +386,28 @@ export function LeasingScheduleSms({
                         <div className="tnum min-w-0 flex-1 text-[15px] font-medium tracking-[-0.02em]">
                           {phone ? phoneLabel(order.customer.phone) : "Дугаар алга"}
                         </div>
-                        <button
-                          type="button"
+                        <Pressable
                           disabled={!phone}
-                          className="h-8 shrink-0 cursor-pointer rounded-[8px] border border-line bg-bg px-2.5 text-[12px] text-ink-2 hover:border-primary-muted hover:text-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          className="h-8 shrink-0 rounded-[8px] border border-line bg-bg px-2.5 text-[12px] text-ink-2 hover:border-primary-muted hover:text-primary disabled:opacity-40"
                           onClick={(e) => {
                             e.stopPropagation();
                             if (phone) setPreviewId(order.id);
                           }}
                         >
                           Харах
-                        </button>
+                        </Pressable>
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2 text-[13px] text-ink-2">
                         <span className="truncate">{order.customer.name ?? "Нэргүй"}</span>
-                        <button
-                          type="button"
-                          className="tnum cursor-pointer border-0 bg-transparent p-0 text-muted underline"
+                        <LinkButton
+                          className="tnum"
                           onClick={(e) => {
                             e.stopPropagation();
                             onOpenOrder(order.id);
                           }}
                         >
                           {order.code}
-                        </button>
+                        </LinkButton>
                         <span className="tnum ml-auto text-ink">
                           {money(reminderAmount(order, kind))}
                         </span>
@@ -423,7 +429,7 @@ export function LeasingScheduleSms({
         )}
       </Card>
 
-      <Card className="sticky bottom-3 z-20 p-4 lg:top-4 lg:bottom-auto">
+      <Card bottomBar className="sticky bottom-3 z-20 p-4 lg:top-4 lg:bottom-auto">
         <div className="text-[13px] font-medium">Мессеж</div>
         <p className="mt-1 text-[12px] text-muted">
           {"{ner}"} нэр, {"{dun}"} дүн, {"{ognoo}"} огноо, {"{honog}"} хоног. Хүссэнээрээ засаарай.
@@ -443,13 +449,11 @@ export function LeasingScheduleSms({
           <span className={`tnum ${overLimit ? "text-danger" : "text-muted"}`}>
             {template.length}/{SMS_TEMPLATE_MAX}
           </span>
-          <button
-            type="button"
-            className="cursor-pointer border-0 bg-transparent p-0 text-muted underline"
+          <LinkButton
             onClick={() => setTemplate(defaultLeasingSmsTemplate(kind))}
           >
             Анхны бичвэр
-          </button>
+          </LinkButton>
         </div>
         <Button
           variant="outline"
@@ -457,7 +461,7 @@ export function LeasingScheduleSms({
           className="mt-3"
           loading={savingTemplate}
           disabled={!dirty || overLimit || templateLoading}
-          onClick={() => void saveTemplate()}
+          onClick={saveTemplate}
         >
           Загвар хадгалах
         </Button>
@@ -508,7 +512,7 @@ export function LeasingScheduleSms({
                 full
                 loading={busy}
                 disabled={confirmDraft.recipients.length === 0}
-                onClick={() => void send()}
+                onClick={send}
               >
                 {confirmDraft.recipients.length} дугаарт илгээх
               </Button>
@@ -521,7 +525,7 @@ export function LeasingScheduleSms({
           className="mt-3"
           loading={busy}
           disabled={selectedCount === 0 || overLimit || templateLoading}
-          onClick={() => void openConfirm()}
+          onClick={openConfirm}
         >
           {selectedCount} дугаар руу илгээх
         </Button>

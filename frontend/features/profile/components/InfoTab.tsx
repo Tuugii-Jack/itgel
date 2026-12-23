@@ -47,7 +47,7 @@ export function InfoTab({ store }: { store: Store | null }) {
       {details.error && <ErrorNote>{details.error}</ErrorNote>}
 
       <Button full onClick={details.save} loading={details.saving}>
-        {details.saved ? "Хадгалсан ✓" : "Хадгалах"}
+        Хадгалах
       </Button>
 
       <SignOutEverywhere />

@@ -3,7 +3,7 @@
 import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Metric, PageHead, ProductStatusBadge } from "@/components/admin/shared";
-import { Button, Card, ErrorNote, Skeleton } from "@/components/ui";
+import { Button, Card, ErrorNote, Pressable, Skeleton } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { money } from "@/lib/format";
 import { formatSelections } from "@/lib/options";
@@ -82,7 +82,7 @@ export function RoundBuyers({
           title="Худалдан авагчид"
           actions={<Button variant="ghost" onClick={onClose}>Буцах</Button>}
         />
-        <ErrorNote>{error ?? "Мэдээлэл алга."}</ErrorNote><Button className="mt-4" variant="outline" onClick={() => void load()}>Дахин ачаалах</Button>
+        <ErrorNote>{error ?? "Мэдээлэл алга."}</ErrorNote><Button className="mt-4" variant="outline" onClick={load}>Дахин ачаалах</Button>
       </div>
     );
   }
@@ -93,7 +93,7 @@ export function RoundBuyers({
 
   return (
     <div className="mx-auto max-w-[1180px]">
-      <button type="button" onClick={onClose} className="mb-4 inline-flex min-h-9 items-center gap-2 text-[13px] text-ink-2"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Буцах</button>
+      <Pressable onClick={onClose} className="mb-4 inline-flex min-h-9 items-center gap-2 text-[13px] text-ink-2"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Буцах</Pressable>
       <Card className="mb-5 p-5 sm:p-6">
       <PageHead
         title={round.name}

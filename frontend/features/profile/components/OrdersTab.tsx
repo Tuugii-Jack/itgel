@@ -1,13 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import {
-  Badge,
-  Card,
-  Divider,
-  Empty,
-  type Tone,
-} from "@/components/ui";
+import { Badge, Card, Divider, Empty, type Tone, ProgressStrip } from "@/components/ui";
 import { dayLabel, money, refundPayoutLabel } from "@/lib/format";
 import { leasingFeeHold, leasingHoldsGoods } from "@/lib/leasing";
 import { buildOrderStages } from "@/lib/orderStages";
@@ -85,22 +79,11 @@ export function OrdersTab({
                   </Badge>
                 </div>
 
-                <div
-                  className='mt-3 grid gap-2'
-                  style={{ gridTemplateColumns: `repeat(${Math.max(stages.length, 1)}, minmax(0, 1fr))` }}
-                >
-                  {stages.map((stage) => (
-                    <div key={stage.key} className='flex flex-col gap-1.5'>
-                      <span
-                        className={`h-1 rounded-full ${stage.reached ? "bg-ink" : "bg-line"}`}
-                      />
-                      <span
-                        className={`text-[11px] leading-tight ${stage.reached ? "text-ink" : "text-muted"}`}
-                      >
-                        {stage.label}
-                      </span>
-                    </div>
-                  ))}
+                <div className="mt-4">
+                  <ProgressStrip
+                    steps={stages.map((stage) => stage.label)}
+                    current={stages.filter((stage) => stage.reached).length - 1}
+                  />
                 </div>
 
                 {next && (

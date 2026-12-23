@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Badge, Button, Card, ErrorNote } from "@/components/ui";
+import { Badge, Button, Card } from "@/components/ui";
 import { money, phoneLabel } from "@/lib/format";
 import { formatSelections } from "@/lib/options";
 import type { HandoverCustomer, HandoverCustomerItem, HandoverPayMethod } from "@/types";
@@ -190,9 +190,9 @@ export function CustomerItemsPanel({
         })}
       </Card>
 
-      {error && <ErrorNote>{error}</ErrorNote>}
 
       <HandoverActionBar
+        error={error}
         maxWidth="560px"
         printDisabled={printItems.length === 0 && !customer.items.some(isReceiptItem)}
         onPrint={onPrint}

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, CheckCircle2, RefreshCw } from "lucide-react";
 import { PageHead } from "@/components/admin/shared";
-import { Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
+import { Button, Card, Empty, ErrorNote, Pressable, Skeleton } from "@/components/ui";
 import { WorkspaceIcon } from "@/components/admin/WorkspaceIcon";
 import { adminApi, leasingApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
@@ -102,7 +102,7 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
   const alerts = portal === "shop" ? cards?.find((card) => card.key === "money_exception" && card.count > 0) : undefined;
   return <div>
     <PageHead title="Өнөөдрийн ажил" hint={day ? `${dayLabel(day)} · Ажлаа эндээс эхлүүлээрэй` : "Өнөөдрийн хийх зүйлс"}
-      actions={<Button size="sm" variant="outline" loading={refreshing} onClick={() => { void load(); if (openKey) void loadRows(); }}><RefreshCw className="h-4 w-4" />Шинэчлэх</Button>} />
+      actions={<Button size="sm" variant="outline" loading={refreshing} onClick={() => Promise.all([load(), openKey && loadRows()])}><RefreshCw className="h-4 w-4" />Шинэчлэх</Button>} />
     <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div className="flex flex-wrap gap-2">
         <Link href={portal === "shop" ? "/workspace/shop/handover" : "/workspace/leasing?goods=pay_due_today"}
@@ -114,7 +114,7 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
           <option value="">Бүх хариуцагч</option>{owners.map((owner) => <option key={owner.id} value={owner.id}>{owner.name}</option>)}
         </select></label> : updatedAt && <span className="text-[12px] text-muted">Сүүлд шинэчилсэн {updatedAt}</span>}
     </div>
-    {error && <div className="mb-4"><ErrorNote>{error} <button className="underline" type="button" onClick={() => void load()}>Дахин оролдох</button></ErrorNote></div>}
+    {error && <div className="mb-4"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
     {alerts && <Link href={normalizeWorkHref(alerts.href)} className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger bg-danger-bg p-4 text-ink no-underline">
       <span className="flex items-center gap-3"><span className="rounded-lg bg-bg p-2 text-danger"><WorkspaceIcon name="money" /></span>
         <span><span className="block text-[15px] font-medium text-danger">Шалгах төлбөр: {alerts.count}</span><span className="block text-[13px] text-ink-2">Цуцлагдсан захиалгад орсон мөнгө эсвэл зөрүү байна. Шийдвэрлэх шаардлагатай.</span></span></span>
@@ -122,18 +122,18 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
     </Link>}
     {cards === null ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-36" />)}</div> : <>
       {paid && <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 p-4"><div className="flex items-center gap-3"><span className="rounded-lg bg-ok-bg p-2 text-ok"><WorkspaceIcon name="reports" /></span><div><div className="text-[13px] text-ink-2">Өнөөдөр бүртгэсэн төлбөр</div><div className="tnum text-[22px] font-medium">{money(paid.amount ?? 0)}</div></div></div>
-        <button type="button" onClick={() => openCard(paid.key)} className="flex h-10 items-center gap-2 rounded-lg border border-line px-3 text-[13px]">{paid.count} гүйлгээ харах<ArrowRight className="h-4 w-4" /></button></Card>}
+        <Pressable onClick={() => openCard(paid.key)} className="flex h-10 items-center gap-2 rounded-lg border border-line px-3 text-[13px]">{paid.count} гүйлгээ харах<ArrowRight className="h-4 w-4" /></Pressable></Card>}
       {tasks.length === 0 ? <Empty>Энэ эрхээр харах ажлын жагсаалт алга.</Empty> : <>
         {tasks.every((card) => card.count === 0) && <div className="mb-4 flex items-center gap-2 rounded-xl border border-line bg-bg px-4 py-3 text-[13px] text-ok"><CheckCircle2 className="h-4 w-4" />Эдгээр жагсаалтад хүлээгдсэн ажил алга.</div>}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{tasks.map((card) => {
           const config = WORK[card.key];
-          return <button type="button" key={card.key} onClick={() => openCard(card.key)} aria-pressed={openKey === card.key}
+          return <Pressable key={card.key} onClick={() => openCard(card.key)} aria-pressed={openKey === card.key}
             className={`flex min-h-[154px] flex-col rounded-xl border bg-bg p-4 text-left transition-colors hover:border-primary-muted ${openKey === card.key ? "border-secondary bg-secondary-soft/40" : "border-line"}`}>
             <div className="flex w-full items-start justify-between gap-3"><span className={`rounded-lg bg-surface p-2 ${card.count > 0 ? config?.color ?? "text-info" : "text-muted"}`}><WorkspaceIcon name={config?.icon ?? "orders"} /></span><span className={`tnum text-[26px] font-medium ${card.count > 0 ? config?.color : "text-muted"}`}>{card.count}</span></div>
             <span className="mt-3 text-[14px] font-medium">{card.label}</span><span className="mt-1 text-[12px] text-ink-2">{config?.hint ?? "Жагсаалтаа нээж шалгах"}</span>
             {card.amount != null && <span className="tnum mt-2 text-[13px] text-ink-2">{card.key === "arrived_unhanded" ? `${card.amount} ширхэг` : money(card.amount)}</span>}
             {card.paidAmount != null && card.remainingAmount != null && <span className="mt-1 text-[12px] text-ink-2">Төлсөн {money(card.paidAmount)} · үлдсэн {money(card.remainingAmount)}</span>}
-          </button>;
+          </Pressable>;
         })}</div>
       </>}
     </>}
@@ -141,7 +141,7 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><h2 className="m-0 text-[16px] font-medium">{current?.label ?? "Жагсаалт"}{total > 0 ? ` · ${total}` : ""}</h2><div className="flex gap-2">
         {current && <Link href={normalizeWorkHref(current.href)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-line bg-bg px-3 text-[12px] text-ink no-underline">Ажлын хуудас<ArrowRight className="h-3 w-3" /></Link>}
         <Button size="sm" variant="ghost" onClick={() => { updateWorkspaceQuery({ card: null, page: null }); }}>Хаах</Button></div></div>
-      {rowsError && <ErrorNote>{rowsError} <button className="underline" type="button" onClick={() => void loadRows()}>Дахин оролдох</button></ErrorNote>}
+      {rowsError && <ErrorNote onRetry={loadRows}>{rowsError}</ErrorNote>}
       {rows === null && !rowsError ? <Skeleton className="h-32" /> : rows?.length === 0 ? <Empty>Энэ жагсаалтад хийх ажил алга.</Empty> : <Card className="divide-y divide-line">{(rows ?? []).map((row) => <div key={row.id} className="flex items-start justify-between gap-3 px-4 py-3">
         <div className="min-w-0"><div className="tnum text-[14px] font-medium">{row.code ?? row.label ?? purposeLabel(row.purpose)}</div><div className="mt-1 text-[12px] text-ink-2">{row.label ?? (row.status ? smsStatusLabel(row.status) : "")}{row.at || row.createdAt ? ` · ${dayLabel(row.at ?? row.createdAt ?? "")}` : ""}</div>{row.error && <div className="mt-1 break-words text-[12px] text-danger">{row.error}</div>}</div>
         <div className="flex shrink-0 flex-col items-end gap-2">{row.amount != null && <span className="tnum text-[14px]">{openKey === "arrived_unhanded" ? `${row.amount} ширхэг` : money(row.amount)}</span>}{row.href && <Link href={normalizeWorkHref(row.href)} className="inline-flex h-9 items-center gap-2 rounded-lg border border-line px-3 text-[12px] text-ink no-underline">Нээх<ArrowRight className="h-3 w-3" /></Link>}</div>

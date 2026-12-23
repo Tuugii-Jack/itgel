@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Badge, type Tone } from "@/components/ui";
+import { Badge, Pressable, type Tone } from "@/components/ui";
 import { leasingGoodsArrived } from "@/lib/leasing";
 import type { BatchStage, DeliveryStatus, OrderStatus, ProductStatus } from "@/types";
 
@@ -142,6 +142,7 @@ export function Metric({
 }) {
   const colors: Record<Tone, string> = {
     neutral: "text-ink",
+    brand: "text-secondary",
     ok: "text-ok",
     warn: "text-warn",
     info: "text-info",
@@ -161,9 +162,9 @@ export function Metric({
   );
   if (onClick) {
     return (
-      <button type="button" onClick={onClick} className={className}>
+      <Pressable onClick={onClick} className={className}>
         {inner}
-      </button>
+      </Pressable>
     );
   }
   return <div className={className}>{inner}</div>;
@@ -186,7 +187,7 @@ export function Select({
     <select
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className={`h-11 rounded-[8px] border border-line bg-bg px-3 text-[14px] ${className}`}
+      className={`h-11 max-w-full min-w-0 rounded-[10px] border border-muted bg-bg px-3 text-[15px] ${className}`}
     >
       {placeholder && <option value="">{placeholder}</option>}
       {options.map((option) => (
@@ -225,14 +226,16 @@ export function Th({
 export function Td({
   children,
   className = "",
+  colSpan,
   onClick,
 }: {
   children: ReactNode;
   className?: string;
+  colSpan?: number;
   onClick?: (e: React.MouseEvent<HTMLTableCellElement>) => void;
 }) {
   return (
-    <td className={`border-b border-line p-3 align-top ${className}`} onClick={onClick}>
+    <td colSpan={colSpan} className={`border-b border-line p-3 align-top ${className}`} onClick={onClick}>
       {children}
     </td>
   );

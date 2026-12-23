@@ -161,7 +161,7 @@ export function ArrivalSmsPanel({
             size="sm"
             variant="outline"
             className="mt-2"
-            onClick={() => void refreshPreview(commonText.trim() ? { commonText } : undefined).catch((e) => {
+            onClick={() => refreshPreview(commonText.trim() ? { commonText } : undefined).catch((e) => {
               setPreviewError(e instanceof ApiError ? e.message : "Preview ачаалж чадсангүй.");
             })}
           >
@@ -191,7 +191,7 @@ export function ArrivalSmsPanel({
             </Button>
             <Button
               size="sm"
-              onClick={() => void send(composeFor.orderId, composeFor.resend)}
+              onClick={() => send(composeFor.orderId, composeFor.resend)}
               loading={busyId === (composeFor.orderId ?? "all")}
               disabled={confirmCount === 0}
             >

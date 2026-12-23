@@ -1,15 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
-import { Inter } from "next/font/google";
+import { Onest } from "next/font/google";
 import { SITE_DESCRIPTION, SITE_TITLE, SITE_URL } from "@/lib/seo";
 import { ToastProvider } from "@/lib/toast";
 import "./globals.css";
 
-// Кирилл үсэг заавал — ө, ү, ё зөв гарах ёстой.
-const inter = Inter({
-  variable: "--font-inter",
-  subsets: ["latin", "cyrillic"],
-  weight: ["400", "500"],
+// ө, ү нь `cyrillic-ext`-д байдаг тул хасаж болохгүй.
+const onest = Onest({
+  variable: "--font-onest",
+  subsets: ["latin", "cyrillic", "cyrillic-ext"],
   display: "swap",
 });
 
@@ -32,7 +31,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang='mn' className={inter.variable}>
+    <html lang='mn' className={onest.variable}>
       <body>
         <ToastProvider>{children}</ToastProvider>
         <Analytics />

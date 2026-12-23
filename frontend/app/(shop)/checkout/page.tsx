@@ -18,6 +18,7 @@ import {
 import { patchCheckoutDraft, readCheckoutDraft } from "@/lib/checkoutDraft";
 import { money } from "@/lib/format";
 import { useSession } from "@/lib/session";
+import { useNavigate } from "@/lib/useNavigate";
 import { useToast } from "@/lib/toast";
 import type { MyOrder, Store } from "@/types";
 
@@ -29,6 +30,7 @@ export default function CheckoutPage() {
   const cart = useCart();
   const session = useSession();
   const router = useRouter();
+  const navigate = useNavigate();
   const toast = useToast();
   const inFlight = useRef(false);
 
@@ -75,15 +77,15 @@ export default function CheckoutPage() {
     setDraftTick((n) => n + 1);
   };
 
-  const goToPayment = (code: string, extra: string[]) => {
-    router.push(extra.length ? `/success/${code}?also=${extra.join(",")}` : `/success/${code}`);
-  };
+  /** Төлбөрийн хуудас нээгдтэл дарсан товч хүлээнэ. */
+  const goToPayment = (code: string, extra: string[]) =>
+    navigate(extra.length ? `/success/${code}?also=${extra.join(",")}` : `/success/${code}`);
 
   const placeOrder = async (wantLeasing: boolean) => {
     if (inFlight.current || busy) return;
     if (!session.me) {
+      await navigate("/cart", { replace: true });
       toast.error("Эхлээд нэвтэрнэ үү.");
-      router.replace("/cart");
       return;
     }
     if (cart.lines.length === 0) {
@@ -103,7 +105,7 @@ export default function CheckoutPage() {
       if (current.pendingOrderCode) {
         await api.setOrderPayMethod(current.pendingOrderCode, { leasing });
         persist({ payMethod, step: "choose" });
-        goToPayment(current.pendingOrderCode, current.pendingAlso.filter(Boolean));
+        await goToPayment(current.pendingOrderCode, current.pendingAlso.filter(Boolean));
         return;
       }
 
@@ -128,7 +130,7 @@ export default function CheckoutPage() {
         pendingOrderCode: order.code,
         pendingAlso: extra,
       });
-      goToPayment(order.code, extra);
+      await goToPayment(order.code, extra);
     } catch (e) {
       const reused =
         e instanceof ApiError &&
@@ -142,7 +144,7 @@ export default function CheckoutPage() {
       if (reused && session.me) {
         const recovered = await recoverPendingOrder(cart.lines, leasing, persist);
         if (recovered) {
-          goToPayment(recovered.code, recovered.extra);
+          await goToPayment(recovered.code, recovered.extra);
           return;
         }
         rotateCheckoutIdempotencyKey();
@@ -234,7 +236,7 @@ export default function CheckoutPage() {
               <PayMethodChoice
                 leasing={null}
                 loading={busy}
-                onChange={(nextLeasing) => void placeOrder(nextLeasing)}
+                onChange={placeOrder}
                 subtotal={shopSubtotal}
                 feeTiers={store?.leasing?.feeTiers}
                 choiceHint={store?.leasing?.choiceHint}
@@ -242,7 +244,7 @@ export default function CheckoutPage() {
             </div>
           ) : (
             <div className="mt-5">
-              <Button full size="bar" loading={busy} onClick={() => void placeOrder(false)}>
+              <Button full size="bar" loading={busy} busyText="Захиалга үүсгэж байна…" onClick={() => placeOrder(false)}>
                 QPay-ээр төлөх
               </Button>
             </div>

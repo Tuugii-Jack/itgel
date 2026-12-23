@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { downloadReportCsv } from "@/lib/reportCsv";
 import { Metric, PageHead, Table, Td, Th } from "@/components/admin/shared";
-import { Button, Card, Empty, ErrorNote, Input, Skeleton } from "@/components/ui";
+import { Button, Card, Empty, ErrorNote, Input, Skeleton, Stale } from "@/components/ui";
 import { leasingApi, ApiError } from "@/lib/api";
 import { isOwner } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
@@ -139,7 +139,7 @@ export default function LeasingSalesPage() {
             <option value="HANDED_OVER">Хүлээлгэсэн</option>
           </select>
         </label>
-        <Button size="sm" variant="outline" onClick={() => void load()}>
+        <Button size="sm" variant="outline" onClick={load}>
           Шүүх
         </Button>
       </div>
@@ -149,7 +149,8 @@ export default function LeasingSalesPage() {
         </div>
       )}
       {pages > 1 && <div className="mt-4 flex items-center justify-end gap-3"><span className="text-[13px] text-muted">{page} / {pages}</span><Button variant="outline" disabled={loading || page <= 1} onClick={() => setPageRaw(String(page - 1))}>Өмнөх</Button><Button variant="outline" disabled={loading || page >= pages} onClick={() => setPageRaw(String(page + 1))}>Дараах</Button></div>}
-      {loading ? (
+      <Stale busy={loading}>
+      {loading && rows.length === 0 ? (
         <Skeleton className="h-40 w-full rounded-[12px]" />
       ) : rows.length === 0 ? (
         <Empty>Энэ шүүлтээр борлуулалт алга.</Empty>
@@ -205,6 +206,7 @@ export default function LeasingSalesPage() {
           </Table>
         </Card>
       )}
+      </Stale>
     </div>
   );
 }

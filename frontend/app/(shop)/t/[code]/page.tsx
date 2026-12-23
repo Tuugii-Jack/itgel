@@ -7,7 +7,7 @@ import { FulfilmentChooser } from "@/features/orders/components/FulfilmentChoose
 import { PickupQrCard } from "@/components/shop/PickupQrCard";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { OrderContactCard } from "@/components/shop/OrderContactCard";
-import { Badge, Button, ErrorNote, Spinner } from "@/components/ui";
+import { Badge, Button, ErrorNote, Spinner, ProgressStrip } from "@/components/ui";
 import { ApiError } from "@/lib/api";
 import { dayLabel, money, rangeLabel, refundPayoutLabel } from "@/lib/format";
 import { formatSelections } from "@/lib/options";
@@ -190,18 +190,11 @@ function TrackDetail({ code }: { code: string }) {
 
       {/* Гурван шатны зурвас ба ирэх огноо */}
       <div className="px-4 pt-6 lg:rounded-[12px] lg:border lg:border-line lg:bg-surface lg:px-6 lg:py-6 lg:pt-6">
-        <div
-          className="grid gap-2 lg:gap-3"
-          style={{ gridTemplateColumns: `repeat(${Math.max(stages.length, 1)}, minmax(0, 1fr))` }}
-        >
-          {stages.map((stage) => (
-            <div key={stage.key} className="flex flex-col gap-2">
-              <div className={`h-1 rounded-full ${stage.reached ? "bg-ink" : "bg-line"}`} />
-              <span className={`text-[14px] ${stage.reached ? "text-ink" : "text-muted"}`}>
-                {stage.label}
-              </span>
-            </div>
-          ))}
+        <div className="mt-5">
+          <ProgressStrip
+            steps={stages.map((stage) => stage.label)}
+            current={stages.filter((stage) => stage.reached).length - 1}
+          />
         </div>
 
         {next && (

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@/components/ui";
+import { Button, ErrorNote } from "@/components/ui";
 import { money } from "@/lib/format";
 
 /**
@@ -17,6 +17,7 @@ export function HandoverActionBar({
   primaryDisabled,
   primaryLoading,
   onPrimary,
+  error,
 }: {
   maxWidth: string;
   printDisabled?: boolean;
@@ -26,15 +27,18 @@ export function HandoverActionBar({
   primarySub?: string;
   primaryDisabled?: boolean;
   primaryLoading?: boolean;
-  onPrimary: () => void;
+  onPrimary: () => unknown;
+  error: string | null;
 }) {
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-20 lg:left-[220px]">
       <div
+        data-bottom-bar
         className="pointer-events-auto mx-auto border-t border-line bg-bg px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
         style={{ maxWidth }}
       >
         <div className="flex flex-col gap-2">
+          {error && <ErrorNote>{error}</ErrorNote>}
           <Button
             full
             size="lg"

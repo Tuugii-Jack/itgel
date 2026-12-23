@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowUpRight, ChevronRight, Package } from "lucide-react";
 import { BATCH_STAGE_LABEL, LeasingBadge, OrderBadge, Table, Td, Th } from "@/components/admin/shared";
-import { Badge, Button, Card } from "@/components/ui";
+import { Badge, Button, Card, Pressable } from "@/components/ui";
 import { customerNameLabel, dayLabel, money, phoneLabel } from "@/lib/format";
 import { PAYMENT_LABEL_SHORT, PAYMENT_TONE } from "@/lib/payment";
 import type { AdminOrderRow } from "@/types";
@@ -36,14 +36,14 @@ export function OrdersList({ orders, selected, canWrite, showDeleted, onToggle, 
         <Th>Захиалга</Th><Th>Хэрэглэгч</Th><Th>Төлбөр</Th><Th>Барааны явц</Th><Th><span className="sr-only">Үйлдэл</span></Th>
       </tr></thead><tbody>{orders.map((order) => <tr key={order.id} className={`transition-colors hover:bg-surface/70 ${selected.has(order.id) ? 'bg-secondary-soft/50' : ''}`}>
         {canWrite && <Td><input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected.has(order.id)} onChange={() => onToggle(order.id)} className="h-4 w-4 accent-secondary" /></Td>}
-        <Td className="min-w-[150px]"><button type="button" onClick={() => onOpen(order.id)} className="tnum cursor-pointer text-left text-[14px] font-medium text-ink hover:text-secondary">{order.code}</button><div className="mt-1.5 text-[12px] text-muted">{dayLabel(showDeleted && order.deletedAt ? order.deletedAt : order.createdAt)}</div><div className="mt-2 flex items-center gap-2 text-[12px] text-ink-2"><Package className="h-3.5 w-3.5" aria-hidden="true" />{order.itemCount} ш{order.isLeasing && <LeasingBadge />}</div></Td>
+        <Td className="min-w-[150px]"><Pressable onClick={() => onOpen(order.id)} className="tnum text-left text-[14px] font-medium text-ink hover:text-secondary">{order.code}</Pressable><div className="mt-1.5 text-[12px] text-muted">{dayLabel(showDeleted && order.deletedAt ? order.deletedAt : order.createdAt)}</div><div className="mt-2 flex items-center gap-2 text-[12px] text-ink-2"><Package className="h-3.5 w-3.5" aria-hidden="true" />{order.itemCount} ш{order.isLeasing && <LeasingBadge />}</div></Td>
         <Td className="min-w-[160px]"><div className="font-medium">{customerNameLabel(order.customer.name)}</div><div className="mt-1.5 tnum text-[13px] text-muted">{phoneLabel(order.customer.phone)}</div></Td>
         <Td className="min-w-[150px]">{payment(order)}</Td><Td className="min-w-[180px]">{progress(order)}</Td><Td className="max-w-[230px]">{actions(order)}</Td>
       </tr>)}</tbody></Table>
     </Card>
     <div className="flex flex-col gap-3 md:hidden">{orders.map((order) => <Card key={order.id} className={`overflow-hidden p-0 ${selected.has(order.id) ? 'border-secondary' : ''}`}>
       <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
-        <div className="flex items-start gap-3">{canWrite && <input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected.has(order.id)} onChange={() => onToggle(order.id)} className="mt-1 h-4 w-4 accent-secondary" />}<div><button type="button" onClick={() => onOpen(order.id)} className="tnum text-[15px] font-medium text-ink">{order.code}</button><div className="mt-1 text-[11px] text-muted">{dayLabel(showDeleted && order.deletedAt ? order.deletedAt : order.createdAt)} · {order.itemCount} ш</div></div></div>
+        <div className="flex items-start gap-3">{canWrite && <input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected.has(order.id)} onChange={() => onToggle(order.id)} className="mt-1 h-4 w-4 accent-secondary" />}<div><Pressable onClick={() => onOpen(order.id)} className="tnum text-[15px] font-medium text-ink">{order.code}</Pressable><div className="mt-1 text-[11px] text-muted">{dayLabel(showDeleted && order.deletedAt ? order.deletedAt : order.createdAt)} · {order.itemCount} ш</div></div></div>
         {order.isLeasing && <LeasingBadge />}
       </div>
       <div className="px-4 pt-4"><div className="text-[14px] font-medium">{customerNameLabel(order.customer.name)}</div><div className="mt-1 tnum text-[13px] text-muted">{phoneLabel(order.customer.phone)}</div></div>

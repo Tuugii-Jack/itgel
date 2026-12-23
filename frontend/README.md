@@ -30,7 +30,8 @@ Backend нь 4000 порт дээр ажиллаж байх шаардлагат
 ```
 app/(shop)/       Хэрэглэгчийн дэлгэцүүд (мобайл эхэлж, max-width 480px)
 app/admin/        Админ панель (desktop хүснэгт, утсанд карт)
-components/       ui.tsx — дизайн системийн элементүүд, ProductCard, Qr, QrScanner
+components/ui/    Дизайн системийн элементүүд: товч, талбар, таб, шошго, асуулт
+components/       ProductCard, Qr, QrScanner
 components/admin/ Админы хуваалцсан элементүүд, ProductForm
 lib/api.ts        Backend-ийн бүх endpoint, типтэй
 lib/format.ts     Мөнгө, огноо — бүгд Asia/Ulaanbaatar цагаар
@@ -40,13 +41,15 @@ lib/session.tsx   Хэрэглэгчийн сесс (токен HttpOnly cookie-
 
 ## Дизайн систем
 
-Токенууд `app/globals.css` дотор Tailwind `@theme`-ээр:
+Дүрэм: `../docs/DESIGN.md`. Токенууд `app/globals.css` дотор Tailwind `@theme`-ээр.
 
-- Өнгө: дэвсгэр `#FFFFFF`, гадаргуу `#FAFAF9`, хүрээ `#E7E5E4`, текст `#1C1917` / `#57534E` / `#A8A29E`
-- Статусын өнгө зөвхөн badge, тэмдэглэгээнд: ногоон `#15803D`, улбар `#B45309`, цэнхэр `#1D4ED8`, улаан `#B91C1C`
-- Inter (кирилл subset), жин зөвхөн 400 ба 500, line-height 1.6
-- Радиус: карт 12px, товч/оролт 8px. Товч, оролтын өндөр ≥44px
-- Сүүдэр, градиент, emoji хэрэглэхгүй — зөвхөн 1px хүрээ
+- Дарж болох зүйлийг `components/ui`-ийн `Button`, `IconButton`, `LinkButton`, `Pressable`-ээр бичнэ. `onClick={save}`:
+  Promise буцаавал товч өөрөө хүлээж, давхар даралтыг хаана. `true` буцаавал 1 секунд «Хадгаллаа» гэнэ.
+- Мөнгө, устгах, SMS-ийн өмнө `Confirm`, `AskButton`-оор хуудсан дээр асууна.
+- Дахин ачаалж буй жагсаалтыг `Stale`-д ороож хуучныг нь үлдээнэ.
+- Хуудас солих товч `useNavigate`-ийн Promise-ыг буцаана: шинэ хуудас нээгдтэл хүлээнэ.
+- Маягтын доод самбарыг `ActionBar`-аар хийж, алдаагаа `error`-т өгнө.
+- Фонт Onest. `cyrillic-ext` (ө, ү), нөөц фонт (₮) хоёрыг хасаж болохгүй.
 - Мөнгөн дүн, код, огноонд `.tnum` (tabular numbers)
 
 ## Тэмдэглэл

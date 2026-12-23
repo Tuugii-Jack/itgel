@@ -79,3 +79,6 @@ jobs:
       - run: node --test tests/*.test.mjs
       - run: npm run build
       - run: npm run test:routes
+      # ubuntu-latest дээр Chrome суусан байдаг.
+      - run: npm run test:browser
+        timeout-minutes: 3

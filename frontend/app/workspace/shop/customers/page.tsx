@@ -2,7 +2,6 @@
 
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { SearchField } from "@/components/admin/SearchField";
-import { TaskTabs } from "@/components/admin/TaskTabs";
 import Link from "next/link";
 import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useState } from "react";
@@ -18,16 +17,7 @@ import {
   Td,
   Th,
 } from "@/components/admin/shared";
-import {
-  Button,
-  Card,
-  Empty,
-  ErrorNote,
-  Field,
-  Input,
-  Skeleton,
-  Toggle,
-} from "@/components/ui";
+import { Button, Card, Empty, ErrorNote, Field, Input, Pressable, Skeleton, Stale, Tabs, Toggle, buttonClass } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { canViewCustomerBank, isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
@@ -186,7 +176,7 @@ export default function CustomersPage() {
         />
       </div>
 
-      <TaskTabs
+      <Tabs className="mb-5"
         label="Хэрэглэгчийн шүүлт"
         value={phoneFilter}
         onChange={setPhoneFilter}
@@ -200,7 +190,6 @@ export default function CustomersPage() {
         <div className="flex-1">
           <SearchField value={search} onChange={setSearch} placeholder="И-мэйл, нэр эсвэл утас" />
         </div>
-        {refreshing && <span className="text-[13px] text-muted">Шинэчилж байна…</span>}
       </div>
 
       {error && (
@@ -209,6 +198,7 @@ export default function CustomersPage() {
         </div>
       )}
 
+      <Stale busy={refreshing}>
       {loading && rows.length === 0 ? (
         <div className="flex flex-col gap-3">
           {Array.from({ length: 6 }).map((_, i) => (
@@ -264,11 +254,10 @@ export default function CustomersPage() {
 
           <div className="flex flex-col gap-3 md:hidden">
             {rows.map((row) => (
-              <button
+              <Pressable
                 key={row.id}
-                type="button"
                 onClick={() => setOpenId(row.id)}
-                className="cursor-pointer rounded-[12px] border border-line bg-bg p-4 text-left"
+                className="rounded-[12px] border border-line bg-bg p-4 text-left"
               >
                 <div className="text-[15px]">{row.name ?? "Нэргүй"}</div>
                 <div className="truncate text-[13px] text-muted">{row.email}</div>
@@ -280,11 +269,12 @@ export default function CustomersPage() {
                   <span className="text-muted">{row.orderCount} захиалга</span>
                   <span className="tnum">{money(row.totalSpent)}</span>
                 </div>
-              </button>
+              </Pressable>
             ))}
           </div>
         </>
       )}
+      </Stale>
     </div>
   );
 }
@@ -480,9 +470,9 @@ function CustomerDetailView({
 
       <div className="mb-4 flex flex-wrap gap-2">
         {data.phone && <a href={"tel:" + data.phone} className="inline-flex h-11 items-center rounded-lg border border-line bg-bg px-4 text-[13px] text-ink no-underline">Утасдах · {phoneLabel(data.phone)}</a>}
-        {canWrite && <Link href={"/workspace/shop/orders/new?customer=" + encodeURIComponent(data.id)} className="inline-flex h-11 items-center rounded-lg bg-secondary px-4 text-[13px] text-white no-underline">Энэ хэрэглэгчид захиалга нэмэх</Link>}
+        {canWrite && <Link href={"/workspace/shop/orders/new?customer=" + encodeURIComponent(data.id)} className={buttonClass({ size: "sm", variant: "dark" })}>Энэ хэрэглэгчид захиалга нэмэх</Link>}
       </div>
-      <TaskTabs value={section} onChange={setSection} items={[{ id: "orders", label: "Захиалгууд", count: data.orders.length }, { id: "due", label: "Дутуу төлбөр", count: data.orders.filter((order) => order.status !== "CANCELLED" && order.dueAmount > 0).length }, { id: "profile", label: "Мэдээлэл засах" }]} />
+      <Tabs className="mb-5" label="Ажлын хэсэг" value={section} onChange={setSection} items={[{ id: "orders", label: "Захиалгууд", count: data.orders.length }, { id: "due", label: "Дутуу төлбөр", count: data.orders.filter((order) => order.status !== "CANCELLED" && order.dueAmount > 0).length }, { id: "profile", label: "Мэдээлэл засах" }]} />
       <Card className={section === "profile" ? "mb-5 flex flex-col gap-3 p-4" : "hidden"}>
         <div className="text-[15px] font-medium">{canWrite ? "Мэдээлэл засах" : "Мэдээлэл"}</div>
         <div className="grid gap-3 sm:grid-cols-2">

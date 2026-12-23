@@ -6,7 +6,7 @@ import { SearchField } from "@/components/admin/SearchField";
 import { handoverSearchKind } from "@/lib/adminWorkflow";
 import { Metric, OrderBadge, PageHead } from "@/components/admin/shared";
 import { QrScanner } from "@/components/QrScanner";
-import { Button, Card, Divider, Empty, ErrorNote, Spinner } from "@/components/ui";
+import { Button, Card, Divider, Empty, ErrorNote, Spinner, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
 import { money, phoneLabel } from "@/lib/format";
 import type { HandoverReceiptStore } from "@/lib/printing/handoverReceipt";
@@ -127,27 +127,7 @@ export function HandoverPage() {
     }
   };
 
-  const tabBar = (
-    <div className="no-scrollbar mb-5 flex gap-2 overflow-x-auto">
-      {(
-        [
-          { key: "give" as const, label: "Өгөх" },
-          { key: "done" as const, label: "Өгсөн" },
-        ] as const
-      ).map((t) => (
-        <button
-          key={t.key}
-          type="button"
-          onClick={() => setTab(t.key)}
-          className={`h-10 shrink-0 cursor-pointer whitespace-nowrap rounded-[8px] border px-4 text-[14px] ${
-            tab === t.key ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"
-          }`}
-        >
-          {t.label}
-        </button>
-      ))}
-    </div>
-  );
+  const tabBar = <Tabs className="mb-5" label="Олголтын хэсэг" items={[{ id: "give", label: "Өгөх" }, { id: "done", label: "Өгсөн" }]} value={tab} onChange={setTab} />;
 
   // Байдал: хэрэглэгчийн мөрүүд
   if (search.activeCustomer) {

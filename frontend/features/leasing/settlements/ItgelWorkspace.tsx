@@ -9,7 +9,17 @@ import { parseMoneyInput } from "@/lib/moneyInput";
 import { Metric, PageHead, Select } from "@/components/admin/shared";
 import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { Qr } from "@/components/Qr";
-import { Badge, Button, Card, Empty, ErrorNote, Field, Input, Skeleton } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  Empty,
+  ErrorNote,
+  Field,
+  Input,
+  LinkButton,
+  Skeleton,
+} from "@/components/ui";
 import { adminApi, leasingApi, ApiError } from "@/lib/api";
 import { money } from "@/lib/format";
 import { useToast } from "@/lib/toast";
@@ -572,7 +582,7 @@ export function ItgelWorkspace({
           <li>Дансны орлогыг зөвхөн үндсэн ADMIN бүртгэнэ.</li>
         </ol>
         <div className="flex flex-wrap gap-2">
-          <Button loading={busy} disabled={!canSelectPay || selectedAmount <= 0 || loading || paymentOptions?.qpayReady === false} onClick={() => void pay("QPAY")}>QPay-ээр төлөх{selectedAmount > 0 ? ` · ${money(selectedAmount)}` : ""}</Button>
+          <Button disabled={busy || !canSelectPay || selectedAmount <= 0 || loading || paymentOptions?.qpayReady === false} onClick={() => pay("QPAY")}>QPay-ээр төлөх{selectedAmount > 0 ? ` · ${money(selectedAmount)}` : ""}</Button>
           <Button variant="outline" disabled={!canSelectPay || selectedAmount <= 0 || busy || loading} onClick={() => { setCustomOpen(true); setCustomAmount(String(selectedAmount)); setPreview(null); }}>Хэсэгчлэн төлөх</Button>
           {paymentOptions?.manualBankAllowed && <Button variant="outline" disabled={!canBankPay || selectedAmount <= 0 || busy || loading} onClick={() => { setPreview(null); setBankOpen(true); }}>Дансны гүйлгээ бүртгэх</Button>}
         </div>
@@ -623,12 +633,12 @@ export function ItgelWorkspace({
           <Select value={status} onChange={setStatus} options={DISPLAY_STATUS_OPTIONS} className="min-w-44" />
         </label>
         {showOwnerFilter && (
-          <label className="flex flex-col gap-1 text-[12px] text-muted">
+          <label className="flex min-w-0 flex-col gap-1 text-[12px] text-muted">
             Эзэн
             <select
               value={ownerAdminId}
               onChange={(e) => setOwnerAdminId(e.target.value)}
-              className="h-11 min-w-44 rounded-[8px] border border-line bg-bg px-3 text-[14px]"
+              className="h-11 w-full min-w-0 sm:w-44 rounded-[8px] border border-line bg-bg px-3 text-[14px]"
             >
               <option value="">{ownerRequired ? "Эзэн сонгоно уу" : "Бүгд"}</option>
               {operators.map((op) => (
@@ -714,13 +724,13 @@ export function ItgelWorkspace({
           ) : null}
           {activePaymentId && !invoiceCreating ? (
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-            <Button variant="outline" loading={busy} onClick={() => void resume(activePaymentId)}>
+            <Button disabled={busy} variant="outline" onClick={() => resume(activePaymentId)}>
               Үргэлжлүүлэх
             </Button>
-            <Button variant="outline" loading={busy} onClick={() => void verify(activePaymentId)}>
+            <Button disabled={busy} variant="outline" onClick={() => verify(activePaymentId)}>
               Төлбөр шалгах
             </Button>
-            <Button variant="ghost" loading={busy} onClick={() => void cancelInvoice(activePaymentId)}>
+            <Button disabled={busy} variant="ghost" onClick={() => cancelInvoice(activePaymentId)}>
               Нэхэмжлэл цуцлах
             </Button>
           </div>
@@ -767,13 +777,12 @@ export function ItgelWorkspace({
                           />
                         )}
                         <div className="min-w-0">
-                          <button
-                            type="button"
-                            className="cursor-pointer border-0 bg-transparent p-0 text-left text-[15px] font-medium underline"
+                          <LinkButton
+                            className="text-[15px]"
                             onClick={() => setOpenOrderId(group.orderId)}
                           >
                             {group.orderCode}
-                          </button>
+                          </LinkButton>
                           <div className="text-[13px] text-ink-2">{group.customerName}</div>
                           <div className="mt-1 text-[13px]">
                             Үлдэгдэл <span className="tnum font-medium">{money(group.remaining)}</span>
@@ -830,13 +839,13 @@ export function ItgelWorkspace({
                                   <span className="text-[12px] text-warn">{line.lockedReason}</span>
                                   {line.lockPaymentId && canSelectPay && (!ownerRequired || line.ownerAdminId === ownerQuery) && (
                                     <div className="flex flex-wrap gap-2">
-                                      <Button size="sm" variant="outline" onClick={() => void resume(line.lockPaymentId!)}>
+                                      <Button size="sm" variant="outline" onClick={() => resume(line.lockPaymentId!)}>
                                         Үргэлжлүүлэх
                                       </Button>
-                                      <Button size="sm" variant="outline" onClick={() => void verify(line.lockPaymentId!)}>
+                                      <Button size="sm" variant="outline" onClick={() => verify(line.lockPaymentId!)}>
                                         Шалгах
                                       </Button>
-                                      <Button size="sm" variant="ghost" onClick={() => void cancelInvoice(line.lockPaymentId!)}>
+                                      <Button size="sm" variant="ghost" onClick={() => cancelInvoice(line.lockPaymentId!)}>
                                         Цуцлах
                                       </Button>
                                     </div>
@@ -854,7 +863,7 @@ export function ItgelWorkspace({
             </div>
           )}
           {nextCursor && (
-            <Button className="mt-3 min-h-11 w-full sm:w-auto" variant="outline" loading={busy} onClick={() => void loadMore()}>
+            <Button disabled={busy} className="mt-3 min-h-11 w-full sm:w-auto" variant="outline" onClick={loadMore}>
               Дараагийн мөрүүд
             </Button>
           )}
@@ -883,20 +892,20 @@ export function ItgelWorkspace({
                     <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
                       {p.method === "QPAY" && canSelectPay && (!ownerRequired || p.ownerAdminId === ownerQuery) && (
                         <>
-                          <Button size="sm" variant="outline" loading={busy} onClick={() => void resume(p.id)}>
+                          <Button disabled={busy} size="sm" variant="outline" onClick={() => resume(p.id)}>
                             Үргэлжлүүлэх
                           </Button>
-                          <Button size="sm" variant="outline" loading={busy} onClick={() => void verify(p.id)}>
+                          <Button disabled={busy} size="sm" variant="outline" onClick={() => verify(p.id)}>
                             Төлбөр шалгах
                           </Button>
-                          <Button size="sm" variant="ghost" loading={busy} onClick={() => void cancelInvoice(p.id)}>
+                          <Button disabled={busy} size="sm" variant="ghost" onClick={() => cancelInvoice(p.id)}>
                             Цуцлах
                           </Button>
                         </>
                       )}
                       {p.method === "BANK_TRANSFER" && canConfirmBank && p.status === "PENDING" && (
                         <>
-                          <Button size="sm" loading={busy} onClick={() => void confirmBank(p.id)}>
+                          <Button disabled={busy} size="sm" onClick={() => confirmBank(p.id)}>
                             Батлах
                           </Button>
                           <Button
@@ -916,13 +925,11 @@ export function ItgelWorkspace({
                   <PaymentEvidence payment={p} />
                   {p.lines.map((line) => (
                     <div key={line.settlement.id} className="text-[13px]">
-                      <button
-                        type="button"
-                        className="cursor-pointer border-0 bg-transparent p-0 underline"
+                      <LinkButton
                         onClick={() => setOpenOrderId(line.settlement.orderId)}
                       >
                         {line.settlement.orderCode}
-                      </button>
+                      </LinkButton>
                       {" · "}
                       {line.settlement.customerName} · энэ өрөнд {money(line.amount)}
                       {line.settlement.remainingAmount > 0 ? ` · үлдэгдэл ${money(line.settlement.remainingAmount)}` : ""}
@@ -937,7 +944,7 @@ export function ItgelWorkspace({
               <div className="text-[15px] font-medium">Шилжүүлэг буцаах</div>
               <Input value={rejectReason} onChange={setRejectReason} placeholder="Шалтгаан" />
               <div className="flex gap-2">
-                <Button loading={busy} disabled={rejectReason.trim().length < 3} onClick={() => void rejectBank()}>
+                <Button disabled={busy || rejectReason.trim().length < 3} onClick={rejectBank}>
                   Буцаах
                 </Button>
                 <Button variant="ghost" onClick={() => setRejectId(null)}>
@@ -972,13 +979,11 @@ export function ItgelWorkspace({
                   <PaymentEvidence payment={p} />
                   {p.lines.map((line) => (
                     <div key={line.settlement.id} className="mt-2 text-[13px]">
-                      <button
-                        type="button"
-                        className="cursor-pointer border-0 bg-transparent p-0 underline"
+                      <LinkButton
                         onClick={() => setOpenOrderId(line.settlement.orderId)}
                       >
                         {line.settlement.orderCode}
-                      </button>
+                      </LinkButton>
                       {" · "}
                       {line.settlement.customerName} · {line.settlement.productName}
                       {" · энэ өрөнд "}
@@ -992,7 +997,7 @@ export function ItgelWorkspace({
             </div>
           )}
           {historyCursor && (
-            <Button className="mt-3 min-h-11 w-full sm:w-auto" variant="outline" loading={busy} onClick={() => void loadMoreHistory()}>
+            <Button disabled={busy} className="mt-3 min-h-11 w-full sm:w-auto" variant="outline" onClick={loadMoreHistory}>
               Дараагийн түүх
             </Button>
           )}
@@ -1000,14 +1005,14 @@ export function ItgelWorkspace({
       )}
 
       {canSelectRows && tab === "unpaid" && selectedAmount > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg p-3 sm:p-4">
+        <div data-bottom-bar className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg p-3 sm:p-4">
           <div className="mx-auto flex max-w-5xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-[14px]">
               Сонгосон {selectedOrders} захиалга ·{" "}
               <span className="tnum font-medium">{money(selectedAmount)}</span>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
-              {canPay && <Button loading={busy} disabled={loading || paymentOptions?.qpayReady === false} className="min-h-11 w-full sm:w-auto" onClick={() => void pay("QPAY")}>
+              {canPay && <Button disabled={busy || loading || paymentOptions?.qpayReady === false} className="min-h-11 w-full sm:w-auto" onClick={() => pay("QPAY")}>
                 QPay-ээр төлөх
               </Button>}
               {canPay && <Button
@@ -1037,7 +1042,7 @@ export function ItgelWorkspace({
             <Input disabled={busy} value={customAmount} onChange={setCustomAmount} inputMode="numeric" />
           </Field>
           <div className="flex gap-2">
-            <Button loading={busy} onClick={() => void openCustom()}>
+            <Button disabled={busy} onClick={openCustom}>
               Хуваарилалт харах
             </Button>
             <Button disabled={busy} variant="ghost" onClick={() => setCustomOpen(false)}>
@@ -1054,10 +1059,9 @@ export function ItgelWorkspace({
               ))}
               <div className="flex flex-col gap-2 sm:flex-row">
                 <Button
-                  loading={busy}
-                  disabled={paymentOptions?.qpayReady === false}
+                  disabled={busy || paymentOptions?.qpayReady === false}
                   onClick={() =>
-                    void pay(
+                    pay(
                       "QPAY",
                       preview.amount,
                       preview.allocations.map((line) => ({ settlementId: line.settlementId, amount: line.amount })),
@@ -1100,10 +1104,9 @@ export function ItgelWorkspace({
           </Field>
           <div className="flex gap-2">
             <Button
-              loading={busy}
-              disabled={!bankRef.trim() || !bankDate || loading || parseMoneyInput(customAmount, selectedAmount) === null}
+              disabled={busy || !bankRef.trim() || !bankDate || loading || parseMoneyInput(customAmount, selectedAmount) === null}
               onClick={() =>
-                void pay(
+                pay(
                   "BANK_TRANSFER",
                   parseMoneyInput(customAmount, selectedAmount) ?? undefined,
                 )

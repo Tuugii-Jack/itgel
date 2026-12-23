@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { deferEffect } from "@/lib/deferEffect";
 import { ProductImage } from "@/components/ProductImage";
-import { Button, Card, ErrorNote, Input, Spinner } from "@/components/ui";
+import { Button, Card, ErrorNote, Input, Spinner, Tabs } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { dayLabel, money, MONTH_LABELS } from "@/lib/format";
 import { useToast } from "@/lib/toast";
@@ -129,26 +129,14 @@ export function ClosedRoundPicker({
         </div>
       ) : (
         <>
-          <div className="no-scrollbar mb-3 flex gap-2 overflow-x-auto">
-            {months.map((m) => {
-              const active = m.key === selectedKey;
-              return (
-                <button
-                  key={m.key}
-                  type="button"
-                  onClick={() => setSelectedKey(m.key)}
-                  className={`h-9 shrink-0 cursor-pointer rounded-[8px] border px-3 text-[13px] ${
-                    active
-                      ? "border-ink bg-ink text-white"
-                      : "border-line bg-bg text-ink hover:border-ink/40"
-                  }`}
-                >
-                  {m.year} · {MONTH_LABELS[m.month - 1]}
-                  <span className="tnum ml-1.5 opacity-70">{m.count}</span>
-                </button>
-              );
-            })}
-          </div>
+          <Tabs
+            chips
+            className="mb-3"
+            label="Хаагдсан сар"
+            items={months.map((m) => ({ id: m.key, label: `${m.year} · ${MONTH_LABELS[m.month - 1]}`, count: m.count }))}
+            value={selectedKey}
+            onChange={setSelectedKey}
+          />
 
           <div className="mb-3">
             <Input
@@ -224,7 +212,7 @@ export function ClosedRoundPicker({
             <span className="tnum text-[13px] text-muted">{selected.size} сонгосон</span>
             <Button
               size="sm"
-              onClick={() => void addSelected()}
+              onClick={addSelected}
               loading={busy}
               disabled={selected.size === 0}
             >

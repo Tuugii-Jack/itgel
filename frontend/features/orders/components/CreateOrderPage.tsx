@@ -1,12 +1,11 @@
 "use client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight, Minus, Plus, Trash2 } from "lucide-react";
 import { PageHead } from "@/components/admin/shared";
 import { SearchField } from "@/components/admin/SearchField";
 import { ProductImage } from "@/components/ProductImage";
-import { Button, Card, Empty, ErrorNote, Field, Input, Skeleton } from "@/components/ui";
+import { Button, Card, Empty, ErrorNote, Field, Input, Pressable, Skeleton, ActionBar } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
@@ -15,6 +14,7 @@ import { formatSelections, priceForSelections, selectedSkuStock } from "@/lib/op
 import { adminOrderPaymentChoice, parseWholeQuantity, validCustomerContact } from "@/lib/adminWorkflow";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { workspaceHref } from "@/lib/workspaceNavigation";
+import { useNavigate } from "@/lib/useNavigate";
 import { useToast } from "@/lib/toast";
 import type { AdminCustomer, AdminProduct, AdminRound } from "@/types";
 
@@ -24,7 +24,7 @@ const STEPS = ["Хэрэглэгч", "Бараа", "Шалгаж үүсгэх"];
 const priceOf = (line: Line) => priceForSelections(line.round.sellPrice, line.round.optionPrices, line.selections);
 
 export default function CreateOrderPage() {
-  const router = useRouter(); const toast = useToast(); const { user } = useAdminSession();
+  const navigate = useNavigate(); const toast = useToast(); const { user } = useAdminSession();
   const [step, setStep] = useState(0);
   const [mode, setMode] = useState<"search" | "new">("search");
   const [customerQ, setCustomerQ] = useState(""); const [customers, setCustomers] = useState<AdminCustomer[]>([]);
@@ -110,23 +110,22 @@ export default function CreateOrderPage() {
       const order = await adminApi.createOrder({ customerId: customerId ?? undefined, email: customerId ? undefined : email.trim() || undefined,
         phone: customerId ? undefined : phone.trim() || undefined, name: name.trim() || undefined, note: note.trim() || undefined,
         ...adminOrderPaymentChoice(paymentChoice), items: lines.map((line) => ({ productId: line.round.id, qty: line.qty, selections: line.selections })) });
-      toast.success(order.code + " үүслээ."); router.push(workspaceHref("/workspace/shop", { order: order.id }));
+      toast.success(order.code + " үүслээ."); await navigate(workspaceHref("/workspace/shop", { order: order.id }));
     } catch (e) { const message = e instanceof ApiError ? e.message : "Үүсгэж чадсангүй."; setError(message); toast.error(message); }
     finally { submitting.current = false; setBusy(false); }
   };
   if (!isFullAdmin(user?.role)) return <Empty>Захиалга үүсгэх эрхгүй.</Empty>;
   return <div className="max-w-[1100px]">
     <PageHead title="Захиалга оруулах" hint="Хэрэглэгчээ сонгоод, бараагаа нэмээд, дүнгээ шалгаж үүсгэнэ." actions={<Link href="/workspace/shop" className="text-[13px] text-ink-2 underline">Захиалгууд</Link>} />
-    <div className="mb-5 grid grid-cols-3 gap-2">{STEPS.map((label, index) => <button key={label} type="button" disabled={busy || index > step && (index === 1 ? !customerValid : !customerValid || !itemsValid)} onClick={() => setStep(index)} aria-current={step === index ? "step" : undefined}
+    <div className="mb-5 grid grid-cols-3 gap-2">{STEPS.map((label, index) => <Pressable key={label} disabled={busy || index > step && (index === 1 ? !customerValid : !customerValid || !itemsValid)} onClick={() => setStep(index)} aria-current={step === index ? "step" : undefined}
       className={"flex min-h-14 items-center gap-2 rounded-xl border px-3 text-left text-[13px] " + (step === index ? "border-secondary bg-secondary-soft text-secondary" : "border-line bg-bg text-ink-2")}>
-      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface text-[12px]">{index < step ? <Check className="h-3 w-3" /> : index + 1}</span>{label}</button>)}</div>
-    {error && <div className="mb-4"><ErrorNote>{error}</ErrorNote></div>}
+      <span className="hidden h-6 w-6 shrink-0 items-center justify-center rounded-full bg-surface text-[12px] sm:flex">{index < step ? <Check className="h-3 w-3" /> : index + 1}</span>{label}</Pressable>)}</div>
     {step === 0 && <Card className="max-w-[640px] space-y-4 p-5">
       <h2 className="m-0 text-[17px] font-medium">Хэнд захиалга үүсгэх вэ?</h2>
       {customerId ? <div className="rounded-lg border border-ok bg-ok-bg p-4"><div className="font-medium">{name || "Хэрэглэгч"}</div><div className="mt-1 text-[13px]">{phoneLabel(phone)}{email ? " · " + email : ""}</div><Button size="sm" variant="ghost" className="mt-2" onClick={() => { setCustomerId(null); setName(""); setPhone(""); setEmail(""); }}>Өөр хэрэглэгч сонгох</Button></div> : <>
         <div className="flex flex-wrap gap-2"><Button variant={mode === "search" ? "primary" : "outline"} onClick={() => setMode("search")}>Бүртгэлтэй хэрэглэгч</Button><Button variant={mode === "new" ? "primary" : "outline"} onClick={() => { setMode("new"); if (/^[5-9]\d{7}$/.test(customerQ.trim())) setPhone(customerQ.trim()); }}>Шинэ хэрэглэгч</Button></div>
         {mode === "search" ? <><SearchField value={customerQ} onChange={(value) => { setCustomerQ(value); setCustomers([]); }} maxLength={60} placeholder="Утас, нэр, и-мэйлээр хайх" autoFocus />
-          {searching ? <Skeleton className="h-20" /> : customers.length ? <div className="divide-y divide-line rounded-lg border border-line">{customers.map((customer) => <button key={customer.id} type="button" onClick={() => pickCustomer(customer)} className="flex min-h-16 w-full items-center justify-between px-4 py-3 text-left hover:bg-surface"><span><span className="block text-[14px] font-medium">{customer.name ?? "Нэргүй"}</span><span className="text-[12px] text-muted">{phoneLabel(customer.phone)}{customer.email ? " · " + customer.email : ""}</span></span><ChevronRight className="h-4 w-4" /></button>)}</div> : <p className="text-[13px] text-muted">{customerQ.trim().length >= 2 ? "Хэрэглэгч олдсонгүй. Шинэ хэрэглэгчээр үргэлжлүүлж болно." : "2-оос дээш тэмдэгт оруулж хайна."}</p>}</> : <div className="grid gap-4 sm:grid-cols-2">
+          {searching ? <Skeleton className="h-20" /> : customers.length ? <div className="divide-y divide-line rounded-lg border border-line">{customers.map((customer) => <Pressable key={customer.id} onClick={() => pickCustomer(customer)} className="flex min-h-16 w-full items-center justify-between px-4 py-3 text-left hover:bg-surface"><span><span className="block text-[14px] font-medium">{customer.name ?? "Нэргүй"}</span><span className="text-[12px] text-muted">{phoneLabel(customer.phone)}{customer.email ? " · " + customer.email : ""}</span></span><ChevronRight className="h-4 w-4" /></Pressable>)}</div> : <p className="text-[13px] text-muted">{customerQ.trim().length >= 2 ? "Хэрэглэгч олдсонгүй. Шинэ хэрэглэгчээр үргэлжлүүлж болно." : "2-оос дээш тэмдэгт оруулж хайна."}</p>}</> : <div className="grid gap-4 sm:grid-cols-2">
           <Field label="Утас" hint="Утас эсвэл и-мэйлээс нэг нь заавал"><Input value={phone} onChange={(v) => setPhone(v.replace(/\D/g, "").slice(0, 8))} inputMode="tel" placeholder="99112233" autoFocus /></Field>
           <Field label="Нэр"><Input value={name} onChange={setName} maxLength={80} placeholder="Хэрэглэгчийн нэр" /></Field>
           <div className="sm:col-span-2"><Field label="И-мэйл" hint="Утас оруулсан бол заавал биш"><Input value={email} onChange={setEmail} type="email" placeholder="user@gmail.com" /></Field></div>
@@ -138,7 +137,7 @@ export default function CreateOrderPage() {
         <div className="mt-3 max-h-[55dvh] divide-y divide-line overflow-y-auto">{loading ? <Skeleton className="h-40" /> : rounds.length === 0 ? <Empty>Тохирох гаргалт олдсонгүй.</Empty> : rounds.map((row) => <div key={row.round.id} className="flex items-center gap-3 py-3">
           <ProductImage src={row.product.images[0]} alt={row.product.name} className="h-12 w-12 shrink-0 rounded-lg" /><div className="min-w-0 flex-1"><div className="text-[14px] font-medium">{row.product.name}</div><div className="mt-1 text-[12px] text-muted">{row.round.type === "ready" ? "Бэлэн" : "Урьдчилсан"} · #{row.round.roundNo} · {money(row.round.sellPrice)}</div></div>
           <Button size="sm" variant="outline" aria-label={row.product.name + " нэмэх"} disabled={lines.length >= 30 || row.round.type === "ready" && (row.round.stock ?? 0) <= 0} onClick={() => addRound(row)}><Plus className="h-4 w-4" />Нэмэх</Button>
-        </div>)}</div>{page < pages && <Button variant="outline" full className="mt-3" loading={moreLoading} onClick={() => void loadMore()}>Цааш үзэх</Button>}
+        </div>)}</div>{page < pages && <Button variant="outline" full className="mt-3" loading={moreLoading} onClick={loadMore}>Цааш үзэх</Button>}
       </Card>
       <Card className="p-4"><h2 className="mt-0 text-[16px] font-medium">Сонгосон бараа · {lines.length}</h2>{lines.length === 0 ? <Empty>Жагсаалтаас бараа нэмнэ.</Empty> : <div className="space-y-3">{lines.map((line) => <div key={line.key} className="rounded-lg border border-line p-3">
         <div className="flex items-start justify-between gap-2"><span className="text-[14px] font-medium">{line.product.name} · #{line.round.roundNo}</span><Button size="sm" variant="ghost" aria-label={line.product.name + " хасах"} onClick={() => setLines((prev) => prev.filter((item) => item.key !== line.key))}><Trash2 className="h-4 w-4" /></Button></div>
@@ -152,8 +151,8 @@ export default function CreateOrderPage() {
       {([{ id: "unpaid", label: "Төлбөр хүлээнэ", hint: "Шинэ захиалга үүснэ. Мөнгө орлогоор бүртгэхгүй." }, { id: "confirmed_unpaid", label: "Төлөөгүй ч баталгаажуулах", hint: "Үлдэгдэлтэй баталгаажсан захиалга үүснэ." }] as const).map((choice) => <label key={choice.id} className={"flex cursor-pointer items-start gap-3 rounded-lg border p-3 " + (paymentChoice === choice.id ? "border-secondary bg-secondary-soft" : "border-line")}><input type="radio" name="payment-choice" value={choice.id} checked={paymentChoice === choice.id} onChange={() => setPaymentChoice(choice.id)} className="mt-1" /><span><span className="block text-[14px] font-medium">{choice.label}</span><span className="mt-1 block text-[12px] text-ink-2">{choice.hint}</span></span></label>)}
       <Field label="Тэмдэглэл" hint="Заавал биш"><Input value={note} onChange={setNote} maxLength={500} placeholder="Жишээ: утсаар захиалсан" /></Field>
     </Card></div>}
-    <div className="sticky bottom-3 z-10 mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-bg p-4"><div><span className="text-[12px] text-muted">{lines.reduce((sum, line) => sum + line.qty, 0)} ширхэг · Барааны дүн</span><div className="tnum text-[21px] font-medium">{money(subtotal)}</div></div>
-      <div className="flex gap-2">{step > 0 && <Button variant="outline" disabled={busy} onClick={() => setStep(step - 1)}>Өмнөх</Button>}{step < 2 ? <Button disabled={step === 0 ? !customerValid : !itemsValid} onClick={() => setStep(step + 1)}>{step === 0 ? "Бараа сонгох" : "Захиалгаа шалгах"}<ChevronRight className="h-4 w-4" /></Button> : <Button loading={busy} disabled={!customerValid || !itemsValid} onClick={() => void submit()}>Захиалга үүсгэх</Button>}</div>
-    </div>
+    <ActionBar error={error} className="mt-5 justify-between"><div><span className="text-[12px] text-muted">{lines.reduce((sum, line) => sum + line.qty, 0)} ширхэг · Барааны дүн</span><div className="tnum text-[21px] font-medium">{money(subtotal)}</div></div>
+      <div className="flex gap-2">{step > 0 && <Button variant="outline" disabled={busy} onClick={() => setStep(step - 1)}>Өмнөх</Button>}{step < 2 ? <Button disabled={step === 0 ? !customerValid : !itemsValid} onClick={() => setStep(step + 1)}>{step === 0 ? "Бараа сонгох" : "Захиалгаа шалгах"}<ChevronRight className="h-4 w-4" /></Button> : <Button loading={busy} disabled={!customerValid || !itemsValid} onClick={submit}>Захиалга үүсгэх</Button>}</div>
+    </ActionBar>
   </div>;
 }

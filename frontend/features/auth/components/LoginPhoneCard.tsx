@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { Button, ErrorNote, Input } from "@/components/ui";
+import { Button, ErrorNote, Input, LinkButton } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { formatMnPhone, MN_PHONE_RE, parseMnPhone } from "@/lib/phone";
 import { smsStatusLabel } from "@/lib/smsStatus";
@@ -113,11 +113,12 @@ export function LoginPhoneCard({
           <div>
             <Button
               size="sm"
+              busyText="Код илгээж байна…"
               loading={busy}
               disabled={!MN_PHONE_RE.test(phone)}
-              onClick={() => void send()}
+              onClick={send}
             >
-              {busy ? "Код илгээж байна" : "Код авах"}
+              Код авах
             </Button>
           </div>
         </>
@@ -144,8 +145,8 @@ export function LoginPhoneCard({
           />
           {error && <ErrorNote id={errorId}>{error}</ErrorNote>}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" loading={busy} disabled={code.length !== 6} onClick={() => void verify()}>
-              {busy ? "Шалгаж байна" : "Баталгаажуулах"}
+            <Button size="sm" loading={busy} disabled={code.length !== 6} onClick={verify}>
+              Баталгаажуулах
             </Button>
             <Button
               size="sm"
@@ -160,14 +161,13 @@ export function LoginPhoneCard({
               Дугаар засах
             </Button>
           </div>
-          <button
-            type="button"
+          <LinkButton
             disabled={cooldown > 0 || busy}
-            onClick={() => void send()}
-            className="min-h-11 cursor-pointer border-0 bg-transparent px-0 text-left text-[13px] text-ink-2 underline disabled:cursor-default disabled:no-underline disabled:opacity-60"
+            onClick={() => send()}
+            className="py-2 text-[15px]"
           >
             {cooldown > 0 ? `Код дахин авах · ${cooldown} сек` : "Код дахин авах"}
-          </button>
+          </LinkButton>
         </>
       )}
     </div>

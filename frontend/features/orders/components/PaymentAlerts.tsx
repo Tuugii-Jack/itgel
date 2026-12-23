@@ -101,7 +101,7 @@ export function PaymentAlerts() {
       />
       {error && (
         <div className="mb-4">
-          <ErrorNote>{error} <button type="button" className="underline" onClick={() => void load()}>Дахин оролдох</button></ErrorNote>
+          <ErrorNote onRetry={load}>{error}</ErrorNote>
         </div>
       )}
       {rows === null && !error && <Skeleton className="h-40" />}
@@ -150,7 +150,7 @@ export function PaymentAlerts() {
           <Button size="sm" variant="outline" disabled={page >= meta.pages} onClick={() => setPage(String(page + 1))}>Дараах</Button>
         </div>
       )}
-      <WorkspaceDialog open={open !== null} onClose={() => { if (!busy) setOpen(null); }} title={config?.label ?? ""} className="max-w-[480px]">
+      <WorkspaceDialog busy={busy} open={open !== null} onClose={() => setOpen(null)} title={config?.label ?? ""} className="max-w-[480px]">
         {open && config && (
           <div className="p-5">
             <div className="tnum text-[14px] font-medium">
@@ -163,7 +163,7 @@ export function PaymentAlerts() {
             {dialogError && <div className="mt-3"><ErrorNote>{dialogError}</ErrorNote></div>}
             <div className="mt-5 flex justify-end gap-2">
               <Button variant="ghost" disabled={busy} onClick={() => setOpen(null)}>Болих</Button>
-              <Button loading={busy} disabled={busy || (open.action === "CLOSE" && !note.trim())} onClick={() => void submit()}>
+              <Button loading={busy} disabled={busy || (open.action === "CLOSE" && !note.trim())} onClick={submit}>
                 {config.label}
               </Button>
             </div>

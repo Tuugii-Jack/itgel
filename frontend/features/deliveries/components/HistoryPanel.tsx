@@ -2,7 +2,7 @@
 
 import { useMemo } from "react";
 import { Metric, Select } from "@/components/admin/shared";
-import { Badge, Button, Empty, ErrorNote, Spinner } from "@/components/ui";
+import { Badge, Button, Empty, ErrorNote, Pressable, Spinner, Stale } from "@/components/ui";
 import { dayLabel, MONTH_LABELS } from "@/lib/format";
 import { placeTitle } from "@/lib/locations";
 import { groupDeliveriesByDistrict, printDeliveries, splitDeliveryZones } from "@/lib/printing/printDeliveries";
@@ -86,7 +86,8 @@ export function HistoryPanel({
         </div>
       )}
 
-      {loading ? (
+      <Stale busy={loading}>
+      {loading && !history ? (
         <div className="flex justify-center py-16">
           <Spinner className="text-muted" />
         </div>
@@ -103,11 +104,10 @@ export function HistoryPanel({
 
           <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {history.days.map((d) => (
-              <button
+              <Pressable
                 key={d.date}
-                type="button"
                 onClick={() => onOpenDate(d.date)}
-                className={`cursor-pointer rounded-[12px] border p-3 text-left ${
+                className={`rounded-[12px] border p-3 text-left ${
                   openDate === d.date ? "border-ink bg-surface" : "border-line bg-bg hover:bg-surface"
                 }`}
               >
@@ -118,7 +118,7 @@ export function HistoryPanel({
                 <div className="mt-1 text-[12px] text-muted">
                   {d.districts.map((x) => placeTitle(x.name)).join(" · ") || "—"}
                 </div>
-              </button>
+              </Pressable>
             ))}
           </div>
 
@@ -177,6 +177,7 @@ export function HistoryPanel({
           )}
         </>
       )}
+      </Stale>
     </div>
   );
 }

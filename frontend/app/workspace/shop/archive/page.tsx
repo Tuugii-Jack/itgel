@@ -5,7 +5,17 @@ import { deferEffect } from "@/lib/deferEffect";
 import { Metric, OrderBadge, PageHead, ProductStatusBadge, Select } from "@/components/admin/shared";
 import { ArchiveOrderList } from "@/components/admin/ArchiveOrderList";
 import { ProductImage } from "@/components/ProductImage";
-import { Badge, Button, Card, Empty, ErrorNote, Input, Spinner } from "@/components/ui";
+import {
+  Badge,
+  Button,
+  Card,
+  Empty,
+  ErrorNote,
+  Input,
+  Pressable,
+  Spinner,
+  Tabs,
+} from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { dayLabel, money, phoneLabel, MONTH_LABELS } from "@/lib/format";
 import { formatPlaceLine } from "@/lib/locations";
@@ -20,10 +30,10 @@ import type {
 
 type Tab = "day" | "product" | "customer";
 
-const TABS: { key: Tab; label: string; hint: string }[] = [
-  { key: "day", label: "Өдрөөр", hint: "Тэр өдөр хэн юу захиалсан" },
-  { key: "product", label: "Бараагаар", hint: "Нэг барааны бүх түүх" },
-  { key: "customer", label: "Хэрэглэгчээр", hint: "Нэг хүний бүх захиалга" },
+const TABS: { id: Tab; label: string; hint: string }[] = [
+  { id: "day", label: "Өдрөөр", hint: "Тэр өдөр хэн юу захиалсан" },
+  { id: "product", label: "Бараагаар", hint: "Нэг барааны бүх түүх" },
+  { id: "customer", label: "Хэрэглэгчээр", hint: "Нэг хүний бүх захиалга" },
 ];
 
 
@@ -44,22 +54,8 @@ export default function ArchivePage() {
         hint="Устгасан бараа, цуцлагдсан захиалга ч энд бүрэн хадгалагдана."
       />
 
-      <div className="no-scrollbar mb-5 flex gap-2 overflow-x-auto">
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setTab(t.key)}
-            className={`h-10 shrink-0 cursor-pointer whitespace-nowrap rounded-[8px] border px-4 text-[14px]
-              ${tab === t.key ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"}`}
-          >
-            {t.label}
-          </button>
-        ))}
-        <span className="hidden self-center pl-1 text-[13px] text-muted sm:inline">
-          {TABS.find((t) => t.key === tab)?.hint}
-        </span>
-      </div>
+      <Tabs className="mb-2" label="Архив харах арга" items={TABS} value={tab} onChange={setTab} />
+      <p className="mt-0 mb-5 text-[15px] text-ink-2">{TABS.find((t) => t.id === tab)?.hint}</p>
 
       {tab === "day" && <ByDay />}
       {tab === "product" && <ByProduct />}
@@ -150,17 +146,16 @@ function ByDay() {
         <>
           <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
             {calendar.days.map((d) => (
-              <button
+              <Pressable
                 key={d.date}
-                type="button"
                 onClick={() => openDay(d.date)}
-                className={`cursor-pointer rounded-[12px] border p-3 text-left
+                className={`rounded-[12px] border p-3 text-left
                   ${date === d.date ? "border-ink bg-surface" : "border-line bg-bg hover:bg-surface"}`}
               >
                 <div className="text-[14px]">{dayLabel(`${d.date}T00:00:00+08:00`)}</div>
                 <div className="tnum mt-1 text-[18px] font-medium">{d.orders} захиалга</div>
                 <div className="tnum text-[13px] text-muted">{money(d.revenue)}</div>
-              </button>
+              </Pressable>
             ))}
           </div>
 
@@ -348,11 +343,10 @@ function ByProduct() {
       ) : (
         <Card className="divide-y divide-line">
           {results.products.map((p) => (
-            <button
+            <Pressable
               key={p.id}
-              type="button"
               onClick={() => open(p.id)}
-              className="flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent p-3.5 text-left hover:bg-surface"
+              className="flex w-full items-center gap-3 border-0 bg-transparent p-3.5 text-left hover:bg-surface"
             >
               <div className="h-10 w-10 shrink-0 overflow-hidden rounded-[6px] border border-line">
                 <ProductImage src={p.image} alt={p.name} className="h-full w-full" />
@@ -362,7 +356,7 @@ function ByProduct() {
                 <div className="text-[13px] text-muted">{p.roundCount} гаргалт</div>
               </div>
               {p.deleted && <Badge tone="neutral">Устгасан</Badge>}
-            </button>
+            </Pressable>
           ))}
         </Card>
       )}
@@ -458,11 +452,10 @@ function ByCustomer() {
       ) : (
         <Card className="divide-y divide-line">
           {results.customers.map((c) => (
-            <button
+            <Pressable
               key={c.id}
-              type="button"
               onClick={() => open(c.id)}
-              className="flex w-full cursor-pointer items-center justify-between gap-3 border-0 bg-transparent p-3.5 text-left hover:bg-surface"
+              className="flex w-full items-center justify-between gap-3 border-0 bg-transparent p-3.5 text-left hover:bg-surface"
             >
               <div>
                 <div className="text-[15px]">{c.name ?? "Нэргүй"}</div>
@@ -471,7 +464,7 @@ function ByCustomer() {
               <span className="tnum shrink-0 text-[13px] text-ink-2">
                 {c.orderCount} захиалга
               </span>
-            </button>
+            </Pressable>
           ))}
         </Card>
       )}

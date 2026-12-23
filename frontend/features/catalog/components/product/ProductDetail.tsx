@@ -3,13 +3,7 @@
 import Link from "next/link";
 import { ProductGallery } from "@/components/ProductGallery";
 import { ShopPrice } from "@/components/ShopPrice";
-import {
-  Button,
-  Card,
-  ChoiceGroup,
-  ErrorNote,
-  Skeleton,
-} from "@/components/ui";
+import { Button, Card, ChoiceGroup, ErrorNote, Skeleton, buttonClass, LinkPending } from "@/components/ui";
 import { money } from "@/lib/format";
 import { optionValueSoldOut, priceLabel, selectedSkuStock } from "@/lib/options";
 import type { Product } from "@/types";
@@ -213,10 +207,9 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
 
             <div className='hidden lg:flex lg:flex-col lg:gap-2'>
               {cannotBuy ? (
-                <Link href='/' className='no-underline'>
-                  <Button full size='bar' variant='outline'>
-                    Бусад бараа үзэх
-                  </Button>
+                <Link href='/' className={buttonClass({ variant: "outline", size: "bar", full: true })}>
+                  Бусад бараа үзэх
+                  <LinkPending />
                 </Link>
               ) : (
                 <>
@@ -288,15 +281,15 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
       </div>
 
       <div
+        data-bottom-bar
         className='fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[560px] items-center gap-3 border-t border-line bg-bg p-4
         shadow-[0_-8px_24px_rgba(20,20,25,0.06)]
         pb-[calc(1rem+env(safe-area-inset-bottom))] lg:hidden'
       >
         {cannotBuy ? (
-          <Link href='/' className='w-full no-underline'>
-            <Button full size='lg' variant='outline'>
-              Бусад бараа үзэх
-            </Button>
+          <Link href='/' className={buttonClass({ variant: "outline", size: "lg", full: true })}>
+            Бусад бараа үзэх
+            <LinkPending />
           </Link>
         ) : (
           <>

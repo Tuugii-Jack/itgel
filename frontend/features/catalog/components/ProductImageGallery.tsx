@@ -1,7 +1,7 @@
 "use client";
 
 import { type RefObject } from "react";
-import { Button, Card, ImagePlaceholder, Spinner } from "@/components/ui";
+import { Button, Card, ImagePlaceholder, Pressable, Spinner } from "@/components/ui";
 import { IMAGE_SIZE_HINT } from "@/lib/imageUpload";
 
 export function ProductImageGallery({
@@ -63,38 +63,35 @@ export function ProductImageGallery({
                 Гол
               </span>
             )}
-            <button
-              type="button"
+            <Pressable
               onClick={() => onRemove(url)}
               onPointerDown={(e) => e.stopPropagation()}
               aria-label="Зураг устгах"
               disabled={uploading}
-              className="absolute right-1 top-1 h-6 w-6 cursor-pointer rounded-full border border-line bg-bg text-[12px] disabled:opacity-40"
+              className="absolute right-1 top-1 h-6 w-6 rounded-full border border-line bg-bg text-[12px] disabled:opacity-40"
             >
               ×
-            </button>
+            </Pressable>
             {images.length > 1 && (
               <div className="absolute inset-x-1 bottom-1 flex justify-between">
-                <button
-                  type="button"
+                <Pressable
                   aria-label="Зүүн тийш"
                   disabled={uploading || index === 0}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => void onMove(index, index - 1)}
-                  className="h-6 w-6 cursor-pointer rounded-[4px] border border-line bg-bg text-[12px] disabled:opacity-30"
+                  onClick={() => onMove(index, index - 1)}
+                  className="h-6 w-6 rounded-[4px] border border-line bg-bg text-[12px] disabled:opacity-30"
                 >
                   ←
-                </button>
-                <button
-                  type="button"
+                </Pressable>
+                <Pressable
                   aria-label="Баруун тийш"
                   disabled={uploading || index === images.length - 1}
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => void onMove(index, index + 1)}
-                  className="h-6 w-6 cursor-pointer rounded-[4px] border border-line bg-bg text-[12px] disabled:opacity-30"
+                  onClick={() => onMove(index, index + 1)}
+                  className="h-6 w-6 rounded-[4px] border border-line bg-bg text-[12px] disabled:opacity-30"
                 >
                   →
-                </button>
+                </Pressable>
               </div>
             )}
           </div>

@@ -3,7 +3,17 @@
 import { useEffect, useState } from "react";
 import { SearchField } from "@/components/admin/SearchField";
 import { DELIVERY_STATUS_LABEL, Metric, PageHead, Select } from "@/components/admin/shared";
-import { Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
+import {
+  Button,
+  Card,
+  Empty,
+  ErrorNote,
+  LinkButton,
+  Pressable,
+  Skeleton,
+  Stale,
+  Tabs,
+} from "@/components/ui";
 import { isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
 import { MONTH_LABELS } from "@/lib/format";
@@ -107,25 +117,7 @@ export function DeliveriesPage() {
         }
       />
 
-      <div className="no-scrollbar mb-5 flex gap-2 overflow-x-auto">
-        {(
-          [
-            { key: "send" as const, label: "Явуулах" },
-            { key: "history" as const, label: "Түүх" },
-          ] as const
-        ).map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            onClick={() => setTab(t.key)}
-            className={`h-10 shrink-0 cursor-pointer whitespace-nowrap rounded-[8px] border px-4 text-[14px] ${
-              tab === t.key ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <Tabs className="mb-5" label="Хүргэлтийн хэсэг" items={[{ id: "send", label: "Явуулах" }, { id: "history", label: "Түүх" }]} value={tab} onChange={setTab} />
 
       {tab === "history" ? (
         <HistoryPanel
@@ -190,7 +182,6 @@ export function DeliveriesPage() {
             >
               Өнөөдөр
             </Button>
-            {refreshing && <span className="text-[13px] text-muted">Шинэчилж байна…</span>}
           </div>
 
           {error && (
@@ -216,19 +207,18 @@ export function DeliveriesPage() {
                 </div>
               </div>
               {selectableDates.length > 0 && (
-                <button
-                  type="button"
+                <LinkButton
                   onClick={() => {
                     const allOn = selectableDates.every((d) => selectedDays.includes(d));
                     setSelectedDays(allOn ? [] : [...selectableDates]);
                     setSelectedDistricts(new Set());
                   }}
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[12px] text-ink-2 underline"
+                  className="text-[12px]"
                 >
                   {selectableDates.every((d) => selectedDays.includes(d))
                     ? "Арилгах"
                     : "Хүргэлттэй өдрүүдийг сонгох"}
-                </button>
+                </LinkButton>
               )}
             </div>
 
@@ -249,16 +239,15 @@ export function DeliveriesPage() {
                   const isToday = date === todayKey;
                   const has = Boolean(stats);
                   return (
-                    <button
+                    <Pressable
                       key={date}
-                      type="button"
                       disabled={!has && !active}
                       onClick={() => toggleDay(date, byDate)}
                       className={`min-h-[56px] rounded-[8px] border p-1.5 text-left ${
                         active
                           ? "border-ink bg-ink text-white"
                           : has
-                            ? "cursor-pointer border-line bg-bg hover:border-primary-muted"
+                            ? "border-line bg-bg hover:border-primary-muted"
                             : "cursor-default border-transparent bg-transparent text-muted"
                       } ${isToday && !active ? "ring-1 ring-ink/30" : ""}`}
                     >
@@ -268,7 +257,7 @@ export function DeliveriesPage() {
                           {stats!.total} хүргэлт
                         </div>
                       )}
-                    </button>
+                    </Pressable>
                   );
                 })}
               </div>
@@ -285,8 +274,7 @@ export function DeliveriesPage() {
                     Баянзүрх, Сүхбаатар гэх мэт хэдэн ч дүүрэг сонгоод хэвлэж өгнө.
                   </div>
                 </div>
-                <button
-                  type="button"
+                <LinkButton
                   onClick={() =>
                     setSelectedDistricts(
                       selectedDistricts.size === allGroups.length
@@ -294,10 +282,10 @@ export function DeliveriesPage() {
                         : new Set(allGroups.map((g) => g.district)),
                     )
                   }
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[12px] text-ink-2 underline"
+                  className="text-[12px]"
                 >
                   {selectedDistricts.size === allGroups.length ? "Арилгах" : "Бүгдийг сонгох"}
-                </button>
+                </LinkButton>
               </div>
 
               {allZones.map((zone) => (
@@ -307,11 +295,10 @@ export function DeliveriesPage() {
                     {zone.groups.map((g) => {
                       const on = selectedDistricts.has(g.district);
                       return (
-                        <button
+                        <Pressable
                           key={g.district}
-                          type="button"
                           onClick={() => toggleDistrict(g.district)}
-                          className={`cursor-pointer rounded-[8px] border px-3 py-2 text-left ${
+                          className={`rounded-[8px] border px-3 py-2 text-left ${
                             on
                               ? "border-ink bg-ink text-white"
                               : "border-line bg-bg text-ink hover:border-primary-muted"
@@ -321,7 +308,7 @@ export function DeliveriesPage() {
                           <div className={`tnum text-[12px] ${on ? "opacity-80" : "text-muted"}`}>
                             {g.rows.length} хүргэлт
                           </div>
-                        </button>
+                        </Pressable>
                       );
                     })}
                   </div>
@@ -348,7 +335,8 @@ export function DeliveriesPage() {
             <Metric label="Аймаг" value={aimagCount} />
           </div>
 
-          {loading && rows.length === 0 && selectedDays.length > 0 ? (
+          <Stale busy={refreshing}>
+      {loading && rows.length === 0 && selectedDays.length > 0 ? (
             <div className="flex flex-col gap-3">
               {Array.from({ length: 4 }).map((_, i) => (
                 <Skeleton key={i} className="h-24 w-full rounded-[12px]" />
@@ -369,6 +357,7 @@ export function DeliveriesPage() {
               readOnly={!canWrite}
             />
           )}
+      </Stale>
 
           {canWrite && (
             <p className="mt-4 mb-0 text-[13px] text-muted">

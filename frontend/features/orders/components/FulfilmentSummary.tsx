@@ -1,6 +1,6 @@
 "use client";
 
-import { Button } from "@/components/ui";
+import { Button, ErrorNote } from "@/components/ui";
 import { money } from "@/lib/format";
 import type { PublicOrder } from "@/types";
 import { FulfilmentRow } from "./FulfilmentUi";
@@ -14,6 +14,7 @@ export function FulfilmentSummary({
   needsCargoPay,
   submitLabel,
   busy,
+  error,
   onSubmit,
 }: {
   order: PublicOrder;
@@ -24,7 +25,8 @@ export function FulfilmentSummary({
   needsCargoPay: boolean;
   submitLabel: string;
   busy: boolean;
-  onSubmit: () => void;
+  error: string | null;
+  onSubmit: () => unknown;
 }) {
   const netPaid = order.paidAmount - order.refundedAmount;
   const goodsPaid = order.subtotal <= netPaid;
@@ -74,14 +76,16 @@ export function FulfilmentSummary({
           )}
         </div>
 
-        <div className="hidden lg:block">
+        <div className="hidden lg:flex lg:flex-col lg:gap-3">
+          {error && <ErrorNote>{error}</ErrorNote>}
           <Button full size="bar" onClick={onSubmit} loading={busy} disabled={selectedCount === 0}>
             {submitLabel}
           </Button>
         </div>
       </div>
 
-      <div className="fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[560px] border-t border-line bg-bg px-4 py-3 lg:hidden">
+      <div data-bottom-bar className="fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[560px] flex-col gap-3 border-t border-line bg-bg px-4 py-3 lg:hidden">
+        {error && <ErrorNote>{error}</ErrorNote>}
         <Button full size="bar" onClick={onSubmit} loading={busy} disabled={selectedCount === 0}>
           {submitLabel}
         </Button>

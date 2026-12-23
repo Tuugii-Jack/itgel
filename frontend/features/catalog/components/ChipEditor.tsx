@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { appendOptionValues } from "@/lib/adminWorkflow";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, Pressable } from "@/components/ui";
 
 export function ChipEditor({
   values,
@@ -31,14 +31,13 @@ export function ChipEditor({
             className="inline-flex h-9 items-center gap-1.5 rounded-[8px] border border-line px-3 text-[14px]"
           >
             {value}
-            <button
-              type="button"
+            <Pressable
               onClick={() => onChange(values.filter((v) => v !== value))}
               aria-label={`${value} хасах`}
-              className="cursor-pointer border-0 bg-transparent text-muted"
+              className="border-0 bg-transparent text-muted"
             >
               ×
-            </button>
+            </Pressable>
           </span>
         ))}
       </div>

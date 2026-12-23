@@ -191,7 +191,6 @@ export function FoundOrderPanel({
         })}
       </Card>
 
-      {error && <ErrorNote>{error}</ErrorNote>}
       {!found.canHandOver && found.blockReason && (
         <div className="mt-3">
           <ErrorNote>{found.blockReason}</ErrorNote>
@@ -199,6 +198,7 @@ export function FoundOrderPanel({
       )}
 
       <HandoverActionBar
+        error={error}
         maxWidth="480px"
         printDisabled={!found.items.some(isReceiptItem)}
         onPrint={onPrint}

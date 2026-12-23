@@ -1,4 +1,5 @@
 "use client";
+import { Pressable } from "@/components/ui";
 
 export function Stepper({
   qty,
@@ -20,25 +21,23 @@ export function Stepper({
     <div
       className={`flex shrink-0 items-center rounded-[8px] border border-line ${box}`}
     >
-      <button
-        type='button'
+      <Pressable
         aria-label='Хасах'
         onClick={() => onChange(Math.max(1, qty - 1))}
-        className={`h-full cursor-pointer border-0 bg-transparent text-ink disabled:opacity-30 ${key}`}
+        className={`h-full border-0 bg-transparent text-ink disabled:opacity-30 ${key}`}
         disabled={qty <= 1}
       >
         −
-      </button>
+      </Pressable>
       <span className={`tnum text-center ${value}`}>{qty}</span>
-      <button
-        type='button'
+      <Pressable
         aria-label='Нэмэх'
         onClick={() => onChange(Math.min(max, qty + 1))}
-        className={`h-full cursor-pointer border-0 bg-transparent text-ink disabled:opacity-30 ${key}`}
+        className={`h-full border-0 bg-transparent text-ink disabled:opacity-30 ${key}`}
         disabled={qty >= max}
       >
         +
-      </button>
+      </Pressable>
     </div>
   );
 }

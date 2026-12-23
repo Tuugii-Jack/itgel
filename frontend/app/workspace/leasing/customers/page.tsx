@@ -6,7 +6,16 @@ import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { LeasingBadge, LeasingGoodsBadge, PageHead, Table, Td, Th } from "@/components/admin/shared";
-import { Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
+import {
+  Button,
+  Card,
+  Empty,
+  ErrorNote,
+  LinkButton,
+  Pressable,
+  Skeleton,
+  Stale,
+} from "@/components/ui";
 import { canWriteLeasingMoney } from "@/lib/admin-role";
 import { leasingApi, ApiError } from "@/lib/api";
 import { useAdminSession } from "@/lib/admin-session";
@@ -124,13 +133,12 @@ export default function LeasingCustomersPage() {
           title={detail.name ?? detail.email ?? "Хэрэглэгч"}
           hint={phoneLabel(detail.phone)}
           actions={
-            <button
-              type="button"
+            <Pressable
               onClick={() => setOpenId(null)}
-              className="h-9 cursor-pointer rounded-[8px] border border-line bg-bg px-3 text-[13px]"
+              className="h-9 rounded-[8px] border border-line bg-bg px-3 text-[13px]"
             >
               Буцах
-            </button>
+            </Pressable>
           }
         />
         <div className="mb-4 text-[13px] text-ink-2">
@@ -145,13 +153,12 @@ export default function LeasingCustomersPage() {
               className={`flex items-center justify-between gap-3 p-4 ${unpaidArrived ? "border-danger bg-danger-bg" : ""}`}
             >
               <div>
-                <button
-                  type="button"
+                <LinkButton
                   onClick={() => setOpenOrderId(order.id)}
-                  className="tnum cursor-pointer border-0 bg-transparent p-0 text-[15px] font-medium underline"
+                  className="tnum text-[15px]"
                 >
                   {order.code}
-                </button>
+                </LinkButton>
                 <div className="mt-1 flex flex-wrap gap-2">
                   <LeasingBadge />
                   <LeasingGoodsBadge status={order.status} dueAmount={order.dueAmount} />
@@ -188,7 +195,8 @@ export default function LeasingCustomersPage() {
           <ErrorNote>{error}</ErrorNote>
         </div>
       )}
-      {loading ? (
+      <Stale busy={loading}>
+      {loading && rows.length === 0 ? (
         <div className="flex flex-col gap-3">
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-14 w-full rounded-[12px]" />
@@ -210,13 +218,11 @@ export default function LeasingCustomersPage() {
             {rows.map((row) => (
               <tr key={row.id}>
                 <Td>
-                  <button
-                    type="button"
+                  <LinkButton
                     onClick={() => setOpenId(row.id)}
-                    className="cursor-pointer border-0 bg-transparent p-0 text-left text-ink underline"
                   >
                     {row.name ?? row.email}
-                  </button>
+                  </LinkButton>
                   <div className="tnum text-[13px] text-muted">{phoneLabel(row.phone)}</div>
                 </Td>
                 <Td className="tnum">{row.orderCount ?? 0}</Td>
@@ -227,6 +233,7 @@ export default function LeasingCustomersPage() {
           </tbody>
         </Table>
       )}
+      </Stale>
     </div>
   );
 }

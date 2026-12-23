@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Input } from "@/components/ui";
+import { Button, Input, LinkButton } from "@/components/ui";
 
 export function CancelItem({
   disabled,
@@ -17,14 +17,13 @@ export function CancelItem({
 
   if (!open) {
     return (
-      <button
-        type="button"
+      <LinkButton tone="danger"
         disabled={disabled}
         onClick={() => setOpen(true)}
-        className="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-danger underline disabled:opacity-40"
+        className="text-[13px]"
       >
         Цуцлах
-      </button>
+      </LinkButton>
     );
   }
 

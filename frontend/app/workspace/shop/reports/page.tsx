@@ -4,7 +4,17 @@ import { useEffect, useMemo, useState } from "react";
 import { downloadReportCsv } from "@/lib/reportCsv";
 import { SearchField } from "@/components/admin/SearchField";
 import { Metric, PageHead, Table, Td, Th } from "@/components/admin/shared";
-import { Button, Card, Empty, ErrorNote, Spinner } from "@/components/ui";
+import {
+  Button,
+  Card,
+  Empty,
+  ErrorNote,
+  LinkButton,
+  Pressable,
+  Spinner,
+  Stale,
+  Tabs,
+} from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { money, monthLabel, num } from "@/lib/format";
 import type { AdminProduct, ProductReportRow, RevenueReport } from "@/types";
@@ -182,7 +192,6 @@ export default function ReportsPage() {
                 {p.label}
               </Button>
             ))}
-            {refreshing && <span className="text-[13px] text-muted">Шинэчилж байна…</span>}
           </div>
         }
       />
@@ -193,6 +202,7 @@ export default function ReportsPage() {
         </div>
       )}
 
+      <Stale busy={refreshing}>
       {loading && !revenue ? (
         <div className="flex justify-center py-16">
           <Spinner className="text-muted" />
@@ -212,8 +222,7 @@ export default function ReportsPage() {
                 </div>
               </div>
               {catalog.length > 0 && (
-                <button
-                  type="button"
+                <LinkButton
                   onClick={() =>
                     setSelected(
                       selected.size === catalog.length
@@ -221,32 +230,20 @@ export default function ReportsPage() {
                         : new Set(catalog.map((r) => r.productId)),
                     )
                   }
-                  className="cursor-pointer border-0 bg-transparent p-0 text-[12px] text-ink-2 underline"
+                  className="text-[12px]"
                 >
                   {selected.size === catalog.length ? "Арилгах" : "Бүгдийг сонгох"}
-                </button>
+                </LinkButton>
               )}
             </div>
-            <div className="mb-3 flex flex-wrap gap-2">
-              {(
-                [
-                  { key: "all" as const, label: "Бүгд" },
-                  { key: "sold" as const, label: "Зарагдсан" },
-                  { key: "returned" as const, label: "Буцаалт" },
-                ] as const
-              ).map((t) => (
-                <button
-                  key={t.key}
-                  type="button"
-                  onClick={() => setView(t.key)}
-                  className={`h-9 cursor-pointer rounded-[8px] border px-3 text-[13px] ${
-                    view === t.key ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            <Tabs
+              chips
+              className="mb-3"
+              label="Барааны шүүлт"
+              items={[{ id: "all", label: "Бүгд" }, { id: "sold", label: "Зарагдсан" }, { id: "returned", label: "Буцаалт" }]}
+              value={view}
+              onChange={setView}
+            />
             <div className="mb-3 max-w-[320px]">
               <SearchField value={query} onChange={setQuery} placeholder="Бараа хайх" />
             </div>
@@ -257,11 +254,10 @@ export default function ReportsPage() {
                 {pickerRows.map((row) => {
                   const on = selected.has(row.productId);
                   return (
-                    <button
+                    <Pressable
                       key={row.productId}
-                      type="button"
                       onClick={() => toggle(row.productId)}
-                      className={`cursor-pointer rounded-[8px] border px-3 py-2 text-left ${
+                      className={`rounded-[8px] border px-3 py-2 text-left ${
                         on
                           ? "border-ink bg-ink text-white"
                           : "border-line bg-bg text-ink hover:border-primary-muted"
@@ -272,7 +268,7 @@ export default function ReportsPage() {
                         {row.soldQty} зарсан
                         {row.returnedQty > 0 ? ` · ${row.returnedQty} буцаалт` : ""}
                       </div>
-                    </button>
+                    </Pressable>
                   );
                 })}
               </div>
@@ -413,6 +409,7 @@ export default function ReportsPage() {
           )}
         </>
       )}
+      </Stale>
     </div>
   );
 }

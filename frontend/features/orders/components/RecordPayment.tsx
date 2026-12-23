@@ -3,7 +3,7 @@
 import { useRef, useState } from "react";
 import { Landmark, Check } from "lucide-react";
 import { Select } from "@/components/admin/shared";
-import { Button, Card, Field, Input } from "@/components/ui";
+import { Button, Card, Field, Input, LinkButton } from "@/components/ui";
 import { money } from "@/lib/format";
 import { parseMoneyInput } from "@/lib/moneyInput";
 
@@ -49,7 +49,7 @@ export function RecordPayment({ orderCode, recipients, disabled, loading, onSubm
         </> : <>
           {recipients.length > 1 ? <Field label="Мөнгө орсон хүлээн авагч"><Select value={payee} onChange={(value) => { const next = recipients.find((row) => row.payeeKind === value); if (next) { setPayee(next.payeeKind); setAmount(String(next.dueAmount)); } }} options={recipients.map((row) => ({ value: row.payeeKind, label: row.label }))} className="w-full" /></Field> : <div className="text-[13px] text-ink-2">{recipient?.label}</div>}
           <Field label="Орсон дүн" hint={`Үлдэгдэл ${money(recipient?.dueAmount ?? 0)}`}><Input value={amount} onChange={setAmount} inputMode="numeric" aria-invalid={amount.length > 0 && parsed === null} /></Field>
-          <button type="button" onClick={() => setAmount(String(recipient?.dueAmount ?? 0))} className="self-end text-[12px] text-secondary underline">Үлдэгдэл дүнг оруулах</button>
+          <LinkButton onClick={() => setAmount(String(recipient?.dueAmount ?? 0))} className="self-end text-[12px]">Үлдэгдэл дүнг оруулах</LinkButton>
           <Field label="Банкны гүйлгээний дугаар" hint="Банкны нэр + давтагдашгүй дугаар. Гүйлгээний тайлбар биш."><Input value={reference} onChange={setReference} maxLength={120} placeholder="Жишээ: KHAN-4821" /></Field>
           <Button full type="submit" disabled={!valid}>Бүртгэлээ шалгах</Button>
         </>}

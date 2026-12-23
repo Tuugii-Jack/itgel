@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { TaskTabs } from "@/components/admin/TaskTabs";
 import { ProductImage } from "@/components/ProductImage";
 import { ArrivalRegister } from "@/components/admin/ArrivalRegister";
 import { CargoFeeEditor } from "@/components/admin/CargoFeeEditor";
@@ -13,7 +12,7 @@ import {
   Td,
   Th,
 } from "@/components/admin/shared";
-import { Badge, Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
+import { Badge, Button, Card, Empty, ErrorNote, Skeleton, Tabs } from "@/components/ui";
 import { useToast } from "@/lib/toast";
 import { dayLabel, rangeLabel } from "@/lib/format";
 import type { BatchProgress } from "@/types";
@@ -220,8 +219,8 @@ export function BatchDetail({
         </div>
       )}
 
-      <TaskTabs items={TABS} value={tab} onChange={(next) => {
-        setTab(next as TabId); if (next === "orders") void loadOrders();
+      <Tabs className="mb-5" items={TABS} value={tab} onChange={(next) => {
+        setTab(next); if (next === "orders") void loadOrders();
       }} label="Ачааны ажлууд" />
       <div hidden={tab !== "receive"}>
         {batch.products.length === 0 ? <Card className="space-y-3 p-5"><div>Эхлээд ачаанд бараагаа холбоно.</div><Button onClick={() => { setTab("products"); setPicking(true); }}>Бараа нэмэх</Button></Card> : <ArrivalRegister batch={batch} onSaved={() => { void load(true); onListChanged(); }} />}

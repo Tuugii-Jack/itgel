@@ -101,6 +101,7 @@ function CalendarDayButton({
   }, [modifiers.focused]);
 
   return (
+    // eslint-disable-next-line no-restricted-syntax -- react-day-picker өөрийн ref, гарын удирдлагаа энэ товчинд өгдөг
     <button
       ref={ref}
       type="button"

@@ -5,7 +5,7 @@ import { updateWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { useCallback } from "react";
 import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { Metric, PageHead } from "@/components/admin/shared";
-import { Button, Empty, ErrorNote, Skeleton } from "@/components/ui";
+import { Button, Empty, ErrorNote, Skeleton, Stale } from "@/components/ui";
 import { useToast } from "@/lib/toast";
 import { useDeferredReload } from "@/lib/useDeferredReload";
 import type { BatchProgress } from "@/types";
@@ -152,7 +152,8 @@ export function BatchesPage() {
         </div>
       )}
 
-      {loading ? (
+      <Stale busy={loading}>
+      {loading && batches.length === 0 ? (
         <div className="flex flex-col gap-3">
           {[0, 1, 2].map((i) => (
             <Skeleton key={i} className="h-[104px]" />
@@ -194,6 +195,7 @@ export function BatchesPage() {
           )}
         </>
       )}
+      </Stale>
     </div>
   );
 }

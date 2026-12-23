@@ -1,5 +1,4 @@
 "use client";
-import { TaskTabs } from "@/components/admin/TaskTabs";
 import { ProductOptionsEditor } from "@/features/catalog/components/ProductOptionsEditor";
 import { parseMoneyInput } from "@/lib/moneyInput";
 import { parseWholeQuantity } from "@/lib/adminWorkflow";
@@ -11,11 +10,13 @@ import { SkuStockEditor, seedSkuStockDrafts } from "@/features/catalog/component
 import {
   Button,
   Card,
-  ErrorNote,
   Field,
   ImagePlaceholder,
   Input,
+  Pressable,
   Spinner,
+  Tabs,
+  ActionBar,
 } from "@/components/ui";
 import { ProductBasicsCard } from "@/features/catalog/components/ProductBasicsCard";
 import { leasingApi, ApiError } from "@/lib/api";
@@ -111,6 +112,18 @@ export function LeasingReadyForm({
     setProductId(created.id);
     setRoundId(created.currentRound?.id ?? created.rounds[0]?.id ?? null);
     return created.id;
+  };
+
+  const removeImage = async (url: string) => {
+    const next = images.filter((i) => i !== url);
+    setImages(next);
+    if (!productId) return;
+    try {
+      await leasingApi.saveImages(productId, next);
+    } catch (e) {
+      setImages(images);
+      toast.error(e instanceof Error ? e.message : "Зураг хасаж чадсангүй.");
+    }
   };
 
   const save = async () => {
@@ -217,18 +230,16 @@ export function LeasingReadyForm({
               Болих
             </Button>
             <Button
-              onClick={() => void save()}
-              loading={busy}
-              disabled={!name.trim() || !categoryId || (ownerPicker && !product && !ownerAdminId)}
+              onClick={save}
+              disabled={busy || (!name.trim() || !categoryId || (ownerPicker && !product && !ownerAdminId))}
             >
               Хадгалах
             </Button>
           </>
         }
       />
-      <TaskTabs value={section} onChange={setSection} items={[{ id: "basics", label: "Нэр ба ангилал" }, { id: "stock", label: "Үнэ ба үлдэгдэл" }, { id: "options", label: "Өнгө, хэмжээ" }, { id: "images", label: "Зураг", count: images.length }]} />
+      <Tabs className="mb-5" label="Ажлын хэсэг" value={section} onChange={setSection} items={[{ id: "basics", label: "Нэр ба ангилал" }, { id: "stock", label: "Үнэ ба үлдэгдэл" }, { id: "options", label: "Өнгө, хэмжээ" }, { id: "images", label: "Зураг", count: images.length }]} />
       <div className="flex flex-col gap-4">
-        {error && <ErrorNote>{error}</ErrorNote>}
         <div hidden={section !== "basics"}><ProductBasicsCard
           name={name}
           onName={setName}
@@ -259,27 +270,22 @@ export function LeasingReadyForm({
           <p className="m-0 text-[13px] text-muted">{IMAGE_SIZE_HINT}</p>
           <div className="flex flex-wrap gap-2">
             {images.map((url) => (
-              <button
+              <Pressable
                 key={url}
-                type="button"
-                className="relative h-20 w-20 overflow-hidden rounded-[8px] border border-line"
-                onClick={() => {
-                  const next = images.filter((i) => i !== url);
-                  setImages(next);
-                  if (productId) void leasingApi.saveImages(productId, next);
-                }}
+                aria-label="Зураг хасах"
+                className="h-20 w-20 overflow-hidden rounded-[8px] border border-line"
+                onClick={() => removeImage(url)}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={url} alt="" className="h-full w-full object-cover" />
-              </button>
+              </Pressable>
             ))}
-            <button
-              type="button"
+            <Pressable
               onClick={() => fileRef.current?.click()}
               className="flex h-20 w-20 items-center justify-center rounded-[8px] border border-dashed border-line"
             >
               {uploading ? <Spinner /> : <ImagePlaceholder />}
-            </button>
+            </Pressable>
           </div>
           <input
             ref={fileRef}
@@ -315,10 +321,10 @@ export function LeasingReadyForm({
           </Field>
         </Card>
       </div>
-      <div className="sticky bottom-3 z-10 mt-4 flex flex-wrap justify-end gap-2 rounded-xl border border-line bg-bg p-3">
+      <ActionBar error={error} className="mt-4 justify-end">
         <Button variant="outline" onClick={() => setSection("stock")}>Үнэ, үлдэгдлээ шалгах</Button>
-        <Button loading={busy} disabled={uploading || !name.trim() || !categoryId} onClick={() => void save()}>Бараа хадгалах</Button>
-      </div>
+        <Button disabled={busy || uploading || !name.trim() || !categoryId} onClick={save}>Бараа хадгалах</Button>
+      </ActionBar>
     </div>
   );
 }

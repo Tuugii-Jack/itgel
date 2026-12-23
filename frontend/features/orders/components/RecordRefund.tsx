@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Button, Card, Field, Input } from "@/components/ui";
+import { Button, Card, Field, Input, LinkButton } from "@/components/ui";
 import { money } from "@/lib/format";
 import type { PaymentMethod } from "@/types";
 import { parseMoneyInput } from "@/lib/moneyInput";
@@ -53,7 +53,7 @@ export function RecordRefund({
       </Field>
       <div className="flex items-center justify-between gap-2 text-[12px]">
         <span className={parsed === null && amount ? "text-danger" : "text-ink-2"}>{parsed !== null ? money(parsed) : "Бүхэл төгрөгөөр, боломжит дүнгээс хэтрүүлэхгүй оруулна уу."}</span>
-        <button type="button" disabled={disabled || loading} onClick={() => setAmount(String(max))} className="shrink-0 text-secondary underline">Дээд дүн</button>
+        <LinkButton disabled={disabled || loading} onClick={() => setAmount(String(max))} className="shrink-0">Дээд дүн</LinkButton>
       </div>
       <Field label="Шалтгаан" hint="Заавал биш">
         <Input value={note} onChange={setNote} />

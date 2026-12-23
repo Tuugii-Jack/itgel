@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { ProductImage } from "@/components/ProductImage";
+import { Pressable } from "@/components/ui";
 
 /**
  * Барааны галерей — гол зураг + доорх мини зургууд.
@@ -42,9 +43,8 @@ export function ProductGallery({
           className='mt-2.5 flex w-full max-w-full gap-2 overflow-x-auto pb-0.5 md:grid md:grid-cols-4 md:justify-start md:overflow-visible'
         >
           {list.map((src, i) => (
-            <button
+            <Pressable
               key={i}
-              type='button'
               onClick={() => setActive(i)}
               aria-label={`${alt} — зураг ${i + 1}`}
               aria-current={i === index}
@@ -57,7 +57,7 @@ export function ProductGallery({
                 alt={`${alt} ${i + 1}`}
                 className='h-full w-full'
               />
-            </button>
+            </Pressable>
           ))}
         </div>
       )}

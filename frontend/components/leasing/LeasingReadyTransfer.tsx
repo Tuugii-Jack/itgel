@@ -3,7 +3,17 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { deferEffect } from "@/lib/deferEffect";
 import { useOnKeyChange } from "@/lib/syncKey";
-import { Button, Card, Divider, ErrorNote, Field, Input, Row, Spinner, Textarea } from "@/components/ui";
+import {
+  Button,
+  Card,
+  Divider,
+  ErrorNote,
+  Field,
+  Input,
+  Row,
+  Spinner,
+  Textarea,
+} from "@/components/ui";
 import { leasingApi, ApiError } from "@/lib/api";
 import { formatSelections } from "@/lib/options";
 import { money } from "@/lib/format";
@@ -266,10 +276,10 @@ export function LeasingReadyTransfer({
       <div className="flex flex-col gap-2">
         {!loading && eligible.length > 0 && (
           <>
-            <Button size="sm" variant="outline" full loading={busy} onClick={() => void runPreview()}>
+            <Button disabled={busy} size="sm" variant="outline" full onClick={runPreview}>
               Урьдчилан харах
             </Button>
-            <Button size="sm" full loading={busy} disabled={!preview} onClick={() => void confirm()}>
+            <Button size="sm" full disabled={busy || !preview} onClick={confirm}>
               Баталгаажуулах
             </Button>
           </>

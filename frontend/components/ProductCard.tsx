@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { ProductImage } from "@/components/ProductImage";
 import { ShopPrice } from "@/components/ShopPrice";
-import { Button, Divider } from "@/components/ui";
+import { Button, Divider, buttonClass, LinkPending } from "@/components/ui";
 import { useCart } from "@/lib/cart";
 import { countdown } from "@/lib/format";
 import { priceLabel, productSoldOut } from "@/lib/options";
@@ -40,6 +40,7 @@ export function ProductCard({ product }: { product: Product }) {
             <CloseCountdown closeAt={product.closeAt} />
           )}
         </div>
+        <LinkPending />
       </Link>
 
       <div className='flex flex-1 flex-col gap-2 p-3.5'>
@@ -47,7 +48,8 @@ export function ProductCard({ product }: { product: Product }) {
           {isOrder ? "Захиалгын бараа" : "Бэлэн бараа"}
         </Badge> */}
 
-        <Link href={`/p/${product.id}`} prefetch={false} className='no-underline'>
+        <Link href={`/p/${product.id}`} prefetch={false} className='relative no-underline'>
+          <LinkPending />
           <div className='clamp-2 text-[15px] leading-[1.4] text-ink'>
             {product.name}
           </div>
@@ -76,8 +78,9 @@ export function ProductCard({ product }: { product: Product }) {
               {closed ? "Захиалга хаагдсан" : "Дууссан"}
             </Button>
           ) : needsChoice || isOrder ? (
-            <Link href={`/p/${product.id}`} prefetch={false} className='no-underline'>
-              <Button full>Сонгох</Button>
+            <Link href={`/p/${product.id}`} prefetch={false} className={buttonClass({ full: true })}>
+              Сонгох
+              <LinkPending />
             </Link>
           ) : (
             <Button

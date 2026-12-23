@@ -1,7 +1,7 @@
 "use client";
 
 import { Metric, Select } from "@/components/admin/shared";
-import { Empty, ErrorNote, Spinner } from "@/components/ui";
+import { Empty, ErrorNote, Pressable, Spinner, Stale } from "@/components/ui";
 import { dayLabel, money, MONTH_LABELS } from "@/lib/format";
 import type { HandoverReceiptStore } from "@/lib/printing/handoverReceipt";
 import type { HandoverHistory } from "@/types";
@@ -55,7 +55,8 @@ export function HistoryPanel({
         </div>
       )}
 
-      {loading ? (
+      <Stale busy={loading}>
+      {loading && !history ? (
         <div className="flex justify-center py-16">
           <Spinner className="text-muted" />
         </div>
@@ -73,11 +74,10 @@ export function HistoryPanel({
 
           <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-3">
             {history.days.map((d) => (
-              <button
+              <Pressable
                 key={d.date}
-                type="button"
                 onClick={() => onOpenDate(d.date)}
-                className={`cursor-pointer rounded-[12px] border p-3 text-left ${
+                className={`rounded-[12px] border p-3 text-left ${
                   openDate === d.date ? "border-ink bg-surface" : "border-line bg-bg hover:bg-surface"
                 }`}
               >
@@ -92,13 +92,14 @@ export function HistoryPanel({
                     ? ` · ${d.unknownRecords?.length} хуучин бүртгэл`
                     : ""}
                 </div>
-              </button>
+              </Pressable>
             ))}
           </div>
 
           {open && <HistoryDayDetail day={open} store={store} />}
         </>
       )}
+      </Stale>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Input } from "@/components/ui";
+import { Input, Pressable, ChoiceCard } from "@/components/ui";
 import { useOnKeyChange } from "@/lib/syncKey";
 import {
   AIMAGS,
@@ -62,20 +62,12 @@ export function LocationFields({
       <div className="flex flex-col gap-2">
         <div className="text-[14px] text-ink-2">Хаашаа хүргүүлэх вэ</div>
         <div className="grid grid-cols-2 gap-2">
-          <ZoneChip
-            active={zone === "city"}
-            title="Хот"
-            hint="Улаанбаатар"
-            disabled={readOnly}
-            onClick={() => pickZone("city")}
-          />
-          <ZoneChip
-            active={zone === "aimag"}
-            title="Аймаг"
-            hint="21 аймаг"
-            disabled={readOnly}
-            onClick={() => pickZone("aimag")}
-          />
+          <ChoiceCard selected={zone === "city"} title="Хот" disabled={readOnly} onSelect={() => pickZone("city")}>
+            Улаанбаатар
+          </ChoiceCard>
+          <ChoiceCard selected={zone === "aimag"} title="Аймаг" disabled={readOnly} onSelect={() => pickZone("aimag")}>
+            21 аймаг
+          </ChoiceCard>
         </div>
       </div>
 
@@ -95,21 +87,20 @@ export function LocationFields({
             {filtered.map((name) => {
               const active = selectedDisplay === name;
               return (
-                <button
+                <Pressable
                   key={name}
-                  type="button"
                   disabled={readOnly}
                   onClick={() =>
                     onDistrictChange(
                       zone === "aimag" ? aimagStoredName(name) : name,
                     )
                   }
-                  className={`h-11 rounded-[8px] border px-2 text-[14px]
-                    ${active ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"}
-                    ${readOnly ? "cursor-default" : "cursor-pointer"}`}
+                  aria-pressed={active}
+                  className={`min-h-12 rounded-[12px] border-2 px-2 text-[16px] font-semibold
+                    ${active ? "border-secondary bg-primary-soft" : "border-[#d6d3d1] bg-bg active:bg-primary-soft"}`}
                 >
                   {name}
-                </button>
+                </Pressable>
               );
             })}
           </div>
@@ -133,35 +124,5 @@ export function LocationFields({
         </div>
       )}
     </div>
-  );
-}
-
-function ZoneChip({
-  active,
-  title,
-  hint,
-  onClick,
-  disabled,
-}: {
-  active: boolean;
-  title: string;
-  hint: string;
-  onClick: () => void;
-  disabled?: boolean;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      className={`flex h-[72px] flex-col items-start justify-center rounded-[12px] border px-4 text-left
-        ${active ? "border-ink bg-surface" : "border-line bg-bg"}
-        ${disabled ? "cursor-default" : "cursor-pointer"}`}
-    >
-      <span className="text-[17px] text-ink">{title}</span>
-      <span className={`mt-0.5 text-[13px] ${active ? "text-ink-2" : "text-muted"}`}>
-        {hint}
-      </span>
-    </button>
   );
 }

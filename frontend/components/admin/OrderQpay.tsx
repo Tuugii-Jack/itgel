@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { deferEffect } from "@/lib/deferEffect";
-import { Button, Card } from "@/components/ui";
+import { AskButton, Button, Card, Confirm } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { dayTimeLabel, money } from "@/lib/format";
 import type { AdminOrderQpay, QpayPaymentRow } from "@/types";
@@ -120,28 +120,25 @@ export function OrderQpayCard({
             >
               Төлбөр шалгах
             </Button>
-            <Button
+            <AskButton
               size="sm"
               variant="outline"
               disabled={disabled}
-              loading={busyKey === "qpay-cancel-invoice"}
-              onClick={() => {
-                if (
-                  !window.confirm(
-                    "QPay нэхэмжлэлийг цуцлах уу? Хэрэглэгч дахин QR авах боломжтой.",
-                  )
-                ) {
-                  return;
-                }
-                void onAction(
+              question="QPay нэхэмжлэлийг цуцлах уу?"
+              detail="Хэрэглэгч дахин QR авах боломжтой."
+              yes="Тийм, цуцлах"
+              busyText="Цуцалж байна…"
+              danger
+              onYes={() =>
+                onAction(
                   "qpay-cancel-invoice",
                   () => api.cancelOrderQpayInvoice(orderId),
                   "Нэхэмжлэл цуцлагдлаа.",
-                );
-              }}
+                )
+              }
             >
               Нэхэмжлэл цуцлах
-            </Button>
+            </AskButton>
           </div>
           )}
 
@@ -152,71 +149,91 @@ export function OrderQpayCard({
           {rows.length > 0 && (
             <div className="mt-3 flex flex-col gap-2">
               {rows.map((row) => (
-                <div
+                <PaymentRow
                   key={row.paymentId}
-                  className="flex items-start justify-between gap-3 border-t border-line pt-2 text-[13px]"
-                >
-                  <div className="min-w-0">
-                    <div className="tnum break-all">{row.paymentId}</div>
-                    <div className="text-muted">
-                      {row.status ?? "төлөв үгүй"}
-                      {row.wallet ? ` · ${row.wallet}` : ""}
-                      {row.date ? ` · ${row.date}` : ""}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <span className="tnum">{money(row.amount)}</span>
-                    {!readOnly && (
-                    <div className="flex gap-1">
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        disabled={disabled}
-                        loading={busyKey === `qpay-cancel:${row.paymentId}`}
-                        onClick={() => {
-                          if (!window.confirm("QPay төлбөрийг цуцлах уу?")) return;
-                          void onAction(
-                            `qpay-cancel:${row.paymentId}`,
-                            async () => {
-                              const result = await api.cancelOrderQpayPayment(orderId, row.paymentId);
-                              await loadPayments();
-                              return result;
-                            },
-                            "QPay төлбөр цуцлагдлаа.",
-                          );
-                        }}
-                      >
-                        Цуцлах
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="danger"
-                        disabled={disabled}
-                        loading={busyKey === `qpay-refund:${row.paymentId}`}
-                        onClick={() => {
-                          if (!window.confirm("QPay-ээр буцаалт хийх үү?")) return;
-                          void onAction(
-                            `qpay-refund:${row.paymentId}`,
-                            async () => {
-                              const result = await api.refundOrderQpayPayment(orderId, row.paymentId);
-                              await loadPayments();
-                              return result;
-                            },
-                            "QPay буцаалт хийгдлээ.",
-                          );
-                        }}
-                      >
-                        Буцаах
-                      </Button>
-                    </div>
-                    )}
-                  </div>
-                </div>
+                  row={row}
+                  readOnly={readOnly}
+                  disabled={disabled}
+                  onCancel={() =>
+                    onAction(
+                      `qpay-cancel:${row.paymentId}`,
+                      async () => {
+                        const result = await api.cancelOrderQpayPayment(orderId, row.paymentId);
+                        await loadPayments();
+                        return result;
+                      },
+                      "QPay төлбөр цуцлагдлаа.",
+                    )
+                  }
+                  onRefund={() =>
+                    onAction(
+                      `qpay-refund:${row.paymentId}`,
+                      async () => {
+                        const result = await api.refundOrderQpayPayment(orderId, row.paymentId);
+                        await loadPayments();
+                        return result;
+                      },
+                      "QPay буцаалт хийгдлээ.",
+                    )
+                  }
+                />
               ))}
             </div>
           )}
         </>
       )}
     </Card>
+  );
+}
+
+const ASK = {
+  cancel: { question: "QPay төлбөрийг цуцлах уу?", yes: "Тийм, цуцлах", busyText: "Цуцалж байна…" },
+  refund: { question: "QPay-ээр буцаалт хийх үү?", yes: "Тийм, буцаах", busyText: "Буцааж байна…" },
+};
+
+function PaymentRow({
+  row,
+  readOnly,
+  disabled,
+  onCancel,
+  onRefund,
+}: {
+  row: QpayPaymentRow;
+  readOnly?: boolean;
+  disabled: boolean;
+  onCancel: () => Promise<unknown>;
+  onRefund: () => Promise<unknown>;
+}) {
+  const [ask, setAsk] = useState<keyof typeof ASK | null>(null);
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3 border-t border-line pt-3 text-[14px]">
+      <div className="min-w-0 flex-1 basis-40">
+        <div className="tnum break-all">{row.paymentId}</div>
+        <div className="text-ink-2">
+          {row.status ?? "төлөв үгүй"}
+          {row.wallet ? ` · ${row.wallet}` : ""}
+          {row.date ? ` · ${row.date}` : ""}
+        </div>
+      </div>
+      <span className="tnum text-[16px] font-semibold">{money(row.amount)}</span>
+      {!readOnly && (ask ? (
+        <Confirm
+          {...ASK[ask]}
+          danger
+          onNo={() => setAsk(null)}
+          onYes={async () => {
+            await (ask === "cancel" ? onCancel() : onRefund());
+            setAsk(null);
+          }}
+        >
+          <span className="tnum">{money(row.amount)}</span>
+        </Confirm>
+      ) : (
+        <div className="flex w-full justify-end gap-2">
+          <Button size="sm" variant="outline" disabled={disabled} onClick={() => setAsk("cancel")}>Цуцлах</Button>
+          <Button size="sm" variant="danger" disabled={disabled} onClick={() => setAsk("refund")}>Буцаах</Button>
+        </div>
+      ))}
+    </div>
   );
 }

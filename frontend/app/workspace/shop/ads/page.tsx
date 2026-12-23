@@ -125,7 +125,7 @@ export default function AdsPage() {
                   className="h-full w-full"
                 />
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-40">
                 <div className="truncate text-[15px]">{row.title || "Гарчиггүй"}</div>
                 <div className="truncate text-[13px] text-muted">
                   {row.linkUrl ?? "Холбоосгүй"}
