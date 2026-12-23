@@ -259,7 +259,7 @@ export async function cancelUnpaidOrdersForRound(
 }
 
 /** Тойрог хаах хүсэлт QPay-г хүлээж хэт удахгүй; үлдсэнийг cron гүйцээнэ. */
-const ROUND_CLOSE_BUDGET_MS = 25_000;
+const ROUND_CLOSE_BUDGET_MS = 10_000;
 const ROUND_CANCEL_DEFERRED = 'ROUND_CANCEL_DEFERRED';
 
 async function cancelRoundOrder(

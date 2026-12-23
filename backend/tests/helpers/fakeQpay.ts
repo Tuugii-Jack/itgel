@@ -20,7 +20,7 @@ export async function startFakeQpay() {
   const invoices = new Map<string, FakeInvoice>();
   const calls: { op: 'token' | 'create' | 'check' | 'cancel' | 'payment' | 'refund'; invoiceId: string; account: FakeAccount | null }[] = [];
   /** ok | down (503) | hang (хариу өгөхгүй) */
-  const state = { mode: 'ok' as 'ok' | 'down' | 'hang', hangOp: null as null | 'token' | 'check' | 'cancel' };
+  const state = { mode: 'ok' as 'ok' | 'down' | 'hang', hangOp: null as null | 'token' | 'create' | 'check' | 'cancel' | 'payment' | 'refund' };
   const hooks: { beforeCreate?: Hook; afterCreate?: Hook; beforeCheck?: Hook; beforeCancel?: Hook; afterCancel?: Hook } = {};
 
   const server = http.createServer((req, res) => {

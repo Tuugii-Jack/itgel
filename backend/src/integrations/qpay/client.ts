@@ -287,29 +287,37 @@ function qpaySafePath(path: string): string {
   return path.replace(/\/invoice\/[^/?]+/g, '/invoice/:id').replace(/\/payment\/[^/?]+/g, '/payment/:id');
 }
 
+/** QPay-ийн нэг дуудлагын дээд хугацаа. Вэб 15 секунд хүлээдэг тул түүнээс богино. */
+export const QPAY_TIMEOUT_MS = 10_000;
+const QPAY_NO_ANSWER = 'QPay хариу өгсөнгүй. Түр хүлээгээд дахин оролдоно уу.';
+
+/** Хариу ирээгүй ч QPay дээр хийгдсэн байж болох үйлдлийг ялгаж хэлнэ. Аль нь ч автоматаар давтагдахгүй. */
+function noAnswerMessage(path: string, method = 'GET'): string {
+  if (method === 'POST' && path === '/invoice') return 'QPay хариу өгсөнгүй. Нэхэмжлэл үүссэн байж болно.';
+  if (method === 'DELETE' && path.startsWith('/payment/')) {
+    return 'QPay хариу өгсөнгүй. Буцаалт хийгдсэн байж магадгүй тул QPay дээр шалгаж байж дахин оролдоно уу.';
+  }
+  return QPAY_NO_ANSWER;
+}
+
 async function qpayFetch<T>(
   path: string,
   init: RequestInit = {},
   kind: QpayAccountKind = 'shop',
-  /** timeoutMs — зөвхөн хүсэлт; deadlineMs — токен авахыг оруулаад нийт. */
-  opts?: { timeoutMs?: number; deadlineMs?: number },
+  /** Токен авахыг оруулаад нийт хугацаа. Заагаагүй бол QPAY_TIMEOUT_MS — хязгааргүй дуудлага байхгүй. */
+  opts?: { deadlineMs?: number },
 ): Promise<T> {
-  const deadline = opts?.deadlineMs ? AbortSignal.timeout(opts.deadlineMs) : undefined;
+  const deadline = AbortSignal.timeout(opts?.deadlineMs ?? QPAY_TIMEOUT_MS);
   const token = await getAccessToken(kind, deadline).catch((error: unknown) => {
-    if (deadline?.aborted) throw qpayTimeout('QPay хариу өгсөнгүй.');
+    if (deadline.aborted) throw qpayTimeout(QPAY_NO_ANSWER);
     throw error;
   });
   const creds = accountCreds(kind);
-  const timeoutMs = opts?.timeoutMs;
-  const ac = timeoutMs ? new AbortController() : null;
-  const timer = timeoutMs
-    ? setTimeout(() => ac!.abort(), timeoutMs)
-    : null;
   const started = Date.now();
   try {
     const res = await fetch(`${creds.baseUrl}${path}`, {
       ...init,
-      signal: ac?.signal ?? deadline ?? init.signal,
+      signal: deadline,
       headers: {
         Authorization: `Bearer ${token}`,
         'Content-Type': 'application/json',
@@ -328,15 +336,12 @@ async function qpayFetch<T>(
 
     return await readJson<T>(res, path);
   } catch (error) {
-    if (isQpayTimeoutError(error) || (ac?.signal.aborted ?? false)) {
-      throw qpayTimeout('QPay хариу өгсөнгүй. Нэхэмжлэл үүссэн байж болно.');
-    }
+    if (isQpayTimeoutError(error) || deadline.aborted) throw qpayTimeout(noAnswerMessage(path, init.method));
     throw error;
   } finally {
     const ms = Date.now() - started;
     addQpayDuration(ms);
     console.info(`[qpay] ${init.method ?? 'GET'} ${qpaySafePath(path)} ${ms}ms`);
-    if (timer) clearTimeout(timer);
   }
 }
 
@@ -411,7 +416,7 @@ export async function createQpayInvoice(
       }),
     },
     kind,
-    input.timeoutMs ? { timeoutMs: input.timeoutMs } : undefined,
+    { deadlineMs: input.timeoutMs },
   );
 
   return mapInvoice(data, input.amount);
@@ -512,7 +517,7 @@ export async function cancelQpayInvoice(
       `/invoice/${encodeURIComponent(invoiceId)}`,
       { method: 'DELETE' },
       opts?.kind ?? 'shop',
-      opts?.deadlineMs ? { deadlineMs: opts.deadlineMs } : undefined,
+      { deadlineMs: opts?.deadlineMs },
     );
     return true;
   } catch (e) {

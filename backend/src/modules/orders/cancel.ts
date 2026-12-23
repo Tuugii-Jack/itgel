@@ -18,6 +18,7 @@ import {
   checkQpayInvoice,
   isQpayReady,
   markQpayInvoicesCancelled,
+  QPAY_TIMEOUT_MS,
   qpayErrorCodeOf,
   qpayAccountForOrder,
   rememberQpayInvoice,
@@ -28,10 +29,13 @@ import { applyOrderStatus, assertOrderCancellable, type StatusChangeOptions } fr
 
 type Tx = Prisma.TransactionClient;
 
-/** QPay-ийн нэг дуудлага (токен авахыг оруулаад) үүнээс удаан хүлээхгүй. */
-const QPAY_CALL_MS = 10_000;
 /** Нэг захиалгын нэхэмжлэлийг зэрэг шалгах тоо. */
 const PARALLEL = 5;
+
+/** Нэг дуудлага QPAY_TIMEOUT_MS-ээс, мөн нийт хуваарилсан хугацааны үлдэгдлээс хэтрэхгүй. */
+const callLimit = (run: CancelRun) => ({
+  deadlineMs: Math.min(QPAY_TIMEOUT_MS, Math.max(1_000, run.until - Date.now())),
+});
 
 export interface ClosedInvoices {
   /** Шалгаж байх хооронд шинээр мөнгө бүртгэгдсэн. */
@@ -117,7 +121,7 @@ export async function closeOrderInvoices(
       return;
     }
     try {
-      const found = await checkQpayInvoice(invoice.id, invoice.account, { deadlineMs: QPAY_CALL_MS });
+      const found = await checkQpayInvoice(invoice.id, invoice.account, callLimit(run));
       if (!found.paid || found.paidAmount <= 0) return;
       settled.add(invoice.id);
       const recorded = await applyQpayPayment(
@@ -148,7 +152,7 @@ export async function closeOrderInvoices(
   await inBatches(target, async (invoice) => {
     if (run.down.has(invoice.account)) return void unresolved.add(invoice.id);
     try {
-      await cancelQpayInvoice(invoice.id, { kind: invoice.account, deadlineMs: QPAY_CALL_MS });
+      await cancelQpayInvoice(invoice.id, { kind: invoice.account, ...callLimit(run) });
       cancelled.add(invoice.id);
     } catch (error) {
       if (qpayErrorCodeOf(error) === 'INVOICE_PAID') saidPaid.add(invoice.id);
