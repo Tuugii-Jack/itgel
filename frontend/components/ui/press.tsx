@@ -62,16 +62,16 @@ const VARIANTS = {
 
 /** `bar` — утасны гол товч. `lg` — нэг дэлгэцийн ганц гол үйлдэл. */
 const SIZES = {
-  sm: "min-h-11 px-3.5 text-[15px] rounded-[10px]",
-  md: "min-h-12 px-4 text-[16px] rounded-[10px]",
-  bar: "min-h-[54px] px-5 text-[17px] rounded-[14px]",
-  lg: "min-h-[58px] px-5 text-[18px] rounded-[14px]",
+  sm: "min-h-11 px-3.5 text-[15px] font-semibold rounded-[10px]",
+  md: "min-h-12 px-4 text-[16px] font-semibold rounded-[10px]",
+  bar: "min-h-[54px] px-5 text-[17px] font-bold rounded-[14px]",
+  lg: "min-h-[58px] px-5 text-[18px] font-bold rounded-[14px]",
 };
 
 type Look = { variant?: keyof typeof VARIANTS; size?: keyof typeof SIZES; full?: boolean };
 
 const base = ({ variant = "primary", size = "md", full }: Look) =>
-  `press relative items-center justify-center border py-1.5 text-center leading-tight font-semibold no-underline ${SIZES[size]} ${VARIANTS[variant]} ${full ? "w-full" : ""}`;
+  `press relative items-center justify-center border py-1.5 text-center leading-tight no-underline ${SIZES[size]} ${VARIANTS[variant]} ${full ? "w-full" : ""}`;
 
 /** Холбоосыг товч шиг харагдуулна: `<Link className={buttonClass()}>`. Дотор нь товч хийхгүй. */
 export const buttonClass = (look: Look = {}): string => `inline-flex gap-2 ${base(look)}`;

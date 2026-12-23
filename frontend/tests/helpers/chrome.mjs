@@ -58,9 +58,13 @@ export async function launchChrome() {
     async close() {
       child.removeAllListeners("exit");
       const gone = new Promise((resolve) => child.on("exit", resolve));
-      child.kill();
+      child.kill("SIGKILL");
       await gone;
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      } catch {
+        // Chrome-ын дэд процесс файлаа хаагаагүй байж болно: түр хавтсыг систем өөрөө цэвэрлэнэ.
+      }
     },
   };
 }

@@ -11,7 +11,11 @@ before(async () => {
   // Сервер API-гүй: бүх өгөгдлийг хөтөч дээр хуурамч дэлгүүр өгнө.
   [web, chrome] = await Promise.all([startNext({ cwd: build.dir, env: { CATALOG_API_URL: "http://127.0.0.1:9/api" } }), launchChrome()]);
 });
-after(async () => { await chrome?.close(); web?.stop(); build?.remove(); });
+after(async () => {
+  web?.stop();
+  await chrome?.close();
+  build?.remove();
+});
 afterEach(async () => { await page?.close(); page = undefined; });
 
 const open = async (path, { routes, ...options } = {}) => {
