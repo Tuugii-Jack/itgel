@@ -121,7 +121,7 @@ export function Button({
       {...rest}
       {...attrs}
       onClick={onClick && (() => void run(onClick))}
-      data-pressed={pressed || undefined}
+      data-pressed={(pressed && !waiting) || undefined}
       className={`inline-grid ${base({ variant, size, full })} ${disabled && !pressed && phase !== "done" ? "opacity-45" : ""} ${phase === "done" ? "border-ok! bg-ok-bg! text-ok!" : ""} ${className}`}
     >
       <span className={`col-start-1 row-start-1 inline-flex items-center justify-center gap-2 ${covered ? "invisible" : ""}`}>
