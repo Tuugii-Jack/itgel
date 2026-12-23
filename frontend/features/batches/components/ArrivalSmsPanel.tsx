@@ -227,10 +227,7 @@ export function ArrivalSmsPanel({
             </div>
           ))}
           {skipped.map((row) => {
-            const order = batch.orders.find((o) => o.id === row.orderId);
-            const statusText = order?.arrivalSmsStatus
-              ? smsStatusLabel(order.arrivalSmsStatus, order.arrivalSmsError)
-              : "";
+            const statusText = row.status ? smsStatusLabel(row.status, row.error) : "";
             const already = row.reason === "Аль хэдийн илгээсэн";
             return (
               <div

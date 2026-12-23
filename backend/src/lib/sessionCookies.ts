@@ -8,7 +8,8 @@ export const PHONE_VERIFY_COOKIE = 'itgel_v';
 
 const CUSTOMER_MAX_AGE_SEC = 30 * 24 * 60 * 60;
 const ADMIN_MAX_AGE_SEC = 12 * 60 * 60;
-const PHONE_VERIFY_MAX_AGE_SEC = 10 * 60;
+/** Дуусгах боломжтой 12 минутаас урт. */
+const PHONE_VERIFY_MAX_AGE_SEC = 15 * 60;
 
 /** Локал http хөгжүүлэлтээс бусад үед үргэлж Secure. */
 function cookieSecure(req: Request): boolean {
@@ -22,7 +23,7 @@ function cookieSecure(req: Request): boolean {
  * itgelshop.mn, admin.itgelshop.mn, api.itgelshop.mn нь same-site тул Lax хангалттай.
  * Domain тавихгүй — cookie зөвхөн API host руу буцна.
  */
-function cookieHeader(name: string, value: string, req: Request, maxAge: number): string {
+export function cookieHeader(name: string, value: string, req: Request, maxAge: number): string {
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
     'Path=/',
@@ -76,6 +77,11 @@ export function readPhoneVerifyCookie(req: Request): string | undefined {
 
 export function setPhoneVerifyCookie(req: Request, res: Response, secret: string): void {
   res.append('Set-Cookie', cookieHeader(PHONE_VERIFY_COOKIE, secret, req, PHONE_VERIFY_MAX_AGE_SEC));
+}
+
+/** Гарсны дараа энэ хөтөч өмнөх баталгаагаараа буцаж нэвтрэхгүй. */
+export function clearPhoneVerifyCookie(req: Request, res: Response): void {
+  res.append('Set-Cookie', cookieHeader(PHONE_VERIFY_COOKIE, '', req, 0));
 }
 
 /** CORS_ORIGIN тодорхой биш үед production-д зөвшөөрөх цорын ганц хоёр хаяг. */

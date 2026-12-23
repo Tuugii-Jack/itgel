@@ -6,6 +6,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { assertSmsText, smsPreviewToken, smsSegmentOf } from '../../lib/smsCompose.js';
 import { findOrderIdsForBatch } from '../../services/batches.js';
 import { arrivalUsesTemplate, smsTemplates } from '../../services/sms.js';
+import { refreshQueuedSms } from '../../services/smsDeliveryJob.js';
 import { canContinueSms } from '../../services/smsDispatch.js';
 import { isVerifyBlocked, VERIFY_SMS_PRICE } from '../../services/verifyMn.js';
 import { notifyArrival } from '../orders/notify.js';
@@ -20,7 +21,7 @@ function arrivalTextOf(code: string, commonText?: string, override?: string) {
 
 export async function previewBatchArrivalSms(
   batchId: string,
-  opts: { commonText?: string; overrides?: { orderId: string; text: string }[] } = {},
+  opts: { commonText?: string; overrides?: { orderId: string; text: string }[]; refresh?: boolean } = {},
 ) {
   if (arrivalUsesTemplate && (opts.commonText?.trim() || opts.overrides?.length)) {
     throw badRequest('Мессеж бэлэн загвараар явдаг тул бичвэрийг засах боломжгүй.');
@@ -52,10 +53,11 @@ export async function previewBatchArrivalSms(
     },
     orderBy: { createdAt: 'asc' },
   });
+  if (opts.refresh) await refreshQueuedSms(orders.map((order) => order.id));
   const latestSms = await prisma.smsDispatch.findMany({
     where: { relatedType: 'order', relatedId: { in: orders.map((o) => o.id) }, purpose: 'arrival' },
     orderBy: { createdAt: 'desc' },
-    select: { relatedId: true, provider: true, status: true, providerMessageId: true, createdAt: true, updatedAt: true },
+    select: { relatedId: true, provider: true, status: true, error: true, providerMessageId: true, createdAt: true, updatedAt: true },
   });
   const latestByOrder = new Map<string, (typeof latestSms)[number]>();
   for (const row of latestSms) {
@@ -73,24 +75,25 @@ export async function previewBatchArrivalSms(
     chars: number;
     segments: number;
   }[] = [];
-  const skipped: { orderId: string; code: string; reason: string }[] = [];
+  const skipped: { orderId: string; code: string; reason: string; status: string | null; error: string | null }[] = [];
   for (const order of orders) {
+    const last = latestByOrder.get(order.id);
+    const skip = (reason: string) => skipped.push({ orderId: order.id, code: order.code, reason, status: last?.status ?? null, error: last?.error ?? null });
     if (!isArrivalSmsEligible(order)) {
-      skipped.push({ orderId: order.id, code: order.code, reason: 'Бараа ирээгүй эсвэл олгосон' });
+      skip('Бараа ирээгүй эсвэл олгосон');
       continue;
     }
     if (!order.customer.phone) {
-      skipped.push({ orderId: order.id, code: order.code, reason: 'Утас алга' });
+      skip('Утас алга');
       continue;
     }
     if (order.arrivalNotifiedAt) {
-      skipped.push({ orderId: order.id, code: order.code, reason: 'Аль хэдийн илгээсэн' });
+      skip('Аль хэдийн илгээсэн');
       continue;
     }
-    const last = latestByOrder.get(order.id);
     const unfinished = Boolean(last && arrivalUsesTemplate && canContinueSms(last));
     if (last && !unfinished && ['queued', 'pending', 'sent', 'unknown'].includes(last.status)) {
-      skipped.push({ orderId: order.id, code: order.code, reason: 'Хүргэлт хүлээгдэж байна' });
+      skip('Хүргэлт хүлээгдэж байна');
       continue;
     }
     const text = arrivalTextOf(order.code, opts.commonText, overrideMap.get(order.id));

@@ -312,7 +312,7 @@ model PhoneOtp {
   id        String    @id @default(cuid())
   phone     String
   code      String
-  /// LOGIN | CHANGE_PHONE | ADMIN_PHONE | STAFF_LOGIN
+  /// LOGIN | CHANGE_PHONE | ADMIN_PHONE | STAFF_LOGIN | STAFF_DEVICE
   purpose   String    @default("LOGIN")
   /// Хуучин клиент нэр илгээсэн бол verify дээр Customer-д бичнэ.
   name      String?
@@ -343,6 +343,7 @@ model PhoneVerification {
   phone       String
   /// LOGIN | CHANGE_PHONE
   purpose     String
+  /// CHANGE_PHONE: солиулж буй хүн. LOGIN: нэвтэрсний дараа бичигдэнэ.
   customerId  String?
   /// Эхлүүлсэн хөтчийн HttpOnly cookie-ийн SHA-256
   browserHash String

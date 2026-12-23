@@ -6,7 +6,7 @@ import { requireAdminUser } from '../../middleware/auth.js';
 import { asyncHandler, validate } from '../../middleware/validate.js';
 import { workspaceDestinations } from '../../lib/adminRoles.js';
 import { setSessionCookies } from '../../lib/sessionCookies.js';
-import { revokeWorkspaceSessions } from '../../services/workspaceAuth.js';
+import { endStaffSession } from '../../services/staffLogin.js';
 import { issueAdminLoginPhoneOtp, verifyAdminLoginPhone } from '../../services/adminLoginPhone.js';
 
 export const adminAuthRouter = Router();
@@ -46,7 +46,7 @@ adminAuthRouter.post(
   '/logout',
   requireAdminUser,
   asyncHandler(async (req, res) => {
-    await revokeWorkspaceSessions(req.auth!.sub, `admin:${req.auth!.sub}`);
+    await endStaffSession(req, res, req.auth!);
     setSessionCookies(req, res, { admin: null });
     res.json({ data: { ok: true } });
   }),

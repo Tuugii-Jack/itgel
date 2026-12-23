@@ -108,10 +108,10 @@ describe('workspaceAuth', () => {
 
   it('хуучин session-ийг tokenVersion-оор хүчингүй болгоно', async () => {
     await revokeWorkspaceSessions('adm-1', 'admin:adm-1');
-    expect(mocks.adminUser.update).toHaveBeenCalledWith({
+    expect(mocks.adminUser.update).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: 'adm-1' },
       data: { tokenVersion: { increment: 1 } },
-    });
+    }));
   });
 
   it('дугаар тааж оноолгүй дутуу/давхардлыг тоолно', () => {

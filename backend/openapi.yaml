@@ -335,6 +335,24 @@ paths:
                           totalSpent: { type: integer }
                           activeCount: { type: integer }
 
+  /api/auth/methods:
+    get:
+      tags: [public]
+      summary: Нэвтрэх аргууд
+      responses:
+        '200':
+          description: Вэб аль дэлгэцийг харуулахаа мэднэ
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      customer: { type: string, enum: [code, verify] }
+                      codeFallback: { type: boolean }
+
   /api/auth/phone/start:
     post:
       tags: [public]

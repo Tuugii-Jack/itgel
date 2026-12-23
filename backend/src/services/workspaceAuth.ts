@@ -27,6 +27,7 @@ export type WorkspaceUser = {
 
 export type WorkspaceSession = {
   token: string;
+  tokenVersion: number;
   user: WorkspaceUser;
 };
 
@@ -39,7 +40,7 @@ type ActiveAdmin = {
   tokenVersion: number;
 };
 
-async function findActiveAdminByLoginPhone(phone: string): Promise<ActiveAdmin | null> {
+export async function findActiveAdminByLoginPhone(phone: string): Promise<ActiveAdmin | null> {
   const login = await prisma.adminLoginPhone.findUnique({
     where: { phone },
     include: { admin: { select: ADMIN_SELECT } },
@@ -120,14 +121,16 @@ export async function openWorkspaceSession(
       role: updated.role,
       tv: updated.tokenVersion,
     }),
+    tokenVersion: updated.tokenVersion,
     user: publicWorkspaceUser(updated),
   };
 }
 
-export async function revokeWorkspaceSessions(adminId: string, actor: string): Promise<void> {
-  await prisma.adminUser.update({
+export async function revokeWorkspaceSessions(adminId: string, actor: string): Promise<{ id: string; tokenVersion: number }> {
+  const revoked = await prisma.adminUser.update({
     where: { id: adminId },
     data: { tokenVersion: { increment: 1 } },
+    select: { id: true, tokenVersion: true },
   });
   await audit({
     actor,
@@ -135,6 +138,7 @@ export async function revokeWorkspaceSessions(adminId: string, actor: string): P
     entity: 'AdminUser',
     entityId: adminId,
   });
+  return revoked;
 }
 
 export function auditAdminPhones(rows: { id: string; phone: string | null; phoneVerifiedAt: Date | null; isActive: boolean }[]) {

@@ -17,7 +17,7 @@ const BLOCKED: Record<string, string> = {
   NOT_CONFIGURED: 'verify.mn-ийн түлхүүр (VERIFY_API_KEY) тохируулаагүй байна.',
   UNAUTHORIZED: 'verify.mn-ийн түлхүүр буруу эсвэл хүчингүй болсон.',
   INSUFFICIENT_BALANCE: 'verify.mn-ийн үлдэгдэл дууссан. Дансаа цэнэглэнэ үү.',
-  SCOPE_NOT_ALLOWED: 'verify.mn-ийн төсөлд Notify үйлчилгээ унтраалттай байна.',
+  SCOPE_NOT_ALLOWED: 'verify.mn-ийн төсөлд Notify үйлчилгээ унтраалттай байна. Төслийн хуудаснаас асаана уу.',
   RESTRICTED: 'verify.mn төслийг хязгаарласан байна. Шалтгааныг төслийн хуудаснаас харна уу.',
   IP_NOT_ALLOWED: 'verify.mn-ийн төсөл IP хаягаар хязгаарлагдсан, манай серверийн хаяг жагсаалтад алга.',
   SERVICE_DISABLED: 'verify.mn-ийн Notify үйлчилгээ одоогоор ажиллахгүй байна.',
@@ -30,7 +30,9 @@ const BLOCKED: Record<string, string> = {
   HTTP_423: 'verify.mn-ийн данс түр хаалттай байна.',
 };
 export const VERIFY_BLOCKED_CODES = Object.keys(BLOCKED);
-export const verifyErrorText = (code: string): string => BLOCKED[code] ?? OTHER[code] ?? code;
+/** `Notify` — бидний илгээх SMS. `Verify` — хэрэглэгч өөрөө илгээж нэвтрэх session. */
+export const verifyErrorText = (code: string, service: 'Notify' | 'Verify'): string =>
+  (BLOCKED[code] ?? OTHER[code] ?? code).replace('Notify', service);
 export const isVerifyBlocked = (code: string | null | undefined): boolean => Boolean(code && code in BLOCKED);
 
 const OTHER: Record<string, string> = {
@@ -134,12 +136,12 @@ export class VerifySmsProvider implements SmsProvider {
     return { result: failed(code, error), retry: false };
   }
 
-  async delivery(messageId: string): Promise<SmsDeliveryReport> {
+  async delivery(messageId: string, timeoutMs = SEND_BUDGET_MS): Promise<SmsDeliveryReport> {
     try {
       const { res, body } = await fetchJson(
         `${this.baseUrl}/notify/${encodeURIComponent(messageId)}`,
         { headers: { authorization: `Bearer ${this.apiKey}` } },
-        SEND_BUDGET_MS,
+        timeoutMs,
       );
       if (!res.ok) return { status: 'unknown', error: describe(res.status, body).error };
       const status = statusOf(body.status);

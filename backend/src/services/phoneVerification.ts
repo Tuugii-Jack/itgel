@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { Customer, PhoneVerification, Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
-import { AppError, badRequest, conflict, tooManyRequests } from '../lib/errors.js';
+import { AppError, badRequest, tooManyRequests } from '../lib/errors.js';
 import { normalizePhone } from '../lib/code.js';
 import { applyPhoneChange, assertPhoneFree } from './phoneChange.js';
 import { attachVerifiedPhone, lockPhone, normalizeLoginPhone, PHONE_OTP_LOGIN } from './phoneOtp.js';
@@ -11,7 +11,9 @@ export type VerificationPurpose = 'LOGIN' | 'CHANGE_PHONE';
 
 /** Мессеж илгээхэд үүрэн оператор хэрэглэгчээс авах төлбөр, ₮. */
 const OPERATOR_FEE = 150;
-const PHONE_HOUR_LIMIT = 10;
+/** Эхлүүлэх нь эзэнд нь юу ч илгээдэггүй: нэг хүн өөр хүний дугаарыг түгжихгүйн тулд IP-тэй хамт тоолно. */
+const PHONE_IP_HOUR_LIMIT = 10;
+const PHONE_HOUR_LIMIT = 60;
 const IP_HOUR_LIMIT = 60;
 /**
  * verify.mn нэг IP-ээс минутад 600 үүсгэх хүсэлт хэтэрвэл 10 минут хаадаг: тэгвэл хэн ч нэвтэрч чадахгүй.
@@ -20,8 +22,13 @@ const IP_HOUR_LIMIT = 60;
 const TOTAL_MINUTE_LIMIT = 100;
 const MAX_CONFLICTS = 3;
 const SESSION_MS = 5 * 60_000;
-/** Сүүлийн секундэд ирсэн мессежтэй хүнийг буцаахгүй. Мессеж өөрөө хугацаандаа ирснийг verify.mn шалгана. */
-const FINISH_GRACE_MS = 2 * 60_000;
+/**
+ * Мессежээ илгээгээд хуудсандаа хожуу буцсан хүн. Мессеж өөрөө хугацаандаа ирснийг verify.mn шалгана,
+ * дугаарыг баталснаас хойш 10 минут л өгдөг.
+ */
+const FINISH_WITHIN_MS = 12 * 60_000;
+/** Нэвтрүүлсэн ч хариу нь хүрээгүй хүн мессежээ дахин илгээж 150₮ төлөхгүй: ижил хөтөчид ижил хариу. */
+const REPEAT_WITHIN_MS = 2 * 60_000;
 export const PHONE_VERIFICATION_KEEP_MS = 7 * 24 * 60 * 60_000;
 
 /** Мессежид бичихэд андуурагддаг 0/O, 1/I-гүй. */
@@ -46,7 +53,11 @@ async function reserve(data: Pick<PhoneVerification, 'phone' | 'purpose' | 'cust
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('phone-verification'))`;
     const since = (ms: number) => ({ createdAt: { gte: new Date(now.getTime() - ms) } });
     const HOUR = 60 * 60_000;
-    if ((await tx.phoneVerification.count({ where: { phone: data.phone, ...since(HOUR) } })) >= PHONE_HOUR_LIMIT) {
+    const samePhone = { phone: data.phone, ...since(HOUR) };
+    if (
+      (await tx.phoneVerification.count({ where: samePhone })) >= PHONE_HOUR_LIMIT ||
+      (data.ip && (await tx.phoneVerification.count({ where: { ...samePhone, ip: data.ip } })) >= PHONE_IP_HOUR_LIMIT)
+    ) {
       throw tooManyRequests('Энэ дугаараар хэт олон удаа оролдлоо. 1 цагийн дараа дахин оролдоно уу.', { retryAfterSec: 3600 });
     }
     if (data.ip && (await tx.phoneVerification.count({ where: { ip: data.ip, ...since(HOUR) } })) >= IP_HOUR_LIMIT) {
@@ -109,7 +120,7 @@ export async function startPhoneVerification(input: {
 
 /** Мессеж ирсэн эсэхийг сервер өөрөө шалгана. Клиентээс ирсэн дугаар, төлөвт итгэхгүй. */
 async function confirmed(row: PhoneVerification): Promise<'VERIFIED' | 'PENDING' | 'EXPIRED'> {
-  if (row.expiresAt.getTime() + FINISH_GRACE_MS < Date.now()) return 'EXPIRED';
+  if (row.createdAt.getTime() + FINISH_WITHIN_MS < Date.now()) return 'EXPIRED';
   const status = await readVerifySession(row.sessionId!);
   if (status === null) throw unavailable();
   if (status !== 'VERIFIED') return status;
@@ -123,47 +134,79 @@ async function confirmed(row: PhoneVerification): Promise<'VERIFIED' | 'PENDING'
   return 'VERIFIED';
 }
 
-async function find(id: string, purpose: VerificationPurpose, browserSecret: string | undefined, customerId: string | null) {
+class AlreadyUsed extends AppError {
+  constructor() { super(409, 'CONFLICT', 'Энэ баталгаажуулалтыг аль хэдийн ашигласан байна.'); }
+}
+
+async function find(id: string, purpose: VerificationPurpose, browserSecret: string | undefined) {
   const row = await prisma.phoneVerification.findUnique({ where: { id } });
-  // Өөр хөтөч, өөр зорилго, өөр хэрэглэгчид аль нь таараагүйг хэлэхгүй.
-  if (!row?.sessionId || !browserSecret || row.purpose !== purpose || row.customerId !== customerId || !sameBrowser(row, browserSecret)) {
-    throw unknownAttempt();
-  }
-  if (row.usedAt) throw conflict('Энэ баталгаажуулалтыг аль хэдийн ашигласан байна.');
+  // Өөр хөтөч, өөр зорилгод аль нь таараагүйг хэлэхгүй.
+  if (!row?.sessionId || !browserSecret || row.purpose !== purpose || !sameBrowser(row, browserSecret)) throw unknownAttempt();
   return row;
 }
 
-/** Нэвтрүүлэхтэй ИЖИЛ transaction-д: зэрэг ирсэн олон хүсэлтээс яг нэг нь амжилттай. */
+/** Нэвтрүүлэхтэй ИЖИЛ transaction-д: баталгаа яг нэг удаа ашиглагдана. */
 async function claim(tx: Prisma.TransactionClient, id: string) {
   const claimed = await tx.phoneVerification.updateMany({ where: { id, usedAt: null }, data: { usedAt: new Date() } });
-  if (claimed.count !== 1) throw conflict('Энэ баталгаажуулалтыг аль хэдийн ашигласан байна.');
+  if (claimed.count !== 1) throw new AlreadyUsed();
 }
 
-export async function finishPhoneLogin(
-  id: string,
-  browserSecret: string | undefined,
-): Promise<{ status: 'PENDING' | 'EXPIRED' } | { status: 'VERIFIED'; customer: Customer }> {
-  const row = await find(id, 'LOGIN', browserSecret, null);
-  const status = await confirmed(row);
-  if (status !== 'VERIFIED') return { status };
-  const customer = await prisma.$transaction(async (tx) => {
+/** Энэ баталгаагаар саяхан нэвтэрсэн хүн. Шинэ бүртгэл үүсгэхгүй, юу ч өөрчлөхгүй. */
+async function justFinished(id: string): Promise<Customer | null> {
+  const row = await prisma.phoneVerification.findUnique({ where: { id }, include: { customer: true } });
+  return row?.usedAt && Date.now() - row.usedAt.getTime() <= REPEAT_WITHIN_MS ? row.customer : null;
+}
+
+type Finished = { status: 'PENDING' | 'EXPIRED' } | { status: 'VERIFIED'; customer: Customer };
+
+async function finish(row: PhoneVerification, apply: () => Promise<Customer>): Promise<Finished> {
+  if (!row.usedAt) {
+    const status = await confirmed(row);
+    if (status !== 'VERIFIED') return { status };
+    try {
+      return { status, customer: await apply() };
+    } catch (error) {
+      if (!(error instanceof AlreadyUsed)) throw error;
+    }
+  }
+  const customer = await justFinished(row.id);
+  if (!customer) throw new AlreadyUsed();
+  return { status: 'VERIFIED', customer };
+}
+
+export async function finishPhoneLogin(id: string, browserSecret: string | undefined): Promise<Finished> {
+  const row = await find(id, 'LOGIN', browserSecret);
+  return finish(row, () => prisma.$transaction(async (tx) => {
     await claim(tx, row.id);
     // Нэг шинэ дугаараар хоёр хөтчөөс зэрэг нэвтрэхэд хоёр бүртгэл үүсгэхгүй.
     await lockPhone(tx, row.phone, PHONE_OTP_LOGIN);
-    return attachVerifiedPhone(tx, row.phone, null, new Date());
-  });
-  return { status, customer };
+    const customer = await attachVerifiedPhone(tx, row.phone, null, new Date());
+    await tx.phoneVerification.update({ where: { id: row.id }, data: { customerId: customer.id } });
+    return customer;
+  }));
 }
 
-export async function finishPhoneChange(
-  id: string,
-  browserSecret: string | undefined,
-  customer: Customer,
-): Promise<{ status: 'PENDING' | 'EXPIRED' } | { status: 'VERIFIED'; customer: Customer }> {
-  const row = await find(id, 'CHANGE_PHONE', browserSecret, customer.id);
-  const status = await confirmed(row);
-  if (status !== 'VERIFIED') return { status };
-  return { status, customer: await applyPhoneChange(customer, row.phone, (tx) => claim(tx, row.id)) };
+export async function finishPhoneChange(id: string, browserSecret: string | undefined, customer: Customer): Promise<Finished> {
+  const row = await find(id, 'CHANGE_PHONE', browserSecret);
+  if (row.customerId !== customer.id) throw unknownAttempt();
+  return finish(row, () => applyPhoneChange(customer, row.phone, (tx) => claim(tx, row.id)));
+}
+
+/**
+ * Дугаар солиход бүх хуучин сесс хаагддаг. Хариу нь хүрээгүй хөтөч шинэ cookie-гүй үлддэг тул
+ * эхлүүлсэн хөтчийн нууцаар нь таньж өгнө. Саяхан дуусаагүй бол null.
+ */
+export async function repeatPhoneChange(id: string, browserSecret: string | undefined): Promise<Customer | null> {
+  const row = await find(id, 'CHANGE_PHONE', browserSecret).catch(() => null);
+  return row ? justFinished(row.id) : null;
+}
+
+/** Бүх төхөөрөмжөөс гарсан хүний саяхны баталгааг давтуулахгүй. */
+export async function forgetFinished(customerId: string): Promise<void> {
+  await prisma.phoneVerification.updateMany({
+    where: { customerId, usedAt: { gte: new Date(Date.now() - REPEAT_WITHIN_MS) } },
+    data: { usedAt: new Date(0) },
+  });
 }
 
 export async function purgePhoneVerifications(now = new Date()): Promise<{ deleted: number }> {

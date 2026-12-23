@@ -36,6 +36,7 @@ const phoneOf = () => `99${String(Math.floor(Math.random() * 1e6)).padStart(6, '
 /** Cookie-гоо санадаг нэг хөтөч. */
 function browser(ip = helpers.randomIp()) {
   const jar = new Map<string, string>();
+  const flagsOf = new Map<string, string[]>();
   const call = async (method: string, path: string, body?: unknown) => {
     const res = await fetch(`${app.url}/api${path}`, {
       method,
@@ -47,17 +48,21 @@ function browser(ip = helpers.randomIp()) {
       const [name, value] = [pair!.slice(0, pair!.indexOf('=')), pair!.slice(pair!.indexOf('=') + 1)];
       if (flags.includes('Max-Age=0')) jar.delete(name); else jar.set(name, value);
       expect(flags).toContain('HttpOnly');
+      flagsOf.set(name, flags);
     }
     return { status: res.status, ...((await res.json()) as { data?: any; error?: { code: string; message: string } }) };
   };
   return {
-    jar, ip,
+    jar, ip, flags: flagsOf,
     post: (path: string, body: unknown = {}) => call('POST', path, body),
     get: (path: string) => call('GET', path),
     start: async (phone: string) => (await call('POST', '/auth/phone/start', { phone })).data,
     finish: (id: string) => call('POST', '/auth/phone/finish', { id }),
   };
 }
+const startedAgo = (id: string, minutes: number) => prisma.phoneVerification.update({
+  where: { id }, data: { createdAt: new Date(Date.now() - minutes * 60_000), expiresAt: new Date(Date.now() - (minutes - 5) * 60_000) },
+});
 async function signedIn(phone = phoneOf()) {
   const b = browser();
   const started = await b.start(phone);
@@ -93,9 +98,20 @@ describe('мессеж илгээж нэвтрэх', () => {
 
     const late = await b.start(phoneOf());
     verify.receive(late.sessionId);
-    await prisma.phoneVerification.update({ where: { id: late.id }, data: { expiresAt: new Date(Date.now() - 5 * 60_000) } });
+    await startedAgo(late.id, 13);
     expect((await b.finish(late.id)).data).toEqual({ status: 'EXPIRED' });
     expect(b.jar.has('itgel_c')).toBe(false);
+  });
+
+  it('мессежээ хугацаандаа илгээсэн хүн 8, 11 дэх минутад буцаж ирсэн ч нэвтэрнэ', async () => {
+    for (const minutes of [8, 11]) {
+      const b = browser();
+      const started = await b.start(phoneOf());
+      expect(b.flags.get('itgel_v')).toContain('Max-Age=900');
+      verify.receive(started.sessionId);
+      await startedAgo(started.id, minutes);
+      expect((await b.finish(started.id)).data.status, `${minutes} мин`).toBe('VERIFIED');
+    }
   });
 
   it('өөр хөтөч дугаарыг нь мэдсэн ч дуусгаж чадахгүй', async () => {
@@ -118,16 +134,53 @@ describe('мессеж илгээж нэвтрэх', () => {
     expect(b.jar.has('itgel_c')).toBe(false);
   });
 
-  it('зэрэг 10 удаа дуусгахад яг нэг амжилттай', async () => {
+  it('хариу нь алдагдсан бол ижил хөтөч дахин асуухад ижил бүртгэлээр нэвтэрнэ', async () => {
+    const b = browser();
+    const phone = phoneOf();
+    const started = await b.start(phone);
+    verify.receive(started.sessionId);
+    const first = await b.finish(started.id);
+    b.jar.delete('itgel_c');
+    // verify.mn унасан ч: аль хэдийн баталсан.
+    verify.reads.down = true;
+    const again = await b.finish(started.id);
+    expect(again.status).toBe(200);
+    expect(again.data).toEqual(first.data);
+    expect((await b.get('/me')).data).toMatchObject({ phone });
+    expect(await prisma.customer.count({ where: { phone } })).toBe(1);
+
+    const thief = browser();
+    await thief.start(phoneOf());
+    expect((await thief.finish(started.id)).status).toBe(400);
+    await prisma.phoneVerification.update({ where: { id: started.id }, data: { usedAt: new Date(Date.now() - 3 * 60_000) } });
+    expect((await b.finish(started.id)).status).toBe(409);
+  });
+
+  it('зэрэг 10 удаа дуусгахад бүгд ижил нэг бүртгэл, баталгаа нэг л удаа ашиглагдана', async () => {
     const b = browser();
     const phone = phoneOf();
     const started = await b.start(phone);
     verify.receive(started.sessionId);
     const results = await Promise.all(Array.from({ length: 10 }, () => b.finish(started.id)));
-    expect(results.filter((r) => r.status === 200 && r.data.status === 'VERIFIED')).toHaveLength(1);
-    expect(results.filter((r) => r.status === 409)).toHaveLength(9);
+    expect(results.map((r) => r.data?.status)).toEqual(Array(10).fill('VERIFIED'));
+    expect(new Set(results.map((r) => r.data.customer.id)).size).toBe(1);
     expect(await prisma.customer.count({ where: { phone } })).toBe(1);
-    expect((await b.finish(started.id)).status).toBe(409);
+  });
+
+  it('гарсны дараа хуучин баталгаагаар буцаж нэвтрэхгүй', async () => {
+    const b = await signedIn();
+    const again = await b.start(b.phone); verify.receive(again.sessionId); await b.finish(again.id);
+    const secret = b.jar.get('itgel_v')!;
+    await b.post('/auth/logout');
+    expect(b.jar.has('itgel_v')).toBe(false);
+    expect((await b.finish(again.id)).status).toBe(400);
+
+    const [one, other] = [browser(), browser()];
+    const mine = await one.start(b.phone); verify.receive(mine.sessionId); await one.finish(mine.id);
+    const theirs = await other.start(b.phone); verify.receive(theirs.sessionId); await other.finish(theirs.id);
+    await other.post('/me/logout-all');
+    expect((await one.finish(mine.id)).status, 'бүх төхөөрөмжөөс гаргасан').toBe(409);
+    expect(secret).toHaveLength(43);
   });
 
   it('өөр хөтчийн шинэ хүсэлт өмнөхийг хүчингүй болгохгүй; хоёр хөтөч зэрэг нэг бүртгэлд орно', async () => {
@@ -185,7 +238,7 @@ describe('verify.mn алдаа', () => {
   }, 12_000);
 
   it('429, 403, өөр 409: давтахгүй; төслийн саад «Өнөөдрийн ажил»-д гарч, дараагийн амжилтаар арилна', async () => {
-    for (const [status, code] of [[429, 'Too Many Requests'], [409, 'SHORTCODE_NOT_LIVE'], [403, 'RESTRICTED']] as const) {
+    for (const [status, code] of [[429, 'Too Many Requests'], [409, 'SHORTCODE_NOT_LIVE'], [403, 'SCOPE_NOT_ALLOWED']] as const) {
       verify.reset();
       verify.sessionFaults.push({ status, body: { code } });
       expect((await browser().post('/auth/phone/start', { phone: phoneOf() })).status, code).toBe(503);
@@ -194,6 +247,8 @@ describe('verify.mn алдаа', () => {
     const { headers } = await seed.seedAdmin('ADMIN');
     const cards = async () => ((await (await fetch(`${app.url}/api/admin/work/today`, { headers })).json()) as any).data.cards.map((c: any) => c.key);
     expect(await cards()).toContain('sms_blocked');
+    const { data } = (await (await fetch(`${app.url}/api/admin/work/today?card=sms_blocked`, { headers })).json()) as any;
+    expect(data[0].error).toContain('Verify үйлчилгээ унтраалттай');
     await browser().start(phoneOf());
     expect(await cards()).not.toContain('sms_blocked');
   });
@@ -212,12 +267,24 @@ describe('verify.mn алдаа', () => {
 describe('хязгаар', () => {
   const old = (over: object) => ({ phone: phoneOf(), purpose: 'LOGIN', browserHash: 'x'.repeat(64), expiresAt: new Date(), ...over });
 
-  it('нэг дугаар цагт 10: зэрэг ирсэн 14-өөс 10 нь л verify.mn-д хүрнэ', async () => {
+  it('нэг IP нэг дугаараар цагт 10; эзэн нь өөр газраас нэвтэрсэн хэвээр', async () => {
     const phone = phoneOf();
-    const results = await Promise.all(Array.from({ length: 14 }, () => browser().post('/auth/phone/start', { phone })));
+    const attacker = helpers.randomIp();
+    const results = await Promise.all(Array.from({ length: 14 }, () => browser(attacker).post('/auth/phone/start', { phone })));
     expect(results.filter((r) => r.status === 200)).toHaveLength(10);
     expect(results.filter((r) => r.status === 429)).toHaveLength(4);
     expect(verify.sessionCalls).toHaveLength(10);
+    const owner = browser();
+    const started = await owner.start(phone);
+    verify.receive(started.sessionId);
+    expect((await owner.finish(started.id)).data.status).toBe('VERIFIED');
+  });
+
+  it('нэг дугаарт олон газраас нийлээд цагт 60', async () => {
+    const phone = phoneOf();
+    await prisma.phoneVerification.createMany({ data: Array.from({ length: 59 }, () => old({ phone, ip: helpers.randomIp(), createdAt: new Date(Date.now() - 30 * 60_000) })) });
+    expect((await browser().post('/auth/phone/start', { phone })).status).toBe(200);
+    expect((await browser().post('/auth/phone/start', { phone })).status).toBe(429);
   });
 
   it('нэг IP цагт 60, нийт минутад 100', async () => {
@@ -261,6 +328,87 @@ describe('ажилтан', () => {
     expect(b.jar.has('itgel_a')).toBe(true);
     expect(b.jar.has('itgel_c')).toBe(false);
     expect((await b.get('/admin/auth/me')).status).toBe(200);
+  });
+
+  /** Өөрийнхөө хөтчөөр нэг удаа нэвтэрсэн ажилтан. */
+  const familiar = async (phone: string) => {
+    const b = browser();
+    await b.post('/auth/staff/otp', { phone });
+    const { data } = await sentTo(phone);
+    expect((await b.post('/auth/staff/verify', { phone, code: data.code })).status).toBe(200);
+    verify.reset();
+    return b;
+  };
+  /** Кодны хоорондох 60 секундийг алгасна. */
+  const minutePassed = (phone: string) => prisma.phoneOtp.updateMany({ where: { phone, createdAt: { gt: new Date(Date.now() - 60_000) } }, data: { createdAt: new Date(Date.now() - 2 * 60_000) } });
+  const ask = async (phone: string, b = browser()) => { const reply = await b.post('/auth/staff/otp', { phone }); await settled(); await minutePassed(phone); return reply; };
+  /** Код хариуны ард явдаг тул дуусахыг нь хүлээнэ. */
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 60));
+
+  it('хэн ч ажилтны танил хөтчийг түгжиж чадахгүй; танихгүй хүсэлт өөрийн хязгаартай', async () => {
+    const phone = await staffPhone();
+    const mine = await familiar(phone);
+    expect(mine.flags.get('itgel_d')).toContain(`Max-Age=${90 * 24 * 60 * 60}`);
+
+    const attacker = helpers.randomIp();
+    const replies = [];
+    for (let i = 0; i < 5; i++) replies.push(await ask(phone, browser(attacker)));
+    expect(verify.to(phone), 'нэг IP-ээс цагт 3').toHaveLength(3);
+    for (let i = 0; i < 12; i++) await ask(phone);
+    // Нэвтрэх үеийн код мөн танихгүй хөтчөөс байсан.
+    expect(verify.to(phone).length, 'бүх танихгүй хүсэлт нийлээд цагт 10').toBe(9);
+    for (const reply of replies) expect(reply).toEqual(replies[0]);
+
+    verify.reset();
+    const reply = await ask(phone, mine);
+    expect(reply).toEqual(replies[0]);
+    const [call] = verify.to(phone);
+    expect((await mine.post('/auth/staff/verify', { phone, code: call!.data.code })).status).toBe(200);
+    for (let i = 0; i < 6; i++) await ask(phone, mine);
+    expect(verify.to(phone), 'танил хөтөч цагт 5').toHaveLength(5);
+  });
+
+  it('танихгүй хүний буруу таамаг, шинэ код танил хөтчийн кодыг хүчингүй болгохгүй', async () => {
+    const phone = await staffPhone();
+    const mine = await familiar(phone);
+    await ask(phone, mine);
+    const code = verify.to(phone)[0]!.data.code as string;
+    const attacker = browser();
+    await ask(phone, attacker);
+    for (let i = 0; i < 6; i++) await attacker.post('/auth/staff/verify', { phone, code: code === '000000' ? '000001' : '000000' });
+    expect((await attacker.post('/auth/staff/verify', { phone, code })).status, 'танил хөтчийн код өөр газар ажиллахгүй').toBe(401);
+    expect((await mine.post('/auth/staff/verify', { phone, code })).status).toBe(200);
+  });
+
+  it('танил төхөөрөмж: гарсны дараа үлдэнэ; идэвхгүй, эрх нь цуцлагдсан, өөр ажилтан, хуурамч бол хүчингүй', async () => {
+    const [phone, otherPhone] = [await staffPhone(), await staffPhone()];
+    const mine = await familiar(phone);
+    const { adminUserId } = await prisma.adminLoginPhone.findUniqueOrThrow({ where: { phone } });
+    /** Танихгүй хүний хязгаар дууссан үед код ирвэл танил гэсэн үг. */
+    const known = async (target: string, b: ReturnType<typeof browser>) => {
+      await prisma.phoneOtp.createMany({ data: Array.from({ length: 10 }, () => ({ phone: target, code: '1', purpose: 'STAFF_LOGIN', expiresAt: new Date(0), usedAt: new Date(), createdAt: new Date(Date.now() - 5 * 60_000) })) });
+      verify.reset();
+      await ask(target, b);
+      return verify.to(target).length === 1;
+    };
+    expect(await known(phone, mine)).toBe(true);
+    expect(await known(otherPhone, mine), 'өөр ажилтан').toBe(false);
+    await mine.post('/admin/auth/logout');
+    expect(mine.jar.has('itgel_a')).toBe(false);
+    expect(await known(phone, mine), 'өөрөө гарсны дараа').toBe(true);
+
+    const cookie = mine.jar.get('itgel_d')!;
+    const forged = browser();
+    forged.jar.set('itgel_d', `${cookie.slice(0, -3)}abc`);
+    expect(await known(phone, forged), 'гарын үсэг буруу').toBe(false);
+    // Танил төхөөрөмжийн тэмдэг өөрөө нэвтрэх эрх биш.
+    const session = browser();
+    session.jar.set('itgel_a', cookie); session.jar.set('itgel_c', cookie);
+    expect((await session.get('/admin/auth/me')).status).toBe(401);
+    expect((await session.get('/me')).status).toBe(401);
+
+    await prisma.adminUser.update({ where: { id: adminUserId }, data: { tokenVersion: { increment: 1 } } });
+    expect(await known(phone, mine), 'tokenVersion өөрчлөгдсөн').toBe(false);
   });
 
   it('ажилтан биш, идэвхгүй дугаарт SMS явахгүй, хариу ижил', async () => {
@@ -311,6 +459,30 @@ describe('дугаар солих', () => {
     expect((await other.get('/me')).status).toBe(401);
   });
 
+  it('солисны хариу алдагдвал хуучин cookie-той хөтөч шинэ сессээ авна; өөр хөтөч авахгүй', async () => {
+    const me = await signedIn();
+    const before = me.jar.get('itgel_c')!;
+    const next = phoneOf();
+    const { id, sessionId } = (await me.post('/me/phone/start', { phone: next })).data;
+    verify.receive(sessionId);
+    const first = await me.post('/me/phone/finish', { id });
+    const { tokenVersion } = await prisma.customer.findUniqueOrThrow({ where: { phone: next } });
+    // Хариу хүрээгүй: хөтөчид хуучин, хүчингүй болсон cookie л үлдсэн.
+    me.jar.set('itgel_c', before);
+    expect((await me.get('/me')).status).toBe(401);
+    const again = await me.post('/me/phone/finish', { id });
+    expect(again.data).toEqual(first.data);
+    expect((await me.get('/me')).data.phone).toBe(next);
+    expect((await prisma.customer.findUniqueOrThrow({ where: { phone: next } })).tokenVersion).toBe(tokenVersion);
+
+    const thief = await signedIn();
+    expect((await thief.post('/me/phone/finish', { id })).status).toBe(400);
+    expect((await browser().post('/me/phone/finish', { id })).status).toBe(401);
+    me.jar.set('itgel_c', before);
+    await prisma.phoneVerification.update({ where: { id }, data: { usedAt: new Date(Date.now() - 3 * 60_000) } });
+    expect((await me.post('/me/phone/finish', { id })).status).toBe(401);
+  });
+
   it('өөр хүний баталгаатай дугаар, өөр хэрэглэгчийн хүсэлтийг хүлээж авахгүй', async () => {
     const [me, holder] = [await signedIn(), await signedIn()];
     expect((await me.post('/me/phone/start', { phone: holder.phone })).status).toBe(409);
@@ -327,6 +499,10 @@ describe('дугаар солих', () => {
     expect((await taken.get('/me')).data.phone).toBe(next);
     for (const path of ['/me/phone/change', '/me/phone/resend']) expect((await me.post(path, { phone: phoneOf() })).status, path).toBe(404);
   });
+});
+
+it('вэб аль аргаар нэвтрүүлэхээ асууна', async () => {
+  expect((await browser().get('/auth/methods')).data).toEqual({ customer: 'verify', codeFallback: false });
 });
 
 it('логт код, бүтэн дугаар, түлхүүр байхгүй', async () => {
