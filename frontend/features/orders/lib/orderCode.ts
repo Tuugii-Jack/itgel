@@ -4,7 +4,11 @@ export const isOrderCode = (code: string): boolean => /^PH-[A-Z0-9]{6}$/.test(co
 
 /** Бичиж, хуулж тавьсан зүйлээс захиалгын код гаргана: зураас, зай, жижиг үсэг, кирилл «РН» саад болохгүй. */
 export function cleanOrderCode(typed: string): string {
-  let body = [...typed.toUpperCase()].map((letter) => LOOKALIKE[letter] ?? letter).join("").replace(/[^A-Z0-9]/g, "").replace(/^PH/, "");
+  const text = [...typed.toUpperCase()].map((letter) => LOOKALIKE[letter] ?? letter).join("");
+  // Талбарт бэлэн байгаа «PH-»-ийг хаана нь ч бичсэн бай салгана.
+  const prefix = text.indexOf("PH-");
+  let body = (prefix < 0 ? text : text.slice(0, prefix) + text.slice(prefix + 3)).replace(/[^A-Z0-9]/g, "");
+  if (prefix < 0) body = body.replace(/^PH/, "");
   // «PH-» бичигдсэн талбарт бүтэн кодоо тавьсан.
   while (body.length > 6 && body.startsWith("PH")) body = body.slice(2);
   return `PH-${body.slice(0, 6)}`;

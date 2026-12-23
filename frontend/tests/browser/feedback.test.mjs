@@ -84,6 +84,17 @@ test("JS ачаалахаас өмнө бичсэн захиалгын код а
   assert.equal(await page.eval(() => document.querySelector("input").value), "PH-AAA111");
 });
 
+test("захиалгын код үсэг үсгээр зөв бичигдэж, Enter хайна", async () => {
+  await open("/t", { storage: SHOPPER, routes: { "GET /orders/PH-AAA111": () => ({ body: { data: myOrder("PH-AAA111") } }) } });
+  await page.text("Миний захиалга");
+  await page.eval(() => { const field = document.querySelector("input"); field.setSelectionRange(0, 0); field.focus(); });
+  await sleep(60);
+  for (const letter of "aaa111") await page.type(letter);
+  assert.equal(await page.eval(() => document.querySelector("input").value), "PH-AAA111");
+  await page.key("Enter");
+  await page.waitFor("захиалга", () => location.pathname === "/t/PH-AAA111");
+});
+
 test("захиалга хайх товч захиалга нээгдтэл хүлээнэ", async () => {
   await open("/t", { storage: SHOPPER, routes: { "GET /orders/PH-AAA111": () => ({ body: { data: myOrder("PH-AAA111") } }) } });
   await page.waitFor("талбар", () => !!document.querySelector("input"));

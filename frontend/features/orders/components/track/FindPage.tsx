@@ -7,6 +7,13 @@ import { useSession } from "@/lib/session";
 import { useNavigate } from "@/lib/useNavigate";
 import { cleanOrderCode, isOrderCode } from "../../lib/orderCode";
 
+/** «PH-»-ийн дундуур дарсан ч бичвэр төгсгөлөөс нь үргэлжилнэ. */
+const toEnd = ({ currentTarget: field }: { currentTarget: HTMLInputElement }) => {
+  requestAnimationFrame(() => {
+    if (field.value === "PH-") field.setSelectionRange(3, 3);
+  });
+};
+
 export function FindPage() {
   const navigate = useNavigate();
   const { me } = useSession();
@@ -28,22 +35,21 @@ export function FindPage() {
     <div className="mx-auto w-full max-w-[520px] px-4 pt-[18px] pb-10 lg:px-0 lg:pt-11 lg:pb-20">
       <h1 className="m-0 text-[32px] leading-[1.1] font-extrabold tracking-[-0.03em] text-secondary lg:text-[44px]">Захиалга хянах</h1>
       <p className="mt-2 mb-6 text-[17px] text-ink-2">SMS-ээр ирсэн кодоо бичнэ үү.</p>
-      <form
-        className="flex flex-col gap-3"
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          button.current?.click();
-        }}
-      >
+      {/* <form> биш: JS ачаалахаас өмнө Enter дарвал хөтөч хуудсыг дахин ачаалж, бичсэн код алга болно. */}
+      <div role="search" className="flex flex-col gap-3">
         <label htmlFor="order-code" className="text-[16px] font-semibold">Захиалгын код</label>
         <input
           id="order-code"
           ref={input}
           defaultValue="PH-"
+          onFocus={toEnd}
+          onClick={toEnd}
           onChange={(event) => {
             event.target.value = cleanOrderCode(event.target.value);
             setError(null);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") button.current?.click();
           }}
           autoComplete="off"
           autoCapitalize="characters"
@@ -54,9 +60,8 @@ export function FindPage() {
           className="tnum h-16 w-full rounded-[12px] border-2 border-muted bg-bg px-4 text-[26px] font-bold tracking-[0.02em]"
         />
         {error && <p id="order-code-error" role="alert" className="m-0 text-[15px] text-danger">{error}</p>}
-        {/* `submit` биш: JS ачаалахаас өмнө дарвал хөтөч хуудсыг дахин ачаалж, код алга болно. Enter ч энэ товчийг дарна. */}
         <Button ref={button} full size="lg" onClick={find} busyText="Хайж байна…">Хайх</Button>
-      </form>
+      </div>
       <div className="mt-7 border-t border-line pt-6">
         <p className="mt-0 mb-3 text-[16px] leading-[1.5]">{me ? "Кодоо олохгүй бол бүх захиалгаасаа хараарай." : "Кодоо олохгүй байвал утсаараа нэвтэрч бүх захиалгаа харна."}</p>
         <Link href="/profile" className={buttonClass({ variant: "outline", size: "bar", full: true })}>{me ? "Миний захиалга" : "Утсаараа нэвтрэх"}<LinkPending /></Link>

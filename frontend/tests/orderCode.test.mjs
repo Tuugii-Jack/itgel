@@ -14,6 +14,8 @@ test("order code grows letter by letter and keeps its prefix", () => {
   for (const letter of "PH12AB") value = cleanOrderCode(value + letter);
   assert.equal(value, "PH-PH12AB");
   assert.equal(cleanOrderCode("PH"), "PH-");
+  assert.equal(cleanOrderCode("7PH-"), "PH-7", "курсор угтварын өмнө байсан");
+  assert.equal(cleanOrderCode("PH-PH7K2M4Q"), "PH-7K2M4Q");
   assert.equal(isOrderCode("PH-12"), false);
   assert.equal(isOrderCode("PH-7K2M4Q"), true);
 });

@@ -18,7 +18,7 @@ import { BankAccountForm } from "./BankAccountForm";
 import { AddressForm, InfoForms } from "./DetailsForms";
 import { NotificationToggles } from "./NotificationToggles";
 import { OrderRows } from "./OrderRows";
-import { OrderRowsSkeleton } from "./ProfileSkeleton";
+import { ProfileBodySkeleton } from "./ProfileSkeleton";
 import { SignOutEverywhere } from "./SignOutEverywhere";
 
 export const PROFILE_WRAP = "mx-auto w-full max-w-[1200px] lg:px-6";
@@ -61,7 +61,7 @@ export function Profile({ me }: { me: Me }) {
 
       {!section && !loading && <ReadyNotice orders={orders} store={store} />}
 
-      <div className="lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-[72px]">
+      {!section && loading ? <div className="px-4 pt-3 lg:px-0 lg:pt-0"><ProfileBodySkeleton /></div> : <div className="lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-[72px]">
         {section ? (
           <section className="px-4 pb-6 lg:px-0">
             <div className="-ml-2 flex items-center gap-1 py-2.5 lg:ml-0 lg:py-0 lg:pb-5">
@@ -74,7 +74,7 @@ export function Profile({ me }: { me: Me }) {
           <section className="px-4 pt-3 pb-3.5 lg:px-0 lg:pt-0">
             <h2 className={`${TITLE} mb-3`}>Миний захиалга</h2>
             {error && <div className="mb-4"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
-            {loading ? <OrderRowsSkeleton /> : !error && <OrderRows orders={orders} />}
+            {!error && <OrderRows orders={orders} />}
           </section>
         )}
 
@@ -100,7 +100,7 @@ export function Profile({ me }: { me: Me }) {
           </nav>
           <Button full size="bar" variant="outline" onClick={signOut} busyText="Гарч байна…" className="mt-6"><ExitIcon />Гарах</Button>
         </section>
-      </div>
+      </div>}
     </div>
   );
 }
