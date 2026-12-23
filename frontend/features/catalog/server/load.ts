@@ -13,7 +13,7 @@ import type { HomeCatalog, OrderCatalog, StoreContact } from "../sections";
  */
 const TIMEOUT_MS = 3_000;
 const SITEMAP_REFRESH_SEC = 3_600;
-/** Утас, хаяг ховор өөрчлөгдөнө. Сагс, профайл зэрэг хуудсыг үүнээс олон дахин бэлдүүлэхгүй. */
+/** Утас, хаяг ховор өөрчлөгдөнө. Хуудас нь 5 минут хуучирч болох тул нийт 10 минут: `lib/storeContact.ts`. */
 const STORE_REFRESH_SEC = 300;
 
 // NEXT_PUBLIC_ утга build үед кодод бичигддэг. CATALOG_API_URL-ийг зөвхөн тест ажиллах үед өгнө.

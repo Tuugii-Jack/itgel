@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, freePort, startNext } from "../helpers/nextServer.mjs";
-import { cartOf, COAT, products, shopApi } from "./shop.mjs";
+import { cartOf, COAT, products, shopApi, store } from "./shop.mjs";
 
 /** Сервер зөвхөн энэ барааг мэднэ: HTML-д нь бэлэн ирнэ. Бусад өгөгдлийг хөтөч өөрөө татна. */
 const READY_HTML = { ...products[1], id: "c000000000000000000000009", name: "Сервер дээр зурсан аяга" };
@@ -136,4 +136,80 @@ test("JS ачаалагдахаас өмнө дарсан товч алдагд�
   await page.text("Сагсанд нэмлээ");
   const cart = await page.eval(() => JSON.parse(localStorage.getItem("itgel.cart.v2")));
   assert.deepEqual(cart.map((line) => [line.name, line.qty]), [[READY_HTML.name, 1]], "гурав дарсан ч нэг удаа");
+});
+
+const HOUR = 3_600_000;
+const storeCalls = () => page.requests.filter((r) => r.path === "/store").length;
+
+test("дэлгүүрийн утас статик хуудсанд өөрөө гарч, цагт нэгээс олон асуухгүй", async () => {
+  let phone = "70000000";
+  const api = shopApi();
+  await open("/t", { api: (r) => (r.path === "/store" ? { body: { data: { ...store, phone } } } : api(r)) });
+  await page.text("7000-0000");
+  assert.equal(storeCalls(), 1);
+  await page.goto("/cart");
+  await page.text("Сагс хоосон");
+  await page.text("7000-0000");
+  assert.equal(storeCalls(), 1, "нэг цагийн дотор дахин асуухгүй");
+
+  phone = "75555555";
+  await page.eval((hour) => {
+    const key = Object.keys(localStorage).find((k) => k.includes("store"));
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), at: Date.now() - hour }));
+  }, HOUR);
+  await page.goto("/t");
+  await page.text("7555-5555");
+  assert.equal(storeCalls(), 2);
+});
+
+test("API унасан үед сүүлд мэдсэн утас нь үлдэнэ", async () => {
+  let down = false;
+  const api = shopApi();
+  await open("/t", { api: (r) => (down ? { status: 500, body: { error: { code: "INTERNAL", message: "Алдаа" } } } : api(r)) });
+  await page.text("7000-0000");
+  down = true;
+  await page.eval((hour) => {
+    const key = Object.keys(localStorage).find((k) => k.includes("store"));
+    localStorage.setItem(key, JSON.stringify({ ...JSON.parse(localStorage.getItem(key)), at: Date.now() - 2 * hour }));
+  }, HOUR);
+  await page.goto("/cart");
+  await page.text("Сагс хоосон");
+  await page.text("7000-0000");
+});
+
+const homeWith = (order, ready) => {
+  const list = (rows) => ({ data: rows, meta: { total: rows.length, page: 1, pageSize: 20, pages: 1 } });
+  const api = shopApi();
+  return (r) => {
+    if (r.path === "/home") return { body: { data: { store, categories, ads: [], order: list(order), ready: list(ready) } } };
+    if (r.path === "/products") return { body: list(new URLSearchParams(r.query).get("type") === "ready" ? ready : order) };
+    return api(r);
+  };
+};
+const typeCards = () => page.eval(() => [...document.querySelectorAll('nav[aria-label="Барааны төрөл"] a')].filter((e) => e.getClientRects().length).map((e) => e.getAttribute("href")));
+/** Энэ бичвэр одоо дэлгэц дээр харагдаж байгаа эсэх. */
+const onScreen = (text) => page.waitFor(`дэлгэц дээр «${text}»`, (t) => [...document.querySelectorAll("main *")].some((e) => {
+  if (e.children.length > 0 || !e.textContent.includes(t)) return false;
+  const r = e.getBoundingClientRect();
+  return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight;
+}), text);
+
+test("бэлэн бараа байхгүй бол карт нь нуугдаж, толгойн холбоос үүнийг хэлнэ", async () => {
+  await open("/", { api: homeWith([products[0]], []) });
+  await page.text(products[0].name);
+  assert.deepEqual(await typeCards(), ["#order"]);
+  await page.close();
+
+  await open("/order", { api: homeWith([products[0]], []), width: 1280, height: 700 });
+  await page.text(products[0].name);
+  await page.press("Бэлэн бараа");
+  await onScreen("Одоогоор бэлэн бараа алга");
+});
+
+test("захиалгын бараа байхгүй бол карт нь нуугдаж, жагсаалт нь үүнийг хэлнэ", async () => {
+  await open("/", { api: homeWith([], [products[1]]) });
+  await page.text(products[1].name);
+  assert.deepEqual(await typeCards(), ["#ready"]);
+  await page.goto("/order");
+  await onScreen("Одоогоор захиалгын бараа алга");
 });

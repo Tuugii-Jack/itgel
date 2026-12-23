@@ -46,7 +46,7 @@ export function OrderProductsPage({ initial }: { initial: OrderCatalog | null })
           <Stale busy={list.refreshing}>
             {items.length > 0 ? <ProductGrid products={items} /> : (
               <Empty>
-                Энэ ангилалд одоогоор бараа алга.
+                {category ? "Энэ ангилалд одоогоор бараа алга." : "Одоогоор захиалгын бараа алга."}
                 {category && <Button variant="outline" onClick={() => setCategory(null)}>Бүх барааг үзэх</Button>}
               </Empty>
             )}

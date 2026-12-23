@@ -50,6 +50,10 @@ export function HomePage({ initial }: { initial: HomeCatalog | null }) {
 }
 
 function HomeContent({ home }: { home: HomeCatalog }) {
+  // Өгөгдөл хожуу ирсэн бол `/#ready`-ийн газар хуудас нээгдэхэд хараахан байгаагүй.
+  useEffect(() => {
+    if (window.location.hash) document.getElementById(window.location.hash.slice(1))?.scrollIntoView();
+  }, []);
   const [category, setCategory] = useCategoryParam();
   const [first] = useState(() => ({ order: toSection(home.order), ready: toSection(home.ready) }));
   const order = useProductList({ type: "order", category, pageSize: ORDER_PREVIEW, initial: first.order });
@@ -58,6 +62,8 @@ function HomeContent({ home }: { home: HomeCatalog }) {
   const orders = order.data?.items.slice(0, ORDER_PREVIEW) ?? [];
   const inStock = ready.data?.items ?? [];
   const allHref = category ? `/order?category=${encodeURIComponent(category)}` : "/order";
+  /** Ангилалгүй үед тэр төрлийн бараа огт байгаа эсэх: байхгүй бол карт, товчийг нь нуна. */
+  const has = { order: first.order.items.length > 0, ready: first.ready.items.length > 0 };
   const nothing = order.data && ready.data && !order.refreshing && !ready.refreshing && orders.length === 0 && inStock.length === 0;
 
   return (
@@ -68,13 +74,13 @@ function HomeContent({ home }: { home: HomeCatalog }) {
           <AdBanner ads={home.ads} />
         </div>
       ) : (
-        <Hero product={first.order.items.find((product) => product.images[0])} />
+        <Hero product={first.order.items.find((product) => product.images[0])} has={has} />
       ))}
 
-      {category === null && (
+      {category === null && (has.order || has.ready) && (
         <nav aria-label="Барааны төрөл" className="grid grid-cols-2 gap-3 p-4 md:hidden">
-          <TypeCard href="#order" tone="bg-primary-soft text-secondary" note="text-ink-2" icon={<TruckIcon />} title="Захиалгын бараа" hint={`${LEAD_TIME} ирнэ`} />
-          <TypeCard href="#ready" tone="bg-ok-bg text-ok" note="text-ok" icon={<BoxIcon />} title="Бэлэн бараа" hint="Шууд авах боломжтой" />
+          {has.order && <TypeCard href="#order" tone="bg-primary-soft text-secondary" note="text-ink-2" icon={<TruckIcon />} title="Захиалгын бараа" hint={`${LEAD_TIME} ирнэ`} />}
+          {has.ready && <TypeCard href="#ready" tone="bg-ok-bg text-ok" note="text-ok" icon={<BoxIcon />} title="Бэлэн бараа" hint="Шууд авах боломжтой" />}
         </nav>
       )}
 
@@ -94,8 +100,8 @@ function HomeContent({ home }: { home: HomeCatalog }) {
       )}
       {nothing && (
         <Empty>
-          Энэ ангилалд одоогоор бараа алга.
-          <Button variant="outline" onClick={() => setCategory(null)}>Бүх барааг үзэх</Button>
+          {category ? "Энэ ангилалд одоогоор бараа алга." : "Одоогоор бараа алга."}
+          {category && <Button variant="outline" onClick={() => setCategory(null)}>Бүх барааг үзэх</Button>}
         </Empty>
       )}
 
@@ -135,6 +141,14 @@ function HomeContent({ home }: { home: HomeCatalog }) {
             )}
           </section>
         </Stale>
+      )}
+
+      {/* Толгойн «Бэлэн бараа» холбоос үргэлж байдаг: дарсан хүнд хариу өгнө. */}
+      {category === null && ready.data && inStock.length === 0 && (
+        <section id="ready" className={`${WRAP} scroll-mt-4 pt-10 lg:pt-[76px]`}>
+          <SectionHead title="Бэлэн бараа" hint="" />
+          <p className="m-0 text-[17px] text-ink-2">Одоогоор бэлэн бараа алга. Захиалгын бараанаас сонгоорой.</p>
+        </section>
       )}
 
       <HowItArrives />

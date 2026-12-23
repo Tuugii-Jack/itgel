@@ -7,7 +7,7 @@ import type { Product } from "@/types";
 export const HERO_TITLE = "Үйлдвэрийн үнээр захиалаарай";
 
 /** Админ зар тавиагүй үед. Зураг нь хамгийн түрүүнд хаагдах барааных: зохиомол зураг тавихгүй. */
-export function Hero({ product }: { product: Product | undefined }) {
+export function Hero({ product, has }: { product: Product | undefined; has: { order: boolean; ready: boolean } }) {
   const image = product?.images[0];
   return (
     <section className="overflow-hidden bg-primary-soft text-secondary md:flex md:min-h-[440px] lg:min-h-[500px]">
@@ -19,11 +19,13 @@ export function Hero({ product }: { product: Product | undefined }) {
           Одоо захиалбал {LEAD_TIME} ирнэ. Ирэхэд нь бид танд мэдэгдэнэ.
         </p>
         <div className="mt-8 hidden flex-wrap gap-3 md:flex">
-          <Link href="/order" className={buttonClass({ size: "bar" })}>
-            Захиалгын бараа үзэх
-            <LinkPending />
-          </Link>
-          <a href="#ready" className={`${buttonClass({ size: "bar", variant: "outline" })} text-secondary`}>Бэлэн бараа</a>
+          {has.order && (
+            <Link href="/order" className={buttonClass({ size: "bar" })}>
+              Захиалгын бараа үзэх
+              <LinkPending />
+            </Link>
+          )}
+          {has.ready && <a href="#ready" className={`${buttonClass({ size: "bar", variant: "outline" })} text-secondary`}>Бэлэн бараа</a>}
         </div>
       </div>
       {image && (

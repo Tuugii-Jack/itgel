@@ -1,25 +1,16 @@
 import type { ReactNode } from "react";
 import { EarlyTaps } from "@/components/layout/EarlyTaps";
 import { CATCH_EARLY_TAPS } from "@/components/layout/earlyTapScript";
-import { ShopFooter } from "@/components/layout/ShopFooter";
-import { ShopHeader } from "@/components/layout/ShopHeader";
-import { ShopNav } from "@/components/layout/ShopNav";
-import { loadStore } from "@/features/catalog/server/load";
 import { CartProvider } from "@/lib/cart";
 import { SessionProvider } from "@/lib/session";
 
-export default async function ShopLayout({ children }: { children: ReactNode }) {
-  const store = await loadStore();
+/** Энд серверээс өгөгдөл татахгүй: татвал сагс, профайл хүртэл хугацаатай болж, API-г хүлээдэг болно. */
+export default function ShopLayout({ children }: { children: ReactNode }) {
   return (
     <SessionProvider>
       <script dangerouslySetInnerHTML={{ __html: CATCH_EARLY_TAPS }} />
       <CartProvider>
-        <div className="shop-shell flex min-h-dvh flex-col bg-bg">
-          <ShopHeader store={store} />
-          <main className="flex-1">{children}</main>
-          <ShopFooter store={store} />
-        </div>
-        <ShopNav />
+        {children}
         <EarlyTaps />
       </CartProvider>
     </SessionProvider>
