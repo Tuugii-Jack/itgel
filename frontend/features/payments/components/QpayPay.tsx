@@ -93,8 +93,9 @@ export function QpayPay({ order, store, ready, purpose = "ORDER", label, childre
   );
 }
 
-const BanksSkeleton = () => (
-  <div aria-hidden className="flex flex-col gap-3 @3xl:hidden">
+/** `BankLinks`-тэй ижил нөхцөлөөр гарна: том таблетад ч жагсаалт бий. */
+export const BanksSkeleton = () => (
+  <div aria-hidden className="flex flex-col gap-3 pointer-fine:@3xl:hidden">
     <Skeleton className="h-6 w-44" />
     <div className="grid grid-cols-2 gap-2">{Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className="h-14" />)}</div>
   </div>

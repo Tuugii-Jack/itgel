@@ -37,7 +37,8 @@ export function Qr({ value, size = 160, bare, label = "Захиалгын QR к�
       {svg ? (
         <div className={bare ? "size-full [&>svg]:size-full" : ""} style={bare ? undefined : { width: size, height: size }} dangerouslySetInnerHTML={{ __html: svg }} />
       ) : (
-        <div className="text-[12px] text-muted">QR…</div>
+        // Ижил хэмжээтэй: QR орж ирэхэд юу ч хөдлөхгүй.
+        <div className={`grid place-items-center text-[12px] text-muted ${bare ? "size-full" : ""}`}>QR…</div>
       )}
     </div>
   );

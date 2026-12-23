@@ -17,6 +17,7 @@ import { usePolling } from "@/lib/usePolling";
 import type { PublicOrder, Store } from "@/types";
 import { PaidOrder } from "./PaidOrder";
 import { PaymentPanel } from "./PaymentPanel";
+import { BanksSkeleton } from "./QpayPay";
 
 const WRAP = "mx-auto w-full max-w-[1200px] px-4 lg:px-6";
 
@@ -112,13 +113,20 @@ export function PaySkeleton() {
   return (
     <div role="status" aria-label="Ачаалж байна">
       <BackBar title="Төлбөр" href="/cart" />
-      <div className={`${WRAP} flex flex-col gap-6 pt-2 pb-12 lg:grid lg:grid-cols-[1fr_1.1fr] lg:gap-14 lg:pt-11`}>
-        <div className="flex flex-col items-center gap-2 lg:order-2 lg:items-start lg:pt-4">
-          <Skeleton className="h-6 w-28" />
-          <Skeleton className="h-12 w-52 lg:h-16 lg:w-72" />
-          <Skeleton className="h-6 w-48" />
+      <div className={`${WRAP} pt-2 pb-12 lg:pt-11 lg:pb-20`}>
+        <div className="@container">
+          <div className="flex flex-col gap-6 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] @3xl:gap-x-14">
+            <div className="flex flex-col items-center gap-2 @3xl:order-2 @3xl:items-start @3xl:pt-4">
+              <Skeleton className="h-6 w-28" />
+              <Skeleton className="h-12 w-52 @3xl:h-16 @3xl:w-72" />
+              <Skeleton className="h-6 w-48" />
+            </div>
+            <div className="flex flex-col gap-6">
+              <Skeleton className="h-[364px] w-full rounded-[20px] @3xl:h-[470px]" />
+              <BanksSkeleton />
+            </div>
+          </div>
         </div>
-        <Skeleton className="h-[364px] w-full rounded-[20px] lg:h-[470px]" />
       </div>
     </div>
   );
