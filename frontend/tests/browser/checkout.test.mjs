@@ -440,7 +440,7 @@ test("доод самбар сонгосон төлбөрийн хэлбэрий
 const BANKS = ["Хаан банк", "Голомт банк", "Худалдаа хөгжлийн банк", "Төрийн банк", "Хас банк", "Капитрон банк", "Богд банк", "Ариг банк", "Мост мони", "Чингис хаан банк", "Үндэсний хөрөнгө оруулалтын банк", "М банк"];
 const slowly = (answer, ms) => async (...args) => ({ ...(await answer(...args)), delay: ms });
 
-for (const [name, size] of [["утсан", { width: 390, height: 844 }], ["компьютер", { width: 1280, height: 900 }]]) {
+for (const [name, size] of [["утсан", { width: 390, height: 844 }], ["компьютер", { width: 1280, height: 900 }], ["том таблет", { width: 1280, height: 900, touch: true }], ["босоо таблет", { width: 820, height: 1180, touch: true }]]) {
   test(`төлбөрийн хуудас ${name} дээр ачаалах үедээ үсрэхгүй`, async () => {
     const order = { ...myOrder("PH-PAY111", 0), ...UNPAID, items: [{ id: "a", productId: "a", roundId: "a", name: "Хувцасны өлгүүр тавиур", qty: 1, total: 285000, selections: { Өнгө: "Хар" }, cancelled: false, itemStatus: "waiting" }] };
     const dynamic = ({ path: at }) => {

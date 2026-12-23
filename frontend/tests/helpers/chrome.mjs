@@ -73,7 +73,7 @@ export async function launchChrome() {
  * `storage` — хуудас нээгдэхээс өмнө localStorage-д орно.
  * `api({ method, path, body, key })` → { status?, body, delay? }, эсвэл { drop: true }: хүсэлт очсон ч хариу нь замдаа тасарна.
  */
-async function openPage(send, listeners, { origin, width = 390, height = 844, storage = {}, cookies = {}, api }) {
+async function openPage(send, listeners, { origin, width = 390, height = 844, touch = width < 768, storage = {}, cookies = {}, api }) {
   const { browserContextId } = await send("Target.createBrowserContext");
   const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
@@ -113,7 +113,9 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, st
   });
   await Promise.all([
     call("Page.enable"), call("Runtime.enable"), call("Fetch.enable", { patterns: [{ urlPattern: "*" }] }),
-    call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 768 }),
+    call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch }),
+    // Утас, таблетад хулгана байхгүй: `pointer: fine` биш болно.
+    call("Emulation.setTouchEmulationEnabled", { enabled: touch }),
     call("Page.addScriptToEvaluateOnNewDocument", {
       source: `if (location.origin === ${JSON.stringify(origin)}) for (const [k, v] of Object.entries(${JSON.stringify(storage)})) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);`,
     }),
