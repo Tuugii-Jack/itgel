@@ -1,8 +1,21 @@
 import type { NextConfig } from "next";
+import { securityHeaders } from "./lib/securityHeaders";
 
 const apiRewrite = process.env.API_REWRITE?.replace(/\/$/, "");
 
+// lib/api/client.ts-ийн API_BASE-тай ижил утга — CSP connect-src зөвхөн түүнийг зөвшөөрнө.
+const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+
 const nextConfig: NextConfig = {
+  poweredByHeader: false,
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: securityHeaders({ apiUrl, dev: process.env.NODE_ENV === "development" }),
+      },
+    ];
+  },
   // Lockfile хайж дээш явахгүй, энэ хавтсыг төслийн үндэс гэж үзнэ.
   turbopack: { root: __dirname },
   // /shop/ мэт хуучин хаяг 308-гүйгээр шууд 404 өгнө — ботын хүсэлт хоёр дахин болохгүй.
