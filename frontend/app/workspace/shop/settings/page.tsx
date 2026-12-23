@@ -93,7 +93,6 @@ export default function SettingsPage() {
         workHours: settings.workHours,
         facebookUrl: settings.facebookUrl,
         autoCloseOnDeadline: settings.autoCloseOnDeadline,
-        deliveryDailyLimit: settings.deliveryDailyLimit,
         deliveryFees,
         bankName: settings.bankName,
         bankAccountNumber: settings.bankAccountNumber,
@@ -311,16 +310,6 @@ export default function SettingsPage() {
               Дүүрэг нэмэх
             </Button>
           </div>
-
-          <Field label="Өдрийн багтаамж" hint="Нэг өдөрт хэдэн хүргэлт авах вэ">
-            <Input
-              value={String(settings.deliveryDailyLimit)}
-              onChange={(v) =>
-                patch({ deliveryDailyLimit: Number(v.replace(/\D/g, "")) || 1 })
-              }
-              inputMode="numeric"
-            />
-          </Field>
 
           <div className="text-[14px] font-medium">Хот · дүүрэг</div>
           <div className="flex flex-col gap-2">

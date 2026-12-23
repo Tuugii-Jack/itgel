@@ -41,9 +41,6 @@ OCODE=$(echo "$ORDER" | python3 -c "import sys,json;print(json.load(sys.stdin)['
 echo "=== 8. хяналт /orders/$OCODE ==="
 curl -s $API/orders/$OCODE | j "(d['data']['statusLabel'],d['data']['customer'],[ (s['key'],s['status'],(s['at'] or s['estimatedAt'] or '')[:10]) for s in d['data']['timeline'] ])"
 
-echo "=== 9. delivery slots ==="
-curl -s "$API/delivery/slots?days=3" | j "(d['data']['slots'],d['data']['districts'][:3])"
-
 echo "=== 10. store ==="
 curl -s $API/store | j "(d['data']['storeName'],d['data']['workHours'],len(d['data']['deliveryFees']))"
 

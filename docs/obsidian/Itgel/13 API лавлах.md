@@ -138,7 +138,6 @@
 | POST | `/api/cron/sms-delivery` | `backend/src/routes/cron.ts:39` |
 | GET | `/api/cron/unpaid-cancel` | `backend/src/routes/cron.ts:81` |
 | POST | `/api/cron/unpaid-cancel` | `backend/src/routes/cron.ts:82` |
-| GET | `/api/delivery/slots` | `backend/src/routes/public/delivery.ts:12` |
 | GET | `/api/home` | `backend/src/routes/public/home.ts:8` |
 | GET | `/api/leasing/customers` | `backend/src/routes/leasing/customers.ts:68` |
 | GET | `/api/leasing/customers/:id` | `backend/src/routes/leasing/customers.ts:127` |

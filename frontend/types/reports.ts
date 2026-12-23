@@ -44,7 +44,6 @@ export interface Settings {
   smsOnArrival: boolean;
   autoCloseOnDeadline: boolean;
   deliveryFees: Record<string, number>;
-  deliveryDailyLimit: number;
   bankName: string;
   bankAccountNumber: string;
   bankAccountName: string;
