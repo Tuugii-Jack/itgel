@@ -483,3 +483,23 @@ test("бүтэн төлсөн, ажилтан баталгаажуулаагүй
   assert.match(row, /Төлсөн/);
   assert.doesNotMatch(row, /Шинэ|болон/);
 });
+
+test("захиалгын бүх хуудас, профайлд барааны зураг гарна", async () => {
+  const image = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/%3E";
+  const item = (id, more) => ({ id, productId: id, roundId: id, name: `Бараа ${id}`, image, qty: 1, total: 1000, selections: {}, cancelled: false, itemStatus: "waiting", cargoFee: 0, fulfilment: null, ...more });
+  const here = { itemStatus: "arrived", arrivedQty: 1, pickableQty: 1, waitingQty: 0 };
+  const pay = { ...myOrder("PH-PAY111", 0), ...UNPAID, items: [item("a")] };
+  const done = { ...myOrder("PH-PAID11", 1), items: [item("a"), item("b", { image: null })] };
+  const arrived = { ...myOrder("PH-ARR111", 3), status: "ARRIVED", canChooseFulfilment: true, items: [item("a", here)] };
+  const all = [pay, done, arrived];
+  const server = { dynamic: ({ path: at }) => {
+    const order = all.find((row) => at === `/orders/${row.code}`);
+    if (order) return { body: { data: order } };
+    return at.startsWith("/orders/") ? { body: { data: { invoiceId: "I", qrText: "qr", qrImage: null, shortUrl: null, urls: [], amount: 1000, createdAt: null } } } : null;
+  } };
+  await open(server, { routes: { "GET /me/orders": () => ({ body: { data: all, meta: { totalSpent: 0, activeCount: 3 } } }) } });
+  for (const [at, wanted] of [["/success/PH-PAY111", 1], ["/success/PH-PAID11", 1], ["/t/PH-PAID11", 1], ["/t/PH-ARR111?choose=1", 1], ["/profile", 3]]) {
+    await page.goto(at);
+    await page.waitFor(`${at}: ${wanted} зураг`, (src, n) => [...document.querySelectorAll("main img")].filter((e) => e.getAttribute("src") === src && e.getClientRects().length).length === n, image, wanted);
+  }
+});

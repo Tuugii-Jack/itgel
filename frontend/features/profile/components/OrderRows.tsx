@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { OrderThumb } from "@/components/shop/OrderThumb";
 import { Badge, buttonClass, Empty, LinkPending } from "@/components/ui";
 import { BagIcon, NextIcon } from "@/components/ui/icons";
 import { etaOf, STATUS_TONE } from "@/features/orders/lib/trackView";
@@ -24,7 +25,8 @@ export function OrderRows({ orders }: { orders: MyOrder[] }) {
         const note = noteOf(order);
         return (
           <li key={order.code} className="border-t border-line">
-            <Link href={`/t/${order.code}`} prefetch={false} className="press relative grid grid-cols-[minmax(0,1fr)_auto_22px] items-center gap-3.5 py-4 text-ink no-underline active:bg-primary-soft">
+            <Link href={`/t/${order.code}`} prefetch={false} className="press relative grid grid-cols-[auto_minmax(0,1fr)_22px] lg:grid-cols-[auto_minmax(0,1fr)_auto_22px] items-center gap-3.5 py-4 text-ink no-underline active:bg-primary-soft">
+              <OrderThumb src={(live[0] ?? order.items[0])?.image} />
               <span className="flex min-w-0 flex-col items-start gap-1">
                 <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   <Badge tone={STATUS_TONE[order.status]}>{order.canChooseFulfilment && !leasingHoldsGoods(order) ? "Авахад бэлэн" : order.statusLabel}</Badge>
@@ -32,8 +34,9 @@ export function OrderRows({ orders }: { orders: MyOrder[] }) {
                 </span>
                 <span className="text-[16px] leading-[1.3] font-semibold wrap-break-word lg:text-[18px]">{name ?? `${order.itemCount} бараа`}{name && more > 0 && <span className="font-medium text-ink-2"> болон {more} бараа</span>}</span>
                 <span className={`tnum text-[14px] lg:text-[15px] ${note.warn ? "font-semibold text-warn" : "text-ink-2"}`}>{note.text}</span>
+                <span className="tnum text-[15px] font-bold lg:hidden">{money(order.subtotal)}</span>
               </span>
-              <span className="tnum text-[16px] font-bold lg:text-[18px]">{money(order.subtotal)}</span>
+              <span className="tnum hidden text-[18px] font-bold lg:block">{money(order.subtotal)}</span>
               <span className="text-ink-2"><NextIcon /></span>
               <LinkPending />
             </Link>
