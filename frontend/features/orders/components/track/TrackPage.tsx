@@ -7,8 +7,8 @@ import { BackBar, BackLink } from "@/components/layout/BackBar";
 import { CopyCode } from "@/components/shop/CopyCode";
 import { OrderContact } from "@/components/shop/OrderContact";
 import { PickupQrCard } from "@/components/shop/PickupQrCard";
-import { Badge, Button, buttonClass, ErrorNote, LinkPending, ProgressStrip, Skeleton } from "@/components/ui";
-import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
+import { Badge, Button, buttonClass, ErrorNote, LinkPending, Notice, ProgressStrip, Skeleton } from "@/components/ui";
+import { SignIn } from "@/features/auth/components/SignIn";
 import { useSettleOrder } from "@/features/checkout/useSettleOrder";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { PaySchedule } from "@/features/payments/components/PaySchedule";
@@ -38,11 +38,13 @@ export function TrackPage({ code }: { code: string }) {
   if (session.loading) return <TrackSkeleton />;
   if (!session.me) {
     return (
-      <div className="mx-auto w-full max-w-[460px] px-4 py-8 lg:py-14">
-        <h1 className="m-0 text-[30px] leading-[1.12] font-extrabold tracking-[-0.035em] text-secondary">Захиалга хянах</h1>
-        <p className="tnum mt-2 mb-5 text-[16px] leading-[1.5] text-ink-2">{code} захиалгыг зөвхөн захиалсан хүн харна. Захиалсан дугаараараа нэвтэрнэ үү.</p>
-        <PhoneAuthForm />
-      </div>
+      <>
+        <BackBar title="Нэвтрэх" href="/t" />
+        <div className={`${WRAP} flex flex-col gap-6 pt-3 pb-10 lg:pt-14 lg:pb-20`}>
+          <Notice><span className="tnum">{code}</span> захиалгыг зөвхөн захиалсан хүн харна. Захиалсан дугаараараа нэвтэрнэ үү.</Notice>
+          <SignIn />
+        </div>
+      </>
     );
   }
   return <TrackDetail key={code} code={code} />;

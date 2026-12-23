@@ -5,7 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackBar } from "@/components/layout/BackBar";
 import { buttonClass, ErrorNote, LinkPending, Skeleton } from "@/components/ui";
-import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
+import { SignIn } from "@/features/auth/components/SignIn";
 import { useSettleOrder } from "@/features/checkout/useSettleOrder";
 import { api, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
@@ -65,10 +65,10 @@ export function PayPage({ code }: { code: string }) {
 
   if (!session.loading && !me) {
     return (
-      <div className="mx-auto w-full max-w-[460px] px-4 py-8 lg:py-14">
-        <h1 className="m-0 mb-5 text-[30px] leading-[1.12] font-extrabold tracking-[-0.035em] text-secondary">Төлбөр</h1>
-        <PhoneAuthForm />
-      </div>
+      <>
+        <BackBar title="Нэвтрэх" href="/" />
+        <div className={`${WRAP} pt-3 pb-10 lg:pt-14 lg:pb-20`}><SignIn /></div>
+      </>
     );
   }
   if (error) {

@@ -17,7 +17,7 @@ import {
   setSessionCookies,
 } from '../../lib/sessionCookies.js';
 import { resolveAuth } from '../../middleware/auth.js';
-import { finishPhoneLogin, newBrowserSecret, startPhoneVerification } from '../../services/phoneVerification.js';
+import { finishPhoneLogin, newBrowserSecret, OPERATOR_FEE, startPhoneVerification } from '../../services/phoneVerification.js';
 import { readStaffDevice, setStaffDevice } from '../../lib/staffDevice.js';
 import { endStaffSession, requestStaffOtp, verifyStaffOtp } from '../../services/staffLogin.js';
 
@@ -51,7 +51,8 @@ const phoneRequired = z
 
 /** GET /api/auth/methods — вэбийн нэвтрэх хэсэг нээгдэхэд аль дэлгэцийг харуулахаа асууна. */
 publicAuthRouter.get('/methods', (_req, res) => {
-  res.json({ data: { customer: verifyLoginEnabled() ? 'verify' : 'code', codeFallback: codeFallbackEnabled() } });
+  // Мессежийн төлбөрийг илгээхээс ӨМНӨ харуулна: verify.mn-ийн нөхцөл.
+  res.json({ data: { customer: verifyLoginEnabled() ? 'verify' : 'code', codeFallback: codeFallbackEnabled(), operatorFee: OPERATOR_FEE } });
 });
 
 /** POST /api/auth/otp — утас руу 6 оронтой код. Хэрэглэгч кодыг баталгаажуулсны дараа үүснэ. */

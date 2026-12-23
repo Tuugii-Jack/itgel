@@ -93,6 +93,7 @@ function getTtlMs(path: string, options: RequestOptions): number {
   const method = options.method ?? "GET";
   if (method !== "GET") return -1;
   if (options.auth === "admin") return catalogCacheTtlMs(path, "admin");
+  if (path === "/auth/methods") return 60_000;
   if (path === "/store" || path === "/categories" || path === "/ads") return 30_000;
   if (path === "/home" || path === "/products" || path.startsWith("/products/")) return 5_000;
   return 0;

@@ -19,7 +19,7 @@ export const store = {
   unpaidCancelHours: 12, storageFreeDays: 7, storageFeePerDay: 1000, leasingContact: null,
   leasing: { feeTiers: [{ minAmount: 0, ratePercent: 10 }], payGaps: [5, 8, 8], choiceHint: "", termsTitle: "", termsBody: "" },
 };
-const me = {
+export const me = {
   id: "customer", email: null, phone: "99000000", name: "Болор", emailVerified: false, createdAt: "2026-12-01T00:00:00.000Z",
   address: { district: null, khoroo: null, addressText: null }, notifications: { payment: true, arrival: true, promo: false },
   bank: { name: "", accountNumber: "", accountName: "", defaultPayout: false }, workspace: null,
@@ -126,4 +126,57 @@ export function shopApi(routes = {}) {
     if (product) return { body: { data: product } };
     return (routes[`${method} ${path}`] ?? defaults[`${method} ${path}`] ?? (() => ({ body: { data: [] } })))(body, request);
   };
+}
+
+/**
+ * Нэвтрэх сервер (backend/src/routes/public/auth.ts) ба verify.mn-ийн орлуулагч. `receive()` — хэрэглэгч мессежээ илгээв.
+ * `mode`: "code" | "verify". Жинхэнэ үйлчилгээ рүү хүсэлт гарахгүй.
+ */
+export function authServer({ mode = "verify", fallback = false, name = "Болор", life = 300_000 } = {}) {
+  const server = { mode, starts: [], finishes: 0, codes: 0, polls: [], status: "PENDING", down: false, signedIn: false, name, staff: false, wrong: false };
+  const fail = (status, code, message) => ({ status, body: { error: { code, message } } });
+  const customer = () => ({ ...me, name: server.name });
+  const begin = (word) => ({ phone }) => {
+    if (server.down) return fail(503, "VERIFY_UNAVAILABLE", "Түр боломжгүй байна. Дараа дахин оролдоно уу.");
+    server.starts.push(phone);
+    server.status = "PENDING";
+    const n = server.starts.length;
+    const text = `ITGEL ${word} 7K2M4${n}`;
+    return { delay: 200, body: { data: { id: `att${n}`, sessionId: `session-${n}`, phone, shortcode: "144773", text, smsUri: `sms:144773?body=${encodeURIComponent(text)}`, expiresAt: new Date(Date.now() + life).toISOString(), operatorFee: 150 } } };
+  };
+  const finish = () => {
+    server.finishes += 1;
+    if (server.status !== "VERIFIED") return { body: { data: { status: server.status } } };
+    server.signedIn = true;
+    return { delay: 200, body: { data: { status: "VERIFIED", customer: customer(), workspace: null } } };
+  };
+  const user = { id: "staff", name: "Туршилт Ажилтан", email: "staff@example.test", role: "STAFF", hasLoginPhone: true, loginPhones: ["99000001"], destinations: ["shop"] };
+  server.receive = () => { server.status = "VERIFIED"; };
+  server.external = (url) => {
+    if (url.origin !== "https://api.verify.mn") return null;
+    if (server.blocked) return { drop: true };
+    server.polls.push(Date.now());
+    return { body: { sessionId: url.pathname.split("/").at(-1), sessionStatus: server.status } };
+  };
+  server.routes = {
+    "GET /auth/methods": () => ({ body: { data: { customer: server.mode, codeFallback: fallback, operatorFee: 150 } } }),
+    "GET /me": () => (server.signedIn ? { body: { data: customer() } } : fail(401, "UNAUTHORIZED", "Нэвтэрнэ үү.")),
+    "PATCH /me": (body) => { server.name = body.name; return { body: { data: customer() } }; },
+    "POST /auth/phone/start": begin("NEVTREH"), "POST /auth/phone/finish": finish,
+    "POST /me/phone/start": begin("DUGAAR"), "POST /me/phone/finish": finish,
+    "POST /auth/otp": ({ phone }) => { server.codes += 1; return { delay: 200, body: { data: { phone, expiresInSec: 300, resendAfterSec: 60, smsStatus: "queued" } } }; },
+    "POST /auth/verify": ({ code }) => {
+      if (code !== "123456") return fail(401, "UNAUTHORIZED", "Код буруу байна.");
+      server.signedIn = true;
+      return { body: { data: { customer: customer(), workspace: null } } };
+    },
+    "POST /auth/staff/otp": ({ phone }) => { server.codes += 1; return { delay: 200, body: { data: { phone, expiresInSec: 300, resendAfterSec: 60 } } }; },
+    "POST /auth/staff/verify": ({ code }) => {
+      if (code !== "123456") return fail(401, "UNAUTHORIZED", "Код буруу эсвэл хугацаа нь дууссан байна.");
+      server.staff = true;
+      return { body: { data: { workspace: { user } } } };
+    },
+    "GET /admin/auth/me": () => (server.staff ? { body: { data: user } } : fail(401, "UNAUTHORIZED", "Нэвтэрнэ үү.")),
+  };
+  return server;
 }

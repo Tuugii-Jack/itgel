@@ -1,0 +1,210 @@
+/** Нэвтрэх дэлгэц: өөрөө мессеж илгээх ба кодоор. Мессежийн үйлчилгээ хуурамч. Эхлээд `npm run build`. */
+import assert from "node:assert/strict";
+import { after, afterEach, before, test } from "node:test";
+import { launchChrome, sleep } from "../helpers/chrome.mjs";
+import { copyBuild, startNext } from "../helpers/nextServer.mjs";
+import { authServer, cartOf, products, shopApi, SHOPPER } from "./shop.mjs";
+
+let build, web, chrome, page;
+before(async () => {
+  build = copyBuild();
+  [web, chrome] = await Promise.all([startNext({ cwd: build.dir, env: { CATALOG_API_URL: "http://127.0.0.1:9/api" } }), launchChrome()]);
+});
+after(async () => {
+  web?.stop();
+  await chrome?.close();
+  build?.remove();
+});
+afterEach(async () => { await page?.close(); page = undefined; });
+
+const open = async (server, path = "/profile", options = {}) => {
+  page = await chrome.newPage({ origin: web.origin, api: shopApi(server.routes), external: server.external, ...options });
+  await page.goto(path);
+};
+const body = () => page.eval(() => document.body.innerText);
+const field = () => page.waitFor("талбар", () => { const found = document.querySelector("main input, input"); found?.focus(); return Boolean(found); });
+const enterPhone = async (phone = "99112233") => { await field(); await page.type(phone); };
+const startMessage = async (server, path, options) => {
+  await open(server, path, options);
+  await page.text("150₮");
+  await enterPhone();
+  await page.press("Үргэлжлүүлэх", 5);
+  await page.text("Мессежээ илгээнэ үү");
+};
+/** Хөтөч мессеж апп руу шилжсэн, буцаж ирсэн мэт. */
+const setVisible = (visible) => page.eval((state) => {
+  Object.defineProperty(document, "visibilityState", { value: state, configurable: true });
+  document.dispatchEvent(new Event("visibilitychange"));
+}, visible ? "visible" : "hidden");
+const greeting = () => page.text("Сайн уу, Болор");
+
+test("150₮ гарахыг илгээхээс өмнө хэлнэ; мессеж ирмэгц товч дарахгүйгээр нэвтэрнэ", async () => {
+  const server = authServer();
+  await startMessage(server);
+  assert.deepEqual(server.starts, ["99112233"], "5 даралт нэг л удаа эхлүүлнэ");
+  const text = await body();
+  for (const part of ["9911-2233", "144773", "ITGEL NEVTREH 7K2M41", "150₮", "бүү илгээ"]) assert.ok(text.includes(part), part);
+  assert.equal(await page.eval(() => [...document.querySelectorAll("a")].find((e) => e.innerText.trim() === "Мессеж нээх").getAttribute("href")), "sms:144773?body=ITGEL%20NEVTREH%207K2M41");
+  assert.equal(server.finishes, 0, "мессеж ирээгүй байхад манай серверийг дарамтлахгүй");
+  server.receive();
+  await greeting();
+  assert.equal(server.finishes, 1);
+  assert.equal(await page.eval(() => sessionStorage.getItem("itgel.auth.login")), null);
+});
+
+test("далд байхад асуухгүй, буцаж ирмэгц шууд шалгана", async () => {
+  const server = authServer();
+  await startMessage(server);
+  await page.waitFor("эхний асуулт", () => true);
+  await setVisible(false);
+  await sleep(300);
+  const before = server.polls.length;
+  await sleep(3_600);
+  assert.equal(server.polls.length, before, "далд байхад хүсэлт гарахгүй");
+  server.receive();
+  const back = Date.now();
+  await setVisible(true);
+  await greeting();
+  assert.ok(server.polls.at(-1) - back < 700, "3 секунд хүлээхгүй");
+});
+
+test("утас хуудсыг хаасан ч буцаж ирэхэд үргэлжилнэ, дахин 150₮ төлөхгүй", async () => {
+  const server = authServer();
+  await startMessage(server, "/cart", { storage: cartOf(products[0]) });
+  await page.goto("/order");
+  server.receive();
+  await page.goto("/cart");
+  await page.text("Захиалаад төлөх");
+  assert.equal(server.starts.length, 1);
+  assert.equal(server.finishes, 1);
+});
+
+test("хугацаа дуусвал хэлж, шинэ мессежээр дахин эхэлнэ", async () => {
+  const server = authServer({ life: 1_200 });
+  await startMessage(server);
+  await page.text("Хугацаа дууслаа");
+  await page.press("Шинэ мессеж авах", 5);
+  await page.text("7K2M42");
+  assert.equal(server.starts.length, 2);
+});
+
+test("мессежийн үйлчилгээ унасан үед хэлж, сагс, дугаар хэвээр дахин оролдоно", async () => {
+  const server = authServer();
+  server.down = true;
+  await open(server, "/cart", { storage: cartOf(products[0]) });
+  await page.text("150₮");
+  await enterPhone();
+  await page.press("Үргэлжлүүлэх");
+  await page.text("Одоо нэвтрэх боломжгүй байна");
+  assert.equal(await page.eval(() => JSON.parse(localStorage.getItem("itgel.cart.v2")).length), 1);
+  assert.ok(!(await body()).includes("Кодоор нэвтрэх"), "нөөц зам хаалттай бол санал болгохгүй");
+  server.down = false;
+  await page.press("Дахин оролдох", 5);
+  await page.text("Мессежээ илгээнэ үү");
+  assert.deepEqual(server.starts, ["99112233"]);
+});
+
+test("хөтөч verify.mn-д хүрэхгүй байсан ч «Шалгах» манай сервероор нэвтрүүлнэ", async () => {
+  const server = authServer();
+  server.blocked = true;
+  await startMessage(server);
+  await page.press("Шалгах");
+  await page.text("Мессеж хараахан ирээгүй байна");
+  server.receive();
+  await page.press("Шалгах", 5);
+  await greeting();
+  assert.equal(server.finishes, 2);
+});
+
+test("илгээж чадахгүй хүнд юу шалгахыг хэлж, нээлттэй бол кодоор оруулна; хожуу ирсэн мессеж ч нэвтрүүлнэ", async () => {
+  const server = authServer({ fallback: true });
+  await startMessage(server);
+  await page.press("Илгээж чадахгүй байна");
+  await page.text("Өөр SIM байж болно");
+  await page.press("Кодоор нэвтрэх", 5);
+  await page.text("Кодоо оруулна уу");
+  assert.equal(server.codes, 1);
+  await field();
+  await page.type("000000");
+  await page.text("Код буруу байна.");
+  await page.eval(() => document.querySelector("input").select());
+  await page.type("123456");
+  await greeting();
+
+  await page.close();
+  const late = authServer();
+  await startMessage(late);
+  await page.press("Илгээж чадахгүй байна");
+  await page.text("Өөр SIM байж болно");
+  assert.ok(!(await body()).includes("Кодоор нэвтрэх"));
+  late.receive();
+  await greeting();
+});
+
+test("анх удаа нэвтэрсэн хүнээс нэрийг нь асууна", async () => {
+  const server = authServer({ name: null });
+  await startMessage(server);
+  server.receive();
+  await page.text("Таныг хэн гэдэг вэ");
+  await field();
+  await page.type("Болор");
+  await page.press("Үргэлжлүүлэх", 5);
+  await greeting();
+  assert.equal(page.requests.filter((r) => r.method === "PATCH" && r.path === "/me").length, 1);
+});
+
+test("кодын горимд шинэ загвартай ч одоогийн урсгал ажиллана", async () => {
+  const server = authServer({ mode: "code" });
+  await open(server);
+  await page.text("6 оронтой код очно");
+  assert.ok(!(await body()).includes("150₮"));
+  await enterPhone();
+  await page.press("Код авах", 5);
+  await page.text("9911-2233 дугаарт SMS явууллаа");
+  assert.equal(server.codes, 1);
+  assert.deepEqual([server.starts.length, server.polls.length], [0, 0]);
+  await field();
+  await page.type("123456");
+  await greeting();
+  assert.equal(page.requests.filter((r) => r.path === "/auth/verify").length, 1);
+});
+
+test("утас солих нь шинэ дугаараас мессеж илгээж батална", async () => {
+  const server = authServer();
+  server.signedIn = true;
+  await open(server, "/profile?section=info", { storage: SHOPPER });
+  await page.text("Нэвтрэх утас солих");
+  await page.waitFor("утасны талбар", () => { const found = document.querySelector("input[type=tel]"); found?.focus(); return Boolean(found); });
+  await page.type("88112233");
+  await page.text("150₮");
+  await page.press("Үргэлжлүүлэх", 5);
+  await page.text("ITGEL DUGAAR 7K2M41");
+  assert.deepEqual(server.starts, ["88112233"]);
+  assert.ok((await body()).includes("8811-2233"));
+  server.receive();
+  await page.waitFor("солигдсон мэдэгдэл", () => document.body.innerText.includes("Нэвтрэх утас солигдлоо"));
+  assert.equal(server.finishes, 1);
+});
+
+test("ажилтан өөрийн хуудсаар кодоор нэвтэрч, хүссэн хуудсандаа очно", async () => {
+  const server = authServer();
+  await open(server, "/workspace/login?next=%2Fworkspace%2Fshop%2Faccount", { width: 1280, height: 800 });
+  await page.text("Админ нэвтрэх");
+  await enterPhone("99000001");
+  await page.press("Код авах", 5);
+  await page.text("Кодоо оруулна уу");
+  assert.equal(server.codes, 1);
+  assert.deepEqual([server.starts.length, server.polls.length], [0, 0]);
+  await field();
+  await page.type("000000");
+  await page.text("Код буруу эсвэл хугацаа нь дууссан байна.");
+  await page.eval(() => { document.cookie = "itgel_admin_session=1; path=/"; document.querySelector("input").select(); });
+  await page.type("123456");
+  await page.waitFor("хүссэн хуудас", () => location.pathname === "/workspace/shop/account");
+});
+
+test("кодын горимд ажилтны хуудас дэлгүүрийн профайл руу буцаана", async () => {
+  await open(authServer({ mode: "code" }), "/workspace/login?next=%2Fworkspace%2Fshop");
+  await page.waitFor("профайл", () => location.pathname === "/profile" && location.search === "?next=%2Fworkspace%2Fshop");
+  await page.text("Утсаараа нэвтрэх");
+});

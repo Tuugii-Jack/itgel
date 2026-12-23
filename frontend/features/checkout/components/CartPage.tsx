@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Button, buttonClass, ChoiceCard, Empty, LinkButton, LinkPending, Notice, Skeleton, Textarea } from "@/components/ui";
 import { BagIcon, BoxIcon, CheckIcon, TruckIcon } from "@/components/ui/icons";
-import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
+import { SignIn } from "@/features/auth/components/SignIn";
 import { api } from "@/lib/api";
 import { useCart, type CartLine } from "@/lib/cart";
 import { patchCheckoutDraft, readCheckoutDraft } from "@/lib/checkoutDraft";
@@ -38,7 +38,7 @@ export function CartPage() {
           <CartLines checkout={checkout} />
           <section className={SECTION}>
             <Title>Захиалагч</Title>
-            {me ? <Customer key={me.id} me={me} /> : loading ? <Skeleton className="h-[52px] w-full" /> : <PhoneAuthForm />}
+            {me ? <Customer key={me.id} me={me} /> : loading ? <Skeleton className="h-[52px] w-full" /> : <SignIn small />}
           </section>
         </div>
         {me && <Payment key={me.id} me={me} checkout={checkout} />}

@@ -202,6 +202,8 @@ li:last-child > .step-slant { border-radius: 0 8px 8px 0; clip-path: polygon(12p
   from { transform: translateX(-100%); }
   to { transform: translateX(320%); }
 }
+@keyframes pulse { 50% { opacity: 0.35; } }
+.pulse { animation: pulse 1.6s ease-in-out infinite; }
 .sweep { animation: sweep 1.3s ease-in-out infinite; }
 
 .workspace-dialog::backdrop { background: rgb(28 25 23 / 35%); }
@@ -303,5 +305,5 @@ select:focus {
 @media (prefers-reduced-motion: reduce) {
   .press:active { transform: none !important; }
   .spin, .link-pending[data-on]::after { animation-duration: 3s, 0s; }
-  .shimmer, .sweep, .toast-in, .cart-bump, .workspace-dialog[open] { animation: none; }
+  .shimmer, .sweep, .pulse, .toast-in, .cart-bump, .workspace-dialog[open] { animation: none; }
 }
