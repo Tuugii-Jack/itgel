@@ -16,17 +16,17 @@ import { leasingApi as leasingPortalApi } from "@/features/leasing/api";
 
 export {
   API_BASE,
-  ADMIN_SESSION_COOKIE,
   ApiError,
-  TOKEN_KEYS,
   adminAuth,
   clearRequestCache,
   clearSessionClientState,
+  endSession,
   isAuthError,
-  readToken,
+  readSession,
   request,
+  startSession,
   uploadBinary,
-  writeToken,
+  watchOtherTabs,
 } from "./api/client";
 export type { Query, RequestOptions, Envelope } from "./api/client";
 

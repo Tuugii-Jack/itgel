@@ -6,8 +6,8 @@ export function catalogCacheTtlMs(path: string, auth?: string): number {
   return 0;
 }
 
-export function adminMemoGetKey(token: string, path: string, query = ""): string {
-  return `GET:admin:${token}:${path}${query}`;
+export function adminMemoGetKey(session: string, path: string, query = ""): string {
+  return `GET:admin:${session}:${path}${query}`;
 }
 
 export function isAdminCatalogWritePath(path: string): boolean {

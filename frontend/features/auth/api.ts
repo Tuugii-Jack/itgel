@@ -14,7 +14,6 @@ export const shopAuthApi = {
 
   verifyOtp: (phone: string, code: string) =>
     request<{
-      token: string;
       customer: {
         id: string;
         phone: string | null;
@@ -22,7 +21,6 @@ export const shopAuthApi = {
         email: string | null;
       };
       workspace: {
-        token: string;
         user: { id: string; email: string; name: string; role: string; destinations?: string[] };
       } | null;
     }>("/auth/verify", {

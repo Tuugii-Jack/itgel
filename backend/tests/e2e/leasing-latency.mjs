@@ -193,7 +193,7 @@ async function req(path, { method = 'GET', token, body } = {}) {
   } catch {
     json = null;
   }
-  return { status: res.status, json, text, ms, timing };
+  return { status: res.status, json, text, ms, timing, headers: res.headers };
 }
 
 function data(res) {

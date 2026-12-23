@@ -42,8 +42,8 @@ export function usePhoneChange(setBusy: Dispatch<SetStateAction<boolean>>) {
   const confirmPhoneChange = async () => {
     setBusy(true);
     try {
-      const result = await api.verifyPhoneChange(newPhone.trim(), phoneCode);
-      await session.signIn(result.token);
+      await api.verifyPhoneChange(newPhone.trim(), phoneCode);
+      await session.signIn();
       setPhoneStep("form");
       setNewPhone("");
       setPhoneCode("");

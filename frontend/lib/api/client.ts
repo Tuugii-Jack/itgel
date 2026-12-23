@@ -5,15 +5,10 @@ import {
   isAdminCatalogMemoKey,
   isAdminCatalogWritePath,
 } from "./cacheTtl";
-import {
-  ADMIN_SESSION_COOKIE,
-  TOKEN_KEYS,
-  clearStoredTokens,
-  readToken,
-  writeToken,
-} from "./tokens";
+import { endSessions, readSession, type SessionKind } from "./sessionMarker";
 
-export { ADMIN_SESSION_COOKIE, TOKEN_KEYS, readToken, writeToken, catalogCacheTtlMs };
+export { catalogCacheTtlMs };
+export { endSession, readSession, startSession, watchOtherTabs } from "./sessionMarker";
 
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
@@ -52,9 +47,8 @@ export interface RequestOptions {
   body?: unknown;
   query?: Query;
   headers?: Record<string, string>;
-  auth?: keyof typeof TOKEN_KEYS;
-  /** localStorage-ийн оронд энэ Bearer токен. */
-  bearer?: string;
+  /** Аль сессийн хүсэлт вэ — кэшийг хүн бүрээр тусгаарлана. Токеныг хөтөч cookie-оор илгээнэ. */
+  auth?: SessionKind;
   /** Server component-ээс дуудахад кэш хийхгүй. */
   cache?: RequestCache;
 }
@@ -86,11 +80,11 @@ async function parseEnvelope<T>(res: Response): Promise<Envelope<T>> {
 }
 
 function requestKey(path: string, options: RequestOptions): string {
-  const token = options.auth ? (readToken(options.auth) ?? "") : "";
+  const session = options.auth ? (readSession(options.auth) ?? "") : "";
   if ((options.method ?? "GET") === "GET" && options.auth === "admin") {
-    return adminMemoGetKey(token, path, qs(options.query));
+    return adminMemoGetKey(session, path, qs(options.query));
   }
-  return `${options.method ?? "GET"}:${options.auth ?? ""}:${token}:${path}${qs(options.query)}`;
+  return `${options.method ?? "GET"}:${options.auth ?? ""}:${session}:${path}${qs(options.query)}`;
 }
 
 function getTtlMs(path: string, options: RequestOptions): number {
@@ -124,7 +118,7 @@ export function clearRequestCache(): void {
 }
 
 export function clearSessionClientState(): void {
-  clearStoredTokens();
+  endSessions();
   clearRequestCache();
 }
 
@@ -134,9 +128,6 @@ async function fetchEnvelope<T>(
 ): Promise<Envelope<T>> {
   const headers: Record<string, string> = { ...options.headers };
   if (options.body !== undefined) headers["content-type"] = "application/json";
-
-  const token = options.bearer ?? (options.auth ? readToken(options.auth) : null);
-  if (token) headers.authorization = `Bearer ${token}`;
 
   let res: Response;
   try {
@@ -194,9 +185,6 @@ export async function uploadBinary<T>(path: string, file: Blob): Promise<Envelop
   const headers: Record<string, string> = {
     "content-type": file.type || "application/octet-stream",
   };
-  const token = readToken("admin");
-  if (token) headers.authorization = `Bearer ${token}`;
-
   let res: Response;
   try {
     res = await fetch(`${API_BASE}${path}`, {
@@ -217,7 +205,7 @@ export async function uploadBinary<T>(path: string, file: Blob): Promise<Envelop
   return parseEnvelope<T>(res);
 }
 
-/** Токен хүчингүй болсон эсэх — дахин нэвтрүүлэхэд ашиглана. */
+/** Сесс хүчингүй болсон эсэх — дахин нэвтрүүлэхэд ашиглана. */
 export const isAuthError = (error: unknown): boolean =>
   error instanceof ApiError && (error.status === 401 || error.status === 403);
 

@@ -33,6 +33,7 @@ import {
 } from "../../services/emailChange.js";
 import { issuePhoneChange, resendPhoneChange, verifyPhoneChange } from "../../services/phoneChange.js";
 import { signCustomerToken } from "../../lib/jwt.js";
+import { setSessionCookies } from "../../lib/sessionCookies.js";
 import { peekWorkspace } from "../../services/workspaceAuth.js";
 
 export const publicMeRouter = Router();
@@ -232,7 +233,7 @@ publicMeRouter.post(
   }),
 );
 
-/** POST /api/me/phone/verify */
+/** POST /api/me/phone/verify — шинэ сессийн cookie тавина. */
 publicMeRouter.post(
   "/phone/verify",
   validate({
@@ -247,16 +248,14 @@ publicMeRouter.post(
     });
     if (!customer) throw notFound("Хэрэглэгч олдсонгүй.");
     const updated = await verifyPhoneChange(customer, phone, code);
-    res.json({
-      data: {
-        token: signCustomerToken({
-          sub: updated.id,
-          email: updated.email,
-          phone: updated.phone,
-        }),
-        customer: serializeCustomer(updated),
-      },
+    setSessionCookies(req, res, {
+      customer: signCustomerToken({
+        sub: updated.id,
+        email: updated.email,
+        phone: updated.phone,
+      }),
     });
+    res.json({ data: { customer: serializeCustomer(updated) } });
   }),
 );
 

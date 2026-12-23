@@ -238,6 +238,7 @@ async function timedReq(api, path, { method = 'GET', token, body, origin = ORIGI
     ms,
     timing,
     prisma: prismaMsFrom(logs, logAt),
+    headers: res.headers,
     ttfbHint: timing.app ?? null,
   };
 }

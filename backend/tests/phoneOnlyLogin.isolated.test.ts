@@ -23,7 +23,13 @@ async function call(method: string, path: string, opts: { token?: string; body?:
     },
     body: opts.body === undefined ? undefined : JSON.stringify(opts.body),
   });
-  return { status: res.status, json: (await res.json()) as Json };
+  const cookies = Object.fromEntries(
+    res.headers.getSetCookie().map((line) => {
+      const pair = line.split(';')[0]!;
+      return [pair.slice(0, pair.indexOf('=')), decodeURIComponent(pair.slice(pair.indexOf('=') + 1))];
+    }),
+  );
+  return { status: res.status, json: (await res.json()) as Json, cookies };
 }
 
 const mail = () => `${randomUUID()}@login.itgel.test`;
@@ -120,7 +126,7 @@ describe('утасны OTP ба админы нэвтрэлт хэвээр', () 
     const login = await loginByOtp(phone);
     expect(login.status).toBe(200);
     expect(login.json.data.workspace).toBeNull();
-    const me = await call('GET', '/api/me', { token: login.json.data.token });
+    const me = await call('GET', '/api/me', { token: login.cookies.itgel_c });
     expect(me.status).toBe(200);
     expect(me.json.data.phone).toBe(phone);
     expect(me.json.data).not.toHaveProperty('hasPassword');
@@ -131,7 +137,7 @@ describe('утасны OTP ба админы нэвтрэлт хэвээр', () 
     const { phone } = await prisma.adminLoginPhone.findFirstOrThrow({ where: { adminUserId: admin.id } });
     const login = await loginByOtp(phone);
     expect(login.status).toBe(200);
-    const me = await call('GET', '/api/admin/auth/me', { token: login.json.data.workspace.token });
+    const me = await call('GET', '/api/admin/auth/me', { token: login.cookies.itgel_a });
     expect(me.status).toBe(200);
     expect(me.json.data).toMatchObject({ id: admin.id, role: 'ADMIN' });
   });

@@ -2,6 +2,13 @@
  * Тусгаарласан DB дээр утас + OTP-оор workspace session авна.
  * Нууц код/токеныг хэвлэхгүй.
  */
+
+/** Токен хариунд байхгүй — Set-Cookie-оос авч скриптэд Bearer болгон ашиглана. */
+export function sessionToken(res, name) {
+  const line = (res.headers?.getSetCookie?.() ?? []).find((value) => value.startsWith(`${name}=`));
+  return line ? decodeURIComponent(line.slice(name.length + 1).split(';')[0]) : '';
+}
+
 export function createOtpWorkspace({ req, sql, data }) {
   function lit(value) {
     return String(value ?? '').replace(/'/g, "''");
@@ -38,17 +45,21 @@ export function createOtpWorkspace({ req, sql, data }) {
     if (verified.status !== 200) {
       throw new Error(`verify ${verified.status}: ${verified.text}`);
     }
-    return data(verified);
+    return {
+      ...data(verified),
+      token: sessionToken(verified, 'itgel_c'),
+      workspaceToken: sessionToken(verified, 'itgel_a'),
+    };
   }
 
   async function workspaceLogin(email, phone) {
     bindAdminPhone(email, phone);
     const result = await otpVerify(phone, 'Workspace');
-    if (!result.workspace?.token) {
+    if (!result.workspaceToken) {
       throw new Error('workspace token missing');
     }
     return {
-      token: result.workspace.token,
+      token: result.workspaceToken,
       customerToken: result.token,
       user: result.workspace.user,
     };

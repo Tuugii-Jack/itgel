@@ -1,7 +1,6 @@
 import { adminAuth, request } from "@/lib/api/client";
 
 export type WorkspaceGrant = {
-  token: string;
   user: {
     id: string;
     email: string;
@@ -23,12 +22,6 @@ export const adminAuthApi = {
       loginPhones?: string[];
       destinations?: string[];
     }>("/admin/auth/me", adminAuth).then((r) => r.data),
-
-  logout: () =>
-    request<{ ok: boolean }>("/admin/auth/logout", {
-      ...adminAuth,
-      method: "POST",
-    }).then((r) => r.data),
 
   issueLoginPhoneOtp: (phone: string, adminId?: string) =>
     request<{

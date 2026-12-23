@@ -53,7 +53,7 @@ publicAuthRouter.post(
   }),
 );
 
-/** POST /api/auth/verify — код шалгаад нэвтрүүлнэ / бүртгэнэ. */
+/** POST /api/auth/verify — код шалгаад нэвтрүүлнэ / бүртгэнэ. Токеныг зөвхөн HttpOnly cookie-оор өгнө. */
 publicAuthRouter.post(
   '/verify',
   validate({
@@ -82,9 +82,8 @@ publicAuthRouter.post(
     });
     res.json({
       data: {
-        token,
         customer: publicCustomer(customer),
-        workspace,
+        workspace: workspace ? { user: workspace.user } : null,
       },
     });
   }),

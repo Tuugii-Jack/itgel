@@ -114,7 +114,8 @@ async function authenticate(req: Request, kind?: AuthKind): Promise<TokenPayload
     if (!payload) continue;
     if (kind === 'admin' && !isAdminRole(payload.role)) continue;
     if (kind === 'customer' && payload.role !== 'CUSTOMER') continue;
-    const usedCookie = !bearer && token === fromCookie;
+    // Bearer зөвхөн илгээсэн байх нь хангалтгүй: cookie-гоор таньсан бол Origin заавал шалгана.
+    const usedCookie = token !== bearer;
     if (!cookieMutationAllowed(req, usedCookie)) continue;
     return payload;
   }
