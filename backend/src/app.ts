@@ -4,6 +4,7 @@ import express from 'express';
 import helmet from 'helmet';
 import { env } from './env.js';
 import { API_HELMET_OPTIONS, corsMiddlewareOptions, setPrivateApiCache } from './lib/cors.js';
+import { apiRateLimit } from './lib/rateLimit.js';
 import { requestTimingMiddleware } from './lib/requestTiming.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { apiRouter } from './routes/index.js';
@@ -28,6 +29,8 @@ export function createApp() {
   app.use(cors(corsMiddlewareOptions(corsOrigin())));
   // compression-ийн дараа — Server-Timing header илгээгдэхээс өмнө бичигдэнэ.
   app.use(requestTimingMiddleware);
+  // CORS-ийн дараа (429-ийг браузер унших ёстой), биеийг задлахаас өмнө.
+  app.use('/api', apiRateLimit());
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/health', (_req, res) => {

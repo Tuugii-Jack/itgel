@@ -1,6 +1,7 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
+import { trimTrailingSlash } from "@/lib/pathname";
 import {
   createContext,
   useCallback,
@@ -45,7 +46,7 @@ export function AdminSessionProvider({
   const [user, setUser] = useState<WorkspaceUser | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
-  const pathname = usePathname();
+  const pathname = trimTrailingSlash(usePathname());
 
   const allowed = useCallback(
     (role: string) => {

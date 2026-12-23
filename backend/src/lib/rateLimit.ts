@@ -6,9 +6,13 @@ interface Bucket {
   resetAt: number;
 }
 
+/** Нэг limiter-ийн санах ойд зэрэг хадгалах түлхүүрийн дээд тоо. */
+export const MAX_RATE_LIMIT_KEYS = 10_000;
+
 /**
- * Санах ойд суурилсан энгийн rate limiter.
- * Олон instance ажиллуулах үед Redis рүү шилжүүлнэ — интерфейс нь адил.
+ * Санах ойд суурилсан энгийн rate limiter. Тоолуур instance бүрд тусдаа:
+ * N instance зэрэг ажиллавал бодит хязгаар N дахин хүртэл сул болно.
+ * Нэгдсэн тоолуур хэрэгтэй бол Redis рүү шилжүүлнэ — интерфейс нь адил.
  */
 export class RateLimiter {
   private buckets = new Map<string, Bucket>();
@@ -16,12 +20,23 @@ export class RateLimiter {
   constructor(
     private readonly limit: number,
     private readonly windowMs: number,
+    private readonly maxKeys = MAX_RATE_LIMIT_KEYS,
   ) {}
+
+  get size(): number {
+    return this.buckets.size;
+  }
 
   /** Хязгаарт хүрээгүй бол true. */
   hit(key: string, now = Date.now()): { allowed: boolean; retryAfterSec: number; remaining: number } {
     const bucket = this.buckets.get(key);
     if (!bucket || bucket.resetAt <= now) {
+      // Map нь оруулсан дарааллаа хадгалдаг, цонхны урт ижил тул эхнийх нь хамгийн түрүүнд дуусна.
+      this.buckets.delete(key);
+      if (this.buckets.size >= this.maxKeys) {
+        const oldest = this.buckets.keys().next();
+        if (!oldest.done) this.buckets.delete(oldest.value);
+      }
       this.buckets.set(key, { count: 1, resetAt: now + this.windowMs });
       return { allowed: true, retryAfterSec: 0, remaining: this.limit - 1 };
     }
@@ -76,5 +91,30 @@ export function ipRateLimit(limit: number, windowMs: number) {
       return;
     }
     next();
+  };
+}
+
+/** Нэг IP-ийн минутын хязгаар. Мобайл операторын хэрэглэгчид нэг IP хуваалцдаг тул бүү багасга. */
+export const API_RATE_LIMIT = 300;
+export const API_RATE_WINDOW_MS = 60_000;
+
+/** /api доторх, ерөнхий хязгаарт орохгүй зам: QPay-ийн callback болон Vercel cron. */
+export function isApiRateLimitExempt(path: string): boolean {
+  // Express том/жижиг үсэг, төгсгөлийн `/`-г ялгахгүй тул энд мөн адил.
+  const p = path.toLowerCase().replace(/\/+$/, '');
+  return (
+    p === '/orders/qpay/callback' ||
+    p === '/orders/leasing-qpay/callback' ||
+    p === '/cron' ||
+    p.startsWith('/cron/')
+  );
+}
+
+/** `/api` дээр залгах ерөнхий хязгаар. */
+export function apiRateLimit(limit = API_RATE_LIMIT, windowMs = API_RATE_WINDOW_MS) {
+  const limited = ipRateLimit(limit, windowMs);
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (isApiRateLimitExempt(req.path)) next();
+    else limited(req, res, next);
   };
 }
