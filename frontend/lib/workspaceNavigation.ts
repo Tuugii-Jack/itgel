@@ -10,6 +10,7 @@ export type WorkspaceLink = {
 
 const SHOP: WorkspaceLink[] = [
   { href: "/workspace/shop/today", label: "Өнөөдрийн ажил", group: "Ажлын урсгал", icon: "today", keywords: "today unuudur ajil", staff: true },
+  { href: "/workspace/shop/payment-alerts", label: "Шалгах төлбөр", group: "Ажлын урсгал", icon: "money", keywords: "shalgah tulbur tsutslagdsan hotsorson payment alert" },
   { href: "/workspace/shop", label: "Захиалга", group: "Ажлын урсгал", icon: "orders", keywords: "zahialga order code kod utas", staff: true },
   { href: "/workspace/shop/orders/new", label: "Захиалга оруулах", group: "Ажлын урсгал", icon: "add", keywords: "shine zahialga new" },
   { href: "/workspace/shop/orders/by-product", label: "Бараагаар", group: "Ажлын урсгал", icon: "list", keywords: "baraagaar product", staff: true },

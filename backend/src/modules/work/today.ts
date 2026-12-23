@@ -10,6 +10,7 @@ import { pickableQtyOf } from '../../lib/itemQty.js';
 import { qtyByBatchIds } from '../batches/list.js';
 import { daySummary } from '../../services/itgelSettlement.js';
 import { currentLeasingPayGaps } from '../../services/settings.js';
+import { alertLabel } from '../../services/paymentAlertKinds.js';
 
 export type TodayCardKey =
   | 'due_today'
@@ -46,6 +47,15 @@ function todayLeasingAuth(input: {
     return { sub: input.ownerAdminId.trim(), role: 'LEASING' };
   }
   return { sub: input.actorId, role: input.role };
+}
+
+/** ADMIN, OWNER шийдвэрлэх хуудас. Лизингийн самбар зөвхөн тооцооны зөрүүг харна. */
+function opensPaymentAlerts(input: { role: AdminRoleName; portal: 'shop' | 'leasing' }): boolean {
+  return input.portal === 'shop' && canViewAllSettlements(input.role);
+}
+
+function alertsHref(input: { role: AdminRoleName; portal: 'shop' | 'leasing' }): string {
+  return opensPaymentAlerts(input) ? '/workspace/shop/payment-alerts' : '/workspace/shop/leasing-settlements?tab=exceptions';
 }
 
 function smsUncertainSql() {
@@ -335,10 +345,10 @@ export async function loadTodayWork(input: {
         })
         .then((count) => ({
           key: 'money_exception' as const,
-          label: 'Шалгах төлбөр / зөрүү',
+          label: 'Шалгах төлбөр',
           count,
           amount: null,
-          href: '/workspace/shop/leasing-settlements?tab=exceptions',
+          href: alertsHref(input),
         })),
     );
   }
@@ -713,7 +723,7 @@ export async function loadTodayCardRows(input: {
           kind: true,
           amount: true,
           createdAt: true,
-          order: { select: { code: true } },
+          order: { select: { id: true, code: true } },
         },
       }),
     ]);
@@ -722,11 +732,11 @@ export async function loadTodayCardRows(input: {
       meta: pageMeta(total, page, pageSize),
       data: rows.map((row) => ({
         id: row.id,
-        code: row.order?.code ?? row.kind,
+        code: row.order?.code,
         amount: row.amount,
-        label: row.kind,
+        label: alertLabel(row.kind),
         at: row.createdAt.toISOString(),
-        href: '/workspace/shop/leasing-settlements?tab=exceptions',
+        href: row.order && opensPaymentAlerts(input) ? `/workspace/shop?order=${row.order.id}` : alertsHref(input),
       })),
     };
   }

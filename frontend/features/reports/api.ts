@@ -187,6 +187,7 @@ export const adminReportsApi = {
     request<{
       id: string;
       kind: string;
+      label: string;
       orderId: string | null;
       settlementPaymentId: string | null;
       qpayInvoiceId: string | null;

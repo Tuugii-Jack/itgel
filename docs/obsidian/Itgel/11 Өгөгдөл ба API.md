@@ -13,7 +13,8 @@ Schema: `backend/prisma/schema.prisma`. Route: `backend/src/routes`. Үндсэ�
 
 Public: `/products`, `/categories`, `/home`, `/store`, `/auth`, `/me`, `/orders`, `/qpay`.
 Admin: `/admin/orders`, `/products`, `/rounds`, `/batches`, `/handover`, `/deliveries`,
-`/returns`, `/customers`, `/reports`, `/settings`, `/staff`, `/leasing-settlements`, `/work`.
+`/returns`, `/customers`, `/reports`, `/settings`, `/staff`, `/leasing-settlements`,
+`/payment-alerts`, `/work`.
 Leasing: `/leasing/orders`, `/customers`, `/products`, `/finance`, `/sms`, `/settings`, `/work`.
 
 Мөнгөний бичилт, нөөц, олголтод transaction/lock хэрэглэнэ. QPay callback idempotent.

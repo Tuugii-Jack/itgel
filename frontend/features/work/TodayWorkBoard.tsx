@@ -97,6 +97,8 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
   const tasks = (cards ?? []).filter((card) => card.key !== "collected_today").sort((a, b) =>
     Number(b.count > 0) - Number(a.count > 0) || (WORK[a.key]?.priority ?? 99) - (WORK[b.key]?.priority ?? 99));
   const paid = cards?.find((card) => card.key === "collected_today");
+  // Цуцлагдсан захиалгад орсон мөнгө картуудын дунд алга болохгүйн тулд хамгийн дээр гаргана.
+  const alerts = portal === "shop" ? cards?.find((card) => card.key === "money_exception" && card.count > 0) : undefined;
   return <div>
     <PageHead title="Өнөөдрийн ажил" hint={day ? `${dayLabel(day)} · Ажлаа эндээс эхлүүлээрэй` : "Өнөөдрийн хийх зүйлс"}
       actions={<Button size="sm" variant="outline" loading={refreshing} onClick={() => { void load(); if (openKey) void loadRows(); }}><RefreshCw className="h-4 w-4" />Шинэчлэх</Button>} />
@@ -112,6 +114,11 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
         </select></label> : updatedAt && <span className="text-[12px] text-muted">Сүүлд шинэчилсэн {updatedAt}</span>}
     </div>
     {error && <div className="mb-4"><ErrorNote>{error} <button className="underline" type="button" onClick={() => void load()}>Дахин оролдох</button></ErrorNote></div>}
+    {alerts && <Link href={normalizeWorkHref(alerts.href)} className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-danger bg-danger-bg p-4 text-ink no-underline">
+      <span className="flex items-center gap-3"><span className="rounded-lg bg-bg p-2 text-danger"><WorkspaceIcon name="money" /></span>
+        <span><span className="block text-[15px] font-medium text-danger">Шалгах төлбөр: {alerts.count}</span><span className="block text-[13px] text-ink-2">Цуцлагдсан захиалгад орсон мөнгө эсвэл зөрүү байна. Шийдвэрлэх шаардлагатай.</span></span></span>
+      <span className="flex h-10 items-center gap-2 rounded-lg border border-danger bg-bg px-3 text-[13px] text-danger">Нээх<ArrowRight className="h-4 w-4" /></span>
+    </Link>}
     {cards === null ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-36" />)}</div> : <>
       {paid && <Card className="mb-5 flex flex-wrap items-center justify-between gap-3 p-4"><div className="flex items-center gap-3"><span className="rounded-lg bg-ok-bg p-2 text-ok"><WorkspaceIcon name="reports" /></span><div><div className="text-[13px] text-ink-2">Өнөөдөр бүртгэсэн төлбөр</div><div className="tnum text-[22px] font-medium">{money(paid.amount ?? 0)}</div></div></div>
         <button type="button" onClick={() => openCard(paid.key)} className="flex h-10 items-center gap-2 rounded-lg border border-line px-3 text-[13px]">{paid.count} гүйлгээ харах<ArrowRight className="h-4 w-4" /></button></Card>}

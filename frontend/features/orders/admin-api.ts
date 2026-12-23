@@ -12,6 +12,8 @@ import type {
   OrdersByProductDate,
   OrdersByProductRow,
   Payment,
+  PaymentAlert,
+  PaymentAlertAction,
   PaymentLedger,
   PaymentMethod,
 } from "@/types";
@@ -37,6 +39,17 @@ export const adminOrdersApi = {
     request<OrdersByProductDate[]>("/admin/orders/by-product/dates", {
       ...adminAuth,
       query: { closed },
+    }).then((r) => r.data),
+
+  /** «Шалгах төлбөр» — ADMIN, OWNER. */
+  paymentAlerts: (query?: { page?: number }) =>
+    request<PaymentAlert[]>("/admin/payment-alerts", { ...adminAuth, query }),
+
+  resolvePaymentAlert: (id: string, body: { action: PaymentAlertAction; note?: string }) =>
+    request<{ id: string; orderId: string | null }>(`/admin/payment-alerts/${id}/resolve`, {
+      ...adminAuth,
+      method: "POST",
+      body,
     }).then((r) => r.data),
 
   order: (id: string) =>

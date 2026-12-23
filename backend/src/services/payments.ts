@@ -5,6 +5,7 @@ import { conflict, notFound } from '../lib/errors.js';
 import { assertRefundable, computeTotals, recalcOrderTotals, type OrderTotals } from './money.js';
 import { changeOrderStatus } from '../modules/orders/lifecycle.js';
 import { commitOrderReadyStock, releaseItemReadyStock } from './stockHold.js';
+import { recordLatePaymentAlert } from './paymentAlertKinds.js';
 import { createItgelSettlementsForOrder } from './itgelSettlement.js';
 import { syncOrderCargoFee } from './cargoFee.js';
 import { lockOrder } from '../lib/orderLock.js';
@@ -103,11 +104,19 @@ export async function recordPaymentWithTotals(
   const totals = await recalcOrderTotals(tx, order.id);
 
   if (input.kind === 'PAYMENT') {
-    await commitOrderReadyStock(
-      tx,
-      { id: order.id, status: order.status, deletedAt: order.deletedAt },
-      input.actor,
-    );
+    if (order.status === 'CANCELLED' || order.deletedAt) {
+      // Мөнгийг бүртгээд хүнд мэдэгдэнэ. Бараа, төлөвийг хүн шийдэх хүртэл хөдөлгөхгүй.
+      await recordLatePaymentAlert(tx, {
+        orderId: order.id,
+        deleted: order.deletedAt != null,
+        amount: input.amount,
+        qpayInvoiceId: input.qpayInvoiceId,
+        reference: input.reference,
+        actor: input.actor,
+      });
+    } else {
+      await commitOrderReadyStock(tx, order, input.actor);
+    }
   }
 
   await audit(
