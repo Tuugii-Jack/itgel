@@ -1,13 +1,14 @@
 "use client";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { trimTrailingSlash } from "@/lib/pathname";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search } from "lucide-react";
 import { IconButton, Pressable, Spinner, LinkPending } from "@/components/ui";
 import { canAccessWorkspacePage, isFullAdmin, ROLE_LABEL } from "@/lib/admin-role";
 import { workspaceHome } from "@/lib/safeNext";
+import { useToast } from "@/lib/toast";
 import { AdminSessionProvider, useAdminSession } from "@/lib/admin-session";
 import { activeWorkspaceLink, workspaceLinksFor, type WorkspacePortal } from "@/lib/workspaceNavigation";
 import { WorkspaceIcon } from "./WorkspaceIcon";
@@ -26,6 +27,10 @@ function Frame({ portal, children }: { portal: WorkspacePortal; children: ReactN
   const [menuOpen, setMenuOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [compact, setCompact] = useState(false);
+  // Захиалга, багц, таб бүр URL-аараа ялгардаг: нэгнийх нь алдаа нөгөө дээр үлдэхгүй.
+  const { clearErrors } = useToast();
+  const view = useSearchParams().toString();
+  useEffect(() => clearErrors(), [view, clearErrors]);
   const allowed = canAccessWorkspacePage(portal, user?.role, pathname);
   const links = workspaceLinksFor(portal, user?.role);
   const current = activeWorkspaceLink(pathname, links);

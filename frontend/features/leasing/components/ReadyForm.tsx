@@ -10,13 +10,13 @@ import { SkuStockEditor, seedSkuStockDrafts } from "@/features/catalog/component
 import {
   Button,
   Card,
-  ErrorNote,
   Field,
   ImagePlaceholder,
   Input,
   Pressable,
   Spinner,
   Tabs,
+  ActionBar,
 } from "@/components/ui";
 import { ProductBasicsCard } from "@/features/catalog/components/ProductBasicsCard";
 import { leasingApi, ApiError } from "@/lib/api";
@@ -240,7 +240,6 @@ export function LeasingReadyForm({
       />
       <Tabs className="mb-5" label="Ажлын хэсэг" value={section} onChange={setSection} items={[{ id: "basics", label: "Нэр ба ангилал" }, { id: "stock", label: "Үнэ ба үлдэгдэл" }, { id: "options", label: "Өнгө, хэмжээ" }, { id: "images", label: "Зураг", count: images.length }]} />
       <div className="flex flex-col gap-4">
-        {error && <ErrorNote>{error}</ErrorNote>}
         <div hidden={section !== "basics"}><ProductBasicsCard
           name={name}
           onName={setName}
@@ -322,10 +321,10 @@ export function LeasingReadyForm({
           </Field>
         </Card>
       </div>
-      <div className="sticky bottom-3 z-10 mt-4 flex flex-wrap justify-end gap-2 rounded-xl border border-line bg-bg p-3">
+      <ActionBar error={error} className="mt-4 justify-end">
         <Button variant="outline" onClick={() => setSection("stock")}>Үнэ, үлдэгдлээ шалгах</Button>
         <Button disabled={busy || uploading || !name.trim() || !categoryId} onClick={save}>Бараа хадгалах</Button>
-      </div>
+      </ActionBar>
     </div>
   );
 }

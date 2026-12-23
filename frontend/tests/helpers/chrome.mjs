@@ -1,0 +1,150 @@
+/**
+ * Машин дээр суусан Chrome-ыг DevTools protocol-оор шууд удирдана: нэмэлт сан хэрэггүй.
+ * API хаана ч байхгүй: `api` бүх /api хүсэлтэд хариулна, гадны хаяг руу юу ч явахгүй.
+ */
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const CHROME = [
+  process.env.CHROME_PATH,
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+].find((path) => path && existsSync(path));
+
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function launchChrome() {
+  assert.ok(CHROME, "Chrome олдсонгүй. CHROME_PATH-д замыг нь өгнө үү.");
+  const profile = mkdtempSync(join(tmpdir(), "itgel-chrome-"));
+  const child = spawn(CHROME, [
+    "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--hide-scrollbars",
+    ...(process.env.CI ? ["--no-sandbox"] : []), "about:blank",
+  ], { stdio: ["ignore", "ignore", "pipe"] });
+  const url = await new Promise((resolve, reject) => {
+    let text = "";
+    child.stderr.on("data", (chunk) => {
+      text += chunk;
+      const found = /ws:\/\/\S+/.exec(text);
+      if (found) resolve(found[0]);
+    });
+    child.on("exit", () => reject(new Error(`Chrome нээгдсэнгүй: ${text.slice(-300)}`)));
+  });
+  const socket = new WebSocket(url);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+
+  let lastId = 0;
+  const waiting = new Map();
+  const listeners = new Map();
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id) {
+      const { resolve, reject } = waiting.get(message.id);
+      waiting.delete(message.id);
+      if (message.error) reject(new Error(message.error.message)); else resolve(message.result);
+    } else listeners.get(message.sessionId)?.(message.method, message.params);
+  };
+  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    const id = ++lastId;
+    waiting.set(id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params, sessionId }));
+  });
+
+  return {
+    newPage: (options) => openPage(send, listeners, options),
+    async close() {
+      child.removeAllListeners("exit");
+      const gone = new Promise((resolve) => child.on("exit", resolve));
+      child.kill();
+      await gone;
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    },
+  };
+}
+
+/** `storage` — хуудас нээгдэхээс өмнө localStorage-д орно. `api({ method, path, body })` → { status?, body, delay? }. */
+async function openPage(send, listeners, { origin, width = 390, height = 844, storage = {}, cookies = {}, api }) {
+  const { browserContextId } = await send("Target.createBrowserContext");
+  const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
+  const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
+  const call = (method, params) => send(method, params, sessionId);
+  const page = { requests: [], errors: [], slowPages: 0 };
+
+  const reply = (requestId, headers, status, body) => call("Fetch.fulfillRequest", {
+    requestId, responseCode: status, responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
+    body: Buffer.from(body).toString("base64"),
+  });
+  const answer = async ({ requestId, request }) => {
+    const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/")) {
+      const headers = {
+        "access-control-allow-origin": origin, "access-control-allow-credentials": "true",
+        "access-control-allow-methods": "GET,POST,PATCH,DELETE", "access-control-allow-headers": "content-type,idempotency-key",
+        "content-type": "application/json",
+      };
+      if (request.method === "OPTIONS") return reply(requestId, headers, 204, "");
+      const entry = { method: request.method, path: url.pathname.slice(4), query: url.search, body: request.postData ? JSON.parse(request.postData) : null };
+      page.requests.push(entry);
+      const result = await api(entry);
+      if (result?.delay) await sleep(result.delay);
+      return reply(requestId, headers, result?.status ?? 200, JSON.stringify(result?.body ?? { data: null }));
+    }
+    if (url.origin !== origin) return reply(requestId, { "content-type": "text/plain" }, 404, "");
+    // Хуудас солих хүсэлт: удаан сүлжээг дуурайна.
+    if (url.searchParams.has("_rsc") && page.slowPages) await sleep(page.slowPages);
+    return call("Fetch.continueRequest", { requestId });
+  };
+  listeners.set(sessionId, (method, params) => {
+    if (method === "Fetch.requestPaused") answer(params).catch(() => undefined);
+    if (method === "Runtime.exceptionThrown") page.errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
+  });
+  await Promise.all([
+    call("Page.enable"), call("Runtime.enable"), call("Fetch.enable", { patterns: [{ urlPattern: "*" }] }),
+    call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 768 }),
+    call("Page.addScriptToEvaluateOnNewDocument", {
+      source: `if (location.origin === ${JSON.stringify(origin)}) for (const [k, v] of Object.entries(${JSON.stringify(storage)})) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);`,
+    }),
+  ]);
+
+  for (const [name, value] of Object.entries(cookies)) await call("Network.setCookie", { name, value, url: origin });
+
+  page.eval = async (fn, ...args) => {
+    const { result, exceptionDetails } = await call("Runtime.evaluate", {
+      expression: `(${fn})(...${JSON.stringify(args)})`, awaitPromise: true, returnByValue: true,
+    });
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+  page.waitFor = async (what, fn, ...args) => {
+    for (const end = Date.now() + 8_000; Date.now() < end; await sleep(40)) {
+      const value = await page.eval(fn, ...args).catch(() => null);
+      if (value) return value;
+    }
+    const text = await page.eval(() => document.body.innerText.slice(0, 600)).catch(() => "");
+    throw new Error(`Хүлээгээд гарсангүй: ${what}\n--- хуудас ---\n${text}\n${page.errors.join("\n")}`);
+  };
+  page.text = (text) => page.waitFor(`«${text}»`, (t) => document.body.innerText.includes(t), text);
+  page.goto = (path) => call("Page.navigate", { url: origin + path });
+  /** Нэрээр нь олсон товчны төв дээр жинхэнэ хулганаар дарна: дээр нь юм давхарлавал тэр нь дарагдана. */
+  page.press = async (name, times = 1) => {
+    const at = await page.waitFor(`товч «${name}»`, (n) => {
+      const all = [...document.querySelectorAll("button, a")].filter((e) => e.offsetParent !== null || e.getClientRects().length);
+      const found = all.filter((e) => (e.innerText.trim() || e.getAttribute("aria-label")) === n && !e.disabled).at(-1);
+      if (!found) return null;
+      found.scrollIntoView({ block: "center" });
+      const r = found.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    }, name);
+    for (let i = 0; i < times; i += 1) {
+      for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+    }
+  };
+  page.type = (text) => call("Input.insertText", { text });
+  page.key = async (key) => { for (const type of ["keyDown", "keyUp"]) await call("Input.dispatchKeyEvent", { type, key, code: key }); };
+  page.screenshot = async () => Buffer.from((await call("Page.captureScreenshot")).data, "base64");
+  page.close = () => { listeners.delete(sessionId); return send("Target.disposeBrowserContext", { browserContextId }); };
+  return page;
+}

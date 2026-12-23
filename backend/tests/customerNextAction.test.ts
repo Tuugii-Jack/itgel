@@ -46,6 +46,15 @@ describe('хэрэглэгчийн захиалгын явц', () => {
     expect(progress.map((s) => s.key)).toEqual(['placed', 'confirmed', 'arrived', 'handed']);
   });
 
+  it('төлөөгүй шинэ захиалгыг баталгаажсан гэж харуулахгүй', () => {
+    const items = [{ qty: 1, arrivedAt: null, arrivedQty: 0, handedOverAt: null }];
+    const at = (status: string, readyStock = false) => customerOrderProgress({ status, readyStock, items }).filter((s) => s.reached).map((s) => s.key);
+    expect(at('NEW')).toEqual(['placed']);
+    expect(at('NEW', true)).toEqual(['placed']);
+    expect(at('CONFIRMED')).toEqual(['placed', 'confirmed']);
+    expect(at('CONFIRMED', true)).toEqual(['placed', 'confirmed']);
+  });
+
   it('олгох боломжтой үед л pickup QR өгнө', () => {
     const waiting = customerNextActionOf({
       code: 'PH-AAAAAA',

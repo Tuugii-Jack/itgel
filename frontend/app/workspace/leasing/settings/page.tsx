@@ -8,13 +8,13 @@ import { LeasingPaySchedule } from "@/components/LeasingPaySchedule";
 import {
   Button,
   Card,
-  ErrorNote,
   Field,
   Input,
   LinkButton,
   Spinner,
   Tabs,
   Textarea,
+  ActionBar,
 } from "@/components/ui";
 import { leasingApi, ApiError } from "@/lib/api";
 import { money } from "@/lib/format";
@@ -507,8 +507,7 @@ export default function LeasingSettingsPage() {
           {previewPlan && <LeasingPaySchedule plan={previewPlan} />}
         </Card>
 
-        {error && <ErrorNote>{error}</ErrorNote>}
-        <div className="sticky bottom-3 z-10 rounded-xl border border-line bg-bg p-3">
+        <ActionBar error={error}>
           <Button full
             loading={busy}
             disabled={
@@ -520,7 +519,7 @@ export default function LeasingSettingsPage() {
           >
             Хадгалах
           </Button>
-        </div>
+        </ActionBar>
       </div>
     </div>
   );

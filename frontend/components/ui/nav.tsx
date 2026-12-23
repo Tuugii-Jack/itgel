@@ -22,6 +22,7 @@ export type BottomNavItem = {
 export function BottomNav({ items }: { items: readonly BottomNavItem[] }) {
   return (
     <nav
+      data-bottom-bar
       aria-label="Үндсэн цэс"
       className="bottom-nav fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-bg pb-[env(safe-area-inset-bottom)] md:hidden"
     >

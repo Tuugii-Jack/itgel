@@ -49,4 +49,5 @@ npm run lint
 node --test tests/*.test.mjs
 npm run build
 npm run test:routes
+npm run test:browser   # Chrome суусан байх ёстой
 ```

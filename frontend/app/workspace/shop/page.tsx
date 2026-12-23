@@ -431,7 +431,7 @@ export default function AdminOrdersPage() {
         </Card>
       )}
 
-      <WorkspaceDialog open={cancelIds.length > 0} onClose={() => setCancelIds([])} title="Сонгосон захиалгыг цуцлах">
+      <WorkspaceDialog busy={busyAction !== null} open={cancelIds.length > 0} onClose={() => setCancelIds([])} title="Сонгосон захиалгыг цуцлах">
         <div className="p-5">
           <p className="mt-0 text-[14px]">{cancelIds.length} захиалгыг цуцлах гэж байна. Төлсөн мөнгөний буцаалтыг захиалга тус бүрээс шалгана.</p>
           <div className="mb-5 max-h-48 overflow-y-auto rounded-lg border border-line px-3 py-2 text-[13px]">

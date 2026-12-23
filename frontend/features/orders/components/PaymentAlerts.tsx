@@ -150,7 +150,7 @@ export function PaymentAlerts() {
           <Button size="sm" variant="outline" disabled={page >= meta.pages} onClick={() => setPage(String(page + 1))}>Дараах</Button>
         </div>
       )}
-      <WorkspaceDialog open={open !== null} onClose={() => { if (!busy) setOpen(null); }} title={config?.label ?? ""} className="max-w-[480px]">
+      <WorkspaceDialog busy={busy} open={open !== null} onClose={() => setOpen(null)} title={config?.label ?? ""} className="max-w-[480px]">
         {open && config && (
           <div className="p-5">
             <div className="tnum text-[14px] font-medium">

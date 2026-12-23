@@ -10,7 +10,7 @@ import { Slant, type Tone } from "./slant";
  */
 
 export { ChoiceCard, ChoiceGroup, Tabs, type TabItem } from "./choice";
-export { AskButton, Confirm, ErrorNote, Notice, Skeleton, Stale } from "./feedback";
+export { ActionBar, AskButton, Confirm, ErrorNote, Notice, Skeleton, Stale } from "./feedback";
 export { Field, Input, Textarea, Toggle } from "./field";
 export { BottomNav, LinkPending, type BottomNavItem } from "./nav";
 export { Button, buttonClass, IconButton, LinkButton, Pressable, Spinner } from "./press";
@@ -20,13 +20,17 @@ export function Card({
   children,
   className = "",
   surface = false,
+  bottomBar,
 }: {
   children: ReactNode;
   className?: string;
   surface?: boolean;
+  /** Дэлгэцийн доод талд тогтдог карт: мэдэгдэл түүнийг халхлахгүй. */
+  bottomBar?: boolean;
 }) {
   return (
     <div
+      data-bottom-bar={bottomBar || undefined}
       className={`rounded-[14px] border border-line ${surface ? "bg-surface" : "bg-bg"} ${className}`}
     >
       {children}

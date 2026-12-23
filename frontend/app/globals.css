@@ -168,7 +168,6 @@ li:last-child > .step-slant { border-radius: 0 8px 8px 0; clip-path: polygon(12p
 .toasts { bottom: calc(1.25rem + env(safe-area-inset-bottom)); }
 @media (max-width: 767px) {
   body:has(.bottom-nav) { padding-bottom: calc(4rem + env(safe-area-inset-bottom)); }
-  body:has(.bottom-nav) .toasts { bottom: calc(5rem + env(safe-area-inset-bottom)); }
 }
 
 .link-pending {

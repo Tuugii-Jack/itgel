@@ -1005,7 +1005,7 @@ export function ItgelWorkspace({
       )}
 
       {canSelectRows && tab === "unpaid" && selectedAmount > 0 && (
-        <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg p-3 sm:p-4">
+        <div data-bottom-bar className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg p-3 sm:p-4">
           <div className="mx-auto flex max-w-5xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-[14px]">
               Сонгосон {selectedOrders} захиалга ·{" "}

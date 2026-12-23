@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Button, ErrorNote, LinkButton, Textarea, ChoiceCard } from "@/components/ui";
+import { Button, LinkButton, Textarea, ChoiceCard } from "@/components/ui";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { LocationFields } from "@/components/LocationFields";
 import { api, ApiError } from "@/lib/api";
@@ -388,11 +388,6 @@ export function FulfilmentChooser({
         </div>
       )}
 
-      {error && (
-        <div className="px-4 pb-3 lg:px-0 lg:pb-0">
-          <ErrorNote>{error}</ErrorNote>
-        </div>
-      )}
         </div>
 
         <FulfilmentSummary
@@ -404,7 +399,8 @@ export function FulfilmentChooser({
           needsCargoPay={needsCargoPay}
           submitLabel={submitLabel}
           busy={busy}
-          onSubmit={() => void submit()}
+          error={error}
+          onSubmit={submit}
         />
       </div>
     </div>

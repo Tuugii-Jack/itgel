@@ -1,22 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Card, ErrorNote, Input } from "@/components/ui";
+import { useNavigate } from "@/lib/useNavigate";
 
 export default function LookupPage() {
-  const router = useRouter();
+  const navigate = useNavigate();
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  const go = () => {
+  const go = (): Promise<void> | undefined => {
     const clean = code.trim().toUpperCase();
     if (!/^PH-[A-Z0-9]{6}$/.test(clean)) {
       setError("Захиалгын код PH- гэж эхэлж, 6 тэмдэгттэй байна.");
-      return;
+      return undefined;
     }
-    router.push(`/t/${clean}`);
+    return navigate(`/t/${clean}`);
   };
 
   return (

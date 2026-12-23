@@ -9,7 +9,7 @@ import { PageHead, Select } from "@/components/admin/shared";
 import { OptionPriceEditor, seedOptionPriceDrafts } from "./OptionPriceEditor";
 import { SkuStockEditor, seedSkuStockDrafts } from "./SkuStockEditor";
 import { ProductImage } from "@/components/ProductImage";
-import { Button, Card, ErrorNote, Field, Input, Pressable, Tabs, Textarea } from "@/components/ui";
+import { Button, Card, Field, Input, Pressable, Tabs, Textarea, ActionBar } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 import { fromDatetimeLocal } from "@/lib/format";
@@ -234,7 +234,6 @@ export function ReleaseForm({
 
       <Tabs className="mb-5" label="Ажлын хэсэг" value={section} onChange={setSection} items={[{ id: "sale", label: "Үнэ, огноо ба үлдэгдэл" }, { id: "variants", label: "Сонголт тус бүрээр" }, { id: "more", label: "Төлөв ба тэмдэглэл" }]} />
       <div className="flex flex-col gap-4">
-        {error && <ErrorNote>{error}</ErrorNote>}
 
         <Card className="flex flex-col gap-3 p-4">
           <Field label="Бараа" hint="Каталогоос нэрээр хайна">
@@ -402,10 +401,10 @@ export function ReleaseForm({
           </Field>
         </Card>
       </div>
-      <div className="sticky bottom-3 z-10 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-line bg-bg p-4">
+      <ActionBar error={error} className="mt-4 justify-between">
         <span className="text-[14px]">{product?.name ?? "Бараа сонгоно уу"} · {money(sell)} · {status === "ACTIVE" ? "Худалдаанд гарна" : "Нуугдсан / ноорог"}</span>
         <Button loading={busy} disabled={!canSave || loading} onClick={save}>Худалдаанд гаргах</Button>
-      </div>
+      </ActionBar>
     </div>
   );
 }

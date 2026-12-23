@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { ProductImage } from "@/components/ProductImage";
 import type { ReleaseKind } from "./ReleaseForm";
 import { PageHead } from "@/components/admin/shared";
-import { Button, ErrorNote, Tabs } from "@/components/ui";
+import { Button, Tabs, ActionBar } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { assertImageUnderLimit, prepareAdminImage } from "@/lib/imageUpload";
 import { useToast } from "@/lib/toast";
@@ -248,8 +248,6 @@ export function ProductForm({
         />
         </div>
 
-        {error && <ErrorNote>{error}</ErrorNote>}
-
       </div>
       <div className="space-y-4 lg:sticky lg:top-24">
         <div className="rounded-xl border border-line bg-bg p-4">
@@ -261,12 +259,12 @@ export function ProductForm({
         <p className="text-[13px] text-ink-2">Хадгалаад шууд үнэ, үлдэгдэл эсвэл захиалга хаах огноогоо тохируулж худалдаанд гаргаж болно.</p>
       </div>
       </div>
-      <div className="sticky bottom-3 z-10 mt-5 flex flex-wrap justify-end gap-2 rounded-xl border border-line bg-bg p-3">
+      <ActionBar error={error} className="mt-5 justify-end">
         <Button variant="ghost" disabled={busy || uploading} onClick={onClose}>Болих</Button>
         <Button variant="outline" onClick={save} disabled={busy || uploading || !name.trim() || !categoryId}>Хадгалах</Button>
         <Button variant="outline" onClick={() => save("preorder")} disabled={busy || uploading || !name.trim() || !categoryId}>Хадгалаад урьдчилсан захиалга нээх</Button>
         <Button onClick={() => save("ready")} disabled={busy || uploading || !name.trim() || !categoryId}>Хадгалаад бэлэн гаргах</Button>
-      </div>
+      </ActionBar>
     </div>
   );
 }

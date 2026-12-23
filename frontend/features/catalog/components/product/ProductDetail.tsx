@@ -281,6 +281,7 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
       </div>
 
       <div
+        data-bottom-bar
         className='fixed inset-x-0 bottom-0 z-20 mx-auto flex max-w-[560px] items-center gap-3 border-t border-line bg-bg p-4
         shadow-[0_-8px_24px_rgba(20,20,25,0.06)]
         pb-[calc(1rem+env(safe-area-inset-bottom))] lg:hidden'

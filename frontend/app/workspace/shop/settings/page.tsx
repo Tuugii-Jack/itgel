@@ -4,18 +4,7 @@ import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useState } from "react";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { PageHead, Select } from "@/components/admin/shared";
-import {
-  Button,
-  Card,
-  Divider,
-  ErrorNote,
-  Field,
-  Input,
-  Spinner,
-  Tabs,
-  Textarea,
-  Toggle,
-} from "@/components/ui";
+import { Button, Card, Divider, ErrorNote, Field, Input, Spinner, Tabs, Textarea, Toggle, ActionBar } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { ROLE_LABEL, isFullAdmin } from "@/lib/admin-role";
 import { dayTimeLabel } from "@/lib/format";
@@ -29,6 +18,7 @@ export default function SettingsPage() {
   const toast = useToast();
   const [sectionRaw, setSection] = useWorkspaceQuery("section", "store");
   const section = ["store", "payment", "delivery", "automation", "account", "history"].includes(sectionRaw) ? sectionRaw : "store";
+  const barHidden = section === "account" || section === "history";
   const [original, setOriginal] = useState<string | null>(null);
   const { user } = useAdminSession();
   const [settings, setSettings] = useState<Settings | null>(null);
@@ -346,15 +336,15 @@ export default function SettingsPage() {
           </div>
         </Card>
 
-        {error && <ErrorNote>{error}</ErrorNote>}
+        {error && barHidden && <ErrorNote>{error}</ErrorNote>}
 
-        <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-xl border border-line bg-bg p-3" hidden={section === "account" || section === "history"}>
+        <ActionBar error={error} hidden={barHidden}>
           <span className="flex-1 text-[13px] text-ink-2">{dirty ? "Хадгалаагүй өөрчлөлт байна" : "Өөрчлөлт хадгалагдсан"}</span>
           <Button variant="ghost" disabled={busy || !dirty} onClick={load}>Өөрчлөлтийг буцаах</Button>
           <Button size="lg" onClick={save} loading={busy} disabled={!dirty}>
             Хадгалах
           </Button>
-        </div>
+        </ActionBar>
 
         <div hidden={section !== "history"}><AuditTrail /></div>
       </div>

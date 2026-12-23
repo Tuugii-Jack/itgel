@@ -429,7 +429,7 @@ export function LeasingScheduleSms({
         )}
       </Card>
 
-      <Card className="sticky bottom-3 z-20 p-4 lg:top-4 lg:bottom-auto">
+      <Card bottomBar className="sticky bottom-3 z-20 p-4 lg:top-4 lg:bottom-auto">
         <div className="text-[13px] font-medium">Мессеж</div>
         <p className="mt-1 text-[12px] text-muted">
           {"{ner}"} нэр, {"{dun}"} дүн, {"{ognoo}"} огноо, {"{honog}"} хоног. Хүссэнээрээ засаарай.

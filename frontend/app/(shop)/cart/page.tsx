@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { ProductImage } from "@/components/ProductImage";
 import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
@@ -14,6 +13,7 @@ import { useSession } from "@/lib/session";
 import { money, relativeDay } from "@/lib/format";
 import { formatMnPhone } from "@/lib/phone";
 import { formatSelections } from "@/lib/options";
+import { useNavigate } from "@/lib/useNavigate";
 import { useToast } from "@/lib/toast";
 
 /**
@@ -25,7 +25,7 @@ import { useToast } from "@/lib/toast";
 export default function CartPage() {
   const cart = useCart();
   const session = useSession();
-  const router = useRouter();
+  const navigate = useNavigate();
   const toast = useToast();
 
   const [note, setNote] = useState("");
@@ -61,17 +61,17 @@ export default function CartPage() {
     );
   }
 
-  const goCheckout = () => {
+  const goCheckout = (): Promise<void> | undefined => {
     if (!session.me) {
       toast.error("Эхлээд нэвтэрнэ үү.");
-      return;
+      return undefined;
     }
     if (cart.lines.some((line) => line.unavailable)) {
       toast.error("Захиалах боломжгүй барааг сагснаас хасна уу.");
-      return;
+      return undefined;
     }
     patchCheckoutDraft(session.me.id, { note: note.trim() });
-    router.push("/checkout");
+    return navigate("/checkout");
   };
 
   return (
@@ -161,7 +161,7 @@ export default function CartPage() {
       </div>
 
       {session.me && (
-        <div className='fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[560px] border-t border-line bg-bg px-4 py-3 lg:hidden'>
+        <div data-bottom-bar className='fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[560px] border-t border-line bg-bg px-4 py-3 lg:hidden'>
           <Button full size='bar' onClick={goCheckout}>
             Үргэлжлүүлэх
           </Button>

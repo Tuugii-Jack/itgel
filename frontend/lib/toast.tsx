@@ -1,13 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { SLOW_AFTER_MS } from "@/lib/press";
 import { CheckIcon, CloseIcon, WarnIcon } from "@/components/ui/icons";
 
 /*
- * Дэлгэцийн доод талын мэдэгдэл: амжилт 3 секунд, алдаа хаатал үлдэнэ.
- * Маягтын алдааг орлохгүй: тэр нь талбарынхаа дэргэд ErrorNote-оор гарна.
+ * Дэлгэцийн доод талын мэдэгдэл: амжилт 3 секунд, алдаа хаах эсвэл хуудас солигдох хүртэл.
+ * Хуудсан дээр ErrorNote-оор аль хэдийн харагдаж байгаа алдааг давхар гаргахгүй.
  */
 
 type ToastKind = "success" | "error";
@@ -17,6 +18,8 @@ type Toast = { id: number; kind: ToastKind; message: string; action?: ToastActio
 interface ToastApi {
   success: (message: string, action?: ToastAction) => void;
   error: (message: string) => void;
+  /** Өөр хуудас, өөр захиалга руу орсон: өмнөхийн алдаа хамаагүй болно. */
+  clearErrors: () => void;
 }
 
 const ToastContext = createContext<(ToastApi & { slow: (change: 1 | -1) => void }) | null>(null);
@@ -27,6 +30,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [slow, setSlow] = useState(0);
   const nextId = useRef(1);
+  const pathname = usePathname();
+  const [shownOn, setShownOn] = useState(pathname);
+  if (shownOn !== pathname) {
+    setShownOn(pathname);
+    setToasts((prev) => prev.filter((t) => t.kind !== "error"));
+  }
+  const { box, bottom } = useClearOfBottomBars(slow > 0 || toasts.length > 0);
 
   const api = useMemo(() => {
     const close = (id: number) => setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -43,6 +53,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       close,
       success: (message: string, action?: ToastAction) => push("success", message, action),
       error: (message: string) => push("error", message),
+      clearErrors: () => setToasts((prev) => (prev.some((t) => t.kind === "error") ? prev.filter((t) => t.kind !== "error") : prev)),
       slow: (change: 1 | -1) => setSlow((n) => n + change),
     };
   }, []);
@@ -51,7 +62,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={api}>
       {children}
       <div
+        ref={box}
         aria-live="polite"
+        style={bottom ? { bottom } : undefined}
         className="toasts pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4"
       >
         {slow > 0 && (
@@ -60,30 +73,74 @@ export function ToastProvider({ children }: { children: ReactNode }) {
             Удаж байна. Хүлээгээрэй…
           </div>
         )}
-        {toasts.map((toast) => (
-          <div
-            key={toast.id}
-            className={`toast-in pointer-events-auto flex min-h-14 w-full max-w-[420px] items-center gap-3 rounded-[14px] py-1.5 pr-1.5 pl-4 text-[16px] leading-[1.4] font-semibold
-              ${toast.kind === "success" ? "bg-secondary text-white" : "border border-danger/25 bg-danger-bg text-danger"}`}
-          >
-            {toast.kind === "success" ? <CheckIcon /> : <WarnIcon />}
-            <span className="min-w-0 flex-1">{toast.message}</span>
-            {toast.action && (
-              <Link href={toast.action.href} onClick={() => api.close(toast.id)} className="flex min-h-11 items-center px-2.5 font-bold text-current underline underline-offset-3">
-                {toast.action.label}
-              </Link>
-            )}
-            {toast.kind === "error" && (
-              // eslint-disable-next-line no-restricted-syntax -- Button энэ файлыг хэрэглэдэг тул эргэж импортлохгүй
-              <button type="button" aria-label="Хаах" onClick={() => api.close(toast.id)} className="press flex size-11 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent text-current">
-                <CloseIcon />
-              </button>
-            )}
-          </div>
-        ))}
+        {toasts.map((toast) => <ToastItem key={toast.id} toast={toast} onClose={() => api.close(toast.id)} />)}
       </div>
     </ToastContext.Provider>
   );
+}
+
+function ToastItem({ toast, onClose }: { toast: Toast; onClose: () => void }) {
+  const failed = toast.kind === "error";
+  const close = useRef(onClose);
+  // Хуудасны ErrorNote энэ мэдэгдэлтэй нэг зэрэг зурагддаг: зурахаас өмнө шалгаж, давхрыг нь хаана.
+  useLayoutEffect(() => {
+    if (failed && visibleOnPage(toast.message)) close.current();
+  }, [failed, toast.message]);
+  return (
+    <div
+      className={`toast-in pointer-events-auto flex min-h-14 w-full max-w-[420px] items-center gap-3 rounded-[14px] py-1.5 pr-1.5 pl-4 text-[16px] leading-[1.4] font-semibold
+        ${failed ? "border border-danger/25 bg-danger-bg text-danger" : "bg-secondary text-white"}`}
+    >
+      {failed ? <WarnIcon /> : <CheckIcon />}
+      <span className="min-w-0 flex-1">{toast.message}</span>
+      {toast.action && (
+        <Link href={toast.action.href} onClick={onClose} className="flex min-h-11 items-center px-2.5 font-bold text-current underline underline-offset-3">
+          {toast.action.label}
+        </Link>
+      )}
+      {failed && (
+        // eslint-disable-next-line no-restricted-syntax -- Button энэ файлыг хэрэглэдэг тул эргэж импортлохгүй
+        <button type="button" aria-label="Хаах" onClick={onClose} className="press flex size-11 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent text-current">
+          <CloseIcon />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function visibleOnPage(message: string): boolean {
+  return [...document.querySelectorAll("[role=alert]")].some((note) => {
+    if (!note.textContent?.includes(message)) return false;
+    const { left, top, width, height } = note.getBoundingClientRect();
+    const front = document.elementsFromPoint(left + width / 2, top + height / 2).find((element) => !element.closest(".toasts"));
+    return Boolean(front && note.contains(front));
+  });
+}
+
+const GAP = 12;
+
+/** Доод тогтмол самбар (`data-bottom-bar`), түүний товчийг мэдэгдэл халхлахгүй. */
+function useClearOfBottomBars(active: boolean) {
+  const box = useRef<HTMLDivElement>(null);
+  const [bottom, setBottom] = useState(0);
+  useLayoutEffect(() => {
+    if (!active) return;
+    const measure = () => {
+      const height = box.current?.offsetHeight ?? 0;
+      let next = 0;
+      const bars = [...document.querySelectorAll("[data-bottom-bar]")].map((bar) => bar.getBoundingClientRect());
+      for (const bar of bars.filter((rect) => rect.height > 0).sort((a, b) => b.top - a.top)) {
+        const edge = window.innerHeight - Math.max(next, GAP);
+        if (bar.top < edge && bar.bottom > edge - height) next = window.innerHeight - bar.top + GAP;
+      }
+      setBottom(next);
+    };
+    measure();
+    // Самбар өгөгдөл ирэхэд гарч, гүйлгэхэд байраа сольдог. Мэдэгдэл байх хэдэн секундэд л хэмжинэ.
+    const timer = setInterval(measure, 150);
+    return () => clearInterval(timer);
+  }, [active]);
+  return { box, bottom };
 }
 
 function useToastContext() {

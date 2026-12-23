@@ -35,6 +35,7 @@ export function FloatingCart() {
 
   return (
     <div
+      data-bottom-bar
       className={`fixed right-4 z-40 md:right-6 ${
         onProduct
           ? "bottom-[calc(5.75rem+env(safe-area-inset-bottom))] lg:bottom-6"

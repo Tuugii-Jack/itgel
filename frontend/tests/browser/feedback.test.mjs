@@ -1,0 +1,174 @@
+/** Дарсны дараах хариу жинхэнэ хөтөч дээр. Эхлээд `npm run build`. */
+import assert from "node:assert/strict";
+import { after, afterEach, before, test } from "node:test";
+import { launchChrome, sleep } from "../helpers/chrome.mjs";
+import { copyBuild, startNext } from "../helpers/nextServer.mjs";
+import { ADMIN, adminOrder, cartOf, CUP, myOrder, products, shopApi, SHOPPER } from "./shop.mjs";
+
+let build, web, chrome, page;
+before(async () => {
+  build = copyBuild();
+  // Сервер API-гүй: бүх өгөгдлийг хөтөч дээр хуурамч дэлгүүр өгнө.
+  [web, chrome] = await Promise.all([startNext({ cwd: build.dir, env: { CATALOG_API_URL: "http://127.0.0.1:9/api" } }), launchChrome()]);
+});
+after(async () => { await chrome?.close(); web?.stop(); build?.remove(); });
+afterEach(async () => { await page?.close(); page = undefined; });
+
+const open = async (path, { routes, ...options } = {}) => {
+  page = await chrome.newPage({ origin: web.origin, api: shopApi(routes), ...options });
+  await page.goto(path);
+};
+/** Дарсан товч: бичвэр нь, хүлээж байгаа эсэх, бүдгэрсэн эсэх. */
+const button = (text) => page.eval((t) => {
+  const found = [...document.querySelectorAll("button")].find((e) => e.getClientRects().length && e.innerText.trim() === t);
+  return found && { busy: found.getAttribute("aria-busy") === "true", opacity: Number(getComputedStyle(found).opacity) };
+}, text);
+const path = () => page.eval(() => location.pathname);
+const toasts = () => page.eval(() => [...document.querySelectorAll(".toasts > div")].map((e) => e.innerText.trim()));
+const writes = () => page.requests.filter((r) => r.method !== "GET" && r.path !== "/cart/quote").map((r) => `${r.method} ${r.path}`);
+const asking = () => page.eval(() => Boolean(document.querySelector("[role=alertdialog]")));
+
+/** Хуудас солигдтол товч хүлээсэн хэвээр байх ёстой. */
+async function waitsUntil(target, waiting) {
+  await page.waitFor(`«${waiting}»`, (t) => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === t), waiting);
+  const seen = [];
+  while ((await path()) !== target && seen.length < 60) {
+    const state = await button(waiting);
+    if ((await path()) !== target) seen.push(state ? `${state.busy} ${state.opacity}` : "алга");
+    await sleep(50);
+  }
+  assert.equal(await path(), target);
+  assert.ok(seen.length > 12, `хуудас хэт хурдан солигдсон тул шалгаж чадсангүй (${seen.length})`);
+  assert.deepEqual([...new Set(seen)], ["true 1"]);
+}
+
+test("захиалга үүссэн ч төлбөрийн хуудас нээгдтэл дарсан товч хүлээнэ", async () => {
+  await open("/checkout", {
+    storage: { ...SHOPPER, ...cartOf(products[1]) },
+    routes: { "POST /orders": () => ({ delay: 300, body: { data: { code: "PH-NEW111", splitOrders: [] } } }) },
+  });
+  await page.text("QPay-ээр төлөх");
+  page.slowPages = 1_500;
+  await page.press("QPay-ээр төлөх", 5);
+  await waitsUntil("/success/PH-NEW111", "Захиалга үүсгэж байна…");
+  assert.deepEqual(writes(), ["POST /orders"]);
+});
+
+test("захиалга үүсээгүй бол товч идэвхжиж, алдаа нэг л удаа харагдана", async () => {
+  await open("/checkout", {
+    storage: { ...SHOPPER, ...cartOf(products[1]) },
+    routes: { "POST /orders": () => ({ status: 409, body: { error: { code: "CONFLICT", message: "Аяга дууссан байна." } } }) },
+  });
+  await page.press("QPay-ээр төлөх");
+  await page.text("Аяга дууссан байна.");
+  await page.waitFor("товч буцаж идэвхжих", () => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "QPay-ээр төлөх" && !e.disabled && !e.getAttribute("aria-busy")));
+  assert.equal(await page.eval(() => document.body.innerText.split("Аяга дууссан байна.").length - 1), 1);
+  await page.press("QPay-ээр төлөх");
+  await sleep(200);
+  assert.equal(writes().length, 2);
+});
+
+test("сагснаас үргэлжлүүлэх товч дараагийн хуудас нээгдтэл хүлээнэ", async () => {
+  await open("/cart", { storage: { ...SHOPPER, ...cartOf(products[1]) } });
+  await page.text("Үргэлжлүүлэх");
+  page.slowPages = 1_500;
+  await page.press("Үргэлжлүүлэх");
+  await waitsUntil("/checkout", "Үргэлжлүүлж байна…");
+});
+
+test("захиалга хайх товч захиалга нээгдтэл хүлээнэ", async () => {
+  await open("/t", { storage: SHOPPER, routes: { "GET /orders/PH-AAA111": () => ({ body: { data: myOrder("PH-AAA111") } }) } });
+  await page.waitFor("талбар", () => !!document.querySelector("input"));
+  await page.eval(() => document.querySelector("input").focus());
+  await page.type("PH-AAA111");
+  page.slowPages = 1_500;
+  await page.press("Хайх");
+  await waitsUntil("/t/PH-AAA111", "Хайж байна…");
+});
+
+test("мэдэгдэл доод самбарын дээр гарч, товчийг нь халхлахгүй", async () => {
+  await open(`/p/${CUP}`);
+  await page.press("Сагсанд хийх");
+  await page.waitFor("мэдэгдэл", () => !!document.querySelector(".toasts > div"));
+  await sleep(250);
+  assert.deepEqual(await covered("Сагсанд хийх"), []);
+
+  await page.close();
+  await open("/cart", { storage: { ...SHOPPER, ...cartOf(products[1]) }, routes: SOLD_OUT });
+  await page.text("боломжгүй");
+  await page.press("Үргэлжлүүлэх");
+  await page.waitFor("алдааны мэдэгдэл", () => !!document.querySelector(".toasts > div"));
+  await sleep(250);
+  assert.deepEqual(await covered("Үргэлжлүүлэх"), []);
+});
+
+/** Сагсанд байгаа бараа дууссан: «Үргэлжлүүлэх» алдааны мэдэгдэл гаргана. */
+const SOLD_OUT = { "POST /cart/quote": () => ({ body: { data: [{ productId: CUP, selections: {}, available: false, price: null, stock: null }] } }) };
+
+/** Мэдэгдэлтэй давхцаж буй товч. */
+const covered = (name) => page.eval((n) => {
+  const toast = [...document.querySelectorAll(".toasts > div")].map((e) => e.getBoundingClientRect());
+  return [...document.querySelectorAll("button")].filter((e) => e.getClientRects().length && e.innerText.trim() === n).map((e) => e.getBoundingClientRect())
+    .filter((r) => toast.some((t) => t.top < r.bottom && t.bottom > r.top && t.left < r.right && t.right > r.left)).map((r) => `${n} y=${Math.round(r.top)}`);
+}, name);
+
+test("алдааны мэдэгдэл өөр хуудас руу дагаж явахгүй", async () => {
+  await open("/cart", { storage: { ...SHOPPER, ...cartOf(products[1]) }, routes: SOLD_OUT });
+  await page.text("боломжгүй");
+  await page.press("Үргэлжлүүлэх");
+  await page.waitFor("алдааны мэдэгдэл", () => !!document.querySelector(".toasts > div"));
+  await page.press("Профайл");
+  await page.waitFor("/profile", () => location.pathname === "/profile");
+  await sleep(200);
+  assert.deepEqual(await toasts(), []);
+});
+
+test("үйлдэл явж байхад асуулт хаагдахгүй", async () => {
+  await open(`/workspace/shop?order=${adminOrder.id}&view=payment`, {
+    ...ADMIN, width: 1280, height: 900,
+    routes: { "DELETE /admin/orders/order1/qpay/invoice": () => ({ delay: 1_200, body: { data: { ok: true } } }) },
+  });
+  await page.press("Нэхэмжлэл цуцлах");
+  await page.press("Тийм, цуцлах");
+  await page.text("Цуцалж байна…");
+  assert.equal(await page.eval(() => [...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.innerText.trim() === "Үгүй").disabled), true);
+  await page.key("Escape");
+  await page.eval(() => [...document.querySelectorAll("[role=alertdialog] button")].find((e) => e.innerText.trim() === "Үгүй").click());
+  await sleep(150);
+  assert.equal(await asking(), true, "цуцлалт явж байхад асуулт хаагдсан");
+  await page.waitFor("асуулт хаагдах", () => !document.querySelector("[role=alertdialog]"));
+  assert.deepEqual(writes(), ["DELETE /admin/orders/order1/qpay/invoice"]);
+});
+
+test("хадгалах алдаа доод самбарын ард нуугдахгүй", async () => {
+  await open("/workspace/shop/settings", {
+    ...ADMIN, routes: { "PATCH /admin/settings": () => ({ status: 400, body: { error: { code: "BAD_REQUEST", message: "Утасны дугаар буруу." } } }) },
+  });
+  await page.waitFor("тохиргоо", () => [...document.querySelectorAll("main input")].some((e) => e.value === "70000000"));
+  await page.eval(() => [...document.querySelectorAll("main input")].find((e) => e.value === "70000000").focus());
+  await page.type("1");
+  await page.press("Хадгалах");
+  await page.text("Утасны дугаар буруу.");
+  await sleep(200);
+  assert.equal(await visible("Утасны дугаар буруу."), true);
+  assert.deepEqual(await toasts(), []);
+});
+
+/** Энэ бичвэр одоо дэлгэц дээр, юунд ч халхлагдаагүй харагдаж байгаа эсэх. */
+const visible = (text) => page.eval((t) => [...document.querySelectorAll("[role=alert]")].filter((e) => e.innerText.includes(t)).some((e) => {
+  const r = e.getBoundingClientRect();
+  return r.top >= 0 && r.bottom <= innerHeight && e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+}), text);
+
+test("явцын зурвас нарийн баганад шатны нэрийг давхцуулахгүй", async () => {
+  await open("/profile", { width: 1280, height: 900, storage: SHOPPER });
+  await page.text("PH-AAA111");
+  const overlaps = await page.eval(() => [...document.querySelectorAll('ol[aria-label="Явц"]')].flatMap((strip) => {
+    const names = [...strip.querySelectorAll("li > span:last-child")].filter((e) => e.getClientRects().length).map((e) => {
+      const range = document.createRange(); range.selectNodeContents(e); const r = range.getBoundingClientRect(); return { text: e.innerText, left: r.left, right: r.right };
+    });
+    return names.slice(1).filter((n, i) => n.left < names[i].right + 4).map((n) => n.text);
+  }));
+  assert.deepEqual(overlaps, []);
+  assert.ok((await page.eval(() => document.body.innerText)).includes("Замд"), "одоогийн шатны нэр харагдана");
+});

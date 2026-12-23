@@ -91,6 +91,16 @@ export function Confirm({
   onNo: () => void;
 }) {
   const titleId = useId();
+  // Үйлдэл явж байхад «Үгүй» гэвэл асуулт хаагдаад, үйлдэл нь хийгдчихнэ.
+  const [running, setRunning] = useState(false);
+  const answerYes = async () => {
+    setRunning(true);
+    try {
+      await onYes();
+    } finally {
+      setRunning(false);
+    }
+  };
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const opener = document.activeElement;
@@ -107,7 +117,7 @@ export function Confirm({
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
         event.stopPropagation();
-        onNo();
+        if (!running) onNo();
       }}
       className={`flex w-full basis-full flex-wrap items-center justify-between gap-3 rounded-[14px] border p-4 ${danger ? "border-line bg-danger-bg" : "border-primary-muted bg-primary-soft"}`}
     >
@@ -116,8 +126,8 @@ export function Confirm({
         {children}
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button data-no="" variant="outline" onClick={onNo}>{no}</Button>
-        <Button variant={danger ? "danger" : "primary"} busyText={busyText} onClick={onYes}>{yes}</Button>
+        <Button data-no="" variant="outline" disabled={running} onClick={onNo}>{no}</Button>
+        <Button variant={danger ? "danger" : "primary"} busyText={busyText} onClick={answerYes}>{yes}</Button>
       </div>
     </div>
   );
@@ -160,6 +170,22 @@ export function AskButton({
     }}>
       {detail}
     </Confirm>
+  );
+}
+
+/**
+ * Маягтын доод самбар. Алдаа нь товчныхоо дэргэд гарна: самбарын ард, эсвэл дэлгэцийн гадна үлдэхгүй.
+ */
+export function ActionBar({ error, children, className = "", hidden }: { error?: ReactNode; children: ReactNode; className?: string; hidden?: boolean }) {
+  return (
+    <div
+      data-bottom-bar
+      hidden={hidden}
+      className={`sticky bottom-3 z-10 flex-wrap items-center gap-3 rounded-[14px] border border-line bg-bg p-3 ${hidden ? "" : "flex"} ${className}`}
+    >
+      {error && <div className="w-full"><ErrorNote>{error}</ErrorNote></div>}
+      {children}
+    </div>
   );
 }
 

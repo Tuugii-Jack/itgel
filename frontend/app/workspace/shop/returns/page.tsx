@@ -85,6 +85,9 @@ export default function AdminReturnsPage() {
   const [printOpts, setPrintOpts] = useState<ReturnsPrintOptions>(DEFAULT_RETURNS_PRINT);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [ask, setAsk] = useState(false);
+  /** Тэмдэглэж байхад сонголт солигдвол асуулт хаагдаад, үйлдэл нь үргэлжилнэ. */
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState<string | null>(null);
 
   const years = useMemo(() => {
     const list: number[] = [];
@@ -149,13 +152,14 @@ export default function AdminReturnsPage() {
   useEffect(() => deferEffect(() => { void loadList(selected); }), [selected, loadList]);
 
   const toggleDay = (date: string) => {
-    if (!byDate.has(date)) return;
+    if (paying || !byDate.has(date)) return;
     setSelected((prev) =>
       prev.includes(date) ? prev.filter((d) => d !== date) : [...prev, date].sort(),
     );
   };
 
   const shiftMonth = (delta: number) => {
+    if (paying) return;
     const next = new Date(year, month - 1 + delta, 1);
     setYear(next.getFullYear());
     setMonth(next.getMonth() + 1);
@@ -168,6 +172,7 @@ export default function AdminReturnsPage() {
   const unpaidPayouts = data?.payouts.filter((p) => !p.paid) ?? [];
 
   const toggleChecked = (customerId: string) => {
+    if (paying) return;
     setAsk(false);
     setChecked((prev) => {
       const next = new Set(prev);
@@ -178,6 +183,7 @@ export default function AdminReturnsPage() {
   };
 
   const toggleAllUnpaid = (on: boolean) => {
+    if (paying) return;
     setAsk(false);
     setChecked(on ? new Set(unpaidPayouts.map((p) => p.customerId)) : new Set());
   };
@@ -185,14 +191,17 @@ export default function AdminReturnsPage() {
   const confirmPaid = async () => {
     const ids = [...checked].filter((id) => unpaidPayouts.some((p) => p.customerId === id));
     if (ids.length === 0 || selected.length === 0) return;
-    setError(null);
+    setPaying(true);
+    setPayError(null);
     try {
       const next = await adminApi.confirmReturnPayouts(selected, ids);
       setData(next);
       setChecked(new Set());
       setAsk(false);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Баталгаажуулж чадсангүй.");
+      setPayError(e instanceof ApiError ? e.message : "Баталгаажуулж чадсангүй.");
+    } finally {
+      setPaying(false);
     }
   };
 
@@ -419,13 +428,17 @@ export default function AdminReturnsPage() {
                 onToggleAll={toggleAllUnpaid}
               />
               {canWrite && unpaidPayouts.length > 0 && (
-                <Card className="mt-3 p-4">
+                <Card className="mt-3 flex flex-col gap-3 p-4">
+                  {payError && <ErrorNote>{payError}</ErrorNote>}
                   {ask ? (
                     <Confirm
                       question={`Сонгосон ${checked.size} хэрэглэгчийн данс руу мөнгө шилжүүлсэн үү?`}
                       yes="Тийм, шилжүүлсэн"
                       busyText="Тэмдэглэж байна…"
-                      onNo={() => setAsk(false)}
+                      onNo={() => {
+                        setAsk(false);
+                        setPayError(null);
+                      }}
                       onYes={confirmPaid}
                     />
                   ) : (

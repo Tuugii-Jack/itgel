@@ -83,7 +83,7 @@ export function customerOrderProgress(input: {
   else if (hasArrivedOpen) current = 'arrived';
   else if (input.status === 'IN_TRANSIT' || input.status === 'IN_BATCH') current = 'transit';
   else if (input.status === 'ARRIVED' && hasWaiting) current = 'arrived';
-  else if (input.status === 'CONFIRMED' || input.status === 'NEW') current = 'confirmed';
+  else if (input.status === 'CONFIRMED') current = 'confirmed';
   else if (input.status === 'ARRIVED') current = 'arrived';
 
   const order: CustomerProgressKey[] = stages.map((s) => s.key);
