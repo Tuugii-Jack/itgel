@@ -963,7 +963,7 @@ model RefundPayout {
   amount     Int
   paidAt     DateTime @default(now())
   actor      String
-  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Restrict)
 
   @@unique([customerId, payoutDay])
   @@index([payoutDay])
