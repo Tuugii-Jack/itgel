@@ -1,3 +1,8 @@
 # Obsidian's local UI state is private; the Markdown notes are versioned.
 **/.obsidian/
 .obsidian-itgel-sync.json
+
+# Нөөц хуулбар, шифрийн түлхүүр git-д орохгүй.
+*.dump
+*.tar.age
+*age-key*.txt

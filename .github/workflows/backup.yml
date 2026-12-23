@@ -1,0 +1,40 @@
+name: Backup
+
+# Production сангийн өдөр тутмын шифрлэгдсэн нөөц хуулбар.
+# Repo нийтэд нээлттэй: dump-ийг artifact, cache, логт ХЭЗЭЭ Ч бүү гарга. pull_request trigger бүү нэм.
+# Тохируулах, сэргээх заавар: docs/obsidian/Itgel/16 Нөөц хуулбар ба сэргээлт.md
+on:
+  schedule:
+    # 19:17 UTC = 03:17 Улаанбаатар. Цагийн эхэнд GitHub ачаалалтай тул минутыг зөрүүлсэн.
+    - cron: '17 19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    name: backup
+    # Secret-үүд `backup` environment-д, зөвхөн main-аас. Энэ нөхцөл нь давхар хамгаалалт.
+    if: github.repository == 'Tuugii-Jack/itgel' && github.ref == 'refs/heads/main'
+    environment: backup
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      # Secret ашигладаг тул action-ыг commit SHA-аар тогтоосон. Шинэчлэхдээ SHA, хувилбарыг хамт солино.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: ops/backup/install-tools.sh
+      - run: ops/backup/backup.sh
+        env:
+          BACKUP_DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          BACKUP_AGE_RECIPIENT: ${{ secrets.BACKUP_AGE_RECIPIENT }}
+          BACKUP_R2_ENDPOINT: ${{ secrets.BACKUP_R2_ENDPOINT }}
+          BACKUP_R2_BUCKET: ${{ secrets.BACKUP_R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
