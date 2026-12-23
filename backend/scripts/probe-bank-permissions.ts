@@ -28,7 +28,7 @@ try {
   const bank = { amount: 1, method: 'BANK_TRANSFER', reference: tag };
   for (const [role, token, expected] of [
     ['OWNER', tokens.get('OWNER')!, 403], ['LEASING', tokens.get('LEASING')!, 403],
-    ['CUSTOMER', signCustomerToken({ sub: tag, email: null, phone: null }), 401], ['anonymous', null, 401],
+    ['CUSTOMER', signCustomerToken({ sub: tag, email: null, phone: null, tv: 0 }), 401], ['anonymous', null, 401],
   ] as const) {
     const result = await request(token, `/admin/orders/${tag}/payments`, 'POST', bank);
     checks.push({ check: `${role}-manual-order-payment-denied`, status: result.status, passed: result.status === expected });

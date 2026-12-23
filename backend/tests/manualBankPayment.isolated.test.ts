@@ -44,7 +44,7 @@ describe('ADMIN-only manual incoming bank payments', () => {
     for (const role of ['OWNER', 'STAFF'] as const) {
       const user = await seedAdmin(role); expect((await post(user.headers, f.order.id, body)).status).toBe(403);
     }
-    const customer = signCustomerToken({ sub: f.customer.id, email: null, phone: f.customer.phone });
+    const customer = signCustomerToken({ sub: f.customer.id, email: null, phone: f.customer.phone, tv: 0 });
     expect((await post({ Authorization: `Bearer ${customer}`, 'Content-Type': 'application/json' }, f.order.id, body)).status).toBe(401);
     expect((await post({ 'Content-Type': 'application/json' }, f.order.id, body)).status).toBe(401);
     const staleAdmin = f.admin;

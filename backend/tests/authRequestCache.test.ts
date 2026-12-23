@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Request } from 'express';
-const { findUnique } = vi.hoisted(() => ({ findUnique: vi.fn() }));
-vi.mock('../src/prisma.js', () => ({ prisma: { adminUser: { findUnique } } }));
+const { findUnique, findCustomer } = vi.hoisted(() => ({ findUnique: vi.fn(), findCustomer: vi.fn() }));
+vi.mock('../src/prisma.js', () => ({ prisma: { adminUser: { findUnique }, customer: { findUnique: findCustomer } } }));
 import { resolveAuth } from '../src/middleware/auth.js';
 import { signAdminToken, signCustomerToken } from '../src/lib/jwt.js';
 
@@ -32,8 +32,12 @@ describe('request-scoped credential validation', () => {
     const req = request();
     req.auth = { sub: 'forged', email: 'forged@itgel.test', role: 'OWNER', tv: 0 };
     expect(await resolveAuth(req, 'admin')).toMatchObject({ sub: 'admin-1', role: 'ADMIN' });
-    req.headers.authorization = `Bearer ${signCustomerToken({ sub: 'customer-1', email: null, phone: null })}`;
+    findCustomer.mockResolvedValue({ id: 'customer-1', email: null, phone: '99112233', tokenVersion: 3 });
+    req.headers.authorization = `Bearer ${signCustomerToken({ sub: 'customer-1', email: null, phone: null, tv: 3 })}`;
     expect(await resolveAuth(req, 'admin')).toBeNull();
-    expect(await resolveAuth(req, 'customer')).toMatchObject({ sub: 'customer-1', role: 'CUSTOMER' });
+    expect(await resolveAuth(req, 'customer')).toMatchObject({ sub: 'customer-1', role: 'CUSTOMER', phone: '99112233' });
+    // Нэг хүсэлтэд нэг л удаа шалгана.
+    await resolveAuth(req, 'customer');
+    expect(findCustomer).toHaveBeenCalledTimes(1);
   });
 });

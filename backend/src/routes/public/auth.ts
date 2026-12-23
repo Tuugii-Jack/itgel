@@ -70,6 +70,7 @@ publicAuthRouter.post(
       sub: customer.id,
       email: customer.email,
       phone: customer.phone,
+      tv: customer.tokenVersion,
     });
     const workspace = customer.phone ? await openWorkspaceSession(customer.phone) : null;
     setSessionCookies(req, res, { customer: token, admin: workspace?.token ?? null });

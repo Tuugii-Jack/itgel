@@ -98,7 +98,8 @@ export async function verifyPhoneChange(customer: Customer, phoneRaw: string, co
 
       const updated = await tx.customer.update({
         where: { id: live.id },
-        data: { phone, phoneVerifiedAt: now },
+        // Бусад төхөөрөмж гарна; энэ төхөөрөмж route-оос шинэ cookie авна.
+        data: { phone, phoneVerifiedAt: now, tokenVersion: { increment: 1 } },
       });
 
       await tx.phoneOtp.updateMany({

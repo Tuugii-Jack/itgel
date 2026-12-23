@@ -33,7 +33,7 @@ async function main() {
   await request(adminToken, '/admin/auth/me');
   await request(operatorToken, '/leasing/finance/itgel/payment-options');
   const customer = await prisma.customer.create({ data: { name: tag } }); ids.customer = customer.id;
-  const customerToken = signCustomerToken({ sub: customer.id, email: null, phone: null });
+  const customerToken = signCustomerToken({ sub: customer.id, email: null, phone: null, tv: customer.tokenVersion });
   const product = await prisma.product.create({ data: { categoryId: category.id, name: tag } }); ids.products.push(product.id);
   const round = await prisma.productRound.create({ data: { productId: product.id, roundNo: 1, costPrice: 500, sellPrice: 1000, status: 'HIDDEN', closeAt: new Date(Date.now() + 86_400_000) } }); ids.rounds.push(round.id);
   for (const leasing of [false, true]) {

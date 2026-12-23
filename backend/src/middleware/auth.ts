@@ -7,7 +7,7 @@ import {
   canWriteShop,
   isAdminRole,
 } from '../lib/adminRoles.js';
-import { verifyToken, type AdminToken, type TokenPayload } from '../lib/jwt.js';
+import { verifyToken, type AdminToken, type CustomerToken, type TokenPayload } from '../lib/jwt.js';
 import { addAuthDuration } from '../lib/requestTiming.js';
 import { prisma } from '../prisma.js';
 import {
@@ -67,6 +67,28 @@ async function liveAdmin(payload: AdminToken): Promise<AdminToken | null> {
   }
 }
 
+/** Устсан хэрэглэгч, хүчингүй болгосон эсвэл tv-гүй хуучин токен — null. */
+async function liveCustomer(payload: CustomerToken): Promise<CustomerToken | null> {
+  if (!Number.isInteger(payload.tv)) return null;
+  const started = Date.now();
+  try {
+    const customer = await prisma.customer.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, email: true, phone: true, tokenVersion: true },
+    });
+    if (!customer || customer.tokenVersion !== payload.tv) return null;
+    return {
+      sub: customer.id,
+      email: customer.email,
+      phone: customer.phone,
+      role: 'CUSTOMER',
+      tv: customer.tokenVersion,
+    };
+  } finally {
+    addAuthDuration(Date.now() - started);
+  }
+}
+
 type AuthKind = 'customer' | 'admin';
 
 // A request can pass several role guards. Validate each credential once within
@@ -90,7 +112,7 @@ function requestPayload(req: Request, token: string): Promise<TokenPayload | nul
 async function payloadFromToken(token: string): Promise<TokenPayload | null> {
   const own = verifyToken(token);
   if (!own) return null;
-  if (own.role === 'CUSTOMER') return own;
+  if (own.role === 'CUSTOMER') return liveCustomer(own);
   if (isAdminRole(own.role)) {
     return liveAdmin({
       sub: own.sub,

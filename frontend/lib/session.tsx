@@ -35,6 +35,8 @@ interface Session {
   /** Сервер cookie-г тавьсны дараа дуудна. workspace өгөхгүй бол админы сесс хэвээр. */
   signIn: (workspace?: { user: WorkspaceUser } | null) => Promise<void>;
   signOut: () => Promise<void>;
+  /** Бүх төхөөрөмж дээрх сессийг хаана. */
+  signOutEverywhere: () => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -121,10 +123,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     [refresh],
   );
 
-  const signOut = useCallback(async () => {
+  const leave = useCallback(async (logout: () => Promise<unknown>) => {
     try {
       // Cookie-г зөвхөн сервер арилгана. Амжилтгүй бол гарсан мэт харагдуулахгүй.
-      await api.logout();
+      await logout();
     } catch {
       toast.error("Гарч чадсангүй. Интернэтээ шалгаад дахин оролдоно уу.");
       return;
@@ -138,9 +140,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     setLoading(false);
   }, [toast]);
 
+  const signOut = useCallback(() => leave(api.logout), [leave]);
+  const signOutEverywhere = useCallback(() => leave(api.logoutAll), [leave]);
+
   const value = useMemo<Session>(
-    () => ({ me, workspace, loading, signIn, signOut, refresh }),
-    [me, workspace, loading, signIn, signOut, refresh],
+    () => ({ me, workspace, loading, signIn, signOut, signOutEverywhere, refresh }),
+    [me, workspace, loading, signIn, signOut, signOutEverywhere, refresh],
   );
 
   return (

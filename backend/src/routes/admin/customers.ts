@@ -7,7 +7,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { toIso } from '../../lib/date.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
-import { isPhoneLoginVerified, staffPhoneFields } from '../../services/phoneOtp.js';
+import { isPhoneLoginVerified, staffPhoneChange, staffPhoneFields } from '../../services/phoneOtp.js';
 import { orderStatusLabel, publicOrderItem } from '../../services/serialize.js';
 
 export const adminCustomersRouter = Router();
@@ -313,7 +313,7 @@ adminCustomersRouter.patch(
       data: {
         ...(body.email !== undefined ? { email: body.email } : {}),
         ...(body.name !== undefined ? { name: body.name } : {}),
-        ...staffPhoneFields(body.phone),
+        ...staffPhoneChange(existing, body.phone),
         ...(body.district !== undefined ? { district: body.district } : {}),
         ...(body.khoroo !== undefined ? { khoroo: body.khoroo } : {}),
         ...(body.addressText !== undefined ? { addressText: body.addressText } : {}),
