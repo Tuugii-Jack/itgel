@@ -232,12 +232,12 @@ describe('хязгаар', () => {
     expect(verify.sessionCalls).toHaveLength(1);
   });
 
-  it('7 хоногоос хуучныг өдөр тутмын ажил устгана', async () => {
+  it('7 хоногоос хуучин мөр устаж, шинэ нь үлдэнэ', async () => {
     const [gone, kept] = await prisma.phoneVerification.createManyAndReturn({ data: [
       old({ createdAt: new Date(Date.now() - 8 * 24 * 60 * 60_000) }), old({ createdAt: new Date(Date.now() - 6 * 24 * 60 * 60_000) }),
     ] });
-    const res = await fetch(`${app.url}/api/cron/daily`, { headers: { Authorization: 'Bearer isolated-test-cron' } });
-    expect(res.status).toBe(200);
+    // Cron-ыг бүхэлд нь дуудахгүй: өдөрт нэг бичдэг тайлан нь backgroundWork-ийн тестэд хэрэгтэй.
+    expect((await service.purgePhoneVerifications()).deleted).toBeGreaterThanOrEqual(1);
     expect(await prisma.phoneVerification.findMany({ where: { id: { in: [gone!.id, kept!.id] } }, select: { id: true } })).toEqual([{ id: kept!.id }]);
   });
 });
