@@ -1,0 +1,101 @@
+import { prisma } from '../../prisma.js';
+import { badRequest, conflict } from '../../lib/errors.js';
+import {
+  indexExpiredReserved,
+  loadExpiredReservedHolds,
+  sellableAvailable,
+  skuExpiredKey,
+  unpaidHoldCutoff,
+} from '../../lib/expiredReadyHold.js';
+import { normalizeSelections, optionsFromVariants } from '../../lib/options.js';
+import { comboLabel, findSku } from '../../lib/skuStock.js';
+import { getSettingsCached } from '../../services/settings.js';
+import type { NewOrderLine } from './createWithCode.js';
+
+export type CheckoutLine = {
+  /** Дэлгүүрийн зүгээс ТОЙРГИЙН id — /products тэрийг буцаадаг. */
+  productId: string;
+  selections?: Record<string, string>;
+  size?: string;
+  color?: string;
+};
+
+/** Сагсны мөрүүдийг шалгах, үнэлэхэд хэрэгтэй бүхнийг нэг дор уншина. */
+export async function loadCheckout(lines: CheckoutLine[], now = new Date()) {
+  const rounds = await prisma.productRound.findMany({
+    where: { id: { in: lines.map((line) => line.productId) }, deletedAt: null },
+    include: { product: { include: { variants: true } }, optionPrices: true, skuStocks: true },
+  });
+  const readyIds = rounds.filter((round) => round.closeAt === null).map((round) => round.id);
+  const holdCutoff = unpaidHoldCutoff((await getSettingsCached()).unpaidCancelHours, now);
+  const expired = indexExpiredReserved(
+    holdCutoff ? await loadExpiredReservedHolds(prisma, holdCutoff, readyIds) : [],
+  );
+  return { byId: new Map(rounds.map((round) => [round.id, round])), readyIds, holdCutoff, expired, now };
+}
+
+/**
+ * Мөрийг захиалж болохгүй бол хэрэглэгчид харуулах алдаа шиднэ.
+ * `stock` — бэлэн барааны одоо авч болох тоо, урьдчилсан захиалгад null.
+ */
+export function checkOrderable(
+  line: CheckoutLine,
+  { byId, expired, now }: Awaited<ReturnType<typeof loadCheckout>>,
+): { label: string; stock: number | null } {
+  const round = byId.get(line.productId);
+  if (!round) throw badRequest(`Бараа олдсонгүй: ${line.productId}`);
+  const name = round.product.name;
+
+  if (round.product.deletedAt !== null) throw conflict(`"${name}" олдсонгүй.`);
+  const roundStock = sellableAvailable(
+    round.available ?? Math.max(0, round.stock - (round.reserved ?? 0)),
+    expired.byRound.get(round.id) ?? 0,
+  );
+  if (round.status !== 'ACTIVE' && !(round.closeAt === null && round.status === 'SOLD_OUT' && roundStock > 0)) {
+    throw conflict(`"${name}" одоогоор захиалах боломжгүй байна.`);
+  }
+  if (round.closeAt && round.closeAt <= now) {
+    throw conflict(`"${name}" барааны захиалга хаагдсан байна.`);
+  }
+  const options = optionsFromVariants(round.product.variants);
+  const selections = normalizeSelections(line);
+  for (const opt of options) {
+    const value = selections[opt.name];
+    if (!value || !opt.values.includes(value)) {
+      throw badRequest(`"${name}" барааны ${opt.name}-г сонгоно уу.`, {
+        option: opt.name,
+        values: opt.values,
+      });
+    }
+  }
+
+  if (round.closeAt !== null) return { label: `"${name}"`, stock: null };
+  if (round.skuStocks.length === 0) return { label: `"${name}" барааны`, stock: roundStock };
+  const picked = Object.fromEntries(options.map((opt) => [opt.name, selections[opt.name]!]));
+  const sku = findSku(round.skuStocks, picked);
+  if (!sku) throw conflict(`"${name}" барааны сонголтыг сонгоно уу.`);
+  return {
+    label: `"${name}" — ${comboLabel(picked)}`,
+    stock: sellableAvailable(
+      sku.available ?? Math.max(0, sku.stock - (sku.reserved ?? 0)),
+      expired.bySku.get(skuExpiredKey(round.id, sku.skuKey)) ?? 0,
+    ),
+  };
+}
+
+/** Хэрэглэгчийн харсан үнэ серверийнхээс зөрвөл захиалгыг бүхэлд нь зогсооно. Үнэ илгээгээгүй мөрийг алгасна. */
+export function assertExpectedPrices(
+  lines: (CheckoutLine & { expectedPrice?: number })[],
+  priced: NewOrderLine[],
+): void {
+  const changed = lines.flatMap((line, i) => {
+    const price = priced[i]!.unitPrice;
+    if (line.expectedPrice === undefined || line.expectedPrice === price) return [];
+    return [{ productId: line.productId, selections: normalizeSelections(line), price }];
+  });
+  if (changed.length === 0) return;
+  throw conflict('Барааны үнэ өөрчлөгдсөн байна. Шинэ дүнг хараад дахин дарна уу.', {
+    code: 'PRICE_CHANGED',
+    items: changed,
+  });
+}

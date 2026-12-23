@@ -2,22 +2,23 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { ProductImage } from "@/components/ProductImage";
 import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
+import { CartLineNotice } from "@/features/checkout/CartLineNotice";
+import { useCartRefresh } from "@/features/checkout/useCartRefresh";
 import {
   Button,
   Empty,
   Spinner,
   Textarea,
 } from "@/components/ui";
-import { api } from "@/lib/api";
 import { useCart, type CartLine } from "@/lib/cart";
 import { patchCheckoutDraft, readCheckoutDraft } from "@/lib/checkoutDraft";
 import { useSession } from "@/lib/session";
 import { money, relativeDay } from "@/lib/format";
 import { formatMnPhone } from "@/lib/phone";
-import { formatSelections, selectedSkuStock } from "@/lib/options";
+import { formatSelections } from "@/lib/options";
 import { useToast } from "@/lib/toast";
 
 /**
@@ -33,7 +34,6 @@ export default function CartPage() {
   const toast = useToast();
 
   const [note, setNote] = useState("");
-  const [fetchedUnsellable, setFetchedUnsellable] = useState<Set<string>>(new Set());
   const customerId = session.me?.id ?? "";
   const [noteOwner, setNoteOwner] = useState(customerId);
   if (noteOwner !== customerId) {
@@ -42,43 +42,7 @@ export default function CartPage() {
   }
 
   const groups = useMemo(() => groupLines(cart.lines), [cart.lines]);
-  const readyLines = useMemo(
-    () => cart.lines.filter((line) => line.type === "ready"),
-    [cart.lines],
-  );
-  const unsellable = readyLines.length === 0 ? new Set<string>() : fetchedUnsellable;
-
-  useEffect(() => {
-    if (readyLines.length === 0) return;
-    const ids = [...new Set(readyLines.map((line) => line.productId))];
-    let cancelled = false;
-    void Promise.all(
-      ids.map((id) =>
-        api.product(id).then(
-          (product) => ({ id, product }),
-          () => ({ id, product: null }),
-        ),
-      ),
-    ).then((rows) => {
-      if (cancelled) return;
-      const byId = new Map(rows.map((row) => [row.id, row.product]));
-      const gone = new Set<string>();
-      for (const line of readyLines) {
-        const product = byId.get(line.productId);
-        if (!product) {
-          gone.add(line.productId);
-          continue;
-        }
-        const sku = selectedSkuStock(product.skuStocks, line.selections ?? {}, product.options);
-        const stock = sku != null ? sku : product.stock;
-        if (stock <= 0) gone.add(line.productId);
-      }
-      setFetchedUnsellable(gone);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [readyLines]);
+  useCartRefresh();
 
   if (!cart.ready || session.loading) {
     return (
@@ -108,8 +72,8 @@ export default function CartPage() {
       toast.error("Эхлээд нэвтэрнэ үү.");
       return;
     }
-    if (unsellable.size > 0) {
-      toast.error("Үлдэгдэлгүй бэлэн барааг сагснаас хасна уу.");
+    if (cart.lines.some((line) => line.unavailable)) {
+      toast.error("Захиалах боломжгүй барааг сагснаас хасна уу.");
       return;
     }
     patchCheckoutDraft(session.me.id, { note: note.trim() });
@@ -137,7 +101,6 @@ export default function CartPage() {
                   <CartRow
                     key={`${line.productId}-${JSON.stringify(line.selections)}`}
                     line={line}
-                    unsellable={unsellable.has(line.productId)}
                     onQty={(qty) => cart.setQty(index, qty)}
                     onRemove={() => cart.remove(index)}
                   />
@@ -222,12 +185,10 @@ function Rule() {
 
 function CartRow({
   line,
-  unsellable,
   onQty,
   onRemove,
 }: {
   line: CartLine;
-  unsellable?: boolean;
   onQty: (qty: number) => void;
   onRemove: () => void;
 }) {
@@ -278,11 +239,7 @@ function CartRow({
             <RemoveButton onRemove={onRemove} />
           </div>
           {options && <div className='text-[13px] text-muted'>{options}</div>}
-          {unsellable && (
-            <div className='text-[13px] text-danger'>
-              Энэ бэлэн бараа одоо авах боломжгүй. Үлдэгдэл дууссан эсвэл түр нөөцлөгдсөн.
-            </div>
-          )}
+          <CartLineNotice line={line} />
           <div className='flex items-center justify-between gap-2'>
             {qtyControl("sm")}
             <div className='tnum text-[15px] font-medium'>
@@ -305,11 +262,7 @@ function CartRow({
         <div className='min-w-0'>
           <div className='text-[15px]'>{line.name}</div>
           {options && <div className='text-[13px] text-muted'>{options}</div>}
-          {unsellable && (
-            <div className='text-[13px] text-danger'>
-              Энэ бэлэн бараа одоо авах боломжгүй. Үлдэгдэл дууссан эсвэл түр нөөцлөгдсөн.
-            </div>
-          )}
+          <CartLineNotice line={line} />
         </div>
 
         <div className='justify-self-start'>{qtyControl("lg")}</div>

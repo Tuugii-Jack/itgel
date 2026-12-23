@@ -1,7 +1,12 @@
 import { request } from "@/lib/api/client";
+import type { CartQuote } from "@/lib/cartParse";
 import type { CreatedOrder, PublicOrder, QpayInvoice } from "@/types";
 
 export const shopOrdersApi = {
+  /** Сагсны бүх мөрийн одоогийн үнэ, үлдэгдэл нэг хүсэлтээр. */
+  quoteCart: (items: { productId: string; selections: Record<string, string> }[]) =>
+    request<CartQuote[]>("/cart/quote", { method: "POST", body: { items } }).then((r) => r.data),
+
   createOrder: (
     body: {
       name?: string;
@@ -13,6 +18,8 @@ export const shopOrdersApi = {
         selections?: Record<string, string>;
         size?: string;
         color?: string;
+        /** Хэрэглэгчийн харж байгаа нэгж үнэ. Зөрвөл сервер захиалга үүсгэхгүй. */
+        expectedPrice?: number;
       }[];
     },
     opts?: { idempotencyKey?: string },

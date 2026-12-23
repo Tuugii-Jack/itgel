@@ -40,6 +40,11 @@ describe('checkout idempotency payload', () => {
     expect(hashCheckoutPayload(base)).not.toBe(hashCheckoutPayload({ ...base, leasing: true }));
   });
 
+  it('харагдсан үнийг hash-д оруулахгүй: үнэ шинэчлэгдсэн давталт ижил захиалга хэвээр', () => {
+    const items = [{ productId: 'a', qty: 1 }];
+    expect(hashCheckoutPayload({ items: items.map((item) => ({ ...item, expectedPrice: 20_000 })) })).toBe(hashCheckoutPayload({ items }));
+  });
+
   it('does not put the idempotency key into the payload hash', () => {
     const hashed = hashCheckoutPayload({
       name: 'Батаа',
