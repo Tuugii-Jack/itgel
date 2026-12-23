@@ -12,7 +12,7 @@ import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
 import { assertLeasingOrderMoneyWrite } from '../../modules/leasing/guards.js';
 import { loadOrderTotals, PAYMENT_STATE_LABEL, paymentState } from '../../services/money.js';
-import { cancelOrderItem, listPayments, recordPayment, serializePayment } from '../../services/payments.js';
+import { cancelOrderItem, listPayments, recordManualRefund, serializePayment } from '../../services/payments.js';
 import { manualBankRecipients, recordManualBankPayment } from '../../services/manualBankPayment.js';
 
 /**
@@ -199,16 +199,15 @@ adminPaymentsRouter.post(
       role: req.auth?.role,
     });
 
-    const { payment, totals } = await recordPayment({
+    const { payment, totals } = await recordManualRefund({
       orderId: order.id,
-      kind: 'REFUND',
       amount: body.amount,
       method: body.method,
       reference: body.reference ?? null,
       note: body.note ?? null,
       actor: actorOf(req),
       payeeKind: order.isLeasing || order.payeeKind === 'LEASING' ? 'LEASING' : 'SHOP',
-    });
+    }, req.auth?.role);
 
     res.status(201).json({
       data: { payment: serializePayment(payment), totals },
@@ -245,6 +244,7 @@ adminPaymentsRouter.post(
       reason: body.reason ?? null,
       refund: body.refund,
       actor: actorOf(req),
+      role: req.auth?.role,
     });
 
     res.json({

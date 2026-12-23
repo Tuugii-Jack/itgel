@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { conflict } from '../lib/errors.js';
 
 const LABEL: Record<string, string> = {
   LATE_AFTER_CANCEL: 'Цуцлагдсан захиалгад орсон төлбөр',
@@ -44,4 +45,23 @@ export async function recordLatePaymentAlert(
       actor: input.actor,
     },
   });
+}
+
+/**
+ * Захиалгын хуудаснаас бүртгэсэн буцаалт аль төлбөрийнх болохыг мэддэггүй. Хоцорсон мөнгө шийдэгдээгүй
+ * байхад бичвэл дараа нь «Шалгах төлбөр»-өөс дахин бичигдэнэ. Тиймээс эхлээд тэндээс нь шийднэ.
+ * QPay-ийн буцаалтад хамаарахгүй: тэр нь нэхэмжлэлээрээ шалгагддаг (`assertInvoiceNotRefunded`).
+ */
+export async function assertNoOpenLatePayment(
+  client: Pick<Prisma.TransactionClient, 'moneyException'>,
+  orderId: string,
+  role?: string,
+): Promise<void> {
+  const open = await client.moneyException.count({ where: { orderId, kind: 'LATE_AFTER_CANCEL', status: 'OPEN' } });
+  if (open === 0) return;
+  throw conflict(
+    'Энэ захиалгад хоцорч орсон төлбөр шийдэгдээгүй байна. Эхлээд «Шалгах төлбөр» хуудсаар шийднэ үү.' +
+      (role === 'LEASING' ? ' Тэр хуудсыг үндсэн админ эсвэл эзэмшигч нээнэ.' : ''),
+    { code: 'LATE_PAYMENT_OPEN' },
+  );
 }

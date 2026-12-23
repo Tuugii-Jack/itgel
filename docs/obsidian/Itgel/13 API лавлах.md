@@ -74,7 +74,7 @@
 | GET | `/api/admin/orders/:id` | `backend/src/routes/admin/orders.ts:405` |
 | GET | `/api/admin/orders/:id/payments` | `backend/src/routes/admin/payments.ts:38` |
 | POST | `/api/admin/orders/:id/payments` | `backend/src/routes/admin/payments.ts:137` |
-| POST | `/api/admin/orders/:id/payments/items/:itemId/cancel` | `backend/src/routes/admin/payments.ts:220` |
+| POST | `/api/admin/orders/:id/payments/items/:itemId/cancel` | `backend/src/routes/admin/payments.ts:219` |
 | POST | `/api/admin/orders/:id/payments/refunds` | `backend/src/routes/admin/payments.ts:178` |
 | GET | `/api/admin/orders/:id/qpay` | `backend/src/routes/admin/orderQpay.ts:54` |
 | POST | `/api/admin/orders/:id/qpay/check` | `backend/src/routes/admin/orderQpay.ts:76` |

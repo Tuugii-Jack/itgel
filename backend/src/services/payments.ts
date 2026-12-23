@@ -5,7 +5,7 @@ import { conflict, notFound } from '../lib/errors.js';
 import { assertRefundable, computeTotals, recalcOrderTotals, type OrderTotals } from './money.js';
 import { changeOrderStatus } from '../modules/orders/lifecycle.js';
 import { commitOrderReadyStock, releaseItemReadyStock } from './stockHold.js';
-import { recordLatePaymentAlert } from './paymentAlertKinds.js';
+import { assertNoOpenLatePayment, recordLatePaymentAlert } from './paymentAlertKinds.js';
 import { createItgelSettlementsForOrder } from './itgelSettlement.js';
 import { syncOrderCargoFee } from './cargoFee.js';
 import { lockOrder } from '../lib/orderLock.js';
@@ -42,6 +42,20 @@ export async function recordPayment(
     await confirmLeasingIfFeePaid(input.orderId, input.actor);
   }
   return result;
+}
+
+/** Захиалгын хуудаснаас гараар бүртгэх буцаалт. Хоцорсон төлбөр шийдэгдээгүй бол 409. */
+export async function recordManualRefund(
+  input: Omit<RecordPaymentInput, 'kind'>,
+  role?: string,
+): Promise<{ payment: Payment; totals: OrderTotals }> {
+  // Түгжээ хүлээж байх хооронд анхааруулга шийдэгдэж болзошгүй тул хүсэлт ИРСЭН мөчид ч шалгана.
+  await assertNoOpenLatePayment(prisma, input.orderId, role);
+  return prisma.$transaction(async (tx) => {
+    await lockOrder(tx, input.orderId);
+    await assertNoOpenLatePayment(tx, input.orderId, role);
+    return recordPaymentWithTotals(tx, { ...input, kind: 'REFUND' });
+  });
 }
 
 /** Caller must hold lockOrder for the whole read/check/write transaction. */
@@ -189,7 +203,9 @@ export async function cancelOrderItem(input: {
   actor: string;
   /** Мөрийн дүнг автоматаар буцаах эсэх. */
   refund: boolean;
+  role?: string;
 }): Promise<{ totals: OrderTotals; orderCancelled: boolean; refunded: number }> {
+  if (input.refund) await assertNoOpenLatePayment(prisma, input.orderId, input.role);
   // Сүүлийн мөр бол захиалга бүхэлдээ цуцлагдана — QPay-ийн QR-ыг transaction-аас өмнө хаана.
   const live = await prisma.orderItem.findMany({
     where: {
@@ -251,6 +267,7 @@ export async function cancelOrderItem(input: {
 
     let refunded = 0;
     if (input.refund && lineTotal > 0) {
+      await assertNoOpenLatePayment(tx, order.id, input.role);
       const before = await tx.order.findUniqueOrThrow({
         where: { id: order.id },
         select: { subtotal: true, deliveryFee: true, storageFee: true, cargoFee: true, leasingFee: true, paidAmount: true, refundedAmount: true },
