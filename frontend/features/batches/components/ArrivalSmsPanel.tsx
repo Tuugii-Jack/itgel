@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { sendSmsChunks, smsSubsetToken, SmsBatchError } from "@/lib/smsBatch";
 import { Button, Card, Empty, ErrorNote, Field, Textarea } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
-import { phoneLabel } from "@/lib/format";
+import { money, phoneLabel } from "@/lib/format";
 import { smsStatusLabel, smsToastForSend } from "@/lib/smsStatus";
 import { useToast } from "@/lib/toast";
 import type { AdminBatchDetail, ArrivalSmsPreview } from "@/types";
@@ -71,14 +71,18 @@ export function ArrivalSmsPanel({
         previewToken: await smsSubsetToken(chunk.map((row) => ({ id: row.orderId, text: row.text })), "shop", "order"),
         commonText: commonText.trim() || undefined,
         sendKey,
-      }), (completed, total) => setSendProgress({ completed, total }));
+      }), (completed, total) => setSendProgress({ completed, total }), (row) => Boolean(row.stopped));
       const result = batches.reduce((total, row) => ({
         sent: total.sent + row.sent, skipped: total.skipped + row.skipped,
         pending: (total.pending ?? 0) + (row.pending ?? 0), delivered: (total.delivered ?? 0) + (row.delivered ?? 0),
         unknown: (total.unknown ?? 0) + (row.unknown ?? 0), failed: [...total.failed, ...row.failed],
       }), { sent: 0, skipped: 0, pending: 0, delivered: 0, unknown: 0, failed: [] as { orderId: string; code: string; error: string }[] });
       const fail = result.failed.length;
-      if (fail > 0 && result.sent === 0) {
+      const stopped = batches.find((row) => row.stopped)?.stopped;
+      if (stopped) {
+        const left = orderId ? 1 : live.recipients.length - result.sent - result.skipped - fail;
+        toast.error(`${stopped} Илгээсэн: ${result.sent}. Үлдсэн: ${left}.`);
+      } else if (fail > 0 && result.sent === 0) {
         toast.error(result.failed[0]?.error ?? "Хүргэлт амжилтгүй.");
       } else {
         const note = smsToastForSend({
@@ -94,6 +98,8 @@ export function ArrivalSmsPanel({
       }
       setComposeFor(null);
       onSent();
+      // Явсан хүмүүсийг жагсаалтаас хасна: зогссон илгээлтийн үлдсэн тоо зөв харагдана.
+      void refreshPreview(commonText.trim() ? { commonText } : undefined).catch(() => {});
     } catch (e) {
       toast.error(e instanceof ApiError || e instanceof SmsBatchError ? e.message : "SMS илгээж чадсангүй.");
     } finally {
@@ -133,8 +139,15 @@ export function ArrivalSmsPanel({
         <div className="mb-3 rounded-[10px] border border-line bg-surface p-3">
           <div className="text-[14px] font-medium">Илгээхээс өмнө шалгах</div>
           <p className="mt-1 mb-2 text-[13px] text-muted">
-            Суваг: дэлгүүр{preview?.sender ? ` · ${preview.sender}` : ""}. Засвар зөвхөн энэ илгээлтэд.
+            Суваг: дэлгүүр{preview?.sender ? ` · ${preview.sender}` : ""}.{" "}
+            {preview?.template ? "Мессеж бэлэн загвараар явна." : "Засвар зөвхөн энэ илгээлтэд."}
           </p>
+          {preview?.priceEach ? (
+            <div className="tnum text-[14px] font-medium">
+              {confirmCount} хүлээн авагч · {money(preview.priceEach * confirmCount)}
+            </div>
+          ) : null}
+          {!preview?.template && <>
           <Field label="Нийтлэг эх" hint="{code} захиалгын кодоор солигдоно. Хоосон бол үндсэн загвар.">
             <Textarea
               value={commonText}
@@ -154,6 +167,7 @@ export function ArrivalSmsPanel({
           >
             Урьдчилан харах
           </Button>
+          </>}
           <div className="mt-3 flex max-h-48 flex-col gap-2 overflow-y-auto">
             {composeRows.map((row) => (
               <div key={row.orderId} className="rounded-[8px] border border-line px-3 py-2">

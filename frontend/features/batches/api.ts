@@ -88,6 +88,9 @@ export const adminBatchesApi = {
       pending?: number;
       delivered?: number;
       unknown?: number;
+      unsent?: number;
+      /** Үйлчилгээ зогссон шалтгаан. Үлдсэнийг илгээхгүй. */
+      stopped?: string | null;
       failed: { orderId: string; code: string; error: string }[];
     }>(`/admin/batches/${batchId}/arrival-sms`, {
       ...adminAuth,

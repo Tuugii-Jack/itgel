@@ -1,10 +1,13 @@
-export type SmsLifecycleStatus = "queued" | "pending" | "delivered" | "failed" | "unknown";
+export type SmsLifecycleStatus = "queued" | "pending" | "sent" | "delivered" | "failed" | "unknown" | "unsent";
 
 export function smsStatusLabel(
   status: SmsLifecycleStatus | string | null | undefined,
   failedReason?: string | null,
 ): string {
   if (status === "delivered") return "Хүргэгдсэн";
+  // Утсанд хүрснийг оператор мэдээлдэггүй — «хүргэгдсэн» гэж бичихгүй.
+  if (status === "sent") return "Оператор хүлээж авсан";
+  if (status === "unsent") return "Илгээгээгүй, дараа үргэлжлүүлнэ";
   if (status === "failed") {
     const reason = failedReason?.trim();
     return reason ? `Хүргэлт амжилтгүй: ${reason}` : "Хүргэлт амжилтгүй";

@@ -1,6 +1,6 @@
 import type { SmsDispatch } from '@prisma/client';
 import { prisma } from '../prisma.js';
-import { smsProviderOf, type SmsLifecycleStatus } from './sms.js';
+import { smsProviderForRow, type SmsLifecycleStatus } from './sms.js';
 
 /** Хүргэлт шалгах цонх. Өдөр тутмын cron-оос өмнө хаагдахгүй. Батлагдаагүй бол unknown — failed биш. */
 export const SMS_DELIVERY_WINDOW_MS = 48 * 60 * 60 * 1000;
@@ -74,9 +74,9 @@ async function checkDispatch(row: SmsDispatch, now: Date): Promise<SmsLifecycleS
   });
   if (claimed.count !== 1) return 'skipped';
 
-  const provider = smsProviderOf(row.channel === 'shop' ? 'shop' : 'leasing');
+  const provider = smsProviderForRow(row);
   const messageId = row.providerMessageId;
-  if (!messageId || !provider.delivery) {
+  if (!messageId || !provider?.delivery) {
     await finalizeUnknown(row.id, now, row.createdAt, 'Хүргэлтийн тайлан байхгүй.');
     return 'unknown';
   }
@@ -93,6 +93,14 @@ async function checkDispatch(row: SmsDispatch, now: Date): Promise<SmsLifecycleS
       },
     });
     return 'delivered';
+  }
+
+  if (report.status === 'sent') {
+    await prisma.smsDispatch.update({
+      where: { id: row.id },
+      data: { status: 'sent', nextCheckAt: null, error: null },
+    });
+    return 'sent';
   }
 
   if (report.status === 'failed') {

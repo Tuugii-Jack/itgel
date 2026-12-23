@@ -1,7 +1,7 @@
 import type { PhoneOtp, Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { generateOtp, normalizePhone, PHONE_RE } from '../lib/code.js';
-import { badRequest, tooManyRequests } from '../lib/errors.js';
+import { AppError, badRequest, tooManyRequests } from '../lib/errors.js';
 import {
   consumeOtpWithStore,
   prismaOtpWhere,
@@ -236,10 +236,20 @@ export async function issuePhoneOtp(input: {
     purpose: purpose === PHONE_OTP_CHANGE ? 'otp_change' : 'otp_login',
     phone,
     text: smsTemplates.otp(issued.otp.code),
+    template: {
+      type: purpose === PHONE_OTP_LOGIN ? 'otp.login' : 'otp.confirm',
+      data: { code: issued.otp.code, minutes: OTP_TTL_MS / 60_000 },
+    },
     relatedType: 'phone_otp',
     relatedId: issued.otp.id,
   });
 
+  if (send.code && !send.accepted && send.status !== 'unknown') {
+    // Код яваагүй: дахин дарахад «саяхан илгээсэн» гэхгүй, шинээр илгээнэ.
+    await prisma.phoneOtp.update({ where: { id: issued.otp.id }, data: { usedAt: now } });
+    // Үлдэгдэл дууссан, данс хаагдсан гэх мэтийг зөвхөн админ мэдэх ёстой.
+    throw new AppError(503, 'SMS_UNAVAILABLE', purpose === PHONE_OTP_ADMIN_PHONE && send.error ? send.error : 'Түр боломжгүй байна. Дараа дахин оролдоно уу.');
+  }
   if (send.status === 'failed' && !send.accepted) {
     throw badRequest(send.error ?? 'SMS илгээж чадсангүй.');
   }

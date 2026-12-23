@@ -35,6 +35,7 @@ function row(over: Partial<SmsDispatch> = {}): SmsDispatch {
     status: 'pending',
     attempt: 1,
     error: null,
+    errorCode: null,
     relatedType: 'phone_otp',
     relatedId: 'otp-1',
     idempotencyKey: 'otp_login:phone_otp:otp-1:a1',
@@ -203,7 +204,7 @@ describe('dispatchSms', () => {
       confirmKey: 'send-1',
     });
     expect(first.skipped).toBeUndefined();
-    expect(mocks.send).toHaveBeenCalledWith({ phone: '99112233', text: 'зассан мессеж' });
+    expect(mocks.send).toHaveBeenCalledWith(expect.objectContaining({ phone: '99112233', text: 'зассан мессеж' }));
     const retry = await dispatchSms({
       channel: 'leasing',
       purpose: 'leasing_custom',

@@ -58,6 +58,7 @@ mustEqual('STORAGE_PROVIDER', 'mock');
 mustEqual('CRON_ENABLED', 'false');
 mustBeEmpty('SUPABASE_URL');
 mustBeEmpty('SUPABASE_SECRET_KEY');
+mustBeEmpty('VERIFY_API_KEY');
 mustBeEmpty('SMTP_HOST');
 mustBeEmpty('SMTP_PASS');
 mustBeEmpty('R2_ENDPOINT');

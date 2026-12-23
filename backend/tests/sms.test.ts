@@ -14,6 +14,9 @@ import {
   smsPhoneOf,
   smsStatusLabel,
   stripSmsUrls,
+  arrivalUsesTemplate,
+  shopSms,
+  smsProviderOf,
 } from '../src/services/sms.js';
 
 function jsonRes(body: unknown, status = 200) {
@@ -363,5 +366,13 @@ describe('SMS суваг', () => {
     expect((fetchMock.mock.calls[1] as unknown as [string, RequestInit])[1].headers).toEqual(
       expect.objectContaining({ 'x-api-key': 'leasing-key' }),
     );
+  });
+});
+
+describe('verify.mn унтраалттай үед', () => {
+  it('шинэ тохиргоогүй бол бүх зорилго одоогийн нэг үйлчилгээгээр явна', () => {
+    for (const purpose of ['otp_login', 'otp_change', 'arrival', undefined]) expect(smsProviderOf('shop', purpose)).toBe(shopSms);
+    expect(arrivalUsesTemplate).toBe(false);
+    expect(shopSms.name).toBe('console');
   });
 });

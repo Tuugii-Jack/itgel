@@ -11,6 +11,7 @@ import { qtyByBatchIds } from '../batches/list.js';
 import { daySummary } from '../../services/itgelSettlement.js';
 import { currentLeasingPayGaps } from '../../services/settings.js';
 import { alertLabel } from '../../services/paymentAlertKinds.js';
+import { isVerifyBlocked, VERIFY_BLOCKED_CODES } from '../../services/verifyMn.js';
 
 export type TodayCardKey =
   | 'due_today'
@@ -20,6 +21,7 @@ export type TodayCardKey =
   | 'short_cargo'
   | 'unlinked_batch'
   | 'money_exception'
+  | 'sms_blocked'
   | 'sms_failed'
   | 'sms_unknown';
 
@@ -147,6 +149,26 @@ function shopSmsUnknownWhere(channel: 'shop' | 'leasing') {
       { status: 'pending' as const, attempt: { gt: 1 } },
     ],
   };
+}
+
+/**
+ * verify.mn-ийн данс, төслийн саад: засах хүртэл дэлгүүрийн нэг ч SMS явахгүй, нэвтрэх код ч мөн.
+ * Дараагийн амжилттай илгээлтээр өөрөө арилна.
+ */
+async function currentSmsBlock() {
+  const last = await prisma.smsDispatch.findFirst({
+    where: {
+      channel: 'shop',
+      createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60_000) },
+      OR: [
+        { errorCode: { in: VERIFY_BLOCKED_CODES } },
+        { provider: 'verify', acceptedAt: { not: null } },
+      ],
+    },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, purpose: true, status: true, relatedId: true, relatedType: true, createdAt: true, error: true, errorCode: true },
+  });
+  return last && isVerifyBlocked(last.errorCode) ? last : null;
 }
 
 export async function loadTodayWork(input: {
@@ -375,6 +397,15 @@ export async function loadTodayWork(input: {
       );
     } else {
       tasks.push(
+        currentSmsBlock().then((block) => block && {
+          key: 'sms_blocked' as const,
+          label: 'SMS үйлчилгээ зогссон',
+          count: 1,
+          amount: null,
+          href: '/workspace/shop/today?card=sms_blocked',
+        }),
+      );
+      tasks.push(
         prisma.smsDispatch
           .count({
             where: {
@@ -442,6 +473,15 @@ export async function loadTodayCardRows(input: {
   const leasingAuth = leasing ? todayLeasingAuth(input) : null;
   const leasingOrderWhere = leasingAuth ? leasingVisibleOrderWhere(leasingAuth) : undefined;
   const dayKey = ubDateString(from);
+
+  if (input.card === 'sms_blocked' && shop) {
+    const block = await currentSmsBlock();
+    return {
+      card: input.card,
+      meta: pageMeta(block ? 1 : 0, page, pageSize),
+      data: block && page === 1 ? [{ ...block, createdAt: block.createdAt.toISOString() }] : [],
+    };
+  }
 
   if ((input.card === 'sms_failed' || input.card === 'sms_unknown') && smsChannel) {
     const status = input.card === 'sms_failed' ? 'failed' : 'unknown';

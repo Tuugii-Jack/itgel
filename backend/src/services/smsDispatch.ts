@@ -6,8 +6,10 @@ import {
   smsProviderOf,
   type SmsChannel,
   type SmsLifecycleStatus,
+  type SmsMessage,
   type SmsProvider,
   type SmsSendResult,
+  type SmsTemplate,
 } from './sms.js';
 
 export type SmsPurpose =
@@ -21,13 +23,36 @@ export type SmsPurpose =
 export type SmsRelatedType = 'phone_otp' | 'order' | 'batch' | 'custom';
 
 const OPEN: SmsLifecycleStatus[] = OPEN_SMS_STATUSES;
-const SKIP_WITHOUT_RESEND: SmsLifecycleStatus[] = ['queued', 'pending', 'unknown'];
+const SKIP_WITHOUT_RESEND: SmsLifecycleStatus[] = ['queued', 'pending', 'sent', 'unknown'];
+/** Дахин шалгах шаардлагагүй төлөв. */
+const FINAL: SmsLifecycleStatus[] = ['delivered', 'sent'];
+
+/** Өөр процесс яг одоо илгээж байж болох хугацаа. */
+const IN_FLIGHT_MS = 2 * 60_000;
+/** Үүнээс хуучин хариугүй мессежийг дахин асуухгүй: verify.mn түлхүүрийг хэдий хүртэл санахаа заагаагүй. */
+const REPLAY_WINDOW_MS = 24 * 60 * 60_000;
+
+/**
+ * verify.mn-д ижил түлхүүрээр үргэлжлүүлж болох мессеж: хязгаарт хүрч илгээгдээгүй, эсвэл хариу нь ирээгүй.
+ * Аль хэдийн явсан байсан ч давхар SMS үүсэхгүй.
+ */
+export function canContinueSms(
+  row: Pick<SmsDispatch, 'provider' | 'status' | 'providerMessageId' | 'createdAt' | 'updatedAt'>,
+  now = Date.now(),
+): boolean {
+  if (row.provider !== 'verify') return false;
+  if (row.status === 'unsent') return true;
+  if (row.providerMessageId || now - row.createdAt.getTime() > REPLAY_WINDOW_MS) return false;
+  return row.status === 'unknown' || (row.status === 'pending' && now - row.updatedAt.getTime() > IN_FLIGHT_MS);
+}
 
 export type DispatchSmsInput = {
   channel: SmsChannel;
   purpose: SmsPurpose;
   phone: string;
   text: string;
+  /** verify.mn-ийн загвар. Бусад үйлчилгээ `text`-ийг явуулна. */
+  template?: SmsTemplate;
   relatedType?: SmsRelatedType;
   relatedId?: string;
   /** Шинэ оролдлого. Хуучин pending-ийг дахин илгээхгүй. */
@@ -56,9 +81,21 @@ export async function hasOpenDispatch(relatedType: string, relatedId: string, pu
   return OPEN.includes(row.status as SmsLifecycleStatus);
 }
 
+const skipped = (dispatch: SmsDispatch): DispatchSmsResult => ({
+  dispatch,
+  send: {
+    accepted: Boolean(dispatch.acceptedAt || dispatch.providerMessageId),
+    status: dispatch.status as SmsLifecycleStatus,
+    id: dispatch.providerMessageId ?? undefined,
+    error: dispatch.error ?? undefined,
+  },
+  skipped: true,
+});
+
 /** Илгээлтийг DB-д эхлээд бүртгээд дараа нь провайдер руу явуулна. Хүргэлт хүлээхгүй. */
 export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsResult> {
   const phone = smsPhoneOf(input.phone);
+  const provider = input.provider ?? smsProviderOf(input.channel, input.purpose);
   if (!phone) {
     const send: SmsSendResult = {
       accepted: false,
@@ -69,7 +106,7 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
       data: {
         channel: input.channel,
         purpose: input.purpose,
-        provider: input.provider?.name ?? smsProviderOf(input.channel).name,
+        provider: provider.name,
         phone: input.phone,
         status: 'failed',
         error: send.error,
@@ -82,6 +119,9 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
     return { dispatch, send };
   }
 
+  const unfinished = await claimUnfinished(input, provider, phone);
+  if (unfinished) return unfinished.mine ? sendClaimed(unfinished.row, input, provider) : skipped(unfinished.row);
+
   if (input.relatedType && input.relatedId && !input.resend) {
     const existing = await prisma.smsDispatch.findFirst({
       where: {
@@ -93,20 +133,10 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
       orderBy: { createdAt: 'desc' },
     });
     if (existing) {
-      return {
-        dispatch: existing,
-        send: {
-          accepted: Boolean(existing.acceptedAt || existing.providerMessageId),
-          status: existing.status as SmsLifecycleStatus,
-          id: existing.providerMessageId ?? undefined,
-          error: existing.error ?? undefined,
-        },
-        skipped: true,
-      };
+      return skipped(existing);
     }
   }
 
-  const provider = input.provider ?? smsProviderOf(input.channel);
   const confirmKey = input.confirmKey?.trim() || null;
   if (confirmKey) {
     const confirmIdempotencyKey = `confirm:${input.purpose}:${confirmKey}:${input.relatedId ?? phone}`;
@@ -115,16 +145,7 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
     });
     if (existingConfirm) {
       if (existingConfirm.status !== 'failed') {
-        return {
-          dispatch: existingConfirm,
-          send: {
-            accepted: Boolean(existingConfirm.acceptedAt || existingConfirm.providerMessageId),
-            status: existingConfirm.status as SmsLifecycleStatus,
-            id: existingConfirm.providerMessageId ?? undefined,
-            error: existingConfirm.error ?? undefined,
-          },
-          skipped: true,
-        };
+        return skipped(existingConfirm);
       }
       const claimed = await prisma.$queryRaw<SmsDispatch[]>`
         UPDATE "SmsDispatch"
@@ -139,49 +160,9 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
       if (!row) {
         const current = await prisma.smsDispatch.findUnique({ where: { id: existingConfirm.id } });
         const latest = current ?? existingConfirm;
-        return {
-          dispatch: latest,
-          send: {
-            accepted: Boolean(latest.acceptedAt || latest.providerMessageId),
-            status: latest.status as SmsLifecycleStatus,
-            id: latest.providerMessageId ?? undefined,
-            error: latest.error ?? undefined,
-          },
-          skipped: true,
-        };
+        return skipped(latest);
       }
-      let send: SmsSendResult;
-      try {
-        send = await provider.send({ phone, text: input.text });
-      } catch (error) {
-        await prisma.smsDispatch.update({
-          where: { id: row.id },
-          data: {
-            status: 'failed',
-            error: error instanceof Error ? error.message : 'send failed',
-            providerMessageId: row.providerMessageId,
-            acceptedAt: row.acceptedAt,
-            deliveredAt: row.deliveredAt,
-          },
-        });
-        throw error;
-      }
-      const nextCheckAt =
-        send.accepted && provider.tracksDelivery && send.id && send.status !== 'delivered'
-          ? new Date()
-          : null;
-      const dispatch = await prisma.smsDispatch.update({
-        where: { id: row.id },
-        data: {
-          status: send.status,
-          providerMessageId: send.id ?? row.providerMessageId,
-          error: send.error ?? null,
-          acceptedAt: send.accepted ? new Date() : row.acceptedAt,
-          deliveredAt: send.status === 'delivered' ? new Date() : row.deliveredAt,
-          nextCheckAt,
-        },
-      });
-      return { dispatch, send };
+      return sendClaimed(row, input, provider);
     }
   }
 
@@ -209,40 +190,71 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
     if (isUniqueConflict(error) && input.relatedType && input.relatedId) {
       const existing = await prisma.smsDispatch.findUnique({ where: { idempotencyKey } });
       if (existing) {
-        return {
-          dispatch: existing,
-          send: {
-            accepted: Boolean(existing.acceptedAt || existing.providerMessageId),
-            status: existing.status as SmsLifecycleStatus,
-            id: existing.providerMessageId ?? undefined,
-            error: existing.error ?? undefined,
-          },
-          skipped: true,
-        };
+        return skipped(existing);
       }
     }
     throw error;
   }
 
-  const send = await provider.send({ phone, text: input.text });
-  const nextCheckAt =
-    send.accepted && provider.tracksDelivery && send.id && send.status !== 'delivered'
-      ? new Date()
-      : null;
+  return finish(row, provider, await provider.send(messageOf(row, input)));
+}
 
+/** Түлхүүр нь оролдлого бүрд тогтмол: ижил оролдлогыг давтахад ижил, амжилтгүйн дараах шинэ оролдлогод өөр. */
+function messageOf(row: SmsDispatch, input: DispatchSmsInput): SmsMessage {
+  return {
+    phone: row.phone,
+    text: input.text,
+    template: input.template,
+    idempotencyKey: `${row.id}-${row.attempt}`,
+  };
+}
+
+/** Аль хэдийн байсан мөрийг эзэмшсэн илгээлт. Тасарвал pending-д гацаахгүй. */
+async function sendClaimed(row: SmsDispatch, input: DispatchSmsInput, provider: SmsProvider): Promise<DispatchSmsResult> {
+  let send: SmsSendResult;
+  try {
+    send = await provider.send(messageOf(row, input));
+  } catch (error) {
+    await prisma.smsDispatch.update({
+      where: { id: row.id },
+      data: { status: 'failed', error: error instanceof Error ? error.message : 'send failed' },
+    });
+    throw error;
+  }
+  return finish(row, provider, send);
+}
+
+async function finish(row: SmsDispatch, provider: SmsProvider, send: SmsSendResult): Promise<DispatchSmsResult> {
   const dispatch = await prisma.smsDispatch.update({
     where: { id: row.id },
     data: {
       status: send.status,
-      providerMessageId: send.id ?? null,
+      providerMessageId: send.id ?? row.providerMessageId,
       error: send.error ?? null,
-      acceptedAt: send.accepted ? new Date() : null,
-      deliveredAt: send.status === 'delivered' ? new Date() : null,
-      nextCheckAt,
+      errorCode: send.code ?? null,
+      acceptedAt: send.accepted ? new Date() : row.acceptedAt,
+      deliveredAt: send.status === 'delivered' ? new Date() : row.deliveredAt,
+      nextCheckAt:
+        send.accepted && provider.tracksDelivery && send.id && !FINAL.includes(send.status) ? new Date() : null,
     },
   });
-
   return { dispatch, send };
+}
+
+async function claimUnfinished(
+  input: DispatchSmsInput,
+  provider: SmsProvider,
+  phone: string,
+): Promise<{ row: SmsDispatch; mine: boolean } | null> {
+  if (!provider.replaySafe || !input.relatedType || !input.relatedId) return null;
+  const last = await findLatestDispatch(input.relatedType, input.relatedId, input.purpose);
+  // Дугаар солигдсон бол бие өөр болно: шинэ оролдлого.
+  if (!last || last.phone !== phone || !canContinueSms(last)) return null;
+  const claimed = await prisma.smsDispatch.updateMany({
+    where: { id: last.id, status: last.status, updatedAt: last.updatedAt },
+    data: { status: 'pending' },
+  });
+  return { row: last, mine: claimed.count === 1 };
 }
 
 async function nextAttempt(input: DispatchSmsInput): Promise<number> {

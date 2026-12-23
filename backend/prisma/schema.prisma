@@ -341,14 +341,16 @@ model SmsDispatch {
   channel           String
   /// otp_login | otp_change | arrival | leasing_custom | leasing_schedule | leasing_pay
   purpose           String
-  /// callpro | http | console | disabled
+  /// callpro | verify | http | console | disabled
   provider          String
   phone             String
   providerMessageId String?
-  /// queued | pending | delivered | failed | unknown
+  /// queued | pending | sent | delivered | failed | unknown | unsent
   status            String
   attempt           Int       @default(1)
   error             String?
+  /// verify.mn-ийн алдааны код — INSUFFICIENT_BALANCE, BRAND_PENDING г.м.
+  errorCode         String?
   relatedType       String?
   relatedId         String?
   idempotencyKey    String    @unique
