@@ -319,6 +319,3 @@ function networkOrApiMessage(e: unknown, fallback: string): string {
   if (e instanceof ApiError) return e.message;
   return fallback;
 }
-
-/** Хуучин нэр — импорт эвдэлгүй солих. */
-export { PhoneAuthForm as EmailAuthForm };

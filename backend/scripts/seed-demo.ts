@@ -340,16 +340,15 @@ async function main() {
     products.push(product);
   }
 
-  const passwordHash = await bcrypt.hash('demo1234', 10);
   const customers = await Promise.all(
     CUSTOMERS.map((c) =>
       prisma.customer.create({
         data: {
           email: c.email,
           phone: c.phone,
+          phoneVerifiedAt: now,
           name: c.name,
           emailVerifiedAt: now,
-          passwordHash,
           district: c.district,
           khoroo: c.khoroo,
           addressText: c.addressText,
@@ -547,8 +546,7 @@ async function main() {
   console.info('Админ нэвтрэх:');
   console.info(`  ${adminEmail} / ${adminPassword}`);
   console.info('');
-  console.info('Хэрэглэгч нэвтрэх (бүгд ижил нууц үг):');
-  console.info(`  ${CUSTOMERS[0]!.email} / demo1234`);
+  console.info('Хэрэглэгч нэвтрэх (утасны OTP):');
   console.info(`  утас жишээ: ${CUSTOMERS[0]!.phone}`);
   console.info('');
   console.info('Захиалгын код:');

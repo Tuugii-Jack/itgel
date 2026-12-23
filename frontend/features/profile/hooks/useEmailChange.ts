@@ -8,17 +8,13 @@ export function useEmailChange(setBusy: Dispatch<SetStateAction<boolean>>) {
   const toast = useToast();
   const me = session.me!;
   const [newEmail, setNewEmail] = useState("");
-  const [emailPassword, setEmailPassword] = useState("");
   const [emailCode, setEmailCode] = useState("");
   const [emailStep, setEmailStep] = useState<"form" | "code">("form");
 
   const requestEmailChange = async () => {
     setBusy(true);
     try {
-      await api.changeEmail(
-        newEmail.trim(),
-        me.hasPassword ? emailPassword : undefined,
-      );
+      await api.changeEmail(newEmail.trim());
       setEmailStep("code");
       toast.success("Баталгаажуулах код илгээлээ.");
     } catch (e) {
@@ -33,13 +29,12 @@ export function useEmailChange(setBusy: Dispatch<SetStateAction<boolean>>) {
   const confirmEmailChange = async () => {
     setBusy(true);
     try {
-      const result = await api.verifyEmail(newEmail.trim(), emailCode);
-      await session.signIn(result.token);
+      await api.verifyEmailChange(newEmail.trim(), emailCode);
+      await session.refresh();
       setEmailStep("form");
       setNewEmail("");
-      setEmailPassword("");
       setEmailCode("");
-      toast.success("И-мэйл солигдлоо.");
+      toast.success("И-мэйл баталгаажлаа.");
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Код буруу байна.");
     } finally {
@@ -50,15 +45,12 @@ export function useEmailChange(setBusy: Dispatch<SetStateAction<boolean>>) {
   return {
     newEmail,
     setNewEmail,
-    emailPassword,
-    setEmailPassword,
     emailCode,
     setEmailCode,
     emailStep,
     setEmailStep,
     requestEmailChange,
     confirmEmailChange,
-    hasPassword: me.hasPassword,
     email: me.email,
   };
 }

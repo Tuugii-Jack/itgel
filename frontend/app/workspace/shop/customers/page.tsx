@@ -68,6 +68,7 @@ export default function CustomersPage() {
   const [rows, setRows] = useState<AdminCustomer[]>([]);
   const [total, setTotal] = useState(0);
   const [search, setSearch] = useWorkspaceQuery("q", "", true);
+  const [phoneFilter, setPhoneFilter] = useWorkspaceQuery("phone", "all", true);
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -85,7 +86,11 @@ export default function CustomersPage() {
     setError(null);
     setRefreshing(true);
     try {
-      const list = await adminApi.customers({ q: query || undefined, pageSize: 100 });
+      const list = await adminApi.customers({
+        q: query || undefined,
+        phone: phoneFilter === "unverified" ? "unverified" : undefined,
+        pageSize: 100,
+      });
       setRows(list.data);
       setTotal(list.meta?.total ?? list.data.length);
     } catch (e) {
@@ -96,7 +101,7 @@ export default function CustomersPage() {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [query, toast]);
+  }, [query, phoneFilter, toast]);
 
   const markChanged = useDeferredReload(load, !openId && !openOrderId);
 
@@ -181,6 +186,16 @@ export default function CustomersPage() {
         />
       </div>
 
+      <TaskTabs
+        label="Хэрэглэгчийн шүүлт"
+        value={phoneFilter}
+        onChange={setPhoneFilter}
+        items={[
+          { id: "all", label: "Бүгд" },
+          { id: "unverified", label: "Утас баталгаажаагүй" },
+        ]}
+      />
+
       <div className="mb-4 flex max-w-[420px] items-center gap-2">
         <div className="flex-1">
           <SearchField value={search} onChange={setSearch} placeholder="И-мэйл, нэр эсвэл утас" />
@@ -225,12 +240,17 @@ export default function CustomersPage() {
                   >
                     <Td>
                       <span className="underline underline-offset-2">{row.name ?? "—"}</span>
-                      {!row.emailVerified && (
-                        <div className="text-[12px] text-warn">Баталгаажаагүй</div>
+                      {row.email && !row.emailVerified && (
+                        <div className="text-[12px] text-warn">И-мэйл баталгаажаагүй</div>
                       )}
                     </Td>
                     <Td className="text-[13px]">{row.email}</Td>
-                    <Td className="tnum">{phoneLabel(row.phone)}</Td>
+                    <Td className="tnum">
+                      {phoneLabel(row.phone)}
+                      {!row.phoneVerified && (
+                        <div className="text-[12px] text-warn">Утас баталгаажаагүй</div>
+                      )}
+                    </Td>
                     <Td className="tnum">{row.orderCount}</Td>
                     <Td className="tnum">{money(row.totalSpent)}</Td>
                     <Td className="tnum text-[13px] text-ink-2">
@@ -253,6 +273,9 @@ export default function CustomersPage() {
                 <div className="text-[15px]">{row.name ?? "Нэргүй"}</div>
                 <div className="truncate text-[13px] text-muted">{row.email}</div>
                 <div className="tnum text-[13px] text-muted">{phoneLabel(row.phone)}</div>
+                {!row.phoneVerified && (
+                  <div className="text-[12px] text-warn">Утас баталгаажаагүй</div>
+                )}
                 <div className="mt-2 flex items-baseline justify-between text-[13px]">
                   <span className="text-muted">{row.orderCount} захиалга</span>
                   <span className="tnum">{money(row.totalSpent)}</span>
@@ -277,7 +300,6 @@ function CreateCustomerForm({
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
@@ -287,7 +309,6 @@ function CreateCustomerForm({
         email: email.trim(),
         name: name.trim() || null,
         phone: phone.trim() || null,
-        password: password || undefined,
         emailVerified: true,
       });
       toast.success("Хэрэглэгч үүслээ.");
@@ -309,11 +330,8 @@ function CreateCustomerForm({
         <Field label="Нэр">
           <Input value={name} onChange={setName} placeholder="Нэр" />
         </Field>
-        <Field label="Утас" hint="Заавал биш">
+        <Field label="Утас" hint="Хоосон бол нэвтрэх боломжгүй — дараа нэмнэ">
           <Input value={phone} onChange={setPhone} inputMode="tel" placeholder="99112233" />
-        </Field>
-        <Field label="Нууц үг" hint="Хоосон бол нэвтрэх боломжгүй — дараа тохируулна">
-          <Input value={password} onChange={setPassword} type="password" placeholder="••••••" />
         </Field>
       </div>
       <div className="flex gap-2">
@@ -349,7 +367,6 @@ function CustomerDetailView({
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [password, setPassword] = useState("");
   const [emailVerified, setEmailVerified] = useState(true);
   const [district, setDistrict] = useState("");
   const [khoroo, setKhoroo] = useState("");
@@ -374,7 +391,6 @@ function CustomerDetailView({
       setBankName(detail.bank?.name ?? "");
       setBankAccountNumber(detail.bank?.accountNumber ?? "");
       setBankAccountName(detail.bank?.accountName ?? "");
-      setPassword("");
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
     } finally {
@@ -398,7 +414,6 @@ function CustomerDetailView({
         bankName: bankName.trim() || null,
         bankAccountNumber: bankAccountNumber.trim() || null,
         bankAccountName: bankAccountName.trim() || null,
-        ...(password.trim() ? { password: password.trim() } : {}),
       });
       toast.success("Хэрэглэгч хадгалагдлаа.");
       await load();
@@ -477,14 +492,16 @@ function CustomerDetailView({
           <Field label="Нэр">
             <Input value={name} onChange={setName} disabled={!canWrite} />
           </Field>
-          <Field label="Утас">
+          <Field
+            label="Утас"
+            hint={
+              canWrite && !data.phoneVerified
+                ? "Баталгаажаагүй. Хадгалбал энэ дугаараар нэвтэрдэг болно — эзнийг нь эхэлж шалгаарай."
+                : undefined
+            }
+          >
             <Input value={phone} onChange={setPhone} inputMode="tel" disabled={!canWrite} />
           </Field>
-          {canWrite && (
-          <Field label="Шинэ нууц үг" hint="Хоосон бол хэвээр">
-            <Input value={password} onChange={setPassword} type="password" placeholder="••••••" />
-          </Field>
-          )}
           <Field label="Хаяг" hint="Дэлгэрэнгүй">
             <Input value={addressText} onChange={setAddressText} disabled={!canWrite} />
           </Field>

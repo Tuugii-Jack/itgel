@@ -10,7 +10,6 @@ import {
 import { verifyToken, type AdminToken, type TokenPayload } from '../lib/jwt.js';
 import { addAuthDuration } from '../lib/requestTiming.js';
 import { prisma } from '../prisma.js';
-import { resolveSupabaseToken, supabaseAuthConfigured } from '../lib/supabaseAuth.js';
 import {
   ADMIN_SESSION_COOKIE,
   cookieMutationAllowed,
@@ -90,22 +89,16 @@ function requestPayload(req: Request, token: string): Promise<TokenPayload | nul
 
 async function payloadFromToken(token: string): Promise<TokenPayload | null> {
   const own = verifyToken(token);
-  if (own) {
-    if (own.role === 'CUSTOMER') return own;
-    if (isAdminRole(own.role)) {
-      return liveAdmin({
-        sub: own.sub,
-        email: own.email,
-        role: own.role,
-        tv: 'tv' in own && typeof own.tv === 'number' ? own.tv : -1,
-      });
-    }
-    return null;
+  if (!own) return null;
+  if (own.role === 'CUSTOMER') return own;
+  if (isAdminRole(own.role)) {
+    return liveAdmin({
+      sub: own.sub,
+      email: own.email,
+      role: own.role,
+      tv: 'tv' in own && typeof own.tv === 'number' ? own.tv : -1,
+    });
   }
-  if (!supabaseAuthConfigured) return null;
-  const supabase = await resolveSupabaseToken(token);
-  if (!supabase) return null;
-  if (supabase.role === 'CUSTOMER') return supabase;
   return null;
 }
 

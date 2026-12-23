@@ -1,9 +1,8 @@
 import { Router } from "express";
-import bcrypt from "bcryptjs";
 import { z } from "zod";
 import type { Customer } from "@prisma/client";
 import { prisma } from "../../prisma.js";
-import { badRequest, conflict, notFound, unauthorized } from "../../lib/errors.js";
+import { badRequest, conflict, notFound } from "../../lib/errors.js";
 import { toIso } from "../../lib/date.js";
 import { orderCanChooseFulfilment } from "../../lib/itemFulfilment.js";
 import { requireCustomer } from "../../middleware/auth.js";
@@ -27,7 +26,11 @@ import {
 import { paidPayoutDaySet } from "../../services/returns.js";
 import { ipLimiters, RateLimiter } from "../../lib/rateLimit.js";
 import { currentLeasingPayGaps, getSettingsCached } from "../../services/settings.js";
-import { issueEmailChange } from "../../services/emailChange.js";
+import {
+  findPendingEmailChange,
+  issueEmailChange,
+  verifyEmailChange,
+} from "../../services/emailChange.js";
 import { issuePhoneChange, resendPhoneChange, verifyPhoneChange } from "../../services/phoneChange.js";
 import { signCustomerToken } from "../../lib/jwt.js";
 import { peekWorkspace } from "../../services/workspaceAuth.js";
@@ -36,7 +39,6 @@ export const publicMeRouter = Router();
 
 publicMeRouter.use(requireCustomer);
 
-const BCRYPT_ROUNDS = 10;
 const emailChangeLimiter = new RateLimiter(5, 60 * 60 * 1000);
 ipLimiters.push(emailChangeLimiter);
 
@@ -47,7 +49,6 @@ function serializeCustomer(c: Customer) {
     phone: c.phone,
     name: c.name?.trim() || null,
     emailVerified: Boolean(c.emailVerifiedAt),
-    hasPassword: Boolean(c.passwordHash),
     address: {
       district: c.district,
       khoroo: c.khoroo,
@@ -127,69 +128,32 @@ publicMeRouter.patch(
   }),
 );
 
-/** POST /api/me/password */
-publicMeRouter.post(
-  "/password",
-  validate({
-    body: z.object({
-      currentPassword: z.string().min(1).max(100),
-      newPassword: z.string().min(6).max(100),
-    }),
-  }),
-  asyncHandler(async (req, res) => {
-    const { currentPassword, newPassword } = req.body as {
-      currentPassword: string;
-      newPassword: string;
-    };
-    const customer = await prisma.customer.findUnique({
-      where: { id: req.auth!.sub },
-    });
-    if (!customer) throw notFound("Хэрэглэгч олдсонгүй.");
-    if (!customer.passwordHash)
-      throw badRequest("Нууц үг тохируулаагүй байна.");
+const contactEmail = z
+  .string()
+  .trim()
+  .email()
+  .max(120)
+  .transform((v) => v.toLowerCase());
 
-    const ok = await bcrypt.compare(currentPassword, customer.passwordHash);
-    if (!ok) throw unauthorized("Одоогийн нууц үг буруу.");
-
-    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_ROUNDS);
-    const updated = await prisma.customer.update({
-      where: { id: customer.id },
-      data: { passwordHash },
-    });
-    res.json({ data: serializeCustomer(updated) });
-  }),
-);
-
-/** POST /api/me/email/change — шинэ и-мэйл + код илгээнэ; баталгаажуулалт /auth/email/verify. */
+/** POST /api/me/email/change — холбоо барих и-мэйл рүү код илгээнэ. Нэвтрэхэд ашиглахгүй. */
 publicMeRouter.post(
   "/email/change",
   validate({
     body: z.object({
-      email: z
-        .string()
-        .trim()
-        .email()
-        .max(120)
-        .transform((v) => v.toLowerCase()),
-      password: z.string().min(1).max(100).optional(),
+      email: contactEmail,
     }),
   }),
   asyncHandler(async (req, res) => {
-    const { email, password } = req.body as { email: string; password?: string };
+    const { email } = req.body as { email: string };
     const customer = await prisma.customer.findUnique({
       where: { id: req.auth!.sub },
     });
     if (!customer) throw notFound("Хэрэглэгч олдсонгүй.");
-    if (customer.passwordHash) {
-      if (!password) throw badRequest("Нууц үг оруулна уу.");
-      const ok = await bcrypt.compare(password, customer.passwordHash);
-      if (!ok) throw unauthorized("Нууц үг буруу.");
-    }
 
-    if (email === customer.email)
+    if (email === customer.email && customer.emailVerifiedAt)
       throw badRequest("Шинэ и-мэйл одоогийнтой адил.");
     const taken = await prisma.customer.findUnique({ where: { email } });
-    if (taken) throw conflict("Энэ и-мэйлээр бүртгэл байна.");
+    if (taken && taken.id !== customer.id) throw conflict("Энэ и-мэйлээр бүртгэл байна.");
 
     const hourly = emailChangeLimiter.hit(customer.id, Date.now());
     if (!hourly.allowed) {
@@ -204,6 +168,24 @@ publicMeRouter.post(
         message: "Шинэ и-мэйл рүү баталгаажуулах код илгээлээ.",
       },
     });
+  }),
+);
+
+/** POST /api/me/email/verify — зөвхөн өөрийн хүсэлтийн код. Шинэ токен олгохгүй. */
+publicMeRouter.post(
+  "/email/verify",
+  validate({
+    body: z.object({
+      email: contactEmail,
+      code: z.string().regex(/^\d{6}$/, "Код 6 оронтой байна."),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const { email, code } = req.body as { email: string; code: string };
+    const pending = await findPendingEmailChange(req.auth!.sub, email);
+    if (!pending) throw badRequest("Код олдсонгүй. Дахин илгээнэ үү.");
+    const updated = await verifyEmailChange(pending, code);
+    res.json({ data: serializeCustomer(updated) });
   }),
 );
 
