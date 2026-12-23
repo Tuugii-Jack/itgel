@@ -4,7 +4,7 @@
  * — ≤10 захиалга
  * — бодит монгол нэр, утас, gmail
  *
- * Usage: npx tsx scripts/seed-demo.ts --force
+ * Usage: npx tsx scripts/seed-demo.ts (зөвхөн локал сан)
  */
 import { PrismaClient, type OrderStatus, type Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
@@ -14,29 +14,16 @@ import { addDays, startOfUbDay } from '../src/lib/date.js';
 import { subtotalOf } from '../src/lib/money.js';
 import { attachOrdersForRound } from '../src/services/batches.js';
 import { DEFAULT_DELIVERY_FEES } from '../src/services/settings.js';
+import { assertLocalDatabase } from './assertLocalDatabase.js';
 
 const prisma = new PrismaClient();
 const now = new Date();
-
-function assertSafeToWipe() {
-  const forced = process.argv.includes('--force') || process.env.SEED_ALLOW_DESTRUCTIVE === '1';
-  if (forced) return;
-
-  const url = process.env.DATABASE_URL ?? '';
-  const remote = !/localhost|127\.0\.0\.1/.test(url);
-  if (remote || process.env.NODE_ENV === 'production') {
-    console.error(
-      '\nSeed зогслоо — бүх өгөгдлийг устгана.\n' +
-        'Үнэхээр устгах бол: npx tsx scripts/seed-demo.ts --force\n',
-    );
-    process.exit(1);
-  }
-}
 
 async function reset() {
   await prisma.auditLog.deleteMany();
   await prisma.delivery.deleteMany();
   await prisma.payment.deleteMany();
+  await prisma.qpayInvoice.deleteMany();
   await prisma.orderItem.deleteMany();
   await prisma.order.deleteMany();
   await prisma.batch.deleteMany();
@@ -230,7 +217,7 @@ const CUSTOMERS = [
 ];
 
 async function main() {
-  assertSafeToWipe();
+  assertLocalDatabase();
   console.info('Демо seed эхэлж байна — бүх өгөгдлийг цэвэрлэнэ…');
   await reset();
 

@@ -21,7 +21,7 @@ export function OrdersList({ orders, selected, canWrite, showDeleted, onToggle, 
   </>;
   const progress = (order: AdminOrderRow) => <>
     <OrderBadge status={order.status} />
-    {showDeleted ? <div className="mt-2 text-[12px] text-warn">Үлдсэн {order.daysLeft != null ? `${order.daysLeft} хоног` : '—'}</div> : order.batch ? <div className="mt-2 max-w-[190px] text-[12px] leading-relaxed text-ink-2"><div className="truncate">{order.batch.name}</div><div className="text-muted">{BATCH_STAGE_LABEL[order.batch.stage]}</div></div> : <div className="mt-2 text-[12px] text-muted">Багцад ороогүй</div>}
+    {showDeleted ? <div className={`mt-2 text-[12px] ${order.daysLeft != null ? "text-warn" : "text-muted"}`}>{order.daysLeft != null ? `Үлдсэн ${order.daysLeft} хоног` : "Устахгүй — төлбөр, QPay бүртгэлтэй"}</div> : order.batch ? <div className="mt-2 max-w-[190px] text-[12px] leading-relaxed text-ink-2"><div className="truncate">{order.batch.name}</div><div className="text-muted">{BATCH_STAGE_LABEL[order.batch.stage]}</div></div> : <div className="mt-2 text-[12px] text-muted">Багцад ороогүй</div>}
   </>;
   const actions = (order: AdminOrderRow) => <div className="flex flex-wrap items-center gap-2">
     <Button size="sm" variant="outline" onClick={() => onOpen(order.id)}>Нээх <ChevronRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" /></Button>

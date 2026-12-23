@@ -12,6 +12,7 @@ import { createOrder } from '../../services/createOrder.js';
 import { adminPaymentsRouter } from './payments.js';
 import { adminOrderQpayRouter } from './orderQpay.js';
 import { serializeLeasing, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
+import { DELETED_RETENTION_MS, hasMoneyTrail, moneyTrailCount } from '../../lib/orderRetention.js';
 import {
   computeTotals,
   fullyPaid,
@@ -56,7 +57,7 @@ const listQuery = z.object({
   fulfilment: z.enum(['PICKUP', 'DELIVERY']).optional(),
   /** Хэрэглэгч "шилжүүлсэн" гэж мэдэгдсэн, гэвч мөнгө нь ороогүй захиалгууд. */
   claimed: z.coerce.boolean().optional(),
-  /** Soft-deleted («Устсан») захиалгууд — 10 хоног хадгална. */
+  /** Soft-deleted («Устсан») захиалгууд — 10 хоног, мөнгөний ул мөртэй бол үүрд хадгална. */
   deleted: z.coerce.boolean().optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
@@ -100,6 +101,7 @@ adminOrdersRouter.get(
             select: { qty: true, unitPrice: true, costPriceSnapshot: true, cancelledAt: true },
           },
           batch: true,
+          ...moneyTrailCount,
         },
       }),
       getSettingsCached(),
@@ -109,13 +111,13 @@ adminOrdersRouter.get(
     // Агуулахын хураамж — жагсаалт дээр sync хийхгүй (N+1 удаашрал).
     // Cron + захиалга/хүлээлгэн өгөх нээхэд шинэчлэгдэнэ.
 
-    const RETENTION_MS = 10 * 24 * 60 * 60 * 1000;
     const now = Date.now();
 
     res.json({
       data: orders.map((order) => {
-        const purgeAt = order.deletedAt
-          ? new Date(order.deletedAt.getTime() + RETENTION_MS)
+        // Мөнгөний ул мөртэй захиалга устахгүй тул хугацаа харуулахгүй.
+        const purgeAt = order.deletedAt && !hasMoneyTrail(order)
+          ? new Date(order.deletedAt.getTime() + DELETED_RETENTION_MS)
           : null;
         const daysLeft = purgeAt
           ? Math.max(0, Math.ceil((purgeAt.getTime() - now) / (24 * 60 * 60 * 1000)))

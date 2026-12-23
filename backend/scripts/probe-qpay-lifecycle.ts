@@ -87,6 +87,7 @@ async function cleanup() {
   }
   await prisma.$transaction(async (tx) => {
     await tx.qpayInvoice.deleteMany({ where: { id: { in: ids.invoices } } });
+    await tx.itgelSettlementPaymentLine.deleteMany({ where: { paymentId: { in: ids.settlementPayments } } });
     await tx.itgelSettlementPayment.deleteMany({ where: { id: { in: ids.settlementPayments } } });
     await tx.itgelSettlement.deleteMany({ where: { sourceOrderId: { in: ids.orders } } });
     await tx.auditLog.deleteMany({ where: { OR: [{ entityId: { in: [...ids.orders, ...ids.settlementPayments] } }, { actor: { in: ids.admins.map((id) => `admin:${id}`) } }] } });

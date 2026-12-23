@@ -556,7 +556,8 @@ model QpayInvoice {
   /// QPay дээр цуцлагдсан нь батлагдсан огноо. null = төлж болсоор байж магадгүй.
   cancelledAt DateTime?
 
-  order    Order?    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /// Restrict: төлөгдөх боломжтой нэхэмжлэлтэй захиалга устахгүй.
+  order    Order?    @relation(fields: [orderId], references: [id], onDelete: Restrict)
   payments Payment[]
   settlementPayment ItgelSettlementPayment? @relation(fields: [settlementPaymentId], references: [id], onDelete: SetNull)
 
@@ -583,7 +584,8 @@ model Payment {
   actor     String
   createdAt DateTime      @default(now())
 
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  /// Restrict: төлбөрийн бүртгэлтэй захиалга устахгүй.
+  order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
   qpayInvoice QpayInvoice? @relation(fields: [qpayInvoiceId], references: [id], onDelete: SetNull)
 
   @@index([orderId, createdAt])
@@ -917,7 +919,7 @@ model ItgelSettlementPaymentLine {
   settlementId  String
   amount        Int
 
-  payment    ItgelSettlementPayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  payment    ItgelSettlementPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
   settlement ItgelSettlement        @relation(fields: [settlementId], references: [id], onDelete: Restrict)
 
   @@unique([paymentId, settlementId])

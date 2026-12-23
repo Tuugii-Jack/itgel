@@ -84,6 +84,7 @@ async function wipePrevious() {
     await prisma.readyStockTransfer.deleteMany({ where: { sourceOrderId: { in: orderIds } } });
     await prisma.delivery.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.payment.deleteMany({ where: { orderId: { in: orderIds } } });
+    await prisma.qpayInvoice.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.orderItem.deleteMany({ where: { orderId: { in: orderIds } } });
     await prisma.order.deleteMany({ where: { id: { in: orderIds } } });
   }

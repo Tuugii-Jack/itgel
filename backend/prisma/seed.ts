@@ -10,36 +10,16 @@ import { generateOrderCode } from '../src/lib/code.js';
 import { addDays, addUbMonths, startOfUbDay, startOfUbMonth } from '../src/lib/date.js';
 import { subtotalOf } from '../src/lib/money.js';
 import { DEFAULT_DELIVERY_FEES } from '../src/services/settings.js';
+import { assertLocalDatabase } from '../scripts/assertLocalDatabase.js';
 
 const prisma = new PrismaClient();
 const now = new Date();
 
-/**
- * Seed нь БҮХ өгөгдлийг устгадаг. Production бааз руу санамсаргүй
- * ажиллуулахаас сэргийлнэ — `--force` эсвэл SEED_ALLOW_DESTRUCTIVE=1 хэрэгтэй.
- */
-function assertSafeToWipe() {
-  const forced = process.argv.includes('--force') || process.env.SEED_ALLOW_DESTRUCTIVE === '1';
-  if (forced) return;
-
-  const url = process.env.DATABASE_URL ?? '';
-  const remote = !/localhost|127\.0\.0\.1/.test(url);
-  const prod = process.env.NODE_ENV === 'production';
-
-  if (prod || remote) {
-    console.error(
-      '\nSeed зогслоо — энэ нь бүх өгөгдлийг устгана.\n' +
-        `  NODE_ENV : ${process.env.NODE_ENV ?? '(тодорхойгүй)'}\n` +
-        `  Бааз     : ${remote ? 'алсын сервер' : 'локал'}\n\n` +
-        'Үнэхээр устгах бол: npm run seed -- --force\n',
-    );
-    process.exit(1);
-  }
-}
-
 async function reset() {
   await prisma.auditLog.deleteMany();
   await prisma.delivery.deleteMany();
+  await prisma.payment.deleteMany();
+  await prisma.qpayInvoice.deleteMany();
   await prisma.orderItem.deleteMany();
   await prisma.order.deleteMany();
   await prisma.batch.deleteMany();
@@ -52,7 +32,6 @@ async function reset() {
   await prisma.customer.deleteMany();
   await prisma.adminLoginPhone.deleteMany();
   await prisma.adminUser.deleteMany();
-  await prisma.payment.deleteMany();
   await prisma.setting.deleteMany();
 }
 
@@ -118,7 +97,7 @@ function ownerPhoneFromEnv(): string | null {
 }
 
 async function main() {
-  assertSafeToWipe();
+  assertLocalDatabase();
   console.info('Seed эхэлж байна…');
   await reset();
 
