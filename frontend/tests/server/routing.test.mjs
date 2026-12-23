@@ -26,7 +26,8 @@ function get(path, { host = SHOP, cookie } = {}) {
         let body = "";
         res.setEncoding("utf8");
         res.on("data", (chunk) => (body += chunk));
-        res.on("end", () => resolve({ status: res.statusCode, location: res.headers.location, body }));
+        res.on("end", () =>
+          resolve({ status: res.statusCode, location: res.headers.location, headers: res.headers, body }));
       })
       .on("error", reject);
   });
@@ -138,6 +139,39 @@ test("robots.txt blocks old, private and AI training access but keeps products o
   assert.match(training, /^User-Agent: GPTBot$/m);
   assert.match(training, /^User-Agent: ClaudeBot$/m);
   assert.match(training, /^Disallow: \/$/m);
+});
+
+test("every response carries the security headers", async () => {
+  const pages = [
+    ["/", {}],
+    ["/cart", {}],
+    ["/shop/", {}],
+    ["/robots.txt", {}],
+    ["/logo.png", {}],
+    ["/workspace/shop", {}],
+    ["/workspace/shop", { cookie: "itgel_admin_session=1" }],
+    ["/workspace/shop", { host: ADMIN, cookie: "itgel_admin_session=1" }],
+  ];
+  for (const [path, options] of pages) {
+    const { headers } = await get(path, options);
+    const csp = headers["content-security-policy"];
+    assert.ok(csp, path);
+    assert.match(csp, /(^|; )default-src 'self'(;|$)/, path);
+    assert.match(csp, /(^|; )script-src 'self' 'unsafe-inline'(;|$)/, path);
+    assert.match(csp, /(^|; )frame-ancestors 'none'(;|$)/, path);
+    assert.doesNotMatch(csp, /unsafe-eval|ws:|(^| )https?:( |;|$)|\*( |;|$)/, path);
+    assert.equal(headers["x-content-type-options"], "nosniff", path);
+    assert.equal(headers["referrer-policy"], "strict-origin-when-cross-origin", path);
+    assert.equal(headers["permissions-policy"], "camera=(self), microphone=(), geolocation=()", path);
+    assert.equal(headers["x-frame-options"], "DENY", path);
+    assert.equal(headers["x-powered-by"], undefined, path);
+    assert.doesNotMatch(headers["strict-transport-security"] ?? "", /preload/, path);
+  }
+});
+
+test("shop pages stay prerendered, so the policy adds no server work", () => {
+  const { routes } = JSON.parse(readFileSync(`${root}.next/prerender-manifest.json`, "utf8"));
+  for (const path of ["/", "/cart", "/checkout", "/profile", "/order"]) assert.ok(routes[path], path);
 });
 
 test("proxy does not run for ordinary shop pages", () => {
