@@ -485,34 +485,6 @@ paths:
         '200': { description: Шинэчлэгдсэн захиалга }
         '409': { $ref: '#/components/responses/Conflict' }
 
-  /api/delivery/slots:
-    get:
-      tags: [public]
-      summary: Хүргэлтийн сул хэмжээ, дүүргийн хураамж
-      parameters:
-        - { name: days, in: query, schema: { type: integer, default: 14, maximum: 30 } }
-      responses:
-        '200':
-          description: Өдөр тус бүрийн сул хэмжээ
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  data:
-                    type: object
-                    properties:
-                      slots:
-                        type: array
-                        items: { $ref: '#/components/schemas/Slot' }
-                      districts:
-                        type: array
-                        items:
-                          type: object
-                          properties:
-                            district: { type: string }
-                            fee: { type: integer }
-
   /api/store:
     get:
       tags: [public]
@@ -1388,15 +1360,6 @@ components:
         timeline:
           type: array
           items: { $ref: '#/components/schemas/TimelineStep' }
-
-    Slot:
-      type: object
-      properties:
-        day: { type: string, format: date }
-        capacity: { type: integer }
-        used: { type: integer }
-        remaining: { type: integer }
-        available: { type: boolean }
 
     Settings:
       type: object

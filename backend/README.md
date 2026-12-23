@@ -282,8 +282,8 @@ deploy хийвэл backend доторх бүс хэрэгжихгүй байж 
   3 тохиргоо (`notifyPayment`, `notifyArrival`, `notifyPromo`) нэмэгдсэн.
 - `PATCH /api/admin/products/:id/images`, `PATCH /api/admin/batches/:id` (жин, ETA),
   `GET /api/admin/reports/summary`, `GET /api/admin/settings/audit`.
-- `Setting.deliveryFees` (дүүрэг → хураамж) ба `deliveryDailyLimit` — хүргэлтийн
-  хураамж, өдрийн багтаамжийг тохиргооноос удирдана.
+- `Setting.deliveryFees` (дүүрэг → хураамж) — хүргэлтийн хураамжийг тохиргооноос удирдана.
+  `deliveryDailyLimit` багана үлдсэн ч ашиглагдахгүй.
 - `Order`-т timeline-ий огноонууд (`confirmedAt`, `arrivedAt`, …) ба `arrivalNotifiedAt`.
 - Бэлэн бараа захиалахад үлдэгдэл хасагдаж, 0 болбол `SOLD_OUT` болно.
 - `Payment` дэвтэр, `POST /admin/orders/:id/payments` (төлбөр), `.../refunds` (буцаалт),

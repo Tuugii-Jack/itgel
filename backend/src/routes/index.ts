@@ -4,7 +4,6 @@ import { publicAdsRouter } from './public/ads.js';
 import { publicAuthRouter } from './public/auth.js';
 import { publicCartRouter } from './public/cart.js';
 import { publicCategoriesRouter } from './public/categories.js';
-import { publicDeliveryRouter } from './public/delivery.js';
 import { publicHomeRouter } from './public/home.js';
 import { publicMeRouter } from './public/me.js';
 import { publicOrdersRouter } from './public/orders.js';
@@ -26,7 +25,6 @@ apiRouter.use('/me', publicMeRouter);
 // QPay callback/invoice — /orders/qpay/callback нийцүүлэхийн тулд orders-оос өмнө.
 apiRouter.use('/orders', publicQpayRouter);
 apiRouter.use('/orders', publicOrdersRouter);
-apiRouter.use('/delivery', publicDeliveryRouter);
 apiRouter.use('/store', publicStoreRouter);
 
 apiRouter.use('/cron', cronRouter);
