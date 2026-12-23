@@ -18,7 +18,7 @@ type Hook = (invoiceId: string) => void | Promise<void>;
 
 export async function startFakeQpay() {
   const invoices = new Map<string, FakeInvoice>();
-  const calls: { op: 'token' | 'create' | 'check' | 'cancel'; invoiceId: string; account: FakeAccount | null }[] = [];
+  const calls: { op: 'token' | 'create' | 'check' | 'cancel' | 'payment' | 'refund'; invoiceId: string; account: FakeAccount | null }[] = [];
   /** ok | down (503) | hang (хариу өгөхгүй) */
   const state = { mode: 'ok' as 'ok' | 'down' | 'hang', hangOp: null as null | 'token' | 'check' | 'cancel' };
   const hooks: { beforeCreate?: Hook; afterCreate?: Hook; beforeCheck?: Hook; beforeCancel?: Hook; afterCancel?: Hook } = {};
@@ -41,7 +41,9 @@ export async function startFakeQpay() {
           ? 'check'
           : req.method === 'DELETE' && path.startsWith('/invoice/')
             ? 'cancel'
-            : 'create';
+            : path.startsWith('/payment/')
+              ? req.method === 'DELETE' ? 'refund' : 'payment'
+              : 'create';
       if (state.mode === 'hang' && (!state.hangOp || state.hangOp === op)) return;
       if (state.mode === 'down') return send(503, { error: 'SERVICE_UNAVAILABLE', message: 'SERVICE_UNAVAILABLE' });
 
@@ -61,6 +63,16 @@ export async function startFakeQpay() {
         calls.push({ op, invoiceId: id, account });
         await hooks.afterCreate?.(id);
         return send(200, { invoice_id: id, qr_text: `qr:${id}`, qr_image: null, urls: [] });
+      }
+      if (op === 'payment' || op === 'refund') {
+        // GET /payment/{id}, DELETE /payment/refund|cancel/{id}. Төлбөрийн дугаар нь pay-<нэхэмжлэл>.
+        const paymentId = decodeURIComponent(path.split('/').at(-1)!);
+        const invoiceId = paymentId.replace(/^pay-/, '');
+        calls.push({ op, invoiceId, account });
+        const invoice = invoices.get(invoiceId);
+        if (!invoice || invoice.paymentId !== paymentId) return send(404, { error: 'PAYMENT_NOTFOUND', message: 'PAYMENT_NOTFOUND' });
+        if (op === 'refund') return send(200, '{}');
+        return send(200, { payment_id: paymentId, object_id: invoiceId, payment_status: 'PAID', payment_amount: invoice.paidAmount });
       }
       const id = op === 'check' ? String(body.object_id) : decodeURIComponent(path.slice('/invoice/'.length));
       calls.push({ op, invoiceId: id, account });

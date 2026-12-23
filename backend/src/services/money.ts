@@ -302,6 +302,24 @@ export function assertRefundable(totals: OrderTotals, amount: number): void {
   }
 }
 
+/**
+ * Нэг QPay нэхэмжлэлээр орсон ба буцаасан мөнгө. Захиалгад өөр төлбөр байвал захиалгын нийт дүн
+ * энэ мөнгийг буцаасан эсэхийг хэлж чадахгүй тул нэхэмжлэлээр нь тусад нь тооцно.
+ */
+export async function qpayInvoiceMoney(
+  client: Pick<Prisma.TransactionClient, 'payment'>,
+  orderId: string,
+  qpayInvoiceId: string,
+): Promise<{ paid: number; refunded: number; left: number }> {
+  const rows = await client.payment.groupBy({
+    by: ['kind'], where: { orderId, qpayInvoiceId }, _sum: { amount: true },
+  });
+  const sum = (kind: string) => rows.find((row) => row.kind === kind)?._sum.amount ?? 0;
+  const paid = sum('PAYMENT');
+  const refunded = sum('REFUND');
+  return { paid, refunded, left: paid - refunded };
+}
+
 /** Захиалгын одоогийн дүнг уншина. */
 export async function loadOrderTotals(orderId: string): Promise<OrderTotals> {
   const order = await prisma.order.findUnique({
