@@ -46,6 +46,10 @@ const schema = z.object({
   SHOP_OTP_SMS_PROVIDER: z.preprocess(emptyToUndef, z.enum(['callpro', 'verify', 'console']).optional()),
   SHOP_ARRIVAL_SMS_PROVIDER: z.preprocess(emptyToUndef, z.enum(['callpro', 'verify', 'console']).optional()),
   VERIFY_API_KEY: z.preprocess(emptyToUndef, z.string().optional()),
+  /** Хэрэглэгчийн нэвтрэлт: код илгээх, эсвэл хэрэглэгч өөрөө мессеж явуулах (verify.mn Session). */
+  PHONE_AUTH_MODE: z.preprocess(emptyToUndef, z.enum(['code', 'verify']).default('code')),
+  /** verify үед кодоор нэвтрэх нөөц зам. Өдрийн бага хязгаартай. */
+  PHONE_CODE_FALLBACK: z.preprocess(emptyToUndef, z.enum(['off', 'on']).default('off')),
   /** Зөвхөн тест өөр хаяг өгнө. */
   VERIFY_API_URL: z.preprocess(emptyToUndef, z.string().url().optional()),
 

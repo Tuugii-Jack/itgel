@@ -214,6 +214,7 @@ describe('өдөр тутмын cron', () => {
     for (const res of [first, second]) expect(res.status, JSON.stringify(res.json)).toBe(200);
     expect(await load(waiting.order.id)).toMatchObject({ storageFee: 4_000, dueAmount: 24_000 });
 
+    expect(first.json.data.jobs).toContainEqual(expect.objectContaining({ name: 'purge-phone-verifications', ok: true }));
     const purge = first.json.data.jobs.find((job: any) => job.name === 'purge-deleted-orders');
     expect(purge.result.mode).toBe('preview');
     expect(purge.result.wouldDelete).toBeGreaterThanOrEqual(1);

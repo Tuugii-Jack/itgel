@@ -335,6 +335,124 @@ paths:
                           totalSpent: { type: integer }
                           activeCount: { type: integer }
 
+  /api/auth/phone/start:
+    post:
+      tags: [public]
+      summary: Мессежээр нэвтрэлт эхлүүлэх
+      description: Хариунд id, sessionId, shortcode, text, smsUri, expiresAt, operatorFee.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string }
+      responses:
+        '200': { description: Илгээх бичвэр }
+        '404': { description: PHONE_AUTH_MODE=code үед хаалттай }
+        '429': { description: Хязгаар }
+        '503': { description: Түр боломжгүй }
+
+  /api/auth/phone/finish:
+    post:
+      tags: [public]
+      summary: Мессежээр нэвтрэлт дуусгах
+      description: status нь PENDING, EXPIRED эсвэл VERIFIED. VERIFIED үед сессийн cookie тавина.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string }
+      responses:
+        '200': { description: Төлөв }
+        '400': { description: Өөр хөтөч эсвэл олдсонгүй }
+        '404': { description: PHONE_AUTH_MODE=code үед хаалттай }
+        '409': { description: Аль хэдийн ашигласан }
+        '503': { description: Түр боломжгүй }
+
+  /api/auth/staff/otp:
+    post:
+      tags: [public]
+      summary: Ажилтны код
+      description: Дугаар ажилтных эсэхээс үл хамааран хариу ижил.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string }
+      responses:
+        '200': { description: Хүлээн авсан }
+        '404': { description: PHONE_AUTH_MODE=code үед хаалттай }
+
+  /api/auth/staff/verify:
+    post:
+      tags: [public]
+      summary: Ажилтан кодоор нэвтрэх
+      description: Зөвхөн админы сесс нээнэ.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code]
+              properties:
+                phone: { type: string }
+                code: { type: string }
+      responses:
+        '200': { description: Нэвтэрсэн }
+        '401': { description: Код буруу }
+        '404': { description: PHONE_AUTH_MODE=code үед хаалттай }
+
+  /api/me/phone/start:
+    post:
+      tags: [public]
+      summary: Дугаар солих — шинэ дугаараас мессеж
+      description: Хариу нь /api/auth/phone/start-тай ижил.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone]
+              properties:
+                phone: { type: string }
+      responses:
+        '200': { description: Илгээх бичвэр }
+        '404': { description: PHONE_AUTH_MODE=code үед хаалттай }
+        '409': { description: Дугаар өөр бүртгэлтэй }
+
+  /api/me/phone/finish:
+    post:
+      tags: [public]
+      summary: Дугаар солих — дуусгах
+      description: Бусад төхөөрөмж гарна.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [id]
+              properties:
+                id: { type: string }
+      responses:
+        '200': { description: Төлөв }
+        '400': { description: Олдсонгүй }
+        '404': { description: PHONE_AUTH_MODE=code үед хаалттай }
+        '409': { description: Дугаар өөр бүртгэлтэй эсвэл ашигласан }
+
   /api/cart/quote:
     post:
       tags: [public]

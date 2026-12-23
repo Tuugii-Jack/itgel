@@ -160,6 +160,8 @@ SHOP_SMS_FROM=              # шопын special number, ж: 72723038
 SHOP_OTP_SMS_PROVIDER=       # callpro | verify | console
 SHOP_ARRIVAL_SMS_PROVIDER=   # callpro | verify | console
 VERIFY_API_KEY=              # verify сонгосон үед заавал
+PHONE_AUTH_MODE=             # code (анхдагч) | verify — хэрэглэгч мессеж илгээж нэвтэрнэ
+PHONE_CODE_FALLBACK=         # off (анхдагч) | on — verify үед кодоор нэвтрэх нөөц
 ```
 
 Түлхүүр орсон суваг `POST https://api-text.callpro.mn/v1/sms/send` (`x-api-key`, JSON `{from,to,text}`) ашиглана. `SHOP_SMS_API_URL` аль хэдийн `/send`-ээр төгссөн бол давхар нэмэхгүй.

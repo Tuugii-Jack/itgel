@@ -30,6 +30,7 @@ const BLOCKED: Record<string, string> = {
   HTTP_423: 'verify.mn-ийн данс түр хаалттай байна.',
 };
 export const VERIFY_BLOCKED_CODES = Object.keys(BLOCKED);
+export const verifyErrorText = (code: string): string => BLOCKED[code] ?? OTHER[code] ?? code;
 export const isVerifyBlocked = (code: string | null | undefined): boolean => Boolean(code && code in BLOCKED);
 
 const OTHER: Record<string, string> = {

@@ -1,4 +1,4 @@
-import type { Customer } from '@prisma/client';
+import type { Customer, Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { badRequest, conflict, tooManyRequests } from '../lib/errors.js';
 import { ipLimiters, RateLimiter } from '../lib/rateLimit.js';
@@ -23,14 +23,17 @@ function publicChange(phone: string, otp: { expiresInSec: number; resendAfterSec
   };
 }
 
-export async function issuePhoneChange(customer: Customer, phoneRaw: string, ip?: string) {
-  const phone = normalizeLoginPhone(phoneRaw);
+export async function assertPhoneFree(customer: Customer, phone: string): Promise<void> {
   if (phone === customer.phone) throw badRequest('Шинэ дугаар одоогийнтой адил.');
-
   const holder = await prisma.customer.findUnique({ where: { phone } });
   if (holder && holder.id !== customer.id && isPhoneLoginVerified(holder)) {
     throw conflict('Энэ утасны дугаар өөр бүртгэлтэй холбогдсон.');
   }
+}
+
+export async function issuePhoneChange(customer: Customer, phoneRaw: string, ip?: string) {
+  const phone = normalizeLoginPhone(phoneRaw);
+  await assertPhoneFree(customer, phone);
 
   const hourly = changeLimiter.hit(customer.id, Date.now());
   if (!hourly.allowed) {
@@ -79,10 +82,19 @@ export async function resendPhoneChange(customer: Customer, phoneRaw: string, ip
 export async function verifyPhoneChange(customer: Customer, phoneRaw: string, code: string) {
   const phone = normalizeLoginPhone(phoneRaw);
   await consumePhoneChangeOtp(phone, code, customer.id);
+  return applyPhoneChange(customer, phone);
+}
 
+/** Шинэ дугаар батлагдсаны дараа л дуудна. `claim` — баталгааг ижил transaction-д нэг удаа ашиглуулна. */
+export async function applyPhoneChange(
+  customer: Customer,
+  phone: string,
+  claim?: (tx: Prisma.TransactionClient) => Promise<void>,
+): Promise<Customer> {
   const now = new Date();
   try {
     return await prisma.$transaction(async (tx) => {
+      await claim?.(tx);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`phone-change:${customer.id}`}))`;
       const live = await tx.customer.findUnique({ where: { id: customer.id } });
       if (!live) throw badRequest('Хэрэглэгч олдсонгүй.');

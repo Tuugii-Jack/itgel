@@ -304,6 +304,7 @@ model Customer {
   refundPayouts RefundPayout[]
   emailOtps     EmailOtp[]
   phoneOtps     PhoneOtp[]
+  phoneVerifications PhoneVerification[]
   checkoutKeys  CheckoutIdempotency[]
 }
 
@@ -311,7 +312,7 @@ model PhoneOtp {
   id        String    @id @default(cuid())
   phone     String
   code      String
-  /// LOGIN | CHANGE_PHONE | ADMIN_PHONE
+  /// LOGIN | CHANGE_PHONE | ADMIN_PHONE | STAFF_LOGIN
   purpose   String    @default("LOGIN")
   /// Хуучин клиент нэр илгээсэн бол verify дээр Customer-д бичнэ.
   name      String?
@@ -332,6 +333,31 @@ model PhoneOtp {
   @@index([customerId, purpose, createdAt])
   @@index([adminUserId, purpose, createdAt])
   @@index([ip, createdAt])
+}
+
+/// Хэрэглэгч өөрөө 144773 руу мессеж явуулж дугаараа батлах оролдлого (verify.mn session). 7 хоног хадгална.
+model PhoneVerification {
+  id          String    @id @default(cuid())
+  /// verify.mn-ийн дугаар. Нийтэд уншигддаг тул дангаараа нэвтрүүлэхгүй. Үүсэж амжаагүй бол null.
+  sessionId   String?   @unique
+  phone       String
+  /// LOGIN | CHANGE_PHONE
+  purpose     String
+  customerId  String?
+  /// Эхлүүлсэн хөтчийн HttpOnly cookie-ийн SHA-256
+  browserHash String
+  ip          String?
+  /// Session үүсээгүй шалтгаан
+  errorCode   String?
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([phone, createdAt])
+  @@index([ip, createdAt])
+  @@index([createdAt])
 }
 
 /// SMS илгээлтийн оролдлого — хүлээн авсан (queued) болон хүргэгдсэн (delivered) тусдаа.

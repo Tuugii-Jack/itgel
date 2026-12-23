@@ -102,6 +102,18 @@ describe('загвар, түлхүүр', () => {
     expect(callpro.seen).toEqual([]);
   });
 
+  it('PHONE_AUTH_MODE өгөөгүй бол мессежээр нэвтрэх зам хаалттай, код хэвээр ажиллана', async () => {
+    for (const path of ['/auth/phone/start', '/auth/phone/finish', '/auth/staff/otp', '/auth/staff/verify']) {
+      expect((await post(path, { phone: phoneOf(), id: 'x', code: '123456' })).status, path).toBe(404);
+    }
+    const { admin: staff } = await seed.seedAdmin('STAFF');
+    const { phone } = await prisma.adminLoginPhone.findFirstOrThrow({ where: { adminUserId: staff.id } });
+    await post('/auth/otp', { phone });
+    const done = await post('/auth/verify', { phone, code: verify.to(phone)[0]!.data.code });
+    expect(done.data).toMatchObject({ customer: { phone }, workspace: { user: { role: 'STAFF' } } });
+    expect(await prisma.phoneVerification.count({ where: { phone } })).toBe(0);
+  });
+
   it('ажилтны дугаар нэмэх код otp.confirm-оор явна', async () => {
     const owner = await seed.seedAdmin('OWNER');
     const { issueAdminLoginPhoneOtp } = await import('../src/services/adminLoginPhone.js');

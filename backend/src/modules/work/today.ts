@@ -11,7 +11,7 @@ import { qtyByBatchIds } from '../batches/list.js';
 import { daySummary } from '../../services/itgelSettlement.js';
 import { currentLeasingPayGaps } from '../../services/settings.js';
 import { alertLabel } from '../../services/paymentAlertKinds.js';
-import { isVerifyBlocked, VERIFY_BLOCKED_CODES } from '../../services/verifyMn.js';
+import { isVerifyBlocked, VERIFY_BLOCKED_CODES, verifyErrorText } from '../../services/verifyMn.js';
 
 export type TodayCardKey =
   | 'due_today'
@@ -156,10 +156,19 @@ function shopSmsUnknownWhere(channel: 'shop' | 'leasing') {
  * Дараагийн амжилттай илгээлтээр өөрөө арилна.
  */
 async function currentSmsBlock() {
+  const createdAt = { gte: new Date(Date.now() - 7 * 24 * 60 * 60_000) };
+  const login = await prisma.phoneVerification.findFirst({
+    where: { createdAt, OR: [{ errorCode: { in: VERIFY_BLOCKED_CODES } }, { sessionId: { not: null } }] },
+    orderBy: { createdAt: 'desc' },
+    select: { id: true, createdAt: true, errorCode: true },
+  });
+  if (login && isVerifyBlocked(login.errorCode)) {
+    return { ...login, purpose: 'otp_session', status: 'failed', relatedId: null, relatedType: null, error: verifyErrorText(login.errorCode!) };
+  }
   const last = await prisma.smsDispatch.findFirst({
     where: {
       channel: 'shop',
-      createdAt: { gte: new Date(Date.now() - 7 * 24 * 60 * 60_000) },
+      createdAt,
       OR: [
         { errorCode: { in: VERIFY_BLOCKED_CODES } },
         { provider: 'verify', acceptedAt: { not: null } },
