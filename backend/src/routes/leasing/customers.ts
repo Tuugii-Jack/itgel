@@ -10,7 +10,7 @@ import { leasingVisibleCustomerWhere, leasingVisibleOrderWhere } from '../../lib
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 import { orderStatusLabel, publicOrderItem } from '../../services/serialize.js';
 import { currentLeasingPayGaps } from '../../services/settings.js';
-import { staffPhoneFields } from '../../services/phoneOtp.js';
+import { staffPhoneChange } from '../../services/phoneOtp.js';
 
 export const leasingCustomersRouter = Router();
 
@@ -215,7 +215,7 @@ leasingCustomersRouter.patch(
       data: {
         ...(body.email !== undefined ? { email: body.email } : {}),
         ...(body.name !== undefined ? { name: body.name } : {}),
-        ...staffPhoneFields(body.phone),
+        ...staffPhoneChange(existing, body.phone),
         ...(body.district !== undefined ? { district: body.district } : {}),
         ...(body.khoroo !== undefined ? { khoroo: body.khoroo } : {}),
         ...(body.addressText !== undefined ? { addressText: body.addressText } : {}),

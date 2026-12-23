@@ -51,7 +51,9 @@ async function customerWithToken(data: Record<string, unknown> = {}) {
   const customer = await prisma.customer.create({
     data: { phone: await freePhone(), phoneVerifiedAt: new Date(), name: 'Тест', ...data },
   });
-  const token = signCustomerToken({ sub: customer.id, email: customer.email, phone: customer.phone });
+  const token = signCustomerToken({
+    sub: customer.id, email: customer.email, phone: customer.phone, tv: customer.tokenVersion,
+  });
   return { customer, token };
 }
 

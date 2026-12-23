@@ -47,7 +47,7 @@ async function fixture(leasing: boolean, ready = false) {
   const admin = await seedAdmin('ADMIN'); const operator = await seedAdmin('LEASING'); const other = await seedAdmin('LEASING');
   await prisma.setting.update({ where: { id: 1 }, data: { leasingSettlementAdminId: operator.admin.id } }); invalidateSettingsCache();
   await prisma.productRound.update({ where: { id: catalog.round.id }, data: { closeAt: ready ? null : new Date(Date.now() + 86_400_000), stock: ready ? 4 : 0, available: ready ? 4 : 0 } });
-  const customer = { headers: { Authorization: 'Bearer ' + signCustomerToken({ sub: catalog.customer.id, email: catalog.customer.email, phone: catalog.customer.phone }), 'Content-Type': 'application/json' } };
+  const customer = { headers: { Authorization: 'Bearer ' + signCustomerToken({ sub: catalog.customer.id, email: catalog.customer.email, phone: catalog.customer.phone, tv: catalog.customer.tokenVersion }), 'Content-Type': 'application/json' } };
   const created = await request<{ code: string }>(customer, '/orders', 'POST', { leasing, items: [{ productId: catalog.round.id, qty: 2 }] }, 201);
   const order = await prisma.order.findUniqueOrThrow({ where: { code: created.code }, include: { items: true } });
   return { ...catalog, admin, operator, other, customer, order };

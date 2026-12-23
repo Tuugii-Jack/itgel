@@ -28,6 +28,11 @@ export const shopAuthApi = {
       body: { phone, code },
     }).then((r) => r.data),
 
+  logoutAll: () =>
+    request<{ ok: boolean }>("/me/logout-all", { method: "POST", auth: "customer" }).then(
+      (r) => r.data,
+    ),
+
   logout: () =>
     request<{ ok: boolean }>("/auth/logout", { method: "POST", auth: "customer" }).then(
       (r) => r.data,

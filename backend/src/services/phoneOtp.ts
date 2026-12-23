@@ -58,6 +58,14 @@ export function staffPhoneFields(phone: string | null | undefined): {
   return { phone, phoneVerifiedAt: new Date() };
 }
 
+/** Одоо байгаа бүртгэлийн утас засах. Нэвтрэх утас солигдвол бүх төхөөрөмжөөс гаргана. */
+export function staffPhoneChange(existing: { phone: string | null }, phone: string | null | undefined) {
+  return {
+    ...staffPhoneFields(phone),
+    ...(phone !== undefined && phone !== existing.phone ? { tokenVersion: { increment: 1 } } : {}),
+  };
+}
+
 type Db = Prisma.TransactionClient | typeof prisma;
 
 function phoneOtpStore(

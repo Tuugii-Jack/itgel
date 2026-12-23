@@ -5,7 +5,7 @@ import { prisma } from "../../prisma.js";
 import { badRequest, conflict, notFound } from "../../lib/errors.js";
 import { toIso } from "../../lib/date.js";
 import { orderCanChooseFulfilment } from "../../lib/itemFulfilment.js";
-import { requireCustomer } from "../../middleware/auth.js";
+import { requireCustomer, resolveAuth } from "../../middleware/auth.js";
 import { asyncHandler, query, validate } from "../../middleware/validate.js";
 import { computeTotals, paymentState } from "../../services/money.js";
 import { serializeLeasing } from "../../lib/leasing.js";
@@ -34,7 +34,8 @@ import {
 import { issuePhoneChange, resendPhoneChange, verifyPhoneChange } from "../../services/phoneChange.js";
 import { signCustomerToken } from "../../lib/jwt.js";
 import { setSessionCookies } from "../../lib/sessionCookies.js";
-import { peekWorkspace } from "../../services/workspaceAuth.js";
+import { peekWorkspace, revokeWorkspaceSessions } from "../../services/workspaceAuth.js";
+import { audit } from "../../lib/audit.js";
 
 export const publicMeRouter = Router();
 
@@ -253,9 +254,33 @@ publicMeRouter.post(
         sub: updated.id,
         email: updated.email,
         phone: updated.phone,
+        tv: updated.tokenVersion,
       }),
     });
     res.json({ data: { customer: serializeCustomer(updated) } });
+  }),
+);
+
+/** POST /api/me/logout-all — энэ хэрэглэгчийн бүх төхөөрөмжийн сессийг хаана. */
+publicMeRouter.post(
+  "/logout-all",
+  asyncHandler(async (req, res) => {
+    const customerId = req.auth!.sub;
+    await prisma.customer.update({
+      where: { id: customerId },
+      data: { tokenVersion: { increment: 1 } },
+    });
+    // Энэ төхөөрөмж админаар нэвтэрсэн бол энгийн гарахтай адил админы сессийг мөн хаана.
+    const admin = await resolveAuth(req, "admin");
+    if (admin) await revokeWorkspaceSessions(admin.sub, `admin:${admin.sub}`);
+    setSessionCookies(req, res, { customer: null, admin: null });
+    await audit({
+      actor: `customer:${customerId}`,
+      action: "AUTH_LOGOUT_ALL",
+      entity: "Customer",
+      entityId: customerId,
+    });
+    res.json({ data: { ok: true } });
   }),
 );
 

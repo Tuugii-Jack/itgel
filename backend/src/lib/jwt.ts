@@ -10,6 +10,8 @@ export interface CustomerToken {
   email: string | null;
   phone: string | null;
   role: 'CUSTOMER';
+  /** Customer.tokenVersion — зөрвөл сесс хүчингүй. */
+  tv: number;
 }
 
 export interface AdminToken {

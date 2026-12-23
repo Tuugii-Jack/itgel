@@ -299,6 +299,15 @@ paths:
           description: Утас солигдсон. Шинэ `itgel_c` cookie тавигдана, хариунд токен байхгүй.
         '401': { $ref: '#/components/responses/Unauthorized' }
 
+  /api/me/logout-all:
+    post:
+      tags: [public]
+      security: [{ bearerAuth: [] }]
+      summary: Бүх төхөөрөмжөөс гарах. Өмнө олгосон хэрэглэгчийн бүх токен хүчингүй болно.
+      responses:
+        '200': { description: Гарсан. Cookie арилна. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /api/me/orders:
     get:
       tags: [public]
