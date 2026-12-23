@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { withVisibleBank } from '../../lib/customerBank.js';
 import { isPayoutDay } from '../../lib/date.js';
 import { badRequest } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
@@ -69,6 +70,9 @@ adminReturnsRouter.get(
   asyncHandler(async (req, res) => {
     const { days: raw } = query<{ days: string }>(req);
     const days = parsePayoutDays(raw.split(','));
-    res.json({ data: await listReturns(days) });
+    const list = await listReturns(days);
+    res.json({
+      data: { ...list, payouts: list.payouts.map((row) => withVisibleBank(req.auth?.role, row)) },
+    });
   }),
 );

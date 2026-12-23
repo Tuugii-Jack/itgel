@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { activeWorkspaceLink, normalizeWorkHref, searchWorkspaceLinks, workspaceHref, workspaceLinksFor } from "../lib/workspaceNavigation.ts";
-import { canAccessWorkspacePage, destinationsFor, helperAdminCanAccess } from "../lib/admin-role.ts";
+import { canAccessWorkspacePage, canViewCustomerBank, canViewReports, destinationsFor, helperAdminCanAccess } from "../lib/admin-role.ts";
 
 test("a cached destination list cannot grant access to another admin portal", () => {
   assert.deepEqual(destinationsFor("LEASING", ["shop", "leasing", "store"]), ["leasing"]);
@@ -15,6 +15,19 @@ test("a cached destination list cannot grant access to another admin portal", ()
   assert.equal(canAccessWorkspacePage("shop", "STAFF", "/workspace/shop/handover"), true);
   assert.equal(canAccessWorkspacePage("leasing", "ADMIN", "/workspace/leasing"), false);
   assert.equal(canAccessWorkspacePage("leasing", "LEASING", "/workspace/leasing/itgel"), true);
+});
+
+test("customer bank details and reports are for full admins only", () => {
+  for (const role of ["ADMIN", "OWNER"]) {
+    assert.equal(canViewCustomerBank(role), true);
+    assert.equal(canViewReports(role), true);
+    assert.equal(canAccessWorkspacePage("shop", role, "/workspace/shop/reports"), true);
+  }
+  for (const role of ["STAFF", "LEASING", "CUSTOMER", null, undefined]) {
+    assert.equal(canViewCustomerBank(role), false);
+    assert.equal(canViewReports(role), false);
+    assert.equal(canAccessWorkspacePage("shop", role, "/workspace/shop/reports"), false);
+  }
 });
 
 test("workspace menus respect every role and deny unknown roles", () => {

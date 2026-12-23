@@ -73,7 +73,7 @@ function productsSection(products: ReturnProduct[]): string {
 function payoutsSection(payouts: ReturnPayout[]): string {
   const rows = payouts
     .map((row, i) => {
-      const account = row.bankAccountNumber.trim();
+      const account = row.bankAccountNumber?.trim();
       const accountCell = account
         ? esc(account)
         : '<span class="blank">____________________</span>';
@@ -83,8 +83,8 @@ function payoutsSection(payouts: ReturnPayout[]): string {
         <div class="name">${esc(row.name?.trim() || "Нэргүй")}</div>
         <div class="muted">${esc(phoneLabel(row.phone))}</div>
       </td>
-      <td>${esc(row.bankName.trim() || "—")}</td>
-      <td>${esc(row.bankAccountName.trim() || "—")}</td>
+      <td>${esc(row.bankName?.trim() || "—")}</td>
+      <td>${esc(row.bankAccountName?.trim() || "—")}</td>
       <td class="acct">${accountCell}</td>
       <td class="acct">${accountCell}</td>
       <td class="num">${esc(money(row.amount))}</td>

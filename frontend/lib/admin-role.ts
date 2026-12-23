@@ -26,6 +26,15 @@ export function canWriteLeasingMoney(role?: string | null): boolean {
   return role === "LEASING" || role === "OWNER";
 }
 
+/** Хэрэглэгчийн данс, тайлан — сервер ч STAFF-д өгдөггүй. */
+export function canViewCustomerBank(role?: string | null): boolean {
+  return isFullAdmin(role);
+}
+
+export function canViewReports(role?: string | null): boolean {
+  return isFullAdmin(role);
+}
+
 /** Туслах админ хандаж болох хуудсууд. */
 export function helperAdminCanAccess(pathname: string): boolean {
   if (pathname === "/workspace/shop/orders/new" || pathname.startsWith("/workspace/shop/orders/new/")) return false;

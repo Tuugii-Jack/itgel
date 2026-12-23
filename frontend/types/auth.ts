@@ -32,6 +32,7 @@ export interface AdminCustomer {
     khoroo: string | null;
     addressText: string | null;
   };
+  /** Туслах админд сервер илгээдэггүй. */
   bank?: {
     name: string;
     accountNumber: string;

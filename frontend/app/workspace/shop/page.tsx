@@ -17,7 +17,7 @@ import { OrderDetail } from "@/components/admin/OrderDetail";
 import { OrdersList } from "@/features/orders/components/OrdersList";
 import { OrderExportPanel } from "@/components/admin/OrderExportPanel";
 import { adminApi, ApiError } from "@/lib/api";
-import { isFullAdmin } from "@/lib/admin-role";
+import { canViewReports, isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
 import { useDeferredReload } from "@/lib/useDeferredReload";
 import { useToast } from "@/lib/toast";
@@ -44,6 +44,7 @@ export default function AdminOrdersPage() {
   const toast = useToast();
   const { user } = useAdminSession();
   const canWrite = isFullAdmin(user?.role);
+  const showSummary = canViewReports(user?.role);
   const [summary, setSummary] = useState<AdminSummary | null>(null);
   const [orders, setOrders] = useState<AdminOrderRow[]>([]);
   const [pageMeta, setPageMeta] = useState({ page: 1, pages: 1, total: 0 });
@@ -95,9 +96,11 @@ export default function AdminOrdersPage() {
     setMoreLoading(false);
     setError(null);
     setRefreshing(true);
-    void adminApi.summary().then((value) => {
-      if (gen === loadGen.current) setSummary(value);
-    }).catch(() => undefined);
+    if (showSummary) {
+      void adminApi.summary().then((value) => {
+        if (gen === loadGen.current) setSummary(value);
+      }).catch(() => undefined);
+    }
     void adminApi.batches({ pageSize: 100 }).then((value) => {
       if (gen === loadGen.current) setBatches(value.data);
     }).catch(() => undefined);
@@ -117,7 +120,7 @@ export default function AdminOrdersPage() {
     } finally {
       if (gen === loadGen.current) { setLoading(false); setRefreshing(false); }
     }
-  }, [fetchOrders]);
+  }, [fetchOrders, showSummary]);
 
   const markChanged = useDeferredReload(load, !openId);
 
@@ -328,7 +331,7 @@ export default function AdminOrdersPage() {
         />
       )}
 
-      {!showDeleted && (
+      {!showDeleted && showSummary && (
       <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Metric label="Шинэ захиалга" value={summary?.newOrders ?? "—"} onClick={() => updateWorkspaceQuery({ status: "NEW", q: null, batch: null, claimed: null, deleted: null })} active={status === "NEW"} />
         <Metric

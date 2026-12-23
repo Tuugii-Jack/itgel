@@ -358,9 +358,10 @@ export interface ReturnPayout {
   name: string | null;
   phone: string | null;
   email: string | null;
-  bankName: string;
-  bankAccountNumber: string;
-  bankAccountName: string;
+  /** Туслах админд сервер илгээдэггүй. */
+  bankName?: string;
+  bankAccountNumber?: string;
+  bankAccountName?: string;
   amount: number;
   qty: number;
   orderCodes: string[];

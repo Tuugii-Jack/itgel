@@ -6,7 +6,7 @@ import { useOnKeyChange } from "@/lib/syncKey";
 import { Metric, PageHead, Select, Table, Td, Th } from "@/components/admin/shared";
 import { Badge, Button, Card, Empty, ErrorNote, Skeleton } from "@/components/ui";
 import { useAdminSession } from "@/lib/admin-session";
-import { isFullAdmin } from "@/lib/admin-role";
+import { canViewCustomerBank, isFullAdmin } from "@/lib/admin-role";
 import { adminApi, ApiError } from "@/lib/api";
 import { dayKey, money, phoneLabel, MONTH_LABELS } from "@/lib/format";
 import { formatSelections } from "@/lib/options";
@@ -59,6 +59,7 @@ function groupProducts(rows: ReturnProduct[]): {
 export default function AdminReturnsPage() {
   const { user } = useAdminSession();
   const canWrite = isFullAdmin(user?.role);
+  const showBank = canViewCustomerBank(user?.role);
   const today = useMemo(() => new Date(), []);
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth() + 1);
@@ -150,7 +151,9 @@ export default function AdminReturnsPage() {
     setMonth(next.getMonth() + 1);
   };
 
-  const missingBank = data?.payouts.filter((p) => !p.bankAccountNumber.trim()).length ?? 0;
+  const missingBank = showBank
+    ? (data?.payouts.filter((p) => !p.bankAccountNumber?.trim()).length ?? 0)
+    : 0;
   const grouped = useMemo(() => groupProducts(data?.products ?? []), [data]);
   const unpaidPayouts = data?.payouts.filter((p) => !p.paid) ?? [];
 
@@ -307,6 +310,7 @@ export default function AdminReturnsPage() {
               />
               Бараа нэгтгэл
             </label>
+            {showBank && (
             <label className="flex cursor-pointer items-center gap-2 text-[13px]">
               <input
                 type="checkbox"
@@ -315,12 +319,13 @@ export default function AdminReturnsPage() {
               />
               Данс (дугаар давхар)
             </label>
+            )}
           </div>
           <div>
             <Button
               size="sm"
-              disabled={!printOpts.products && !printOpts.payouts}
-              onClick={() => printReturns(data, printOpts)}
+              disabled={!printOpts.products && !(showBank && printOpts.payouts)}
+              onClick={() => printReturns(data, { ...printOpts, payouts: showBank && printOpts.payouts })}
             >
               Хэвлэх
             </Button>
@@ -375,7 +380,7 @@ export default function AdminReturnsPage() {
                 tab === "payouts" ? "border-ink bg-ink text-white" : "border-line bg-bg text-ink"
               }`}
             >
-              Данс
+              {showBank ? "Данс" : "Хэрэглэгч"}
             </button>
           </div>
 
@@ -416,6 +421,7 @@ export default function AdminReturnsPage() {
               <PayoutTable
                 rows={data.payouts}
                 canWrite={canWrite}
+                showBank={showBank}
                 checked={checked}
                 onToggle={toggleChecked}
                 onToggleAll={toggleAllUnpaid}
@@ -470,12 +476,14 @@ export default function AdminReturnsPage() {
 function PayoutTable({
   rows,
   canWrite,
+  showBank,
   checked,
   onToggle,
   onToggleAll,
 }: {
   rows: ReturnPayout[];
   canWrite: boolean;
+  showBank: boolean;
   checked: Set<string>;
   onToggle: (customerId: string) => void;
   onToggleAll: (on: boolean) => void;
@@ -499,17 +507,20 @@ function PayoutTable({
             </Th>
           )}
           <Th>Хэрэглэгч</Th>
-          <Th>Банк</Th>
-          <Th>Данс эзэмшигч</Th>
-          <Th>Дансны дугаар</Th>
+          {showBank && (
+            <>
+              <Th>Банк</Th>
+              <Th>Данс эзэмшигч</Th>
+              <Th>Дансны дугаар</Th>
+            </>
+          )}
           <Th className="text-right">Дүн</Th>
           <Th>Төлөв</Th>
         </tr>
       </thead>
       <tbody>
         {rows.map((row) => {
-          const account = row.bankAccountNumber.trim() || "—";
-          const missing = !row.bankAccountNumber.trim();
+          const account = row.bankAccountNumber?.trim();
           return (
             <tr key={row.customerId} className={checked.has(row.customerId) ? "bg-surface" : ""}>
               {canWrite && (
@@ -528,9 +539,13 @@ function PayoutTable({
                 <div className="font-medium">{row.name?.trim() || "Нэргүй"}</div>
                 <div className="text-[12px] text-muted">{phoneLabel(row.phone)}</div>
               </Td>
-              <Td>{row.bankName.trim() || "—"}</Td>
-              <Td>{row.bankAccountName.trim() || "—"}</Td>
-              <Td className={`tnum font-medium ${missing ? "text-danger" : ""}`}>{account}</Td>
+              {showBank && (
+                <>
+                  <Td>{row.bankName?.trim() || "—"}</Td>
+                  <Td>{row.bankAccountName?.trim() || "—"}</Td>
+                  <Td className={`tnum font-medium ${account ? "" : "text-danger"}`}>{account || "—"}</Td>
+                </>
+              )}
               <Td className="tnum text-right">{money(row.amount)}</Td>
               <Td>
                 {row.paid ? <Badge tone="ok">Орсон</Badge> : <Badge tone="warn">Хүлээгдэж</Badge>}

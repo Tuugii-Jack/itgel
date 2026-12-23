@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { normalizePhone, PHONE_RE } from '../../lib/code.js';
+import { withVisibleBank } from '../../lib/customerBank.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { toIso } from '../../lib/date.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
@@ -49,7 +50,8 @@ function serializeAdminCustomer(customer: {
   bankAccountName: string;
   defaultPayoutBank: boolean;
   createdAt: Date;
-}) {
+}, role: string | undefined) {
+  const visible = withVisibleBank(role, customer);
   return {
     id: customer.id,
     email: customer.email,
@@ -68,12 +70,16 @@ function serializeAdminCustomer(customer: {
       arrival: customer.notifyArrival,
       promo: customer.notifyPromo,
     },
-    bank: {
-      name: customer.bankName,
-      accountNumber: customer.bankAccountNumber,
-      accountName: customer.bankAccountName,
-      defaultPayout: customer.defaultPayoutBank,
-    },
+    ...('bankName' in visible
+      ? {
+          bank: {
+            name: visible.bankName,
+            accountNumber: visible.bankAccountNumber,
+            accountName: visible.bankAccountName,
+            defaultPayout: customer.defaultPayoutBank,
+          },
+        }
+      : {}),
     createdAt: customer.createdAt.toISOString(),
   };
 }
@@ -135,7 +141,7 @@ adminCustomersRouter.get(
       data: customers.map((customer) => {
         const s = statsById.get(customer.id);
         return {
-          ...serializeAdminCustomer(customer),
+          ...serializeAdminCustomer(customer, req.auth?.role),
           orderCount: s?._count._all ?? 0,
           totalSpent: s?._sum.subtotal ?? 0,
           lastOrderAt: toIso(s?._max.createdAt ?? null),
@@ -189,7 +195,7 @@ adminCustomersRouter.post(
       },
     });
 
-    res.status(201).json({ data: serializeAdminCustomer(customer) });
+    res.status(201).json({ data: serializeAdminCustomer(customer, req.auth?.role) });
   }),
 );
 
@@ -213,7 +219,7 @@ adminCustomersRouter.get(
 
     res.json({
       data: {
-        ...serializeAdminCustomer(customer),
+        ...serializeAdminCustomer(customer, req.auth?.role),
         stats: {
           orderCount: active.length,
           totalSpent: active.reduce((sum, o) => sum + o.subtotal, 0),
@@ -333,6 +339,6 @@ adminCustomersRouter.patch(
       },
     });
 
-    res.json({ data: serializeAdminCustomer(customer) });
+    res.json({ data: serializeAdminCustomer(customer, req.auth?.role) });
   }),
 );

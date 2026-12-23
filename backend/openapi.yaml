@@ -981,7 +981,7 @@ paths:
     get:
       tags: [admin]
       security: [{ bearerAuth: [] }]
-      summary: Хэрэглэгчид — захиалгын тоо, нийт зарцуулалт, сүүлд
+      summary: Хэрэглэгчид — захиалгын тоо, нийт зарцуулалт, сүүлд. `bank` талбар STAFF-д ирэхгүй.
       parameters:
         - { name: q, in: query, schema: { type: string } }
         - name: phone

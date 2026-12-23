@@ -45,10 +45,10 @@
 | POST | `/api/admin/categories` | `backend/src/routes/admin/categories.ts:35` |
 | DELETE | `/api/admin/categories/:id` | `backend/src/routes/admin/categories.ts:87` |
 | PATCH | `/api/admin/categories/:id` | `backend/src/routes/admin/categories.ts:57` |
-| GET | `/api/admin/customers` | `backend/src/routes/admin/customers.ts:88` |
-| POST | `/api/admin/customers` | `backend/src/routes/admin/customers.ts:149` |
-| GET | `/api/admin/customers/:id` | `backend/src/routes/admin/customers.ts:196` |
-| PATCH | `/api/admin/customers/:id` | `backend/src/routes/admin/customers.ts:241` |
+| GET | `/api/admin/customers` | `backend/src/routes/admin/customers.ts:94` |
+| POST | `/api/admin/customers` | `backend/src/routes/admin/customers.ts:155` |
+| GET | `/api/admin/customers/:id` | `backend/src/routes/admin/customers.ts:202` |
+| PATCH | `/api/admin/customers/:id` | `backend/src/routes/admin/customers.ts:247` |
 | GET | `/api/admin/deliveries` | `backend/src/routes/admin/deliveries.ts:101` |
 | PATCH | `/api/admin/deliveries/:id` | `backend/src/routes/admin/deliveries.ts:167` |
 | GET | `/api/admin/deliveries/history` | `backend/src/routes/admin/deliveries.ts:152` |
@@ -108,9 +108,9 @@
 | GET | `/api/admin/reports/products` | `backend/src/routes/admin/reports.ts:143` |
 | GET | `/api/admin/reports/revenue` | `backend/src/routes/admin/reports.ts:37` |
 | GET | `/api/admin/reports/summary` | `backend/src/routes/admin/reports.ts:250` |
-| GET | `/api/admin/returns` | `backend/src/routes/admin/returns.ts:62` |
-| GET | `/api/admin/returns/calendar` | `backend/src/routes/admin/returns.ts:31` |
-| POST | `/api/admin/returns/payouts` | `backend/src/routes/admin/returns.ts:46` |
+| GET | `/api/admin/returns` | `backend/src/routes/admin/returns.ts:63` |
+| GET | `/api/admin/returns/calendar` | `backend/src/routes/admin/returns.ts:32` |
+| POST | `/api/admin/returns/payouts` | `backend/src/routes/admin/returns.ts:47` |
 | DELETE | `/api/admin/rounds/:id` | `backend/src/routes/admin/rounds.ts:343` |
 | GET | `/api/admin/rounds/:id` | `backend/src/routes/admin/rounds.ts:45` |
 | PATCH | `/api/admin/rounds/:id` | `backend/src/routes/admin/rounds.ts:187` |
