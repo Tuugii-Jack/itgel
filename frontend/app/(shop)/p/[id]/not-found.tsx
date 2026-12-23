@@ -1,5 +1,1 @@
-import { ProductUnavailable } from "@/features/catalog/components/product/ProductUnavailable";
-
-export default function ProductNotFound() {
-  return <ProductUnavailable message='Бараа олдсонгүй.' />;
-}
+export { ShopNotFound as default } from "@/features/catalog/components/ShopStates";

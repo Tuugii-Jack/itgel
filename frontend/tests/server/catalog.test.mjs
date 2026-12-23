@@ -47,6 +47,7 @@ function answer(req, res) {
   if (pathname === "/api/home") {
     return send(200, { data: { store, categories, ads: [], order: list([products[0]]), ready: list([products[1]]) } });
   }
+  if (pathname === "/api/store") return send(200, { data: store });
   if (pathname === "/api/categories") return send(200, { data: categories });
   if (pathname === "/api/products") {
     return send(200, list(products.filter((p) => !searchParams.get("type") || p.type === searchParams.get("type"))));

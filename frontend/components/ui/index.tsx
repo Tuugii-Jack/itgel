@@ -9,7 +9,7 @@ import { Slant, type Tone } from "./slant";
  * Энгийн `<button>`-ыг зөвхөн энэ хавтсанд бичнэ: хүлээх төлөв, давхар даралт нэг газар шийдэгдэнэ.
  */
 
-export { ChoiceCard, ChoiceGroup, Tabs, type TabItem } from "./choice";
+export { ChoiceCard, ChoiceGroup, Stepper, Tabs, type TabItem } from "./choice";
 export { ActionBar, AskButton, Confirm, ErrorNote, Notice, Skeleton, Stale } from "./feedback";
 export { Field, Input, Textarea, Toggle } from "./field";
 export { BottomNav, LinkPending, type BottomNavItem } from "./nav";

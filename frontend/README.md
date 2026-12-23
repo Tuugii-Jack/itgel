@@ -31,6 +31,7 @@ Backend нь 4000 порт дээр ажиллаж байх шаардлагат
 app/(shop)/       Хэрэглэгчийн дэлгэцүүд (мобайл эхэлж, max-width 480px)
 app/admin/        Админ панель (desktop хүснэгт, утсанд карт)
 components/ui/    Дизайн системийн элементүүд: товч, талбар, таб, шошго, асуулт
+components/layout/ Дэлгүүрийн толгой, хөл, доод цэс, буцах товч
 components/       ProductCard, Qr, QrScanner
 components/admin/ Админы хуваалцсан элементүүд, ProductForm
 lib/api.ts        Backend-ийн бүх endpoint, типтэй

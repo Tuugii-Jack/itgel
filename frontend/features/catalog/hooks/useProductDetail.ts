@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { useCountdown } from "@/components/ProductCard";
 import { api, ApiError } from "@/lib/api";
 import { useCart } from "@/lib/cart";
 import {
@@ -8,7 +7,9 @@ import {
   productSoldOut,
   selectedSkuStock,
 } from "@/lib/options";
+import { isClosed } from "@/lib/closing";
 import { useToast } from "@/lib/toast";
+import { useClosing } from "@/lib/useClosing";
 import type { Product } from "@/types";
 
 function onlyChoices(product: Product | null): Record<string, string> {
@@ -31,7 +32,9 @@ export function useProductDetail(id: string, initial: Product | null) {
   const [selections, setSelections] = useState(() => onlyChoices(initial));
   const [qty, setQty] = useState(1);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  /** `option` өгвөл тэр сонголтынхоо дэргэд гарна. */
+  const [notice, setNotice] = useState<{ message: string; option?: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (initial) return;
@@ -41,15 +44,15 @@ export function useProductDetail(id: string, initial: Product | null) {
         setProduct(next);
         setSelections(onlyChoices(next));
       })
-      .catch((e: ApiError) => setError(e.message));
-  }, [id, initial]);
+      .catch((e: ApiError) => setError(e.code === "NOT_FOUND" ? "missing" : e.message));
+  }, [id, initial, attempt]);
 
-  const closeLabel = useCountdown(product?.closeAt ?? null);
+  const timeUp = useClosing(product?.closeAt, isClosed, false);
 
   const isOrder = product?.type === "order";
   const soldOut = product ? productSoldOut(product) : false;
   const closed = product
-    ? product.status === "CLOSED" || closeLabel === "Хаагдсан"
+    ? product.status === "CLOSED" || timeUp
     : false;
   const blocked = soldOut || closed;
   const options = product?.options ?? [];
@@ -69,24 +72,14 @@ export function useProductDetail(id: string, initial: Product | null) {
 
   const addToCart = () => {
     if (!product) return;
-    if (closed) {
-      const message = "Энэ барааны захиалга хаагдсан.";
-      setNotice(message);
+    const refuse = (message: string, option?: string) => {
+      setNotice({ message, option });
       toast.error(message);
-      return;
-    }
-    if (missingOpt) {
-      const message = `${missingOpt.name}-г сонгоно уу.`;
-      setNotice(message);
-      toast.error(message);
-      return;
-    }
-    if (!isOrder && lineStock < qty) {
-      const message = "Энэ сонголтын үлдэгдэл хүрэлцэхгүй байна.";
-      setNotice(message);
-      toast.error(message);
-      return;
-    }
+    };
+    if (closed) return refuse("Энэ барааны захиалга хаагдсан.");
+    if (missingOpt) return refuse(`${missingOpt.name} сонгоно уу.`, missingOpt.name);
+    if (!isOrder && lineStock < qty) return refuse("Энэ сонголтын үлдэгдэл хүрэлцэхгүй байна.");
+    setNotice(null);
     cart.add({
       productId: product.id,
       name: product.name,
@@ -102,7 +95,7 @@ export function useProductDetail(id: string, initial: Product | null) {
       stock: lineStock,
       ownerKind: product.ownerKind === "LEASING" ? "LEASING" : "SHOP",
     });
-    toast.success("Сагсанд нэмэгдлээ. Өөр бараа нэмж болно.");
+    toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
   };
 
   return {
@@ -112,9 +105,12 @@ export function useProductDetail(id: string, initial: Product | null) {
     qty,
     setQty,
     error,
+    retry: () => {
+      setError(null);
+      setAttempt((n) => n + 1);
+    },
     notice,
     setNotice,
-    closeLabel,
     addToCart,
     isOrder,
     soldOut,

@@ -161,7 +161,7 @@ export default function CartPage() {
       </div>
 
       {session.me && (
-        <div data-bottom-bar className='fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[560px] border-t border-line bg-bg px-4 py-3 lg:hidden'>
+        <div data-bottom-bar className='page-bar fixed inset-x-0 bottom-0 z-20 mx-auto max-w-[560px] border-t border-line bg-bg px-4 py-3 lg:hidden'>
           <Button full size='bar' onClick={goCheckout}>
             Үргэлжлүүлэх
           </Button>

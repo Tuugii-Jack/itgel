@@ -39,7 +39,7 @@ function AdBannerCarousel({
    * Autoplay
    */
   useEffect(() => {
-    if (ads.length <= 1) return;
+    if (ads.length <= 1 || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const timer = setInterval(() => {
       const el = scrollerRef.current;

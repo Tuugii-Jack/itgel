@@ -16,6 +16,8 @@ export type BottomNavItem = {
   current: boolean;
   count?: number;
   urgent?: boolean;
+  /** Өгвөл урьдчилж татна. Хуудас бүрд дөрвөн хуудас татахгүйн тулд анхнаасаа татдаггүй. */
+  prefetch?: boolean;
 };
 
 /** Утасны доод цэс: дэлгүүр 4, админ 5, лизинг 5 товч. */
@@ -30,6 +32,7 @@ export function BottomNav({ items }: { items: readonly BottomNavItem[] }) {
         <Link
           key={item.href}
           href={item.href}
+          prefetch={item.prefetch ? undefined : false}
           aria-current={item.current ? "page" : undefined}
           className={`press relative flex h-16 min-w-0 flex-1 flex-col items-center justify-center gap-[3px] text-[12px] no-underline
             ${item.current ? "font-bold text-secondary [&_svg]:fill-primary" : "font-medium text-ink-2"}`}
@@ -37,7 +40,7 @@ export function BottomNav({ items }: { items: readonly BottomNavItem[] }) {
           {item.icon}
           {item.label}
           {Boolean(item.count) && (
-            <span className={`tnum absolute top-2 left-[calc(50%+6px)] h-5 min-w-5 rounded-full px-1 text-center text-[12px] leading-5 font-bold text-white ${item.urgent ? "bg-danger" : "bg-secondary"}`}>
+            <span key={item.count} className={`cart-bump tnum absolute top-2 left-[calc(50%+6px)] h-5 min-w-5 rounded-full px-1 text-center text-[12px] leading-5 font-bold text-white ${item.urgent ? "bg-danger" : "bg-secondary"}`}>
               {item.count}
             </span>
           )}

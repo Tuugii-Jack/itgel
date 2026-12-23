@@ -141,3 +141,15 @@ export function Tabs<T extends string>({
     </nav>
   );
 }
+
+/** Тоо ширхэг: барааны хуудас, сагс. */
+export function Stepper({ qty, max, onChange, label = "Тоо ширхэг" }: { qty: number; max: number; onChange: (qty: number) => void; label?: string }) {
+  const key = "grid size-12 place-items-center text-[24px] leading-none font-semibold text-secondary active:bg-primary-soft disabled:text-muted";
+  return (
+    <div role="group" aria-label={label} className="inline-flex shrink-0 items-center overflow-hidden rounded-[12px] border border-[#d6d3d1] bg-bg">
+      <Pressable aria-label="Хасах" disabled={qty <= 1} onClick={() => onChange(qty - 1)} className={key}>−</Pressable>
+      <span aria-live="polite" className="tnum min-w-10 text-center text-[18px] font-bold">{qty}</span>
+      <Pressable aria-label="Нэмэх" disabled={qty >= max} onClick={() => onChange(qty + 1)} className={key}>+</Pressable>
+    </div>
+  );
+}

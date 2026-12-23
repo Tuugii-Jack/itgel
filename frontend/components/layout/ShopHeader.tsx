@@ -2,197 +2,84 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { buttonClass, LinkPending } from "@/components/ui";
+import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
+import { LinkPending } from "@/components/ui";
+import { BagIcon, PhoneIcon, UserIcon } from "@/components/ui/icons";
+import type { StoreContact } from "@/features/catalog/sections";
+import { useCart } from "@/lib/cart";
+import { phoneLabel } from "@/lib/format";
+import { trimTrailingSlash } from "@/lib/pathname";
 import { useSession } from "@/lib/session";
 
-export function ShopHeader() {
+export const telHref = (phone: string) => `tel:${phone.replace(/\D/g, "")}`;
+
+/** Утсанд энэ хуудсууд өөрийн буцах товчтой толгойтой. */
+const ownMobileBar = (path: string) => path === "/order" || path.startsWith("/p/");
+
+export function ShopHeader({ store }: { store: StoreContact | null }) {
   const { me } = useSession();
-  const hidden = useHideOnScroll(500);
-  const displayName = me?.name?.trim() || "";
+  const cart = useCart();
+  const path = trimTrailingSlash(usePathname());
+  const phone = store?.phone;
 
   return (
-    <header
-      className={`sticky top-0 z-30 flex h-24 items-center gap-4 border-b border-[#2a2a65]/[0.06] bg-bg/80 px-4 backdrop-blur-md transition-transform duration-300 ease-out sm:px-6 lg:h-32 lg:gap-10 lg:px-10 xl:h-28 xl:gap-12 xl:px-14 ${
-        hidden ? "-translate-y-full" : "translate-y-0"
-      }`}
-    >
-      {/* Logo + Brand */}
-      <Link
-        href='/'
-        aria-label='Итгэл - Үндсэн хуудас'
-        className='group flex shrink-0 items-center gap-1.5 no-underline lg:gap-2'
-      >
-        <span className='relative flex h-12 w-12 shrink-0 items-center justify-center rounded-[12px] transition-transform duration-300 ease-out group-hover:scale-105 sm:h-14 sm:w-14 lg:h-16 lg:w-16 xl:h-[68px] xl:w-[68px]'>
-          <Image
-            src='/logo.webp'
-            alt='Итгэл'
-            width={68}
-            height={68}
-            priority
-            className='h-full w-full object-contain'
-          />
-        </span>
-
-        <span className='flex flex-col justify-center leading-tight'>
-          <span className='text-[20px] font-extrabold tracking-tight text-[#2a2a65] transition-colors duration-300 group-hover:text-primary lg:text-[24px] xl:text-[26px]'>
-            Итгэл
-          </span>
-
-          <span className='flex items-center gap-1 text-[10px] font-medium text-ink-2 sm:gap-1.5 sm:text-[11px] lg:text-[12.5px] xl:text-[13px]'>
-            Захиалгын бараа
-          </span>
-        </span>
-      </Link>
-
-      {/* Navigation */}
-      <nav className='hidden items-center gap-1 lg:flex lg:gap-2 xl:gap-3'>
-        <NavLink href='/order' icon='order'>
-          Захиалгын бараа
-        </NavLink>
-
-        <NavLink href='/#ready' icon='ready'>
-          Бэлэн бараа
-        </NavLink>
-      </nav>
-
-      {/* Right side */}
-      <div className='ml-auto flex min-w-0 items-center gap-2 lg:gap-4'>
-        {displayName ? (
-          <Link
-            href='/profile'
-            className='relative max-w-[120px] min-w-0 truncate text-[15px] font-medium text-ink no-underline transition-colors hover:text-primary sm:max-w-[180px]'
-          >
-            {displayName}
-          </Link>
-        ) : null}
-
-        <Link href='/profile' className={`${buttonClass({ variant: "outline", size: "sm" })} shrink-0`}>
-          Профайл
+    <header className={`bg-bg md:border-b md:border-line ${ownMobileBar(path) ? "hidden md:block" : ""}`}>
+      <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-1 px-4 py-3 md:min-h-[84px] md:justify-start md:px-6 lg:gap-3">
+        <Link href="/" className="relative flex min-h-11 shrink-0 items-center gap-2.5 text-secondary no-underline md:mr-2 lg:mr-5">
+          <Image src="/logo.webp" alt="" width={62} height={42} priority className="h-[34px] w-auto md:h-[42px]" />
+          <span className="text-[23px] font-extrabold tracking-[-0.02em] md:text-[28px]">Итгэл</span>
           <LinkPending />
         </Link>
+
+        <nav aria-label="Барааны төрөл" className="hidden gap-1 md:flex">
+          <HeaderLink href="/order" current={path === "/order"}>Захиалгын бараа</HeaderLink>
+          <HeaderLink href="/#ready" prefetch={false}>Бэлэн бараа</HeaderLink>
+        </nav>
+
+        <div className="flex items-center gap-1 md:ml-auto">
+          {phone && (
+            <a
+              href={telHref(phone)}
+              className="press flex min-h-11 items-center gap-2 rounded-full bg-primary-soft px-3.5 font-semibold text-secondary no-underline md:hidden lg:flex lg:min-h-12 lg:rounded-[12px] lg:bg-transparent lg:hover:bg-primary-soft"
+            >
+              <PhoneIcon />
+              <span className="tnum">{phoneLabel(phone)}</span>
+            </a>
+          )}
+          <HeaderLink href="/profile" prefetch={false} current={path === "/profile"} className="hidden md:flex">
+            <UserIcon />
+            <span className="max-w-[84px] truncate lg:max-w-[140px]">{me?.name?.trim() || "Профайл"}</span>
+          </HeaderLink>
+          <HeaderLink href="/cart" prefetch={cart.count > 0 ? undefined : false} className="hidden bg-primary-soft md:flex">
+            <BagIcon />
+            Сагс
+            {cart.count > 0 && (
+              <span key={cart.count} className="cart-bump tnum min-w-6 rounded-full bg-primary px-1.5 text-center text-[14px] leading-6">{cart.count}</span>
+            )}
+          </HeaderLink>
+        </div>
       </div>
     </header>
   );
 }
 
-/* =========================================================
-   NAVIGATION ICONS
-========================================================= */
-
-const NAV_ICONS = {
-  order: (
-    <>
-      <path d='M2.5 6h9v8h-9z' />
-      <path d='M11.5 9h3.2l2.8 2.8V14h-6z' />
-      <circle cx='6' cy='15.3' r='1.6' />
-      <circle cx='14.5' cy='15.3' r='1.6' />
-    </>
-  ),
-
-  ready: (
-    <>
-      <path d='M3 7.5 10 4l7 3.5-7 3.5-7-3.5z' />
-      <path d='M3 7.5v9L10 20l7-3.5v-9' />
-      <path d='M10 11v9' />
-      <circle cx='15.5' cy='15.5' r='3.6' className='fill-bg' />
-      <path d='M13.9 15.5 15 16.6l2.1-2.2' className='stroke-ok' />
-    </>
-  ),
-} as const;
-
-/* =========================================================
-   NAV LINK
-========================================================= */
-
-function NavLink({
-  href,
-  icon,
-  children,
-}: {
+function HeaderLink({ href, current, prefetch, className = "flex", children }: {
   href: string;
-  icon: keyof typeof NAV_ICONS;
-  children: string;
+  current?: boolean;
+  prefetch?: false;
+  className?: string;
+  children: ReactNode;
 }) {
-  const className =
-    "relative flex items-center gap-2 rounded-[10px] px-4 py-2.5 text-[16px] font-semibold text-ink no-underline transition-colors hover:bg-primary-soft hover:text-primary lg:gap-2.5 lg:px-5 lg:py-3 lg:text-[18px] xl:px-6 xl:py-3.5 xl:text-[19px]";
-  const iconEl = (
-    <svg
-      width='22'
-      height='22'
-      viewBox='0 0 20 20'
-      fill='none'
-      stroke='currentColor'
-      strokeWidth='1.5'
-      strokeLinecap='round'
-      strokeLinejoin='round'
-      className='shrink-0 lg:h-6 lg:w-6'
-      aria-hidden='true'
-    >
-      {NAV_ICONS[icon]}
-    </svg>
-  );
-
-  if (href.includes("#")) {
-    return (
-      <a href={href} className={className}>
-        {iconEl}
-        {children}
-      </a>
-    );
-  }
-
   return (
-    <Link href={href} className={className}>
-      {iconEl}
+    <Link
+      href={href}
+      prefetch={prefetch}
+      aria-current={current ? "page" : undefined}
+      className={`press relative min-h-12 items-center gap-2 rounded-[12px] px-3 font-semibold whitespace-nowrap text-secondary no-underline hover:bg-primary-soft active:bg-primary-muted lg:px-4 ${current ? "bg-primary-soft" : ""} ${className}`}
+    >
       {children}
       <LinkPending />
     </Link>
   );
-}
-
-/**
- * Доош scroll → нуух
- * Дээш scroll → харуулах
- *
- * threshold хүртэл бага гүйлгэлтэд нуугдахгүй.
- */
-function useHideOnScroll(threshold = 500) {
-  const [hidden, setHidden] = useState(false);
-  const lastY = useRef(0);
-  const accum = useRef(0);
-
-  useEffect(() => {
-    lastY.current = window.scrollY;
-
-    const onScroll = () => {
-      const y = window.scrollY;
-      const diff = y - lastY.current;
-
-      if (diff < 0) {
-        // Дээш гүйлгэвэл шууд харуулна
-        accum.current = 0;
-        setHidden(false);
-      } else if (diff > 0) {
-        // Доош гүйлгэх
-        accum.current += diff;
-
-        if (y > threshold && accum.current > threshold) {
-          setHidden(true);
-        }
-      }
-
-      lastY.current = y;
-    };
-
-    window.addEventListener("scroll", onScroll, {
-      passive: true,
-    });
-
-    return () => {
-      window.removeEventListener("scroll", onScroll);
-    };
-  }, [threshold]);
-
-  return hidden;
 }

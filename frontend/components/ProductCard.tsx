@@ -1,171 +1,96 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore } from "react";
 import { ProductImage } from "@/components/ProductImage";
-import { ShopPrice } from "@/components/ShopPrice";
-import { Button, Divider, buttonClass, LinkPending } from "@/components/ui";
+import { Button, LinkPending } from "@/components/ui";
 import { useCart } from "@/lib/cart";
-import { countdown } from "@/lib/format";
+import { closingLabel, isClosed } from "@/lib/closing";
 import { priceLabel, productSoldOut } from "@/lib/options";
+import { useToast } from "@/lib/toast";
+import { useClosing } from "@/lib/useClosing";
 import type { Product } from "@/types";
 
-/**
- * Дэлгүүрийн барааны карт.
+/*
  * prefetch={false}: эс тэгвэл нүүрний карт бүр барааны хуудсаа урьдчилж татаж, серверээр бүгдийг нь бэлдүүлнэ.
  */
+
+/** Захиалгын барааны карт. Хугацаа нь дуусахад өөрөө алга болно. */
 export function ProductCard({ product }: { product: Product }) {
-  const cart = useCart();
-  const isOrder = product.type === "order";
-  const soldOut = productSoldOut(product);
-  const closeLabel = useCountdown(isOrder ? product.closeAt : null);
-  const closed = product.status === "CLOSED" || closeLabel === "Хаагдсан";
-  const needsChoice =
-    (product.options?.length ?? 0) > 0 ||
-    product.sizes.length > 0 ||
-    product.colors.length > 0;
-
-  if (closed) return null;
-
+  const closed = useClosing(product.closeAt, isClosed, false);
+  if (closed || product.status === "CLOSED") return null;
   return (
-    <div className='flex flex-col overflow-hidden rounded-[12px] border border-line bg-bg'>
-      <Link href={`/p/${product.id}`} prefetch={false} className='relative block no-underline'>
-        <div className='relative aspect-square border-b border-line bg-surface'>
-          <ProductImage
-            src={product.images[0]}
-            alt={product.name}
-            className='h-full w-full'
-          />
-          {isOrder && product.closeAt && (
-            <CloseCountdown closeAt={product.closeAt} />
-          )}
-        </div>
+    <Link href={`/p/${product.id}`} prefetch={false} className="press relative flex flex-col text-ink no-underline">
+      <span className="relative block aspect-square overflow-hidden rounded-[14px] bg-surface-2 lg:rounded-[18px]">
+        <ProductImage src={product.images[0]} alt="" className="size-full" />
+        {product.closeAt && <CloseBadge closeAt={product.closeAt} />}
+      </span>
+      <span className="mt-2.5 grow text-[15px] leading-[1.3] lg:mt-3.5 lg:text-[18px]">{product.name}</span>
+      <span className="mt-1 flex flex-wrap items-baseline gap-x-2">
+        <span className="tnum text-[19px] font-bold tracking-[-0.01em] lg:text-[24px]">{priceLabel(product.price, product.priceMax)}</span>
+        <span className="text-[14px] text-ink-2 max-lg:w-full lg:text-[15px]">+ карго</span>
+      </span>
+      <LinkPending />
+    </Link>
+  );
+}
+
+function CloseBadge({ closeAt }: { closeAt: string }) {
+  const label = useClosing(closeAt, closingLabel, "");
+  if (!label) return null;
+  return (
+    <span className="slant-end absolute bottom-0 left-0 bg-warn-bg py-1.5 pr-[18px] pl-2.5 text-[13px] leading-[1.4] font-semibold text-warn lg:text-[15px]">
+      {label}
+    </span>
+  );
+}
+
+/** Бэлэн барааны мөр: зураг хажууд, үлдэгдэл нь шууд харагдана. Сонголтгүй барааг эндээс сагсална. */
+export function ReadyProductRow({ product }: { product: Product }) {
+  const cart = useCart();
+  const toast = useToast();
+  const soldOut = productSoldOut(product);
+  const needsChoice = (product.options?.length ?? 0) > 0 || product.sizes.length > 0 || product.colors.length > 0;
+  return (
+    <div className="grid grid-cols-[124px_minmax(0,1fr)] items-center gap-3.5 lg:grid-cols-[minmax(0,230px)_minmax(0,1fr)] lg:gap-[22px]">
+      <Link href={`/p/${product.id}`} prefetch={false} tabIndex={-1} aria-hidden className="press relative block aspect-square overflow-hidden rounded-[14px] bg-surface-2 lg:rounded-[18px]">
+        <ProductImage src={product.images[0]} alt="" className="size-full" />
         <LinkPending />
       </Link>
-
-      <div className='flex flex-1 flex-col gap-2 p-3.5'>
-        {/* <Badge tone={isOrder ? "neutral" : "ok"} className='self-start'>
-          {isOrder ? "Захиалгын бараа" : "Бэлэн бараа"}
-        </Badge> */}
-
-        <Link href={`/p/${product.id}`} prefetch={false} className='relative no-underline'>
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <Link href={`/p/${product.id}`} prefetch={false} className="press relative flex w-full flex-col gap-[3px] text-ink no-underline lg:gap-1">
+          <span className="text-[16px] leading-[1.3] lg:text-[20px]">{product.name}</span>
+          <span className="flex flex-wrap items-baseline gap-x-2">
+            <span className="tnum text-[20px] font-bold tracking-[-0.01em] lg:text-[28px]">{priceLabel(product.price, product.priceMax)}</span>
+            <span className="text-[14px] text-ink-2 lg:text-[15px]">+ карго</span>
+          </span>
+          <span className={`text-[14px] font-semibold lg:text-[16px] ${soldOut ? "text-danger" : "text-ok"}`}>
+            {soldOut ? "Дууссан" : `${product.stock} ширхэг үлдсэн`}
+          </span>
           <LinkPending />
-          <div className='clamp-2 text-[15px] leading-[1.4] text-ink'>
-            {product.name}
-          </div>
         </Link>
-
-        <div className='tnum text-[18px] font-medium'>
-          <ShopPrice noteClassName='text-[15px] font-medium text-ink-2'>
-            {priceLabel(product.price, product.priceMax)}
-          </ShopPrice>
-        </div>
-
-        {!isOrder && (
-          <>
-            <Divider className='my-0.5' />
-            <CardFact
-              label='Үлдэгдэл'
-              value={soldOut ? "Дууссан" : `${product.stock} ширхэг`}
-              tone={soldOut ? "danger" : "ok"}
-            />
-          </>
+        {!soldOut && !needsChoice && (
+          <Button size="sm" variant="soft" aria-label={`${product.name} сагсанд хийх`} className="mt-1" onClick={() => {
+            cart.add({
+            productId: product.id,
+            name: product.name,
+            price: product.price,
+            image: product.images[0] ?? null,
+            type: product.type,
+            selections: {},
+            size: null,
+            color: null,
+            qty: 1,
+            arriveFrom: product.arriveFrom,
+            arriveTo: product.arriveTo,
+            stock: product.stock,
+            ownerKind: product.ownerKind === "LEASING" ? "LEASING" : "SHOP",
+            });
+            toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
+          }}>
+            Сагсанд хийх
+          </Button>
         )}
-
-        <div className='mt-auto pt-1'>
-          {closed || soldOut ? (
-            <Button full disabled>
-              {closed ? "Захиалга хаагдсан" : "Дууссан"}
-            </Button>
-          ) : needsChoice || isOrder ? (
-            <Link href={`/p/${product.id}`} prefetch={false} className={buttonClass({ full: true })}>
-              Сонгох
-              <LinkPending />
-            </Link>
-          ) : (
-            <Button
-              full
-              onClick={() =>
-                cart.add({
-                  productId: product.id,
-                  name: product.name,
-                  price: product.price,
-                  image: product.images[0] ?? null,
-                  type: product.type,
-                  selections: {},
-                  size: null,
-                  color: null,
-                  qty: 1,
-                  arriveFrom: product.arriveFrom,
-                  arriveTo: product.arriveTo,
-                  stock: product.stock,
-                  ownerKind: product.ownerKind === "LEASING" ? "LEASING" : "SHOP",
-                })
-              }
-            >
-              Сагсанд хийх
-            </Button>
-          )}
-        </div>
       </div>
     </div>
-  );
-}
-
-/** Картын мэдээллийн мөр — шошго дээр, утга доор. */
-function CardFact({
-  label,
-  value,
-  tone = "neutral",
-}: {
-  label: string;
-  value: string;
-  tone?: "neutral" | "ok" | "danger";
-}) {
-  const colors = { neutral: "text-ink", ok: "text-ok", danger: "text-danger" };
-  return (
-    <div className='leading-[1.35]'>
-      <div className='text-[12px] text-muted'>{label}</div>
-      <div className={`tnum text-[13px] ${colors[tone]}`}>{value}</div>
-    </div>
-  );
-}
-
-/** Зураг дээрх хугацааны тэмдэглэгээ. */
-function CloseCountdown({ closeAt }: { closeAt: string }) {
-  const label = useCountdown(closeAt);
-  if (!label || label === "Хаагдсан") return null;
-  return (
-    <div className='absolute inset-x-1.5 bottom-2 flex min-h-[28px] items-center justify-center gap-1 rounded-[6px] border border-line bg-bg/95 px-1.5 py-1 backdrop-blur-sm'>
-      <svg
-        width='11'
-        height='11'
-        viewBox='0 0 12 12'
-        fill='none'
-        stroke='#B45309'
-        strokeWidth='1.2'
-        strokeLinecap='round'
-        className='shrink-0'
-      >
-        <circle cx='6' cy='6' r='4.6' />
-        <path d='M6 3.4 V6 L7.9 7.2' />
-      </svg>
-      <span className='tnum text-center text-[10px] leading-tight text-warn sm:text-[11px]'>
-        {label}
-      </span>
-    </div>
-  );
-}
-
-/** Секунд тутам шинэчилнэ — «1 хоног 3 цаг 12 мин 5 сек үлдсэн». */
-export function useCountdown(iso: string | null): string {
-  return useSyncExternalStore(
-    (onStoreChange) => {
-      if (!iso) return () => {};
-      const timer = setInterval(onStoreChange, 1000);
-      return () => clearInterval(timer);
-    },
-    () => countdown(iso),
-    () => "",
   );
 }
