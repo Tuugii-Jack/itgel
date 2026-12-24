@@ -21,5 +21,8 @@ export function progressLine(batch: Counts): { text: string; tone: Tone } {
   return { text: PROGRESS_TEXT[progress], tone: PROGRESS_TONE[progress] };
 }
 
+/** Барааг нь захиалсан ч багцад ороогүй ширхэг: барааны үнэ бүрэн төлөгдөөгүй захиалгыг сервер багцад оруулдаггүй. */
+export const unpaidQty = (batch: Pick<AdminBatch, "linkedQty"> & { products: { orderedQty: number }[] }): number => Math.max(0, batch.products.reduce((sum, product) => sum + product.orderedQty, 0) - (batch.linkedQty ?? 0));
+
 /** Ирэх хугацаа. Агуулахад орсон өдрийг сервер өгдөггүй тул зохиохгүй. */
 export const etaText = (batch: Pick<AdminBatch, "stage" | "etaFrom" | "etaTo">): string => (batch.stage === "IN_TRANSIT" && batch.etaFrom && batch.etaTo ? `${rangeLabel(batch.etaFrom, batch.etaTo)}-нд ирнэ` : "");

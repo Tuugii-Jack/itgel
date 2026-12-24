@@ -10,7 +10,7 @@ import { useToast } from "@/lib/toast";
 import { useDeferredReload } from "@/lib/useDeferredReload";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { useBatchDetail } from "../hooks/useBatchDetail";
-import { progressLine, STAGES } from "../stage";
+import { progressLine, STAGES, unpaidQty } from "../stage";
 import { BatchHistory } from "./BatchHistory";
 import { BatchOrders } from "./BatchOrders";
 import { BatchProducts } from "./BatchProducts";
@@ -39,6 +39,7 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
 
   const line = progressLine(batch);
   const unlinked = batch.unlinkedQty ?? 0;
+  const unpaid = unpaidQty(batch);
   const numbers = [["Захиалсан", batch.orderedQty ?? 0, "text-ink"], ...(unlinked > 0 ? [["Багцад холбосон", batch.linkedQty ?? 0, "text-ink"]] : []), ["Ирсэн", batch.arrivedQty ?? 0, "text-ok"], ["Дутуу", batch.remainingQty ?? 0, (batch.remainingQty ?? 0) > 0 ? "text-warn" : "text-ok"]] as [string, number, string][];
   const facts = [batch.cargoRef && `Карго ${batch.cargoRef}`, `${dayLabel(batch.createdAt)}-нд үүссэн`, batch.etaFrom && batch.etaTo && `${rangeLabel(batch.etaFrom, batch.etaTo)}-нд ирэх`, batch.deadline && `${dayLabel(batch.deadline)}-нд захиалга хаагдах`, batch.weightKg != null && `${batch.weightKg} кг`].filter(Boolean).join(", ");
   const move = (next: boolean) => async () => {
@@ -70,6 +71,8 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
         </Panel>
 
         {unlinked > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`${unlinked} ш захиалсан бараа энэ багцад холбогдоогүй`}>Ирсэн, дутууг бүрэн гэж тооцохгүй. Ирэлт бүртгэхийн өмнө «Бараа» хэсгээс тухайн барааг нэмнэ.</Notice></div>}
+
+        {unpaid > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`${unpaid} ш захиалга багцад ороогүй, төлбөр нь дутуу`}>{batch.stage === "IN_TRANSIT" ? "Барааны үнэ бүрэн төлөгдмөгц багцад өөрөө орно. «Агуулахад» шатанд шилжүүлснээс хойш нэмэгдэхгүй." : "Багц «Зам дээр» байхад барааны үнэ нь төлөгдсөн захиалга л багцад ордог."}</Notice></div>}
 
         <Stale busy={loading}>
           <div hidden={tab !== "receive"}>{batch.products.length === 0 ? <Panel className="p-5"><p className="mt-0 mb-3 text-[16px]">Эхлээд багцад бараагаа холбоно.</p><Button onClick={addProducts}>Бараа нэмэх</Button></Panel> : <Receive batch={batch} onSaved={() => { onListChanged(); return load(); }} />}</div>
