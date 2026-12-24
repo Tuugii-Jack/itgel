@@ -91,7 +91,7 @@
 | MArchive / AArchive | `/workspace/shop/archive` |
 | MStore / AStore, MAds / AAds | `/workspace/shop/storefront`, `/workspace/shop/ads` |
 | MSettings / ASettings, MAccount / AAccount | `/workspace/shop/settings`, `/workspace/shop/account` |
-| MMenu | админы утасны «Цэс» |
+| MMenu | админы утасны «Цэс»: `/workspace/shop/menu` |
 | NToday / LToday | `/workspace/leasing/today` |
 | NOrders / ALeasing, NOrder / LOrder | `/workspace/leasing`, захиалгын дэлгэрэнгүй |
 | NCust / LCust, NSms / LSms | `/workspace/leasing/customers`, `/workspace/leasing/sms` |

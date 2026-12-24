@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors.js';
-import { profitOf, leasingPayeeSums } from '../../lib/money.js';
+import { profitOf, leasingPayeeSums, moneyText } from '../../lib/money.js';
 import { serializeLeasing, leasingGoodsWhere, buildLeasingPayPlan, LEASING_STAFF_ORDER_WHERE, LEASING_INSTALLMENT_WHERE, SMS_TEMPLATE_MAX } from '../../lib/leasing.js';
 import {
   assertCanMutateScopedLeasingOrder,
@@ -490,7 +490,7 @@ leasingOrdersRouter.patch(
       if (!fullyPaid(totals)) {
         const need = confirmThreshold(totals);
         throw conflict(
-          `Лизингийн шимтгэл ороогүй байна. ${need}₮-с ${totals.netPaid}₮ орсон. Төлбөрийг эхлээд бүртгэнэ үү.`,
+          `Лизингийн шимтгэл ороогүй байна. ${moneyText(need)}-с ${moneyText(totals.netPaid)} орсон. Төлбөрийг эхлээд бүртгэнэ үү.`,
           {
             subtotal: totals.subtotal,
             leasingFee: totals.leasingFee,
@@ -580,7 +580,7 @@ leasingOrdersRouter.post(
         if (status === 'CONFIRMED' && !force) {
           const totals = computeTotals(order);
           if (!fullyPaid(totals)) {
-            throw conflict(`Төлбөр дутуу: ${confirmThreshold(totals) - totals.netPaid}₮ ороогүй байна.`);
+            throw conflict(`Төлбөр дутуу: ${moneyText(confirmThreshold(totals) - totals.netPaid)} ороогүй байна.`);
           }
         }
         await changeOrderStatus(id, status, { actor, reason, requirePayment: !force, cancelRun });
