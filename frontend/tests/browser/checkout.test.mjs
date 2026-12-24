@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { cartOf, CUP, myOrder, orderServer, products, shopApi, SHOPPER } from "./shop.mjs";
+import { cartOf, CUP, myOrder, orderServer, products, shopApi, SHOPPER, store } from "./shop.mjs";
 
 const PAY = "Захиалаад төлөх";
 let build, web, chrome, page;
@@ -198,6 +198,42 @@ test("төлбөр орохыг хуудас өөрөө мэдэж, төлсөн
   await sleep(500);
   assert.deepEqual(page.requests.slice(before).map((r) => `${r.method} ${r.path}`), ["POST /orders/PH-PAY111/qpay/verify", "GET /orders/PH-PAY111"]);
   assert.equal(server.invoices, 1);
+});
+
+test("төлсний дараах хуудас: бэлэн бараанд авах аргыг, захиалгын бараанд ирэхийг нь хэлнэ", async () => {
+  const item = (id, ready) => ({ id, productId: id, roundId: id, name: `Бараа ${id}`, qty: 1, total: 285000, selections: {}, cancelled: false, arrivedQty: ready ? 1 : 0, itemStatus: ready ? "arrived" : "waiting" });
+  const paid = { ...UNPAID, paymentState: "PAID", paidAmount: 285000, dueAmount: 0 };
+  const seen = async (order) => {
+    const server = payServer({ ...myOrder("PH-PAY111", 0), ...paid, ...order });
+    await open(server, { path: "/success/PH-PAY111" });
+    await page.text("Төлбөр орлоо, баярлалаа");
+    const text = await page.eval(() => document.body.innerText);
+    await page.close(); page = undefined;
+    return text;
+  };
+  const ready = await seen({ status: "ARRIVED", items: [item("a", true)] });
+  assert.match(ready, /Авах аргаа сонгоно/);
+  assert.doesNotMatch(ready, /Ирмэгц мэдэгдэнэ|Ирсний дараа бодогдоно/);
+  const later = await seen({ status: "CONFIRMED", items: [item("a", false)] });
+  assert.match(later, /Ирмэгц мэдэгдэнэ/);
+  assert.match(later, /Ирсний дараа бодогдоно/);
+  const mixed = await seen({ status: "CONFIRMED", items: [item("a", true), item("b", false)] });
+  assert.match(mixed, /Ирмэгц мэдэгдэнэ/);
+});
+
+test("лизингээр төлсний дараа шинэ сагсанд лизинг, тэмдэглэл сонгоотой үлдэхгүй", async () => {
+  const server = payServer({ ...myOrder("PH-PAY111", 0), ...UNPAID, isLeasing: true, leasingFee: 28500, items: [{ id: "a", productId: "a", roundId: "a", name: "Хувцасны өлгүүр", qty: 1, total: 285000, selections: {}, cancelled: false, itemStatus: "waiting" }] });
+  await open(server, { path: "/success/PH-PAY111", routes: { "GET /store": () => ({ body: { data: { ...store, leasingQpay: { enabled: true, ready: true } } } }) } });
+  await page.text("Төлбөр хүлээж байна");
+  await page.eval(() => sessionStorage.setItem("itgel.checkout.draft", JSON.stringify({ customerId: "customer", note: "Орой 6-аас хойш", payMethod: "leasing", step: "choose", pendingOrderCode: "PH-PAY111", pendingAlso: [] })));
+  server.pay();
+  Object.assign(server.order, { paidAmount: 28500, dueAmount: 285000, leasingFeePaid: true });
+  await page.eval(() => window.dispatchEvent(new Event("focus")));
+  await page.waitFor("төлбөр орсон", () => /Шимтгэл орлоо/.test(document.body.innerText));
+  await page.goto("/cart");
+  await page.text("Төлбөр: QPay");
+  assert.ok(!(await page.eval(() => document.body.innerText)).includes("Төлбөр: Лизинг"));
+  assert.ok(!(await page.eval(() => [...document.querySelectorAll("textarea")].map((e) => e.value).join())).includes("Орой"));
 });
 
 test("авах аргаа 5 удаа баталгаажуулахад нэг хүсэлт явна, алдаа гарвал сонголт хэвээр", async () => {

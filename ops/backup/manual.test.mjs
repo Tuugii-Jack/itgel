@@ -45,6 +45,23 @@ test('нээлтийн тоо, төлсөн ч шинэ захиалгын ас�
   }
 });
 
+test('Setting мөр байхгүй бол тоо 0 гарахгүй, алдаа өгнө', () => {
+  const name = `itgel_no_setting_${Date.now()}`;
+  const admin = (text, target = source.href) => spawnSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', target], { encoding: 'utf8', input: text });
+  const empty = new URL(source); empty.pathname = `/${name}`;
+  assert.equal(admin(`CREATE DATABASE ${name}`).status, 0);
+  try {
+    const schema = spawnSync('pg_dump', ['--schema-only', '--no-owner', '--no-privileges', source.href], { encoding: 'utf8', maxBuffer: 64e6 });
+    assert.equal(admin(schema.stdout, empty.href).status, 0);
+    const result = run('read.sh', empty.href, ['-f', join(here, '../../backend/scripts/launch-counts.sql')]);
+    assert.notEqual(result.code, 0, result.output);
+    assert.match(result.output, /Setting/);
+    assert.doesNotMatch(result.output, /Цуцлагдах болзолтой/);
+  } finally {
+    admin(`DROP DATABASE ${name}`);
+  }
+});
+
 test('transaction pooler, буруу хаягт зогсоно; нууц үг хэвлэхгүй', () => {
   for (const [url, reason] of [['postgresql://u:hunter2secret@aws-0-x.pooler.supabase.com:6543/postgres?pgbouncer=true', /6543/], ['postgresql://u:hunter2secret@127.0.0.1:1/postgres', /холбогдох/], ['hunter2secret', /уншигдсангүй/]]) {
     const result = run('manual.sh', url);
