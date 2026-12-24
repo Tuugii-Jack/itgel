@@ -9,10 +9,11 @@ import { isOwnerRole } from '../lib/adminRoles.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { ORDER_STATUS_LABEL } from '../lib/orderStatus.js';
 import { lockOrder } from '../lib/orderLock.js';
+import { confirmPaidOrder } from '../modules/orders/autoConfirm.js';
 import { revertOrderStatusInTx } from '../modules/orders/lifecycle.js';
 import { qpayInvoiceMoney } from './money.js';
 import { alertLabel } from './paymentAlertKinds.js';
-import { confirmLeasingIfFeePaid, recordPaymentWithTotals } from './payments.js';
+import { recordPaymentWithTotals } from './payments.js';
 import { commitOrderReadyStock } from './stockHold.js';
 
 export type PaymentAlertAction = 'RESTORE' | 'REFUND' | 'CLOSE';
@@ -147,9 +148,9 @@ export async function resolvePaymentAlert(input: {
   });
 
   if (input.action === 'RESTORE' && orderId) {
-    // Шимтгэл нь бүрэн орсон лизинг өмнөх урсгалаараа баталгаажна. Сэргээлт өөрөө аль хэдийн хадгалагдсан.
-    await confirmLeasingIfFeePaid(orderId, input.actor).catch((error: unknown) =>
-      console.error('[payment-alert] сэргээсэн лизинг баталгаажсангүй:', error));
+    // Мөнгө нь бүрэн орсон бол баталгаажна. Сэргээлт өөрөө аль хэдийн хадгалагдсан.
+    await confirmPaidOrder(orderId, input.actor, { fresh: true }).catch((error: unknown) =>
+      console.error('[payment-alert] сэргээсэн захиалга баталгаажсангүй:', error));
   }
   return { id: input.id, orderId };
 }

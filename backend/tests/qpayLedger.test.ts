@@ -1,19 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { client, confirmLeasingIfFeePaid } = vi.hoisted(() => ({
+const { client, confirmPaidOrder } = vi.hoisted(() => ({
   client: {} as Record<string, any>,
-  confirmLeasingIfFeePaid: vi.fn(async (..._args: unknown[]) => {}),
+  confirmPaidOrder: vi.fn(async (..._args: unknown[]) => {}),
 }));
 vi.mock('../src/prisma.js', () => ({ prisma: client }));
 vi.mock('../src/lib/audit.js', () => ({ audit: vi.fn(async () => {}) }));
 vi.mock('../src/services/orders.js', () => ({ changeOrderStatus: vi.fn(async () => {}) }));
-vi.mock('../src/services/payments.js', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../src/services/payments.js')>();
-  return {
-    ...actual,
-    confirmLeasingIfFeePaid: (orderId: string, actor: string) => confirmLeasingIfFeePaid(orderId, actor),
-  };
-});
+vi.mock('../src/modules/orders/autoConfirm.js', () => ({
+  confirmPaidOrder: (...args: unknown[]) => confirmPaidOrder(...args),
+}));
 import { applyQpayPayment, findOrderByQpayInvoice, rememberQpayInvoice } from '../src/services/qpay.js';
 import { recordPayment } from '../src/services/payments.js';
 
@@ -24,8 +20,8 @@ let invoices: Map<string, Record<string, any>>;
 let tail: Promise<void>;
 
 beforeEach(() => {
-  confirmLeasingIfFeePaid.mockReset();
-  confirmLeasingIfFeePaid.mockResolvedValue(undefined);
+  confirmPaidOrder.mockReset();
+  confirmPaidOrder.mockResolvedValue(undefined);
   order = { id: 'o1', code: 'TEST', status: 'NEW', isLeasing: false, payeeKind: 'SHOP', subtotal: 100000,
     storageFee: 0, cargoFee: 0, leasingFee: 0, paidAmount: 0, refundedAmount: 0,
     writtenOffAmount: 0, debtClosedAt: null, dueAmount: 100000, deletedAt: null, qpayInvoiceId: 'i1' };
@@ -178,15 +174,17 @@ describe('QPay ledger reconciliation', () => {
   });
 
   it('төлбөр хадгалагдсан ч баталгаажуулалт алдахад retry нөхнө, мөнгө давхардахгүй', async () => {
-    confirmLeasingIfFeePaid.mockRejectedValueOnce(new Error('confirm failed'));
-    await expect(applyQpayPayment('o1', 'i1', 100000, 'p1')).rejects.toThrow('confirm failed');
+    vi.spyOn(console, 'error').mockImplementationOnce(() => undefined);
+    confirmPaidOrder.mockRejectedValueOnce(new Error('confirm failed'));
+    // Мөнгө нь бүртгэгдсэн тул дуудагчид алдаа гарахгүй.
+    expect(await applyQpayPayment('o1', 'i1', 100000, 'p1')).toBe(true);
     expect(payments).toHaveLength(1);
     expect(order.paidAmount).toBe(100000);
-    confirmLeasingIfFeePaid.mockClear();
-    confirmLeasingIfFeePaid.mockResolvedValue(undefined);
+    confirmPaidOrder.mockClear();
+    confirmPaidOrder.mockResolvedValue(undefined);
     expect(await applyQpayPayment('o1', 'i1', 100000, 'p1')).toBe(false);
     expect(payments).toHaveLength(1);
     expect(order.paidAmount).toBe(100000);
-    expect(confirmLeasingIfFeePaid).toHaveBeenCalledOnce();
+    expect(confirmPaidOrder).toHaveBeenCalledOnce();
   });
 });

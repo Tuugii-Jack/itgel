@@ -165,7 +165,7 @@ describe('админ гараар цуцлах', () => {
       expect(res.status).toBe(409);
       expect(res.json.error?.message).toMatch(/төлбөр орсон/i);
       const after = await load(order.id);
-      expect(after.status).toBe('NEW');
+      expect(after.status).toBe(kind === 'cargo' ? 'NEW' : 'ARRIVED');
       expect(after.payments).toHaveLength(1);
       expect(after.payments[0]).toMatchObject({ qpayInvoiceId: ids[kind], amount: bank.invoices.get(ids[kind])!.amount });
       expect(after.items.every((item) => item.stockHold !== 'RELEASED')).toBe(true);
@@ -177,7 +177,7 @@ describe('админ гараар цуцлах', () => {
     bank.hooks.beforeCancel = (id) => bank.pay(id);
     expect((await cancelByAdmin(order.id)).status).toBe(409);
     const after = await load(order.id);
-    expect(after.status).toBe('NEW');
+    expect(after.status).toBe('ARRIVED');
     expect(after.payments.map((p) => p.qpayInvoiceId)).toEqual([ids.current]);
   });
 
@@ -186,7 +186,7 @@ describe('админ гараар цуцлах', () => {
     bank.hooks.afterCancel = (id) => bank.pay(id);
     expect((await cancelByAdmin(order.id)).status).toBe(409);
     const after = await load(order.id);
-    expect(after.status).toBe('NEW');
+    expect(after.status).toBe('ARRIVED');
     expect(after.payments).toHaveLength(1);
   });
 
@@ -350,7 +350,7 @@ describe('сүүлийн мөрийг цуцлах', () => {
     bank.pay(ids.current);
     expect((await cancelItem(order.id, order.items[0]!.id)).status).toBe(409);
     const after = await load(order.id);
-    expect(after.status).toBe('NEW');
+    expect(after.status).toBe('ARRIVED');
     expect(after.items[0]!.cancelledAt).toBeNull();
     expect(after.payments).toHaveLength(1);
   });
@@ -408,7 +408,7 @@ describe('автомат цуцлалт', () => {
     bank.pay(paid.ids.current);
     await cron.cancelUnpaidOrders();
     const kept = await load(paid.order.id);
-    expect(kept).toMatchObject({ status: 'NEW', deletedAt: null, dueAmount: 0 });
+    expect(kept).toMatchObject({ status: 'ARRIVED', deletedAt: null, dueAmount: 0 });
     expect(kept.payments).toHaveLength(1);
     const gone = await load(free.order.id);
     expect(gone.status).toBe('CANCELLED');

@@ -3,13 +3,11 @@ import { prisma } from '../prisma.js';
 import { audit } from '../lib/audit.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { assertRefundable, computeTotals, recalcOrderTotals, type OrderTotals } from './money.js';
-import { changeOrderStatus } from '../modules/orders/lifecycle.js';
+import { confirmPaidOrder } from '../modules/orders/autoConfirm.js';
 import { commitOrderReadyStock, releaseItemReadyStock } from './stockHold.js';
 import { assertNoOpenLatePayment, recordLatePaymentAlert } from './paymentAlertKinds.js';
-import { createItgelSettlementsForOrder } from './itgelSettlement.js';
 import { syncOrderCargoFee } from './cargoFee.js';
 import { lockOrder } from '../lib/orderLock.js';
-import { leasingView } from '../lib/leasing.js';
 import { handedQtyOf } from '../lib/itemQty.js';
 
 type Tx = Prisma.TransactionClient;
@@ -39,7 +37,7 @@ export async function recordPayment(
   });
 
   if (input.kind === 'PAYMENT') {
-    await confirmLeasingIfFeePaid(input.orderId, input.actor);
+    await confirmPaidOrder(input.orderId, input.actor, { fresh: true });
   }
   return result;
 }
@@ -151,45 +149,6 @@ export async function recordPaymentWithTotals(
   );
 
   return { payment, totals };
-}
-
-/**
- * Лизингийн шимтгэл орсон NEW захиалгыг баталгаажуулна.
- * Шимтгэл төлөгдөхөөс өмнө захиалга үүссэнд тооцогдохгүй.
- */
-export async function confirmLeasingIfFeePaid(orderId: string, actor: string): Promise<void> {
-  const order = await prisma.order.findFirst({
-    where: { id: orderId, deletedAt: null, isLeasing: true, debtClosedAt: null },
-    select: {
-      id: true,
-      status: true,
-      subtotal: true,
-      leasingFee: true,
-      paidAmount: true,
-      refundedAmount: true,
-      storageFee: true,
-      cargoFee: true,
-      shopPaidAmount: true,
-      isLeasing: true,
-    },
-  });
-  if (!order) return;
-  if (order.status === 'CANCELLED') return;
-  if (!leasingView(order).feePaid) return;
-
-  if (order.status === 'NEW') {
-    await changeOrderStatus(order.id, 'CONFIRMED', {
-      actor,
-      reason: 'Лизингийн шимтгэл төлөгдсөн',
-      requirePayment: true,
-    });
-  }
-  const latest = await prisma.order.findFirst({
-    where: { id: orderId, deletedAt: null },
-    select: { status: true },
-  });
-  if (!latest || latest.status === 'NEW' || latest.status === 'CANCELLED') return;
-  await createItgelSettlementsForOrder(order.id);
 }
 
 /**

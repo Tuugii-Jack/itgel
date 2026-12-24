@@ -20,6 +20,7 @@ vi.mock('../src/env.js', () => ({
 vi.mock('../src/cron/index.js', () => ({
   cancelUnpaidOrders: () => state.cancel(),
   closeExpiredProducts: async () => 1,
+  confirmPaidOrders: async () => 4,
   closeCancelledOrderInvoices: async () => 3,
 }));
 

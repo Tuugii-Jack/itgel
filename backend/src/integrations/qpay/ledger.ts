@@ -3,7 +3,8 @@ import { AppError, conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { prisma } from '../../prisma.js';
 import { qpayInvoiceMoney } from '../../services/money.js';
-import { confirmLeasingIfFeePaid, recordPaymentWithTotals } from '../../services/payments.js';
+import { confirmPaidOrder } from '../../modules/orders/autoConfirm.js';
+import { recordPaymentWithTotals } from '../../services/payments.js';
 import { applySettlementQpayPayment } from '../../services/itgelSettlementPay.js';
 import {
   cancelQpayInvoice,
@@ -67,6 +68,8 @@ export async function applyQpayPayment(
   amount: number,
   paymentRef?: string,
   actor = 'system:qpay',
+  /** Цуцлах гэж байгаа захиалга: шинэ мөнгө илрээгүй бол баталгаажуулахгүй. */
+  options: { cancelling?: boolean } = {},
 ): Promise<boolean> {
   if (!Number.isSafeInteger(amount) || amount <= 0) return false;
   const invoiceMeta = await prisma.qpayInvoice.findUnique({ where: { id: invoiceId } });
@@ -123,7 +126,11 @@ export async function applyQpayPayment(
     }, tx);
     return true;
   });
-  await confirmLeasingIfFeePaid(orderId, actor);
+  if (recorded || !options.cancelling) {
+    // Мөнгө аль хэдийн бүртгэгдсэн: хэрэглэгч, QPay-д алдаа өгөхгүй. Унавал цаг тутмын cron гүйцээнэ.
+    await confirmPaidOrder(orderId, actor, { fresh: recorded }).catch((error: unknown) =>
+      console.error(`[qpay] ${orderId} төлбөр бүртгэгдсэн ч баталгаажсангүй:`, error));
+  }
   return recorded;
 }
 

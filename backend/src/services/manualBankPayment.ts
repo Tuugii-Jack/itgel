@@ -3,7 +3,8 @@ import { prisma } from '../prisma.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
 import { lockOrder } from '../lib/orderLock.js';
 import { computeTotals, leasingAccountDue, recalcOrderTotals, shopDueAmount, type OrderTotals } from './money.js';
-import { confirmLeasingIfFeePaid, recordPaymentWithTotals } from './payments.js';
+import { confirmPaidOrder } from '../modules/orders/autoConfirm.js';
+import { recordPaymentWithTotals } from './payments.js';
 
 type Payee = 'SHOP' | 'LEASING';
 type MoneyOrder = Parameters<typeof shopDueAmount>[0];
@@ -59,6 +60,7 @@ export async function recordManualBankPayment(input: {
     });
     return { ...recorded, replayed: false };
   });
-  await confirmLeasingIfFeePaid(input.orderId, `admin:${input.actorAdminId}`);
+  // Лизингийн шимтгэл дансаар орсон ч баталгаажна. Дэлгүүрийн захиалгыг ажилтан өөрөө баталгаажуулна.
+  await confirmPaidOrder(input.orderId, `admin:${input.actorAdminId}`, { fresh: true });
   return result;
 }
