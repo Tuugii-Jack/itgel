@@ -8,7 +8,7 @@ import { adminApi, ApiError, leasingApi } from "@/lib/api";
 import { isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
 import { downloadOrdersExcel, printOrders, type OrderExportSelection } from "@/lib/printing/orderExport";
-import { orderReplyLost } from "@/lib/orderAttempt";
+import { orderAttempts, orderReplyLost } from "@/lib/orderAttempt";
 import { hasCustomizedSms, markCustomizedSms, smsTextsEqual } from "@/lib/smsEditOnce";
 import { smsStatusLabel } from "@/lib/smsStatus";
 import { useToast } from "@/lib/toast";
@@ -92,6 +92,8 @@ export function useOrderDetail({
   const [smsDefault, setSmsDefault] = useState("");
   const [smsToken, setSmsToken] = useState<string | null>(null);
   const [smsTick, setSmsTick] = useState(0);
+  /** Нэг нээлтийн ижил бичвэрт нэг түлхүүр: хариу нь тасарсны дараа дахин дарахад хоёр SMS явахгүй. */
+  const [smsAttempts, setSmsAttempts] = useState(() => orderAttempts());
 
   /** `quiet` — үйлдлийн алдааны дараах шинэчлэл: өөрөө алдаа гаргахгүй. Шинэ мэдээлэл ирсэн бол `true`. */
   const load = useCallback(async (background = false, quiet = false): Promise<boolean> => {
@@ -168,6 +170,7 @@ export function useOrderDetail({
       const preview = await leasingApi.previewOrderSms(order.id);
       setSmsDefault(preview.text);
       setSmsToken(preview.previewToken);
+      setSmsAttempts(orderAttempts());
       setSmsOpen(true);
     } catch (e) {
       setFailure({ key: "leasing-sms", message: messageOf(e, "Урьдчилан харах боломжгүй.") });
@@ -192,7 +195,7 @@ export function useOrderDetail({
         "pay_reminder",
         custom ? preview.text : undefined,
         preview.previewToken,
-        crypto.randomUUID(),
+        smsAttempts.keyFor([order.id, preview.text]),
       );
       if (custom) {
         markCustomizedSms(order.customer.id);
@@ -203,10 +206,7 @@ export function useOrderDetail({
       void load(true);
       onChanged();
     } catch (e) {
-      const message = messageOf(e, "SMS илгээгдсэнгүй.");
-      setFailure({ key: "leasing-sms", message });
-      // Урьдчилан харах цонх нээлттэй: доорх хуудас дахь тайлбар харагдахгүй.
-      toast.error(message);
+      setFailure({ key: "leasing-sms", message: messageOf(e, "SMS илгээгдсэнгүй.") });
     } finally {
       setBusyKey(null);
     }

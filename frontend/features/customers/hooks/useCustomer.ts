@@ -3,8 +3,10 @@ import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
 import type { CustomerDetail } from "../form";
 
-/** Нэг хэрэглэгч. Дахин уншихад дэлгэц дээрх нь үлдэнэ. */
-export function useCustomer(id: string) {
+type Source = { customer: (id: string) => Promise<unknown> };
+
+/** Нэг хэрэглэгч. `source` — лизингийн порталд түүний API. Дахин уншихад дэлгэц дээрх нь үлдэнэ. */
+export function useCustomer(id: string, source: Source = adminApi) {
   const [data, setData] = useState<CustomerDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -15,14 +17,14 @@ export function useCustomer(id: string) {
     setLoading(true);
     setError(null);
     try {
-      const detail = await adminApi.customer(id);
+      const detail = await source.customer(id);
       if (request === generation.current) setData(detail as CustomerDetail);
     } catch (e) {
       if (request === generation.current) setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
     } finally {
       if (request === generation.current) setLoading(false);
     }
-  }, [id]);
+  }, [id, source]);
   useEffect(() => {
     const requests = generation;
     const cancel = deferEffect(() => { void load(); });

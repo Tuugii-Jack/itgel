@@ -89,21 +89,9 @@ export function LeasingGoodsBadge({
     return <Badge tone="neutral">Ирээгүй</Badge>;
   }
   if (dueAmount > 0) {
-    return <Badge tone="danger">Ирсэн · төлөөгүй</Badge>;
+    return <Badge tone="danger">Ирсэн, төлөөгүй</Badge>;
   }
-  return <Badge tone="ok">Ирсэн · төлсөн</Badge>;
-}
-
-export function LeasingPayBadge({
-  overdue,
-  dueToday,
-}: {
-  overdue?: boolean;
-  dueToday?: boolean;
-}) {
-  if (overdue) return <Badge tone="danger">Хуваарь хоцорсон</Badge>;
-  if (dueToday) return <Badge tone="warn">Өнөөдөр төлөгдөөгүй</Badge>;
-  return null;
+  return <Badge tone="ok">Ирсэн, төлсөн</Badge>;
 }
 
 /** Хуудасны толгой. `back` — эцэг хуудас руу буцах холбоос, эсвэл товч. */

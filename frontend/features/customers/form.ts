@@ -1,4 +1,4 @@
-import type { AdminCustomer, OrderItem, OrderStatus } from "@/types";
+import type { AdminCustomer, LeasingPayPlan, OrderItem, OrderStatus } from "@/types";
 
 export type CustomerOrder = {
   id: string;
@@ -7,6 +7,8 @@ export type CustomerOrder = {
   isLeasing?: boolean;
   subtotal: number;
   dueAmount: number;
+  /** Лизингийн порталд л ирдэг. */
+  payPlan?: LeasingPayPlan | null;
   items: OrderItem[];
   createdAt: string;
 };
