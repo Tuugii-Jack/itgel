@@ -164,3 +164,168 @@ test("бүх төхөөрөмжөөс гарахаас өмнө асууна", a
 });
 
 test("нэвтрэх утас: дэлгэцийн өргөн бүрт", () => everyWidth(() => settingsServer(), "/account", "9900-0001"));
+
+/* ---------- Зар ---------- */
+
+/** Зураг сонгоно: хуудсан дотор 60 × 20 зураг үүсгээд файлын талбарт өгнө. */
+const pickImage = (nth = -1) => page.eval(async (n) => {
+  const canvas = Object.assign(document.createElement("canvas"), { width: 60, height: 20 });
+  canvas.getContext("2d").fillRect(0, 0, 30, 20);
+  const blob = await new Promise((done) => canvas.toBlob(done, "image/png"));
+  const bag = new DataTransfer();
+  bag.items.add(new File([blob], "banner.png", { type: "image/png" }));
+  const input = [...document.querySelectorAll('main input[type="file"]')].at(n);
+  input.files = bag.files;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}, nth);
+const card = (title) => `[data-ad="${title}"]`;
+/** Нэг зарын картан доторх товч. */
+const pressIn = (scope, name, times = 1) => page.waitFor(`${scope} «${name}»`, ([s, n, count]) => {
+  const found = [...document.querySelectorAll(`${s} button, ${s} [role=checkbox]`)].find((e) => (e.innerText.trim() || e.getAttribute("aria-label")) === n && !e.disabled);
+  if (!found) return false;
+  for (let i = 0; i < count; i += 1) found.click();
+  return true;
+}, [scope, name, times]);
+
+test("зар нэмэх: зураг сонгоход юу ч хадгалагдахгүй, 5 даралт нэг зар", async () => {
+  const server = settingsServer();
+  await open(server, "/ads", PHONE);
+  await page.text("Өвлийн хямдрал");
+  await fill(["Нэр", "Гарчиг"], "Шинэ жилийн зар");
+  await fill("Дарахад хаашаа орох", "ready");
+  await pickImage();
+  await page.waitFor("сонгосон зураг", () => !!document.querySelector('main img[src^="blob:"]'));
+  await sleep(200);
+  assert.deepEqual(writes(), [], "товч дарахаас өмнө сервер рүү юу ч явахгүй");
+  server.delay = 150;
+  await page.press("Нэмэх", 5);
+  await page.text("Зар нэмэгдлээ.");
+  const [made, sent, saved, ...rest] = writes();
+  assert.deepEqual(rest, []);
+  assert.deepEqual([made.path, made.body], ["/admin/ads", { title: "Шинэ жилийн зар", imageUrl: PLACEHOLDER, linkUrl: "https://itgelshop.mn/#ready", sortOrder: 3, isActive: false }]);
+  assert.match(sent.path, /^\/admin\/ads\/ad\d+\/image\/upload$/);
+  assert.deepEqual(saved.body, { title: "Шинэ жилийн зар", linkUrl: "https://itgelshop.mn/#ready", imageUrl: `${picture}#1`, isActive: true });
+  await page.waitFor("жагсаалтад", (s) => !!document.querySelector(s), card("Шинэ жилийн зар"));
+  assert.equal(await value(["Нэр", "Гарчиг"]), "", "маягт хоосорно");
+});
+
+test("зар нэмэх: сүлжээ алхам бүрд тасарсан ч бичвэр, зураг хэвээр, давхар зар үүсэхгүй", async () => {
+  const server = settingsServer();
+  await open(server, "/ads");
+  await fill(["Нэр", "Гарчиг"], "Шинэ жилийн зар");
+  await fill("Дарахад хаашаа орох", "other");
+  await fill(["Холбоосын хаяг", "Холбоос"], "https://example.test/sale");
+  await pickImage();
+  await page.waitFor("сонгосон зураг", () => !!document.querySelector('main img[src^="blob:"]'));
+  // 1. Зар үүссэн ч хариу нь тасарсан.
+  server.net = "lost";
+  await page.press("Нэмэх");
+  await nearby(OFFLINE);
+  assert.equal(server.ads.length, 4);
+  // 2. Зураг илгээхэд тасарсан.
+  const api = server.api;
+  let cut = true;
+  server.net = "ok";
+  server.api = (request) => (cut && request.path.endsWith("/upload") ? { drop: true } : api(request));
+  await page.close();
+  server.ads = server.ads.slice(0, 3);
+  await open({ api: (request) => server.api(request) }, "/ads");
+  await fill(["Нэр", "Гарчиг"], "Шинэ жилийн зар");
+  await fill("Дарахад хаашаа орох", "other");
+  await fill(["Холбоосын хаяг", "Холбоос"], "https://example.test/sale");
+  await pickImage();
+  await page.waitFor("сонгосон зураг", () => !!document.querySelector('main img[src^="blob:"]'));
+  server.net = "lost";
+  await page.press("Нэмэх");
+  await nearby(OFFLINE);
+  server.net = "ok";
+  await sleep(500);
+  await page.press("Нэмэх");
+  await page.waitFor("илгээх алдаа", () => !!document.querySelector('main [role="alert"]'));
+  await sleep(500);
+  assert.equal(await value(["Нэр", "Гарчиг"]), "Шинэ жилийн зар");
+  assert.equal(await value(["Холбоосын хаяг", "Холбоос"]), "https://example.test/sale");
+  assert.ok(await page.eval(() => Boolean(document.querySelector('main img[src^="blob:"]'))), "сонгосон зураг хэвээр");
+  cut = false;
+  await page.press("Нэмэх");
+  await page.text("Зар нэмэгдлээ.");
+  assert.equal(server.ads.length, 4, "давхар зар үүсээгүй");
+  assert.equal(writes().filter((r) => r.method === "POST" && r.path === "/admin/ads").length, 1);
+  assert.deepEqual([server.ads[3].title, server.ads[3].isActive, server.ads[3].imageUrl], ["Шинэ жилийн зар", true, `${picture}#1`]);
+});
+
+test("зар засах: «Хадгалах» хүртэл амьд зар өөрчлөгдөхгүй, нуусан зар нуусан хэвээр", async () => {
+  const server = settingsServer();
+  await open(server, "/ads");
+  await page.text("Өвлийн хямдрал");
+  await pressIn(card("Өвлийн хямдрал"), "Засах");
+  await page.text("Зар засах");
+  await pickImage();
+  await sleep(300);
+  assert.deepEqual(writes(), []);
+  await page.press("Болих");
+  await gone("Зар засах");
+  await pressIn(card("Хүүхдийн хувцас"), "Засах");
+  await page.text("Зар засах");
+  await fill("Нэр", "Хүүхдийн куртик", card("Хүүхдийн хувцас"));
+  await page.press("Хадгалах", 5);
+  await page.text("Зар хадгалагдлаа.");
+  assert.deepEqual(writes().map((r) => [r.method, r.path, r.body]), [["PATCH", "/admin/ads/ad2", { title: "Хүүхдийн куртик", linkUrl: null, imageUrl: picture, isActive: false }]]);
+});
+
+test("зар засах: хуучин богино холбоостой зар хадгалагдана, буруу холбоосыг илгээхгүй", async () => {
+  const server = settingsServer();
+  server.ads = [ad(0, { linkUrl: "/order" })];
+  await open(server, "/ads");
+  await page.text("Дарахад: Захиалгын бараа руу");
+  await pressIn(card("Өвлийн хямдрал"), "Засах");
+  await page.press("Хадгалах");
+  await page.text("Зар хадгалагдлаа.");
+  assert.equal(writes()[0].body.linkUrl, "https://itgelshop.mn/order");
+  await sleep(1_100);
+  await pressIn(card("Өвлийн хямдрал"), "Засах");
+  await fill("Дарахад хаашаа орох", "other", card("Өвлийн хямдрал"));
+  await fill("Холбоосын хаяг", "буруу хаяг");
+  await page.press("Хадгалах");
+  await nearby("https://");
+  assert.equal(writes().length, 1);
+  await fill("Холбоосын хаяг", "/p/abc");
+  await page.press("Хадгалах");
+  await page.waitFor("хадгалагдсан", () => !document.querySelector("main").innerText.includes("Зар засах"));
+  assert.equal(writes()[1].body.linkUrl, "https://itgelshop.mn/p/abc");
+});
+
+test("зар: «Харуулах» нэг хүсэлт, алдаа тэр картандаа, устгахаас өмнө асууна", async () => {
+  const server = settingsServer();
+  await open(server, "/ads", PHONE);
+  await page.text("Өвлийн хямдрал");
+  const on = (title) => page.eval((s) => document.querySelector(`${s} [role=checkbox]`).getAttribute("aria-checked"), card(title));
+  server.fail = REFUSED;
+  await pressIn(card("Өвлийн хямдрал"), "Харуулах");
+  await page.waitFor("картын алдаа", (s) => !!document.querySelector(`${s} [role="alert"]`), card("Өвлийн хямдрал"));
+  assert.equal(await on("Өвлийн хямдрал"), "true");
+  server.fail = null;
+  server.delay = 250;
+  await sleep(500);
+  await pressIn(card("Өвлийн хямдрал"), "Харуулах", 5);
+  await page.waitFor("нуугдсан", (s) => document.querySelector(`${s} [role=checkbox]`).getAttribute("aria-checked") === "false", card("Өвлийн хямдрал"));
+  assert.deepEqual(writes().slice(1).map((r) => r.body), [{ isActive: false }]);
+  await pressIn(card("Шинэ тавиур"), "Устгах", 5);
+  await page.waitFor("асуулт", (s) => !!document.querySelector(`${s} [role="alertdialog"]`), card("Шинэ тавиур"));
+  assert.equal(writes().length, 2);
+  await page.press("Тийм, устгах", 5);
+  await page.waitFor("устсан", (s) => !document.querySelector(s), card("Шинэ тавиур"));
+  assert.deepEqual(wrote().slice(2), ["DELETE /admin/ads/ad1"]);
+});
+
+test("зар: зураггүй үлдсэн ноорогийг дэлгүүрт гаргахгүй", async () => {
+  const server = settingsServer();
+  server.ads.push(ad(5, { title: "Дутуу", imageUrl: PLACEHOLDER, isActive: false }));
+  await open(server, "/ads");
+  await page.waitFor("ноорог", (s) => document.querySelector(s)?.innerText.includes("Зураг ороогүй"), card("Дутуу"));
+  assert.ok(await page.eval((s) => { const box = document.querySelector(`${s} [role=checkbox]`); return !box || box.disabled; }, card("Дутуу")));
+  assert.ok(!(await page.eval(() => [...document.images].some((e) => e.src.includes("placehold")))));
+});
+
+test("зар: дэлгэцийн өргөн бүрт", () => everyWidth(() => settingsServer({ long: true }), "/ads", "Шинэ зар"));
+test("зар: STAFF-д нээгдэхгүй", () => deny("/ads"));
