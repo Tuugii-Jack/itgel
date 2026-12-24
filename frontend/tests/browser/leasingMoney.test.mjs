@@ -623,7 +623,9 @@ test("тохиргоо: зөвхөн өөрчилсөн талбар явна, �
   assert.deepEqual(wrote().map((r) => r[2]), [{ contactPhone: "9911" }, { contactPhone: "99112233" }, { contactPhone: "99112233" }]);
   assert.equal(server.settings.bankAccountNumber, "777");
   await section("Данс");
-  assert.equal(await page.waitFor("данс", () => [...document.querySelectorAll("main input")][0]?.value), "777");
+  // Хэсэг URL-аар солигддог: өмнөх хэсгийн талбарыг биш, дансныхыг хүлээнэ.
+  await page.text("Дансны дугаар");
+  assert.equal(await valueOf("Дансны дугаар"), "777");
 });
 
 test("тохиргоо: шимтгэл, хуваарийн буруу, хоосон утга илгээгдэхгүй; хэсэг солиход бичсэн нь хэвээр, буцааж болно", async () => {
