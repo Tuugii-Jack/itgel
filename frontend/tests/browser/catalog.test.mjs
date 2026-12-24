@@ -43,6 +43,11 @@ const click = (name) => page.waitFor(`товч «${name}»`, (n) => {
   found?.click();
   return Boolean(found);
 }, name);
+/** Маягт нээгдсэний дараа сонгох жагсаалтаас нь барааг дарна: ард үлдсэн хүснэгтийн ижил нэртэй товчийг биш. */
+const choose = async (name) => {
+  await page.text("Дэлгүүрт ингэж харагдана");
+  await page.waitFor(`сонгох бараа «${name}»`, (n) => { const found = [...document.querySelectorAll("section li button")].find((e) => e.getClientRects().length && !e.disabled && e.innerText.trim().startsWith(n)); found?.click(); return Boolean(found); }, name);
+};
 const state = (name) => page.eval((n) => { const e = [...document.querySelectorAll("button")].find((b) => b.getClientRects().length && (b.innerText.trim().startsWith(n) || b.getAttribute("aria-label")?.startsWith(n))); return e ? (e.disabled ? "off" : "on") : null; }, name);
 /** Шошгоор нь (эсвэл `aria-label`) олсон харагдаж байгаа талбар. */
 const set = (label, value) => page.waitFor(`талбар «${label}»`, ([name, text]) => {
@@ -429,7 +434,7 @@ test("бэлэн гаргалт: үлдэгдлийн бие хуучинтай 
   await open(server, "/ready");
   await page.text("Сунадаг төмөр ор");
   await click("Бэлэн бараа гаргах");
-  await click("Хээтэй цагаан шкаф");
+  await choose("Хээтэй цагаан шкаф");
   await page.text("Нийт 0 ш");
   await set("Хар", "1.5");
   await set("Бүх сонголтын үлдэгдэл", "3");
@@ -441,7 +446,7 @@ test("бэлэн гаргалт: үлдэгдлийн бие хуучинтай 
   await page.text("Бэлэн бараа гарлаа.");
   await gone("Дэлгүүрт ингэж харагдана");
   await click("Бэлэн бараа гаргах");
-  await click("Сунадаг төмөр ор");
+  await choose("Сунадаг төмөр ор");
   await set("Ширхэг", "5");
   await page.press("Худалдаанд гаргах");
   await page.waitFor("хаагдсан", () => !location.search.includes("new"));
@@ -454,7 +459,7 @@ test("бэлэн гаргалт: үлдэгдлийн бие хуучинтай 
 test("гаргах: ноорог, нуусан төлөвөөр хадгална; төрлөө сольж гаргавал нөгөө хуудас нээгдэнэ", async () => {
   for (const [press, status] of [["Ноорог хадгалах", "DRAFT"], ["Нуугаад хадгалах", "HIDDEN"]]) {
     await open(catalogServer(), "/preorders?new=1");
-    await click("Сунадаг төмөр ор");
+    await choose("Сунадаг төмөр ор");
     await closeOn();
     await page.press(press, 3);
     await page.text("Дэлгүүрт харагдахгүй.");
@@ -463,7 +468,7 @@ test("гаргах: ноорог, нуусан төлөвөөр хадгална
   }
   await open(catalogServer(), "/preorders?new=1");
   await click("Бэлэн бараа");
-  await click("Итали хос ширээ");
+  await choose("Итали хос ширээ");
   await set("Ширхэг", "4");
   await page.press("Худалдаанд гаргах");
   await page.text("Агуулахад байгаа, шууд авах боломжтой бараа.");
@@ -474,7 +479,7 @@ test("гаргах: хариу тасарсны дараа дахин дарах
   for (const [net, made] of [["lost", 2], ["offline", 2]]) {
     const server = catalogServer();
     await open(server, "/preorders?new=1");
-    await click("Модон ор");
+    await choose("Модон ор");
     await closeOn();
     await set("Зарах үнэ", "270000");
     server.net = net;
@@ -492,7 +497,7 @@ test("гаргах: хариу тасарсны дараа дахин дарах
 test("гаргах: хариу тасарсны дараа үнээ өөрчилбөл далд хоёр дахийг нь үүсгэхгүй, хэлнэ", async () => {
   const server = catalogServer();
   await open(server, "/preorders?new=1");
-  await click("Модон ор");
+  await choose("Модон ор");
   await closeOn();
   server.net = "lost";
   await page.press("Худалдаанд гаргах");
@@ -512,7 +517,7 @@ test("бараа сонгох хайлт: хариу иртэл хуучин ж�
   await set("Барааны нэр", "ус");
   await page.waitFor("түгжигдсэн", () => [...document.querySelectorAll("section li button")].every((e) => e.disabled));
   await page.waitFor("ганц бараа", () => document.querySelectorAll("section li button:not(:disabled)").length === 1);
-  await click("Ус буцалгагч");
+  await choose("Ус буцалгагч");
   await page.text("Цахилгаан бараа. 2 өнгө, 4 зураг");
 });
 
