@@ -235,6 +235,26 @@ test("илгээлтийн хариу тасарвал алдаа цонхон �
   assert.equal(new Set(server.sentSms.map((row) => row.id)).size, 20, "хоёр удаа явсан хүн алга");
 });
 
+test("илгээж байхад цонх хаагдахгүй; буцах товчоор таб солигдвол илгээлт дуусаж, хоосон цонх үлдэхгүй", async () => {
+  const server = leasingServer();
+  await open(server);
+  await page.text("5 хүнд илгээх");
+  await tab("Төлөлт", "Хоцорсон");
+  await page.press("2 хүнд илгээх");
+  await page.text("2 дугаарт SMS илгээх үү?");
+  server.delay = 900;
+  await page.press("Тийм, 2 дугаарт илгээх");
+  await page.text("SMS илгээж байна: 0 / 2");
+  await page.key("Escape");
+  await sleep(100);
+  assert.ok(await page.eval(() => Boolean(document.querySelector("dialog[open]"))), "Escape хаахгүй");
+  await page.eval(() => history.back());
+  await page.text("2 хүнд илгээсэн");
+  assert.equal(server.sentSms.length, 2);
+  assert.equal(await page.eval(() => document.querySelectorAll("dialog[open]").length), 0);
+  await page.text("5 хүнд илгээх");
+});
+
 test("сервер татгалзвал мессеж явахгүй, шалтгаан нь товчны дэргэд, сонголт хэвээр", async () => {
   const server = leasingServer();
   await open(server);

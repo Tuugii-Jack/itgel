@@ -125,7 +125,8 @@ function List({ goods, search, page, sms, onOpen }: { goods: Goods; search: stri
       </div>
 
       {kind && <TemplateDialog sms={sms} kind={kind} open={editing} onClose={() => setEditing(false)} />}
-      {kind && <SendDialog sms={sms} />}
+      {/* Илгээж байхад «Буцах» дарж таб солигдвол хоосон цонх үлдэхгүй. */}
+      {kind && <SendDialog key={kind} sms={sms} />}
       {preview && (
         <SmsPreviewDialog
           title="Явуулах SMS"
