@@ -474,11 +474,11 @@ test("нийт тоог өөр ажилтан түрүүлж зассан бол
 
 test("0 карготой сонголт эхний сонголтын үнээр харагдахгүй; зөвхөн өөрчилсөн барааг илгээнэ; хадгалаагүй үнэтэй багц шилжихгүй", async () => {
   const server = stockServer();
-  const products = server.batches[0].products;
+  const { products } = server.batches.find((batch) => batch.id === "b1");
   products[0].variants[1].cargoFee = 0;
   await open(server, "/batches?batch=b1&tab=cargo", PHONE);
   const field = 'input[aria-label="Модон ор 160 × 200 нэгж карго"]';
-  await page.waitFor("карго маягт", (selector) => document.querySelector(selector), field);
+  await page.waitFor("карго маягт", (selector) => Boolean(document.querySelector(selector)), field);
   assert.deepEqual([await valueOf(field), await valueOf(`input[aria-label="Модон ор ${products[0].variants[1].label} нэгж карго"]`)], ["5000", ""]);
   await set(field, "7500");
   await page.press("«Агуулахад» болгох");
