@@ -401,7 +401,7 @@ export async function finalizeRoundClose(roundId: string, actor: string, run?: C
  */
 export async function revertOrderStatus(
   orderId: string,
-  options: StatusChangeOptions,
+  options: StatusChangeOptions & { from?: OrderStatus },
 ): Promise<Order> {
   return prisma.$transaction((tx) => revertOrderStatusInTx(tx, orderId, options));
 }
@@ -410,11 +410,15 @@ export async function revertOrderStatus(
 export async function revertOrderStatusInTx(
   tx: Prisma.TransactionClient,
   orderId: string,
-  options: StatusChangeOptions & { restoreDeleted?: boolean },
+  options: StatusChangeOptions & { restoreDeleted?: boolean; from?: OrderStatus },
 ): Promise<Order> {
   await lockOrder(tx, orderId);
   const order = await tx.order.findUnique({ where: { id: orderId } });
   if (!order) throw conflict('Захиалга олдсонгүй.');
+  // Дэлгэц дээр харсан төлөв нь өөрчлөгдсөн: дахин дарсан даралт хоёр дахь алхам буцаахгүй.
+  if (options.from && order.status !== options.from) {
+    throw conflict(`Захиалга аль хэдийн «${ORDER_STATUS_LABEL[order.status]}» төлөвтэй байна. Шалгаад дахин дарна уу.`, { code: 'STATUS_CHANGED', status: order.status });
+  }
   if (order.deletedAt && !options.restoreDeleted) throw conflict('Устгасан захиалгын төлөв буцаах боломжгүй.');
 
   let to: OrderStatus | null = null;

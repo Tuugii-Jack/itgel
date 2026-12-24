@@ -121,5 +121,5 @@ export function useHandover(active: boolean) {
     return loadPending();
   };
 
-  return { wide, code, q, wanted, pending, listLoading, listError, loadPending, reloadPending, loadMore, target, people, looking, lookError, look, listVisible };
+  return { wide, code, q, customerId, wanted, pending, listLoading, listError, loadPending, reloadPending, loadMore, target, people, looking, lookError, look, listVisible };
 }

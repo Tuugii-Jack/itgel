@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
+import { orderReplyLost } from "@/lib/orderAttempt";
 import type { AdminBatchDetail } from "@/types";
 
 /**
@@ -18,18 +19,21 @@ export function useBatchDetail(batchId: string, { withOrders, visible, onListCha
   const requests = useRef(0);
   const got = useRef<"slim" | "full" | null>(null);
 
-  const load = useCallback(async (orders = got.current === "full") => {
+  /** `quiet` — үйлдлийн алдааны дараах шинэчлэл: өөрөө алдаа гаргахгүй. Шинэ мэдээлэл ирсэн бол `true`. */
+  const load = useCallback(async (orders = got.current === "full", quiet = false): Promise<boolean> => {
     const request = ++requests.current;
     setLoading(true);
     setError(null);
     try {
       const next = await adminApi.batch(batchId, orders ? undefined : { slim: "1" });
-      if (request !== requests.current) return;
+      if (request !== requests.current) return false;
       got.current = orders ? "full" : "slim";
       setBatch(next);
       setHasOrders(orders);
+      return true;
     } catch (e) {
-      if (request === requests.current) setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
+      if (request === requests.current && !quiet) setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
+      return false;
     } finally {
       if (request === requests.current) setLoading(false);
     }
@@ -48,7 +52,12 @@ export function useBatchDetail(batchId: string, { withOrders, visible, onListCha
     try {
       await action();
     } catch (e) {
-      setFailure({ key, message: e instanceof ApiError ? e.message : "Гүйцэтгэж чадсангүй." });
+      const message = e instanceof ApiError ? e.message : "Гүйцэтгэж чадсангүй.";
+      // Хариу ирээгүй бол болсон байж магадгүй, 409 бол өөр хүн түрүүлсэн: дахин дарахаас нь өмнө одоогийн байдлыг харуулна.
+      const lost = orderReplyLost(e), changed = e instanceof ApiError && e.status === 409;
+      const seen = (lost || changed) && (await load(undefined, true));
+      if (seen) onListChanged();
+      setFailure({ key, message: lost && seen ? `${message} Багцыг дахин уншлаа: болсон эсэхийг хараад, болоогүй бол дахин дарна уу.` : message });
       return false;
     }
     onListChanged();

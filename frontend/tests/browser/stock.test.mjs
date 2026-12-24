@@ -523,6 +523,48 @@ test("багцын шат солих, бараа салгах, захиалга 
   assert.equal(sent("POST", "/admin/batches/b1/advance").length, 1);
 });
 
+test("багцын шат: бичигдсэн ч хариу нь тасарвал шинэ шатыг харуулна, хоёр шат алгасахгүй", async () => {
+  const server = stockServer();
+  await open(server, "/batches?batch=b1");
+  await page.press("«Агуулахад» болгох");
+  server.lose = 1;
+  await page.press("Тийм, шилжүүлэх", 5);
+  await page.text("Багцыг дахин уншлаа");
+  await page.text("«Дууссан» болгох");
+  assert.equal(server.batches.find((batch) => batch.id === "b1").stage, "AT_WAREHOUSE");
+  assert.deepEqual(sent("POST", "/admin/batches/b1/advance").map((r) => r.body), [{ from: "IN_TRANSIT" }]);
+});
+
+test("багц үүсгэсэн ч хариу нь тасарвал дахин дарахад хоёр дахь хоосон багц үүсэхгүй", async () => {
+  const server = stockServer();
+  await open(server, "/batches");
+  await page.text("Шинэ багц үүсгэх");
+  await page.eval(() => [...document.querySelectorAll("summary")].find((e) => e.innerText.includes("Шинэ багц үүсгэх")).click());
+  await set('input[placeholder^="Жишээ: 1-р сарын"]', "Шинэ ачаа");
+  server.lose = 1;
+  await page.press("Үүсгэх", 5);
+  await page.text("Дахин дарахад давхар үүсэхгүй");
+  await page.press("Үүсгэх", 3);
+  await page.waitFor("багц нээгдсэн", () => location.search.includes("batch="));
+  assert.equal(sent("POST", "/admin/batches").length, 1);
+  assert.equal(server.batches.filter((batch) => batch.name === "Шинэ ачаа").length, 1);
+});
+
+test("олголтын хариу хожуу ирэхэд энэ хооронд нээсэн дараагийн хүн хаагдахгүй", async () => {
+  const server = stockServer();
+  await open(server, "/handover?code=PH-000ABC");
+  await page.text("Одоо өгөх бараа");
+  server.delay = 900;
+  const give = await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.startsWith("Хүлээлгэн өгөх, ")).innerText.trim());
+  await page.press(give);
+  server.delay = 0;
+  await page.eval(() => history.pushState(null, "", "?code=PH-002ABC"));
+  await page.text("PH-002ABC");
+  await sleep(1_100);
+  assert.equal(await page.eval(() => new URLSearchParams(location.search).get("code")), "PH-002ABC");
+  await page.text("Одоо өгөх бараа");
+});
+
 test("бөөн SMS: асуухад харсан хүмүүст л явна. Жагсаалт өөрчлөгдсөн бол илгээхгүй, дахин шалгуулна", async () => {
   const server = stockServer();
   await open(server, "/batches?batch=b2&tab=orders");

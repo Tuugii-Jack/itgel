@@ -16,7 +16,7 @@ import { useToast } from "@/lib/toast";
 import { useClosing } from "@/lib/useClosing";
 import { useKeepScroll } from "@/lib/useKeepScroll";
 import { useWide } from "@/lib/useWide";
-import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
+import { atWorkspaceQuery, updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import type { AdminRound, ProductStatus } from "@/types";
 import { useReleases } from "../hooks/useReleases";
 import { canArchive, closesIn, closesSoon, tabOf, type ReleaseRow, type ReleaseTab } from "../releases";
@@ -71,7 +71,7 @@ export function ReleasesPage({ kind }: { kind: Kind }) {
             updateWorkspaceQuery({ ...SHUT, tab: null }, true);
           }} />
         ) : edit && (
-          editing ? <RoundForm key={edit} product={editing.product} round={editing.round} backLabel={copy.title} onClose={shut} onSaved={async () => { updateWorkspaceQuery(SHUT, true); await page.load(); }} />
+          editing ? <RoundForm key={edit} product={editing.product} round={editing.round} backLabel={copy.title} onClose={shut} onSaved={async () => { if (atWorkspaceQuery({ edit })) updateWorkspaceQuery(SHUT, true); await page.load(); }} />
             : <>
                 <PageHead title="Гаргалт засах" back={{ label: copy.title, onClick: shut }} />
                 {page.error ? <ErrorNote onRetry={page.load}>{page.error}</ErrorNote> : page.fresh && page.complete ? <Empty>Энэ гаргалт олдсонгүй. Устсан байж магадгүй.</Empty> : page.fresh ? <Button variant="outline" onClick={page.loadMore}>Бусад бараанаас хайх</Button> : <Skeleton className="h-[340px] rounded-[14px]" />}

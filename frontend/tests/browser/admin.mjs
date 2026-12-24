@@ -38,7 +38,15 @@ export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
   ] };
   const full = role === "ADMIN" || role === "OWNER";
   const refuse = (status, message, details) => ({ status, body: { error: { code: "CONFLICT", message, details } } });
-  const write = (reply) => ({ delay: server.delay, ...(server.fail ?? reply()) });
+  /** `server.lose` — бичигдсэн ч хариу нь замдаа тасарна. */
+  const write = (reply) => {
+    if (server.fail) return { delay: server.delay, ...server.fail };
+    const done = reply();
+    if (!server.lose) return { delay: server.delay, ...done };
+    server.lose -= 1;
+    return { drop: true };
+  };
+  const refunds = new Set();
   const user = { id: role, name: "Т. Админ", email: "admin@example.test", role, hasLoginPhone: true, loginPhones: ["99000001"], destinations: ["shop"] };
   const list = (query) => {
     const q = new URLSearchParams(query);
@@ -56,10 +64,11 @@ export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
   const count = (status) => server.orders.filter((order) => order.status === status && !order.deletedAt).length;
   const card = (key, label, n, amount = null, href = "/workspace/shop") => ({ key, label, count: n, amount, href });
   const extra = more?.(server, { full, refuse, write });
-  const dynamic = ({ method, path, query, body }) => {
+  const dynamic = ({ method, path, query, body, key }) => {
     if (path === "/admin/auth/me") return { body: { data: user } };
     if (!full && /^\/admin\/(payment-alerts|reports|settings|products|leasing-settlements)/.test(path)) return { status: 403, body: { error: { code: "FORBIDDEN", message: "Хандах эрхгүй." } } };
-    const own = extra?.({ method, path, query, body });
+    if (server.offline && method === "GET") return { drop: true };
+    const own = extra?.({ method, path, query, body, key });
     if (own) return own;
     if (path === "/admin/work/today" && !query.includes("card=")) return { delay: server.delay, body: { data: { day: new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10), cards: [
       card("collected_today", "Өнөөдөр орсон төлбөр", 9, 1284000), card("arrived_unhanded", "Ирсэн, олгоогүй", 14, 19, "/workspace/shop/handover"),
@@ -91,7 +100,7 @@ export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
     if (rest === "" && method === "GET") return { delay: server.delay, body: { data: detail(order) } };
     if (rest === "/payments" && method === "GET") return { delay: server.delay, body: { data: { payments: order.paidAmount ? [{ id: `p-${order.id}`, kind: "PAYMENT", amount: order.paidAmount, signedAmount: order.paidAmount, method: "QPAY", payeeKind: "SHOP", reference: "INV-1", note: null, actor: "system:qpay", createdAt: order.createdAt }] : [], totals, paymentState: order.paymentState, paymentStateLabel: order.dueAmount > 0 ? "Төлөгдөөгүй" : "Бүрэн төлсөн", maxRefundable: full ? order.paidAmount - order.refundedAmount : 0, manualPayment: { allowed: role === "ADMIN" && order.dueAmount > 0, recipients: [{ payeeKind: "SHOP", label: "Итгэл — бараа, карго, агуулах", dueAmount: order.dueAmount }], referenceRequired: true } } } };
     if (rest === "/payments") return write(() => { Object.assign(order, { paidAmount: order.paidAmount + body.amount, dueAmount: order.dueAmount - body.amount }); return { status: 201, body: { data: {} } }; });
-    if (rest === "/payments/refunds") return write(() => { order.refundedAmount += body.amount; order.dueAmount += body.amount; return { status: 201, body: { data: {} } }; });
+    if (rest === "/payments/refunds") return write(() => { if (refunds.has(key)) return { status: 201, body: { data: {} } }; refunds.add(key); order.refundedAmount += body.amount; order.dueAmount += body.amount; return { status: 201, body: { data: {} } }; });
     if (rest === "/qpay") return { body: { data: { enabled: true, ready: true, account: "shop", invoiceId: "INV-1", invoiceAt: order.createdAt, dueAmount: order.dueAmount, paidAmount: order.paidAmount, orderCode: order.code } } };
     if (rest === "/qpay/payments") return { ...server.qpayRows, body: { data: { count: server.qpayRows.rows.length, rows: server.qpayRows.rows } } };
     if (rest === "/qpay/check") return write(() => ({ body: { data: { paid: false, paidAmount: 0, recorded: false } } }));

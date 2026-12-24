@@ -202,6 +202,39 @@ test("дансны орлого хоёр алхамтай: шалгуулж ба
   assert.deepEqual(saved[1].body, { amount: 285000, method: "BANK_TRANSFER", reference: "ХААН 240112", payeeKind: "SHOP" });
 });
 
+test("буцаалт бичигдсэн ч хариу нь тасарвал: шинэ дүнг нь харуулна, дахин дарахад хоёр дахь буцаалт бичихгүй", async () => {
+  const server = adminServer();
+  await open(server, "/workspace/shop?order=o2");
+  const refund = async () => {
+    await page.press("Буцаалт бүртгэх");
+    await fill("Буцаасан дүн", "50000");
+    await page.press("Үргэлжлүүлэх");
+    await page.text("50,000₮ буцаасныг бүртгэх үү?");
+  };
+  await page.text("Буцаалт бүртгэх");
+  await refund();
+  server.lose = 1;
+  await page.press("Тийм, бүртгэх", 5);
+  await page.text("Захиалгыг дахин уншлаа");
+  await page.text("−50,000₮");
+  assert.equal(server.orders.find((order) => order.id === "o2").refundedAmount, 50000);
+  assert.ok(!(await page.eval(() => document.body.innerText)).includes("буцаасныг бүртгэх үү?"), "бүртгэгдсэн маягт хаагдана");
+  // Дахин уншилт нь ч тасарсан: ижил түлхүүртэй тул сервер анхныхыг буцаана.
+  await refund();
+  server.lose = 1;
+  server.offline = true;
+  await page.press("Тийм, бүртгэх");
+  await page.waitFor("хариу тасарсан", () => document.body.innerText.includes("Сервертэй холбогдож чадсангүй"));
+  server.offline = false;
+  await page.press("Тийм, бүртгэх");
+  await page.waitFor("нийт 100,000", () => document.body.innerText.includes("−100,000₮"));
+  assert.equal(server.orders.find((order) => order.id === "o2").refundedAmount, 100000);
+  const keys = sent("POST", "/admin/orders/o2/payments/refunds").map((r) => r.key);
+  assert.equal(keys.length, 3);
+  assert.equal(keys[1], keys[2]);
+  assert.notEqual(keys[0], keys[1], "дараагийн буцаалт шинэ түлхүүртэй");
+});
+
 test("буцаалт, барааны цуцлалт хоёр асуултын дараа л явна", async () => {
   const server = adminServer();
   await open(server, "/workspace/shop?order=o2");

@@ -44,7 +44,7 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
   const facts = [batch.cargoRef && `Карго ${batch.cargoRef}`, `${dayLabel(batch.createdAt)}-нд үүссэн`, batch.etaFrom && batch.etaTo && `${rangeLabel(batch.etaFrom, batch.etaTo)}-нд ирэх`, batch.deadline && `${dayLabel(batch.deadline)}-нд захиалга хаагдах`, batch.weightKg != null && `${batch.weightKg} кг`].filter(Boolean).join(", ");
   const move = (next: boolean) => async () => {
     const target = BATCH_STAGE_LABEL[(next ? batch.nextStage : batch.previousStage)!];
-    if (await run("stage", () => (next ? adminApi.advanceBatch(batch.id) : adminApi.revertBatchStage(batch.id)))) toast.success(`Багц «${target}» шатанд орлоо.`);
+    if (await run("stage", () => (next ? adminApi.advanceBatch(batch.id, batch.stage) : adminApi.revertBatchStage(batch.id, batch.stage)))) toast.success(`Багц «${target}» шатанд орлоо.`);
   };
   const addProducts = () => { setTab("products"); setPicking(true); };
 
