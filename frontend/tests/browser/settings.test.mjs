@@ -428,3 +428,254 @@ test("дэлгүүрийн нүүр: 300 карттай ч хурдан, 100-а�
 
 test("дэлгүүрийн нүүр: дэлгэцийн өргөн бүрт", () => everyWidth(() => settingsServer({ long: true }), "/storefront", "Харагдаж байна", async () => { await pressIn(shelf("r0"), "Засах, харах"); }));
 test("дэлгүүрийн нүүр: STAFF-д нээгдэхгүй", () => deny("/storefront"));
+
+/* ---------- Тохиргоо ---------- */
+
+const HOURS = ["Төлөөгүй захиалгыг цуцлах хугацаа, цаг", "Төлбөр хүлээх хугацаа (цаг)"], FREE = ["Үнэгүй хадгалах хоног", "Агуулах — үнэгүй хоног"], FEE = ["Хадгалалтын хураамж, өдөрт ₮", "Агуулах — өдрийн хураамж (₮)"], OWNER = ["Лизингийн тооцоо хариуцагч", "Итгэлд төлөх хариуцагч"];
+const saveBar = () => page.press("Хадгалах");
+const patches = () => writes().filter((r) => r.path === "/admin/settings").map((r) => r.body);
+const ready = () => page.waitFor("тохиргоо", () => [...document.querySelectorAll("main input")].some((e) => e.value === "70000000"));
+/** Хуучин хуудас бүх талбарыг өөрчлөхөд яг энэ биеийг илгээдэг байв. */
+const EVERY_FIELD = {
+  storeName: "Итгэл 2", phone: "7000-1111", address: "1-р мөр\n2-р мөр", workHours: "9–18", facebookUrl: "facebook.com/new", autoCloseOnDeadline: false,
+  deliveryFees: { Баянгол: 0, Сүхбаатар: 0, Чингэлтэй: 0, "Хан-Уул": 0, Баянзүрх: 0, Сонгинохайрхан: 0, Налайх: 0 },
+  bankName: "Голомт банк", bankAccountNumber: "MN12 3400", bankAccountName: "Шинэ нэр", paymentNote: "Заавар\nхоёр мөр", unpaidCancelHours: 24, storageFreeDays: 10, storageFeePerDay: 1500, leasingSettlementAdminId: "l2",
+};
+
+test("тохиргоо: бүх талбарыг өөрчилбөл хуучин хуудастай яг ижил биеийг нэг удаа илгээнэ", async () => {
+  const server = settingsServer();
+  await open(server, "/settings");
+  await ready();
+  await fill("Нэр", EVERY_FIELD.storeName);
+  await fill("Утас", EVERY_FIELD.phone);
+  await fill("Хаяг", EVERY_FIELD.address);
+  await fill("Ажлын цаг", EVERY_FIELD.workHours);
+  await fill("Facebook", EVERY_FIELD.facebookUrl);
+  await section("Төлбөр");
+  await fill(HOURS, "24");
+  await fill(FREE, "10");
+  await fill(FEE, "1500");
+  await fill(OWNER, "l2");
+  await fill("Банк", EVERY_FIELD.bankName);
+  await fill("Дансны дугаар", EVERY_FIELD.bankAccountNumber);
+  await fill("Хүлээн авагч", EVERY_FIELD.bankAccountName);
+  await fill("Нэмэлт заавар", EVERY_FIELD.paymentNote);
+  await section("Хүргэлт");
+  await page.press("Дүүрэг нэмэх");
+  await set('main input[placeholder="Жишээ: Баянзүрх"]', " Налайх ");
+  await section("Автомат үйлдэл");
+  await click('main [role="switch"], main [role="checkbox"]');
+  assert.deepEqual(writes(), [], "товч дарахаас өмнө юу ч хадгалагдахгүй");
+  server.delay = 250;
+  await page.press("Хадгалах", 5);
+  await page.waitFor("хадгалагдсан", () => /Өөрчлөлт (алга|хадгалагдсан)/.test(document.querySelector("main").innerText));
+  assert.deepEqual(patches(), [EVERY_FIELD]);
+  assert.equal(writes().length, 1);
+});
+
+test("тохиргоо: нэг хэсгийг хадгалахад өөр ажилтны өөрчлөлтийг дарж бичихгүй", async () => {
+  const server = settingsServer();
+  await open(server, "/settings?section=payment");
+  await labelled(HOURS);
+  // Энэ хооронд өөр ажилтан дэлгүүрийн утас, банк, дүүргийг өөрчилсөн.
+  Object.assign(server.settings, { phone: "7711-0000", bankAccountNumber: "5111111111", deliveryFees: { "Хан-Уул": 0 }, leasingSettlementAdminId: "l2" });
+  await fill(HOURS, "6");
+  await saveBar();
+  await page.waitFor("хадгалагдсан", () => /Өөрчлөлт (алга|хадгалагдсан)/.test(document.querySelector("main").innerText));
+  assert.deepEqual(patches(), [{ unpaidCancelHours: 6 }]);
+  assert.deepEqual([server.settings.unpaidCancelHours, server.settings.phone, server.settings.bankAccountNumber, server.settings.leasingSettlementAdminId, Object.keys(server.settings.deliveryFees)], [6, "7711-0000", "5111111111", "l2", ["Хан-Уул"]]);
+  // Хадгалсны дараа бусдын шинэ утга харагдана.
+  assert.equal(await value("Дансны дугаар"), "5111111111");
+});
+
+test("тохиргоо: алдаа, тасалдал, хадгалж байх хугацаанд бичсэн зүйл арилахгүй", async () => {
+  const server = settingsServer();
+  await open(server, "/settings", PHONE);
+  await ready();
+  await fill("Утас", "7000-2222");
+  server.net = "offline";
+  await saveBar();
+  await nearby(OFFLINE);
+  assert.equal(await value("Утас"), "7000-2222");
+  server.net = "ok";
+  server.delay = 500;
+  await sleep(500);
+  await saveBar();
+  await sleep(100);
+  await fill("Утас", "7000-3333");
+  await fill("Ажлын цаг", "Өдөр бүр");
+  await sleep(900);
+  assert.equal(await value("Утас"), "7000-3333", "хадгалж байхад бичсэн нь хэвээр");
+  assert.equal(await value("Ажлын цаг"), "Өдөр бүр");
+  server.delay = 0;
+  await saveBar();
+  await page.waitFor("хадгалагдсан", () => /Өөрчлөлт (алга|хадгалагдсан)/.test(document.querySelector("main").innerText));
+  assert.deepEqual(patches().at(-1), { phone: "7000-3333", workHours: "Өдөр бүр" });
+});
+
+test("тохиргоо: тоо биш, хоосон, хэт их утгыг илгээхгүй. Хоосон хугацаа цуцлалтыг унтраахгүй", async () => {
+  const server = settingsServer();
+  await open(server, "/settings?section=payment", PHONE);
+  for (const [labels, text] of [[HOURS, ""], [HOURS, "721"], [FREE, "1.5"], [FEE, "-5"]]) {
+    const was = await value(labels);
+    await fill(labels, text);
+    await saveBar();
+    await page.waitFor(`алдаа «${text}»`, () => [...document.querySelectorAll('main [role="alert"]')].some((e) => e.innerText.includes("тоо")));
+    assert.deepEqual(writes(), []);
+    await fill(labels, was);
+  }
+  await fill(FEE, "2,500");
+  await saveBar();
+  await page.waitFor("хадгалагдсан", () => document.querySelector("main").innerText.includes("Өөрчлөлт алга"));
+  assert.deepEqual(patches(), [{ storageFeePerDay: 2500 }]);
+});
+
+test("тохиргоо: «Буцаах» бичсэнийг болиулна, хадгалаагүй хэсэг тэмдэгтэй", async () => {
+  const server = settingsServer();
+  await open(server, "/settings");
+  await ready();
+  await fill("Утас", "1");
+  await section("Төлбөр");
+  await page.waitFor("хадгалаагүй хэсэг", () => /Хадгалаагүй: Дэлгүүр/.test(document.querySelector("main").innerText));
+  await page.press("Буцаах");
+  await page.text("Өөрчлөлт алга");
+  await section("Дэлгүүр");
+  assert.equal(await value("Утас"), "70000000");
+  assert.deepEqual(writes(), []);
+});
+
+test("тохиргоо: дүүргийг чагтаар нэмж хасна", async () => {
+  const server = settingsServer();
+  await open(server, "/settings?section=delivery", PHONE);
+  await page.text("Налайх");
+  const box = (name) => page.waitFor(`чагт ${name}`, (n) => { const e = [...document.querySelectorAll('main input[type="checkbox"]')].find((x) => x.closest("label").innerText.trim() === n); e?.click(); return Boolean(e); }, name);
+  await box("Налайх");
+  await box("Сүхбаатар");
+  await page.press("Дүүрэг нэмэх");
+  await set('main input[placeholder="Жишээ: Баянзүрх"]', "Зуслан");
+  await saveBar();
+  await page.waitFor("хадгалагдсан", () => document.querySelector("main").innerText.includes("Өөрчлөлт алга"));
+  assert.deepEqual(Object.keys(patches()[0].deliveryFees).sort(), ["Баянгол", "Баянзүрх", "Зуслан", "Налайх", "Сонгинохайрхан", "Хан-Уул", "Чингэлтэй"].sort());
+  assert.deepEqual(Object.keys(patches()[0]), ["deliveryFees"]);
+});
+
+test("ажилтан нэмэх: асууна, 5 даралт нэг бүртгэл, алдаа гарсан ч бичсэн нь хэвээр", async () => {
+  const server = settingsServer();
+  await open(server, "/settings?section=account");
+  await page.text("С. Туслах");
+  await page.press("Ажилтан нэмэх");
+  await fill("Нэр", "Д. Шинэ");
+  await fill("И-мэйл", "s1@example.test");
+  await fill("Эрх", "LEASING");
+  await page.press("Бүртгэх");
+  await page.waitFor("асуулт", () => /Д\. Шинэ/.test(document.querySelector('[role="alertdialog"]')?.innerText ?? ""));
+  assert.deepEqual(writes(), []);
+  await page.press("Тийм, нэмэх");
+  await nearby("Энэ и-мэйлээр админ бүртгэл байна.");
+  assert.equal(await value("Нэр"), "Д. Шинэ");
+  await fill("И-мэйл", "new@example.test");
+  server.delay = 250;
+  await sleep(500);
+  await page.press("Бүртгэх");
+  await page.press("Тийм, нэмэх", 5);
+  await page.waitFor("жагсаалтад", () => [...document.querySelectorAll("[data-staff]")].some((e) => e.innerText.includes("Д. Шинэ")));
+  assert.equal(writes().length, 2);
+  const { password, ...rest } = writes()[1].body;
+  assert.deepEqual(rest, { email: "new@example.test", name: "Д. Шинэ", role: "LEASING" });
+  assert.match(password, /^[0-9a-f-]{36}Aa1$/);
+});
+
+test("ажилтныг зогсоох, сэргээх: асууна, нэг хүсэлт. Админ, өөрийн мөрөнд зогсоох товчгүй", async () => {
+  const server = settingsServer();
+  await open(server, "/settings?section=account", PHONE);
+  await page.text("С. Туслах");
+  const row = (id) => `[data-staff="${id}"]`;
+  await pressIn(row("s1"), "Зогсоох", 5);
+  await page.waitFor("асуулт", (s) => !!document.querySelector(`${s} [role="alertdialog"]`), row("s1"));
+  assert.deepEqual(writes(), []);
+  server.delay = 250;
+  await page.press("Тийм, зогсоох", 5);
+  await page.waitFor("зогссон", (s) => document.querySelector(s).innerText.includes("Зогсоосон"), row("s1"));
+  assert.deepEqual(writes().map((r) => [r.path, r.body]), [["/admin/staff/s1", { isActive: false }]]);
+  await pressIn(row("s2"), "Сэргээх");
+  await page.press("Тийм, сэргээх", 5);
+  await page.waitFor("сэргэсэн", (s) => !document.querySelector(s).innerText.includes("Зогсоосон"), row("s2"));
+  assert.deepEqual(writes()[1].body, { isActive: true });
+  assert.ok(await page.eval((s) => ![...document.querySelectorAll(`${s} button`)].some((e) => /Зогсоох|Сэргээх/.test(e.innerText)), row("ADMIN")));
+});
+
+test("ажилтны нэвтрэх утас: тухайн хүнд нэмнэ, асууна", async () => {
+  const server = settingsServer();
+  await open(server, "/settings?section=account", PHONE);
+  await page.text("Б. Хуучин");
+  await pressIn('[data-staff="s2"]', "Нэвтрэх утас");
+  await fill("Шинэ дугаар", "95112233");
+  await page.press("Код авах");
+  await page.waitFor("асуулт", () => /Б\. Хуучин/.test(document.querySelector('[role="alertdialog"]')?.innerText ?? ""));
+  assert.deepEqual(writes(), []);
+  await page.press("Тийм, код илгээх");
+  await fill("SMS-ээр ирсэн 6 оронтой код", "123456");
+  await page.press("Баталгаажуулах");
+  await page.text("Нэвтрэх дугаар нэмэгдлээ.");
+  assert.deepEqual(writes().map((r) => r.body), [{ phone: "95112233", adminId: "s2" }, { phone: "95112233", code: "123456", adminId: "s2" }]);
+  await pressIn('[data-staff="ADMIN"]', "Нэвтрэх утас");
+  await page.text("9900-0001");
+});
+
+test("өөрчлөлтийн түүх: нээсэн үед л татна, хэн юу хийснийг хэлнэ", async () => {
+  const server = settingsServer();
+  await open(server, "/settings");
+  await ready();
+  await sleep(200);
+  assert.equal(asked("/admin/settings/audit"), 0);
+  await section("Өөрчлөлтийн түүх");
+  await page.text("PH-8V3CRT");
+  const text = await main();
+  assert.match(text, /С\. Туслах[^]*PH-8V3CRT[^]*Т\. Админ[^]*Тохиргоо[^]*Систем[^]*Хэрэглэгч[^]*PH-2T8GVN/);
+  assert.ok(!text.includes("HANDOVER") && !text.includes("AUTO_CLOSE"));
+  await section("Дэлгүүр");
+  await section("Өөрчлөлтийн түүх");
+  await sleep(150);
+  assert.equal(asked("/admin/settings/audit"), 1);
+});
+
+test("SMS хүргэлт шалгах: нэг хүсэлт, дахин илгээхгүй гэж хэлнэ, алдаа дэргэд нь", async () => {
+  const server = settingsServer();
+  await open(server, "/settings?section=sms");
+  await page.text("SMS дахин явуулахгүй");
+  server.delay = 250;
+  await page.press("Хүргэлтийг дахин шалгах", 5);
+  await page.text("12 SMS шалгасан, 9 нь хүрсэн");
+  assert.deepEqual(wrote(), ["POST /admin/settings/sms-delivery-check"]);
+  server.fail = REFUSED;
+  await sleep(500);
+  await page.press("Хүргэлтийг дахин шалгах");
+  await nearby("Төлөв өөрчлөгдсөн байна.");
+});
+
+test("тохиргоо: хуучин холбоос, хариуцагчийн жагсаалт ирээгүй ч хариуцагч хэвээр", async () => {
+  const server = settingsServer();
+  const api = server.api;
+  await open({ api: (r) => (r.path.endsWith("/operators") ? { status: 500, body: { error: { code: "X", message: "x" } } } : api(r)) }, "/settings?section=payment");
+  assert.equal(await value(OWNER), "l1");
+  await fill(FREE, "8");
+  await saveBar();
+  await page.waitFor("хадгалагдсан", () => document.querySelector("main").innerText.includes("Өөрчлөлт алга"));
+  assert.equal(server.settings.leasingSettlementAdminId, "l1");
+  await page.close();
+  await open(settingsServer(), "/settings?section=nonsense");
+  await ready();
+});
+
+for (const [id, seen] of [["store", "Facebook"], ["payment", "Хүлээн авагч"], ["delivery", "Дүүрэг нэмэх"], ["automation", "Хугацаа дуусахад"], ["account", "Ажилтан нэмэх"], ["sms", "Хүргэлтийг дахин шалгах"], ["history", "Систем"]]) {
+  test(`тохиргоо, ${id}: дэлгэцийн өргөн бүрт`, () => everyWidth(() => settingsServer({ long: true }), `/settings${id === "store" ? "" : `?section=${id}`}`, seen, async () => {
+    if (id === "account") { await page.press("Ажилтан нэмэх"); await pressIn('[data-staff="s1"]', "Нэвтрэх утас"); }
+  }));
+}
+test("тохиргоо: STAFF-д нээгдэхгүй", () => deny("/settings"));
+
+test("лизингийн тохиргоо хэвээр ажиллана", async () => {
+  await open(settingsServer({ role: "LEASING" }), "/workspace/leasing/settings");
+  await page.text("Шимтгэлийн шатлал");
+  assert.deepEqual(page.errors, []);
+});
