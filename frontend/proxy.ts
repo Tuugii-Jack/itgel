@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { trimTrailingSlash } from "./lib/pathname";
-import { profileLoginPath } from "./lib/safeNext";
+import { profileLoginPath, staffLoginPath } from "./lib/safeNext";
 
 const ADMIN_SESSION_COOKIE = "itgel_admin_session";
 
@@ -33,6 +33,27 @@ function hasWorkspaceSession(request: NextRequest): boolean {
   return request.cookies.get(ADMIN_SESSION_COOKIE)?.value === "1";
 }
 
+// NEXT_PUBLIC_ утга build үед кодод бичигддэг. CATALOG_API_URL-ийг зөвхөн тест ажиллах үед өгнө.
+const API_URL = process.env.CATALOG_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
+const MODE_KEEP_MS = 60_000;
+let mode: { at: number; staffPage: boolean } | null = null;
+
+/**
+ * Ажилтан тусдаа хуудсаар нэвтрэх үү (сервер мессежээр нэвтрэх горимтой). Нэвтрээгүй хүн /workspace нээхэд л асууж,
+ * минут санана. Сервер хариу өгөхгүй бол одоогийнхоор `/profile`.
+ */
+async function hasStaffPage(): Promise<boolean> {
+  if (mode && Date.now() - mode.at < MODE_KEEP_MS) return mode.staffPage;
+  try {
+    const res = await fetch(`${API_URL}/auth/methods`, { signal: AbortSignal.timeout(1_500) });
+    const { data } = (await res.json()) as { data?: { customer?: string } };
+    mode = { at: Date.now(), staffPage: res.ok && data?.customer === "verify" };
+    return mode.staffPage;
+  } catch {
+    return false;
+  }
+}
+
 function isRetiredStaffPath(pathname: string): boolean {
   return (
     pathname === "/admin" ||
@@ -46,7 +67,7 @@ function isRetiredStaffPath(pathname: string): boolean {
  * Дэлгүүр: itgelshop.mn
  * Удирдлага: /workspace. Хуучин /admin, /leasing — 404, шинэ замыг илчлэхгүй.
  */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const host = requestHost(request);
   const { search } = request.nextUrl;
   const pathname = trimTrailingSlash(request.nextUrl.pathname);
@@ -67,7 +88,8 @@ export function proxy(request: NextRequest) {
     }
   }
 
-  if (pathname.startsWith("/workspace") && !hasWorkspaceSession(request)) {
+  if (pathname.startsWith("/workspace") && pathname !== "/workspace/login" && !hasWorkspaceSession(request)) {
+    if (await hasStaffPage()) return NextResponse.redirect(new URL(staffLoginPath(`${pathname}${search}`), request.nextUrl));
     const dest = profileLoginPath(`${pathname}${search}`);
     if (isAdminHost(host)) {
       return NextResponse.redirect(new URL(`${shopOrigin()}${dest}`));

@@ -1,3 +1,5 @@
+import { VERIFY_ORIGIN } from "./verifyOrigin";
+
 /**
  * Бүх хуудсанд явах аюулгүй байдлын header. next.config.ts build үед нэг удаа уншина.
  *
@@ -27,7 +29,8 @@ export function contentSecurityPolicy({ apiUrl, dev = false }: { apiUrl: string;
     "img-src": ["'self'", "data:", "blob:", ...IMAGE_SOURCES],
     "font-src": ["'self'"],
     // Зураг API-аар дамжиж хадгалагддаг тул хөтчөөс storage руу шууд холбогдохгүй.
-    "connect-src": ["'self'", api, ...(dev ? ["ws:"] : [])],
+    // Мессежээр нэвтрэхэд хөтөч зөвхөн төлөвийг эндээс асууна. Нэвтрүүлэхийг манай сервер шийднэ.
+    "connect-src": ["'self'", api, VERIFY_ORIGIN, ...(dev ? ["ws:"] : [])],
     // Google Maps; blob: — popup хаагдсан үед баримтыг iframe-ээр хэвлэнэ.
     "frame-src": ["https://www.google.com", "blob:"],
     "object-src": ["'none'"],

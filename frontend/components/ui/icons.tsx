@@ -44,3 +44,5 @@ export const CardIcon = () => <Icon><path d="M3 6.5h18v11H3zM3 10h18" /></Icon>;
 export const BellIcon = () => <Icon><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15zM10 20.5h4" /></Icon>;
 export const DevicesIcon = () => <Icon><path d="M3 5h13v9H3zM6.5 18h6M17 9h4v10h-4z" /></Icon>;
 export const ExitIcon = () => <Icon><path d="M14 5H5v14h9M10 12h10M16.5 8.5 20 12l-3.5 3.5" /></Icon>;
+export const MessageIcon = () => <Icon><path d="M4 5h16v11H9.5L5.5 20v-4H4zM8 9.2h8M8 12.2h5" /></Icon>;
+export const WalletIcon = () => <Icon><path d="M4 8h16v11H4zM4 8l11-3.5V8M15.5 13.5h.2" /></Icon>;

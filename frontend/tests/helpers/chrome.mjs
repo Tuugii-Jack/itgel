@@ -71,9 +71,10 @@ export async function launchChrome() {
 
 /**
  * `storage` — хуудас нээгдэхээс өмнө localStorage-д орно.
+ * `external(url)` — гадны хаягийн хариу: { status?, body }. Өгөхгүй бол 404. Жинхэнэ интернэт рүү юу ч гарахгүй.
  * `api({ method, path, body, key })` → { status?, body, delay? }, эсвэл { drop: true }: хүсэлт очсон ч хариу нь замдаа тасарна.
  */
-async function openPage(send, listeners, { origin, width = 390, height = 844, touch = width < 768, storage = {}, cookies = {}, api }) {
+async function openPage(send, listeners, { origin, width = 390, height = 844, touch = width < 768, storage = {}, cookies = {}, api, external }) {
   const { browserContextId } = await send("Target.createBrowserContext");
   const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
@@ -100,7 +101,11 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
       if (result?.drop) return call("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" });
       return reply(requestId, headers, result?.status ?? 200, JSON.stringify(result?.body ?? { data: null }));
     }
-    if (url.origin !== origin) return reply(requestId, { "content-type": "text/plain" }, 404, "");
+    if (url.origin !== origin) {
+      const result = external?.(url);
+      if (result?.drop) return call("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+      return reply(requestId, { "content-type": result ? "application/json" : "text/plain", "access-control-allow-origin": "*" }, result?.status ?? (result ? 200 : 404), result ? JSON.stringify(result.body ?? {}) : "");
+    }
     // Удаан утас: HTML нь харагдсан ч JS нь хараахан ажиллаагүй.
     if (url.pathname.endsWith(".js") && page.slowScripts) await sleep(page.slowScripts);
     // Хуудас солих хүсэлт: удаан сүлжээг дуурайна.

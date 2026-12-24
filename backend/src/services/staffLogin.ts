@@ -7,6 +7,9 @@ import { isStaffDevice, readStaffDevice, setStaffDevice } from '../lib/staffDevi
 import { issuePhoneOtp, normalizeLoginPhone, PHONE_OTP_STAFF, PHONE_OTP_STAFF_DEVICE, phoneOtpStore } from './phoneOtp.js';
 import { findActiveAdminByLoginPhone, openWorkspaceSession, revokeWorkspaceSessions, type WorkspaceSession } from './workspaceAuth.js';
 
+/** Ийм дугаартай код хэзээ ч байхгүй: юу ч өөрчлөхгүй. */
+const NO_CODE = 'none';
+
 /** Танил хөтчийн код зөвхөн танил хөтчид ажиллана. */
 const purposeFor = (admin: Parameters<typeof isStaffDevice>[1] | null, device?: string): string =>
   admin && isStaffDevice(device, admin) ? PHONE_OTP_STAFF_DEVICE : PHONE_OTP_STAFF;
@@ -33,7 +36,16 @@ export function requestStaffOtp(phoneRaw: string, ip?: string, device?: string) 
 export async function verifyStaffOtp(phoneRaw: string, code: string, device?: string): Promise<WorkspaceSession> {
   const phone = normalizeLoginPhone(phoneRaw);
   const purpose = purposeFor(await findActiveAdminByLoginPhone(phone), device);
-  const result = await consumeOtpWithStore(phoneOtpStore(prisma, phone, purpose), phone, code, new Date());
+  const store = phoneOtpStore(prisma, phone, purpose);
+  const now = new Date();
+  let counted = false;
+  const tryCountFailure: typeof store.tryCountFailure = (id, at) => {
+    counted = true;
+    return store.tryCountFailure(id, at);
+  };
+  const result = await consumeOtpWithStore({ ...store, tryCountFailure }, phone, code, now);
+  // Код байхгүй, дууссан, түгжигдсэн үед ч буруу код тоолохтой ижил query: ажилтан биш дугаар хурдан хариулахгүй.
+  if (result !== 'ok' && !counted) await store.tryCountFailure(NO_CODE, now);
   const session = result === 'ok' ? await openWorkspaceSession(phone) : null;
   // «Код олдсонгүй», «код буруу» хоёрыг ялгавал ажилтны дугаар мөн эсэх мэдэгдэнэ.
   if (!session) throw unauthorized('Код буруу эсвэл хугацаа нь дууссан байна.');

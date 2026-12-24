@@ -10,7 +10,7 @@ import { createVerifySession, readVerifiedPhone, readVerifySession } from './ver
 export type VerificationPurpose = 'LOGIN' | 'CHANGE_PHONE';
 
 /** Мессеж илгээхэд үүрэн оператор хэрэглэгчээс авах төлбөр, ₮. */
-const OPERATOR_FEE = 150;
+export const OPERATOR_FEE = 150;
 /** Эхлүүлэх нь эзэнд нь юу ч илгээдэггүй: нэг хүн өөр хүний дугаарыг түгжихгүйн тулд IP-тэй хамт тоолно. */
 const PHONE_IP_HOUR_LIMIT = 10;
 const PHONE_HOUR_LIMIT = 60;

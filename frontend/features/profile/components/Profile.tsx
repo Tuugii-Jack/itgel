@@ -55,7 +55,7 @@ export function Profile({ me }: { me: Me }) {
           <div className="tnum mt-1.5 text-[16px] text-ink-2 lg:text-[18px]">{phoneLabel(me.phone)}</div>
         </div>
         {workspace && (isOwner(workspace.role)
-          ? <WorkspaceChooser role={workspace.role} destinations={workspace.destinations} />
+          ? <div className="w-full sm:max-w-[360px]"><WorkspaceChooser role={workspace.role} destinations={workspace.destinations} /></div>
           : <Link href={workspaceHome(workspace.role)} className={buttonClass({ variant: "outline" })}>Удирдлага<LinkPending /></Link>)}
       </header>
 
