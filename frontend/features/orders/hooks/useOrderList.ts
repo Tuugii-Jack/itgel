@@ -75,15 +75,16 @@ export function useOrderList(filters: OrderFilters, { withSummary, visible }: { 
       last.current = key;
       return;
     }
+    // Хаясан хүсэлт «ачаалж байна»-г арилгахгүй: буцаж ирэхэд жагсаалт түгжээтэй үлдэнэ.
     const requests = generation;
     const typing = last.current !== null && (JSON.parse(last.current) as { q?: string }).q !== (JSON.parse(key) as { q?: string }).q;
     last.current = key;
     if (!typing) {
       const cancel = deferEffect(() => { void load(); });
-      return () => { cancel(); requests.current++; };
+      return () => { cancel(); requests.current++; setLoading(false); };
     }
     const timer = setTimeout(load, SEARCH_WAIT_MS);
-    return () => { clearTimeout(timer); requests.current++; };
+    return () => { clearTimeout(timer); requests.current++; setLoading(false); };
   }, [key, load, visible]);
 
   const extras = useRef(false);
