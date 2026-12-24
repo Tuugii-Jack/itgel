@@ -27,7 +27,7 @@ export function ShopHeader({ store }: { store: StoreContact | null }) {
     <header className={`bg-bg md:border-b md:border-line ${ownMobileBar(path) ? "hidden md:block" : ""}`}>
       <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-1 px-4 py-3 md:min-h-[84px] md:justify-start md:px-6 lg:gap-3">
         <Link href="/" className="relative flex min-h-11 shrink-0 items-center gap-2.5 text-secondary no-underline md:mr-2 lg:mr-5">
-          <Image src="/logo.webp" alt="" width={62} height={42} priority className="h-[34px] w-auto md:h-[42px]" />
+          <Image src="/logo.webp" alt="" width={62} height={42} priority unoptimized className="h-[34px] w-auto md:h-[42px]" />
           <span className="text-[23px] font-extrabold tracking-[-0.02em] md:text-[28px]">Итгэл</span>
           <LinkPending />
         </Link>
