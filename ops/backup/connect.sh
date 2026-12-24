@@ -11,7 +11,8 @@ for dir in /opt/homebrew/opt/postgresql@17/bin /usr/local/opt/postgresql@17/bin;
 need() { for tool; do command -v "$tool" > /dev/null || fail "$tool суугаагүй. brew install postgresql@17"; done; }
 need psql node
 
-connection="$(node --env-file="$env_file" -e '
+# node --env-file нь терминалд байгаа хувьсагчийг дардаггүй: өөр сан нөөцлөхөөс сэргийлж эхлээд арилгана.
+connection="$(env -u DIRECT_URL node --env-file="$env_file" -e '
   const quote = (value) => "\x27" + value.replaceAll("\x27", "\x27\\\x27\x27") + "\x27";
   let url; try { url = new URL(process.env.DIRECT_URL); } catch { process.exit(1); }
   const part = { PGHOST: url.hostname, PGPORT: url.port || "5432", PGUSER: decodeURIComponent(url.username), PGPASSWORD: decodeURIComponent(url.password), PGDATABASE: url.pathname.slice(1) || "postgres" };

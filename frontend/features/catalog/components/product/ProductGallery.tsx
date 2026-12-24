@@ -30,7 +30,7 @@ export function ProductGallery({ images, alt }: { images: readonly string[]; alt
           ))}
         </div>
         {list.length > 1 && (
-          <span aria-hidden className="tnum absolute right-3 bottom-3 rounded-full bg-ink px-3 py-1 text-[13px] leading-[1.4] font-semibold text-white lg:hidden">
+          <span aria-hidden className="tnum absolute right-3 bottom-3 rounded-full bg-ink px-3 py-1 text-[14px] leading-[1.4] font-semibold text-white lg:hidden">
             {active + 1} / {list.length}
           </span>
         )}

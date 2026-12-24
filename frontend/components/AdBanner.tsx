@@ -129,7 +129,7 @@ function AdBannerCarousel({
 
             {/* Counter */}
             <div className='pointer-events-none absolute inset-x-0 top-3 flex justify-end px-3'>
-              <span className='tnum rounded-full bg-black/40 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm'>
+              <span className='tnum rounded-full bg-black/40 px-2.5 py-1 text-[14px] font-medium text-white backdrop-blur-sm'>
                 {index + 1}/{ads.length}
               </span>
             </div>
