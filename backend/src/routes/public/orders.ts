@@ -18,7 +18,7 @@ import {
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { subtotalOf } from '../../lib/money.js';
 import { lockOrder } from '../../lib/orderLock.js';
-import { ipRateLimit } from '../../lib/rateLimit.js';
+import { customerRateLimit } from '../../lib/rateLimit.js';
 import { requireCustomer, actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
 import { reserveReadyStock } from '../../services/readyStock.js';
@@ -80,11 +80,11 @@ const createBody = z.object({
     .max(MAX_CHECKOUT_LINES),
 });
 
-/** POST /api/orders — нэвтэрсэн хэрэглэгч. IP-ээр 10 минутад 10 захиалга. */
+/** POST /api/orders — нэвтэрсэн хэрэглэгч. Нэг хэрэглэгч 10 минутад 10 захиалга. */
 publicOrdersRouter.post(
   '/',
   requireCustomer,
-  ipRateLimit(10, 10 * 60 * 1000),
+  customerRateLimit(10, 10 * 60 * 1000),
   validate({ body: createBody }),
   asyncHandler(async (req, res) => {
     const body = req.body as z.infer<typeof createBody>;
@@ -418,7 +418,7 @@ publicOrdersRouter.get(
 publicOrdersRouter.post(
   '/:code/payment-claim',
   requireCustomer,
-  ipRateLimit(20, 10 * 60 * 1000),
+  customerRateLimit(20, 10 * 60 * 1000),
   validate({ params: z.object({ code: z.string().min(3).max(20) }) }),
   asyncHandler(async () => {
     throw conflict('Хэрэглэгчийн төлбөрийг зөвхөн QPay-ээр авна. QPay төлбөрөө шалгана уу.');
@@ -432,7 +432,7 @@ publicOrdersRouter.post(
 publicOrdersRouter.patch(
   '/:code/pay-method',
   requireCustomer,
-  ipRateLimit(30, 10 * 60 * 1000),
+  customerRateLimit(30, 10 * 60 * 1000),
   validate({
     params: z.object({ code: z.string().min(3).max(20) }),
     body: z.object({ leasing: z.boolean() }),

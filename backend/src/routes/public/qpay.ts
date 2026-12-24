@@ -5,7 +5,7 @@ import { audit } from '../../lib/audit.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { closeOrderInvoices } from '../../modules/orders/cancel.js';
-import { ipRateLimit } from '../../lib/rateLimit.js';
+import { customerRateLimit } from '../../lib/rateLimit.js';
 import { requireCustomer } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
 import {
@@ -111,7 +111,7 @@ function serializeInvoice(input: {
 publicQpayRouter.post(
   '/:code/qpay/invoice',
   requireCustomer,
-  ipRateLimit(40, 10 * 60 * 1000),
+  customerRateLimit(40, 10 * 60 * 1000),
   validate({
     params: z.object({ code: z.string().min(3).max(20) }),
     body: z
@@ -302,7 +302,7 @@ publicQpayRouter.post(
 publicQpayRouter.get(
   '/:code/qpay/status',
   requireCustomer,
-  ipRateLimit(60, 10 * 60 * 1000),
+  customerRateLimit(60, 10 * 60 * 1000),
   validate({ params: z.object({ code: z.string().min(3).max(20) }) }),
   asyncHandler(async (req, res) => {
     const code = param(req, 'code').toUpperCase();
@@ -332,7 +332,7 @@ publicQpayRouter.get(
 publicQpayRouter.post(
   '/:code/qpay/verify',
   requireCustomer,
-  ipRateLimit(12, 10 * 60 * 1000),
+  customerRateLimit(12, 10 * 60 * 1000),
   validate({ params: z.object({ code: z.string().min(3).max(20) }) }),
   asyncHandler(async (req, res) => {
     const code = param(req, 'code').toUpperCase();
