@@ -352,7 +352,8 @@ leasingProductsRouter.patch(
       });
       if (body.optionPrices) await replaceRoundOptionPrices(tx, updated.id, body.optionPrices);
       if (skuRows) await replaceRoundSkuStocks(tx, updated.id, skuRows);
-      else if (body.stock != null) await syncRoundAvailable(tx, updated.id, body.stock);
+      // Сонголтгүй бараа `skuStocks: []`-тэй ирдэг: зарагдах тоо (`available`) нь ч шинэ үлдэгдлээ дагана.
+      if (!skuRows?.length && body.stock != null) await syncRoundAvailable(tx, updated.id, body.stock);
       return tx.productRound.findFirstOrThrow({
         where: { id: updated.id },
         include: {
