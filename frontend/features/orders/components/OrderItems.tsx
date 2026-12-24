@@ -26,7 +26,7 @@ export function OrderItems({ order, canCancelItems, busy, failure, onCancel }: {
           const picks = selectionValues(item.selections, item.size, item.color);
           const arrived = item.arrivedQty ?? (item.arrivedAt ? item.qty : 0);
           const handed = item.handedOverQty ?? (item.handedOverAt ? item.qty : 0);
-          const cancellable = !item.cancelled && !item.handedOverAt && canCancelItems && order.status !== "HANDED_OVER";
+          const cancellable = !item.cancelled && !item.handedOverAt && canCancelItems && order.status !== "HANDED_OVER" && order.status !== "CANCELLED";
           return (
             <li key={item.id} className="flex flex-col gap-3 px-4 py-3.5 lg:px-6">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
