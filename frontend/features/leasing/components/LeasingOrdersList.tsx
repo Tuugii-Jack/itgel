@@ -70,8 +70,8 @@ const TableRow = memo(function TableRow({ order, selected, custom, kind, locked,
       {kind && <td className={`${cell} pl-5`}><Check order={order} selected={selected} locked={locked} onToggle={onToggle} className="block size-5" /></td>}
       <td className={`${cell} ${kind ? "" : "pl-5"}`}>
         <OpenLink id={order.id} onOpen={onOpen} className="block text-[16px] font-bold wrap-anywhere text-ink no-underline hover:underline">{customerNameLabel(order.customer.name)}</OpenLink>
-        <span className="tnum block text-[15px] text-ink-2">{phoneLabel(order.customer.phone)}</span>
-        <OpenLink id={order.id} onOpen={onOpen} className="tnum text-secondary">{order.code}</OpenLink>
+        <span className="tnum block text-[15px] whitespace-nowrap text-ink-2">{phoneLabel(order.customer.phone)}</span>
+        <OpenLink id={order.id} onOpen={onOpen} className="tnum whitespace-nowrap text-secondary">{order.code}</OpenLink>
       </td>
       <td className={cell}><PaidBar paid={paidOf(order)} total={order.subtotal} /><span className="mt-[7px] block"><Paid order={order} /></span><span className="tnum block text-[14px] text-ink-2">{noteOf(order, kind)}</span></td>
       <td className={cell}><Due order={order} kind={kind} big="text-[17px]" /></td>
@@ -120,7 +120,7 @@ export function LeasingOrdersList({ orders, isOn, isCustom, allOn, onToggleAll, 
       <thead>
         <tr>
           {kind && <th className={`${head} w-[52px] pl-5`}><input type="checkbox" aria-label="Бүгдийг сонгох" disabled={locked || !orders.some(canRemind)} checked={allOn} onChange={(event) => onToggleAll(event.target.checked)} className={`${box} block size-5`} /></th>}
-          <th className={`${head} ${kind ? "" : "pl-5"}`}>Хэрэглэгч</th><th className={`${head} w-[25%] min-[1360px]:w-[31%]`}>Төлсөн</th><th className={`${head} w-[150px] text-right!`}>Одоо төлөх</th><th className={`${head} w-[122px] pr-5`}>Бараа</th>
+          <th className={`${head} ${kind ? "" : "pl-5"}`}>Хэрэглэгч</th><th className={`${head} w-[27%] min-[1360px]:w-[31%]`}>Төлсөн</th><th className={`${head} w-[150px] text-right!`}>Одоо төлөх</th><th className={`${head} w-[122px] pr-5`}>Бараа</th>
         </tr>
       </thead>
       <tbody>{orders.map((order) => <TableRow key={order.id} {...row(order)} />)}</tbody>

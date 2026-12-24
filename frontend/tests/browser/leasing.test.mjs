@@ -615,6 +615,24 @@ test("борлуулалт: алдаанд дахин оролдоно, бүх �
   await fits(leasingServer({ long: true, sales: saleMany(120).map((row, i) => (i ? row : { ...row, refundedAmount: 40000, attributedMoney: true, unallocatedPaid: 12500000, sourceTransfer: { id: "t", sourceOrderId: "l1", paidKeptAmount: 12900000 } })) }), "/sales", "PH-S01WKN");
 });
 
+/* --- Цэс --- */
+test("цэс: гол товч нь бэлэн бараа гаргах, доод цэсэнд өнөөдөр төлөх тоо, хүсэлт гаргахгүй", async () => {
+  await open(leasingServer(), "", PHONE);
+  await page.text("5 хүнд илгээх");
+  assert.equal(await page.eval(() => document.querySelector('.bottom-nav a[href="/workspace/leasing/today"]').innerText.replace(/\s+/g, " ")), "Өнөөдөр 5");
+  await page.eval(() => document.querySelector('.bottom-nav a[href="/workspace/leasing/menu"]').click());
+  await page.waitFor("цэс", () => document.querySelector("main h1")?.innerText === "Цэс");
+  const seen = page.requests.length;
+  const links = await page.eval(() => [...document.querySelectorAll("main a")].map((e) => [e.innerText.trim(), e.getAttribute("href")]));
+  assert.deepEqual(links, [["Бэлэн бараа гаргах", "/workspace/leasing/ready?new=1"], ["Хэрэглэгчид", "/workspace/leasing/customers"], ["Бэлэн бараа", "/workspace/leasing/ready"], ["Борлуулалт", "/workspace/leasing/sales"], ["Тохиргоо", "/workspace/leasing/settings"], ["Нэвтрэх утас", "/workspace/leasing/account"], ["Дэлгүүр нээх", "/"]]);
+  assert.ok((await body()).includes("Т. Админ, лизингийн админ"));
+  await sleep(200);
+  assert.equal(page.requests.length, seen);
+  assert.ok(await page.eval(() => [...document.querySelectorAll("main button")].some((e) => e.innerText.includes("Гарах"))));
+  await page.close();
+  await fits(leasingServer(), "/menu", "Гарах");
+});
+
 /* --- Эрх --- */
 test("эрх: OWNER лизингийн порталыг нээнэ, ADMIN, STAFF, хэрэглэгч орохгүй", async () => {
   await open(leasingServer({ role: "OWNER" }), "?order=l1");

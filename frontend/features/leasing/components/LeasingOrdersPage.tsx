@@ -59,7 +59,7 @@ export function LeasingOrdersPage() {
 
 function List({ goods, search, page, sms, onOpen }: { goods: Goods; search: string; page: ReturnType<typeof useLeasingOrders>; sms: ReturnType<typeof useScheduleSms>; onOpen: (id: string) => void }) {
   const { list, fresh, loading, moreLoading, error, summary, load, loadMore } = page;
-  const roomy = useWide(true);
+  const roomy = useWide("side");
   const [editing, setEditing] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const kind = SMS_KIND[goods];
