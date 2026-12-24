@@ -111,6 +111,14 @@ describe('хэрэглэгчийн захиалгын явц', () => {
     expect(next.detail).toContain('Ирсэн 4, олгосон 2, одоо авах 2, ирээгүй 6');
   });
 
+  it('бүгд ирсэн, юу ч олгоогүй бол тоо жагсаахгүй: энгийн өгүүлбэр хангалттай', () => {
+    const next = customerNextActionOf({
+      code: 'PH-DDDDDD', status: 'ARRIVED', totals: paid,
+      items: [{ qty: 1, arrivedAt: new Date(), arrivedQty: 1, handedOverAt: null }],
+    });
+    expect(next.detail).not.toMatch(/олгосон 0|ирээгүй 0/);
+  });
+
   it('хэсэгчилсэн төлбөрийг барааны явцаас тусад нь заана', () => {
     const next = customerNextActionOf({
       code: 'PH-BBBBBB',
