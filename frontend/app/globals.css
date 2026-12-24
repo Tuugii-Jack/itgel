@@ -213,6 +213,12 @@ li:last-child > .step-slant { border-radius: 0 8px 8px 0; clip-path: polygon(12p
 .workspace-table tbody tr:hover { background: var(--color-surface); }
 .workspace-table tbody tr:has(input[type="checkbox"]:checked) { background: var(--color-primary-soft); }
 .workspace-table { overscroll-behavior: contain; scrollbar-width: thin; }
+/* Багана заагаагүй grid утсанд агуулгаараа өргөсдөг: урт нэр картыг, хуудсыг дэлгэцээс гаргана. */
+@layer base {
+  .workspace-ui .grid { grid-auto-columns: minmax(0, 1fr); }
+  .workspace-ui main { overflow-wrap: break-word; }
+}
+
 /* Суурь давхаргад: өөрийн хэмжээтэй том товч, талбарыг жижигрүүлэхгүй. */
 @layer base {
   @media (max-width: 640px) {

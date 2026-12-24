@@ -1,5 +1,8 @@
 /** Мөнгөн тооцоо — бүгд бүхэл тоо (₮). Float хэрэглэхгүй. */
 
+/** Хүнд харагдах дүн: 139000 → «139,000₮». */
+export const moneyText = (amount: number): string => `${amount.toLocaleString('en-US')}₮`;
+
 /** Эерэг бүхэл дүнгийн харьцаа. Завсрын үржвэр Number-ийн нарийвчлалыг алдахгүй. */
 export function moneyRatio(amount: number, numerator: number, denominator: number, round = false): number {
   const product = BigInt(amount) * BigInt(numerator);

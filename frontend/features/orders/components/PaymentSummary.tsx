@@ -2,7 +2,7 @@
 
 import { LeasingPaySchedule } from "@/components/LeasingPaySchedule";
 import { Badge, Button, ErrorNote, Notice } from "@/components/ui";
-import { money, recentLabel } from "@/lib/format";
+import { money, recentInline } from "@/lib/format";
 import { leasingGoodsArrived, leasingPercentTag, leasingScheduleAlert } from "@/lib/leasing";
 import { PAYMENT_TONE } from "@/lib/payment";
 import type { AdminOrderDetail, PaymentLedger } from "@/types";
@@ -33,7 +33,7 @@ export function PaymentSummary({ order, totals, stateLabel, leasingPortal, canSm
       <div className={`px-4 py-4 lg:px-6 ${late ? "bg-danger-bg text-danger" : due > 0 ? "bg-warn-bg text-warn" : due < 0 ? "bg-info-bg text-info" : "bg-ok-bg text-ok"}`}>
         <div className="text-[16px] font-semibold">{order.debtClosedAt ? "Өр хаасан" : due > 0 ? "Төлөх үлдэгдэл" : due < 0 ? "Илүү төлсөн" : "Бүрэн төлсөн"}</div>
         <div className="tnum text-[38px] leading-[1.1] font-extrabold tracking-[-0.03em] lg:text-[42px]">{money(due === 0 ? totals.paidAmount - totals.refundedAmount : Math.abs(due))}</div>
-        {order.paymentClaimedAt && due > 0 && <p className="tnum mt-1.5 mb-0 text-[15px] font-semibold text-info">Хэрэглэгч {recentLabel(order.paymentClaimedAt)} шилжүүлсэн гэж мэдэгдсэн. Энэ нь төлбөр орсны баталгаа биш.</p>}
+        {order.paymentClaimedAt && due > 0 && <p className="tnum mt-1.5 mb-0 text-[15px] font-semibold text-info">Хэрэглэгч {recentInline(order.paymentClaimedAt)} шилжүүлсэн гэж мэдэгдсэн. Энэ нь төлбөр орсны баталгаа биш.</p>}
         {order.debtClosedAt && <p className="mt-1.5 mb-0 text-[15px] text-ink-2">Хаасан дүн нь төлсөн мөнгө биш.</p>}
       </div>
       <div className="flex flex-col gap-3 px-4 py-4 text-[16px] lg:px-6">

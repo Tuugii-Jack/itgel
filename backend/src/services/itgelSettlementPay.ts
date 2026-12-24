@@ -24,6 +24,7 @@ import {
   invoiceFromPayload,
   SETTLEMENT_LIVE_INCLUDE,
 } from './itgelSettlementView.js';
+import { moneyText } from '../lib/money.js';
 
 type Tx = Prisma.TransactionClient;
 const LOCKED_STATUSES = ['INVOICED', 'PENDING_BANK'] as const;
@@ -627,7 +628,7 @@ export async function applySettlementQpayPayment(
         qpayInvoiceId: invoiceId,
         reference,
         amount,
-        note: `Тооцооны төлбөр ${payment.status} байхад QPay орсон. Invoice ${invoiceId}, гүйлгээ ${reference}, дүн ${amount}₮. Өрийг автоматаар хаагаагүй.`,
+        note: `Тооцооны төлбөр ${payment.status} байхад QPay орсон. Invoice ${invoiceId}, гүйлгээ ${reference}, дүн ${moneyText(amount)}. Өрийг автоматаар хаагаагүй.`,
         actor,
       });
       return false;
@@ -639,7 +640,7 @@ export async function applySettlementQpayPayment(
         qpayInvoiceId: invoiceId,
         reference,
         amount,
-        note: `Нэхэмжлэл ${payment.amount}₮, орсон ${amount}₮. Invoice ${invoiceId}, гүйлгээ ${reference}.`,
+        note: `Нэхэмжлэл ${moneyText(payment.amount)}, орсон ${moneyText(amount)}. Invoice ${invoiceId}, гүйлгээ ${reference}.`,
         actor,
       });
       return false;
@@ -660,7 +661,7 @@ export async function applySettlementQpayPayment(
           qpayInvoiceId: invoiceId,
           reference,
           amount,
-          note: `Тооцооны төлбөр ${current.status} байхад QPay орсон. Invoice ${invoiceId}, гүйлгээ ${reference}, дүн ${amount}₮. Өрийг автоматаар хаагаагүй.`,
+          note: `Тооцооны төлбөр ${current.status} байхад QPay орсон. Invoice ${invoiceId}, гүйлгээ ${reference}, дүн ${moneyText(amount)}. Өрийг автоматаар хаагаагүй.`,
           actor,
         });
         return false;

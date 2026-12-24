@@ -4,6 +4,7 @@ import { conflict, notFound } from '../lib/errors.js';
 import { leasingFeeOf, leasingFeeSnapshot, leasingView } from '../lib/leasing.js';
 import { getSettingsCached, leasingTiersOf } from './settings.js';
 import { lockOrder } from '../lib/orderLock.js';
+import { moneyText } from '../lib/money.js';
 
 /**
  * Захиалгын мөнгөн дүнгийн цорын ганц эх сурвалж.
@@ -305,7 +306,7 @@ export function assertRefundable(totals: OrderTotals, amount: number): void {
   }
   if (amount > totals.netPaid) {
     throw conflict(
-      `Буцаах дүн цэвэр орлогоос хэтэрсэн. Боломжит дээд хэмжээ: ${totals.netPaid}₮.`,
+      `Буцаах дүн цэвэр орлогоос хэтэрсэн. Боломжит дээд хэмжээ: ${moneyText(totals.netPaid)}.`,
       { maxRefundable: totals.netPaid },
     );
   }

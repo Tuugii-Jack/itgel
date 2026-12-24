@@ -26,8 +26,12 @@ export const many = (n) => Array.from({ length: n }, (_, i) => row(i, Object.key
 const picture = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="#d6cdc0"/><rect x="2" y="2" width="5" height="5" fill="#8c6f55"/></svg>')}`;
 const item = (id, name, total, extra = {}) => ({ id, productId: id, roundId: id, name, image: picture, qty: 1, unitPrice: total, total, size: null, color: null, selections: {}, cancelled: false, cancelledAt: null, cancelReason: null, arrivedAt: null, handedOverAt: null, itemStatus: "waiting", costPriceSnapshot: 0, profit: 0, ...extra });
 
+/** Хэт урт нэрс: утсанд картыг, хуудсыг өргөсгөж болохгүй. Хоосон зайгүй үг ч орно. */
+export const LONG = { batch: "Гуанжоу Байюнь агуулахын 12-р сарын 3-р ачаа (том оврын тавилга, гэр ахуйн цахилгаан бараа)", name: "Пүрэвсүрэнгийн Энхболдбаатархүүгийн Мөнх-Эрдэнэсайханбилэгтүвшинжаргалан", product: "Хоёр хаалгатай, гурван шүүгээтэй, толин нүүртэй хувцасны өлгүүр тавиур ӨРГӨТГӨДӨГЗАГВАРЫНХИЙГАРХУВИЛБАР-2026" };
+export const longRow = (i, status, pay) => { const base = row(i, status, pay); return { ...base, customer: { ...base.customer, name: LONG.name }, batch: base.batch && { ...base.batch, name: LONG.batch } }; };
+
 export function adminServer({ role = "ADMIN", orders = FEW } = {}) {
-  const server = { role, orders: orders.map((order) => ({ ...order })), delay: 0, fail: null, alerts: [
+  const server = { role, orders: orders.map((order) => ({ ...order })), qpayRows: { count: 0, rows: [] }, productName: "Хувцасны өлгүүр тавиур", delay: 0, fail: null, alerts: [
     { id: "a1", label: "Цуцлагдсан захиалгад орсон төлбөр", amount: 265000, note: "Захиалга цуцлагдсаны дараа мөнгө орсон.", reference: null, createdAt: day(0), settlement: false, actions: ["RESTORE", "REFUND", "CLOSE"], order: { id: "o7", code: "PH-007ABC", statusLabel: "Цуцлагдсан", deleted: false, customerName: "Б. Саруул" } },
     { id: "a2", label: "Төлбөр орсон, үлдэгдэл хүрэлцээгүй", amount: 39900, note: "Итали хос ширээ: үлдэгдэл хүрэлцэхгүй. Төлбөр бүртгэгдсэн.", reference: null, createdAt: day(1), settlement: false, actions: ["CLOSE"], order: { id: "o1", code: "PH-001ABC", statusLabel: "Шинэ", deleted: false, customerName: "Э. Анужин" } },
   ] };
@@ -44,8 +48,8 @@ export function adminServer({ role = "ADMIN", orders = FEW } = {}) {
     return { delay: server.delay, body: { data: found.slice((page - 1) * size, page * size), meta: { total: found.length, page, pageSize: size, pages: Math.ceil(found.length / size) } } };
   };
   const detail = (order) => ({
-    ...order, items: [item(`${order.id}-1`, "Хувцасны өлгүүр тавиур", order.subtotal - 100000, { selections: { Хэмжээ: "160 см", Өнгө: "хар, модон" } }), item(`${order.id}-2`, "Итали хос ширээ", 100000)],
-    total: order.subtotal, netPaid: order.paidAmount, paymentStateLabel: order.dueAmount > 0 ? "Төлөгдөөгүй" : "Бүрэн төлсөн", payeeKind: "SHOP", writtenOffAmount: 0, debtClosedAt: null, isResale: false, payPlan: null, qpayInvoiceId: "INV-1", qpayInvoiceAt: order.createdAt, note: "Орой 6 цагаас хойш залгана уу.", delivery: null,
+    ...order, items: [item(`${order.id}-1`, server.productName, order.subtotal - 100000, { selections: { Хэмжээ: "160 см", Өнгө: "хар, модон" } }), item(`${order.id}-2`, "Итали хос ширээ", 100000)],
+    total: order.subtotal, netPaid: order.paidAmount, paymentStateLabel: order.dueAmount > 0 ? "Төлөгдөөгүй" : "Бүрэн төлсөн", payeeKind: "SHOP", writtenOffAmount: 0, debtClosedAt: null, isResale: false, payPlan: order.payPlan ?? null, qpayInvoiceId: "INV-1", qpayInvoiceAt: order.createdAt, note: "Орой 6 цагаас хойш залгана уу.", delivery: null,
     timeline: [{ key: "placed", label: "Захиалга үүссэн", at: order.createdAt, status: "done" }],
   });
   const count = (status) => server.orders.filter((order) => order.status === status && !order.deletedAt).length;
@@ -85,7 +89,7 @@ export function adminServer({ role = "ADMIN", orders = FEW } = {}) {
     if (rest === "/payments") return write(() => { Object.assign(order, { paidAmount: order.paidAmount + body.amount, dueAmount: order.dueAmount - body.amount }); return { status: 201, body: { data: {} } }; });
     if (rest === "/payments/refunds") return write(() => { order.refundedAmount += body.amount; order.dueAmount += body.amount; return { status: 201, body: { data: {} } }; });
     if (rest === "/qpay") return { body: { data: { enabled: true, ready: true, account: "shop", invoiceId: "INV-1", invoiceAt: order.createdAt, dueAmount: order.dueAmount, paidAmount: order.paidAmount, orderCode: order.code } } };
-    if (rest === "/qpay/payments") return { body: { data: { count: 0, rows: [] } } };
+    if (rest === "/qpay/payments") return { ...server.qpayRows, body: { data: { count: server.qpayRows.rows.length, rows: server.qpayRows.rows } } };
     if (rest === "/qpay/check") return write(() => ({ body: { data: { paid: false, paidAmount: 0, recorded: false } } }));
     if (rest === "/status") return write(() => {
       if (body.status === "CONFIRMED" && order.dueAmount > 0 && !body.force) return refuse(409, "Төлбөр бүрэн ороогүй байна.", { missing: order.dueAmount });

@@ -58,6 +58,12 @@ export function recentLabel(iso: string | Date, now: Date = new Date()): string 
   return dayLabel(iso);
 }
 
+/** Өгүүлбэр дунд: «Хэрэглэгч өнөөдөр 10:12 шилжүүлсэн». */
+export const recentInline = (iso: string | Date, now?: Date): string => {
+  const text = recentLabel(iso, now);
+  return text.charAt(0).toLowerCase() + text.slice(1);
+};
+
 /** "9-р сарын 12-16" — нэг сард бол өдрийг л давтана. */
 export function rangeLabel(fromIso: string, toIso: string): string {
   const a = parts(fromIso);
