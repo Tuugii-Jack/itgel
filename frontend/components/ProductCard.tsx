@@ -70,7 +70,7 @@ export function ReadyProductRow({ product }: { product: Product }) {
         </Link>
         {!soldOut && !needsChoice && (
           <Button size="sm" variant="soft" aria-label={`${product.name} сагсанд хийх`} className="mt-1" onClick={() => {
-            cart.add({
+            const added = cart.add({
             productId: product.id,
             name: product.name,
             price: product.price,
@@ -85,7 +85,7 @@ export function ReadyProductRow({ product }: { product: Product }) {
             stock: product.stock,
             ownerKind: product.ownerKind === "LEASING" ? "LEASING" : "SHOP",
             });
-            toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
+            if (added) toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
           }}>
             Сагсанд хийх
           </Button>
