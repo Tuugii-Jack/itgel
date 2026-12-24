@@ -41,7 +41,7 @@ test('read.sh уншина, гэхдээ юу ч бичиж чадахгүй', (
 
 test('нээлтийн тоо, төлсөн ч шинэ захиалгын асуулга read-only холболтоор ажиллана', () => {
   const scripts = join(here, '../../backend/scripts');
-  for (const args of [['-f', join(scripts, 'paid-but-new.sql')], ['-f', join(scripts, 'launch-counts.sql')], ['-v', 'since=2026-01-01', '-f', join(scripts, 'launch-counts.sql')]]) {
+  for (const args of [['-f', join(scripts, 'paid-but-new.sql')], ['-f', join(scripts, 'ready-stock-mismatch.sql')], ['-f', join(scripts, 'launch-counts.sql')], ['-v', 'since=2026-01-01', '-f', join(scripts, 'launch-counts.sql')]]) {
     const result = run('read.sh', withPrisma, args);
     assert.equal(result.code, 0, result.output);
   }
