@@ -4,12 +4,14 @@ import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { normalizePhone, PHONE_RE } from '../../lib/code.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
+import { hashActorPayload } from '../../lib/actorIdempotency.js';
+import { canonicalCheckoutPayload, isUniqueConstraintError, readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
 import { AppError, conflict, notFound } from '../../lib/errors.js';
 import { profitOf, moneyText } from '../../lib/money.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
-import { createOrder } from '../../services/createOrder.js';
+import { createOrder, createOrderOnce } from '../../services/createOrder.js';
 import { adminPaymentsRouter } from './payments.js';
 import { adminOrderQpayRouter } from './orderQpay.js';
 import { serializeLeasing, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
@@ -362,6 +364,13 @@ const createOrderBody = z
     }
   });
 
+/** Зэрэг дарахад шинэ хэрэглэгчийг түрүүлсэн нь бүртгэсэн байж болно: дахин хайхад олдоно. */
+const resolveOnce = (body: z.infer<typeof createOrderBody>) =>
+  resolveAdminOrderCustomer(body).catch((error: unknown) => {
+    if (isUniqueConstraintError(error)) return resolveAdminOrderCustomer(body);
+    throw error;
+  });
+
 /** POST /orders — админ гараар захиалга оруулах. */
 adminOrdersRouter.post(
   '/',
@@ -371,10 +380,15 @@ adminOrdersRouter.post(
     if (body.markPaid) throw conflict('Төлбөрийг QPay-ээр авна. Захиалга үүсгэхдээ гараар орлого бүртгэхгүй.');
     const actor = actorOf(req);
 
-    const customerId = body.customerId ?? await resolveAdminOrderCustomer(body);
+    // Түлхүүргүй бол хуучин нээлттэй хуудас: өмнөхөөрөө.
+    const key = readCheckoutIdempotencyKey(req.headers['idempotency-key']);
+    const { customerId: pickedId, email, phone, status } = body;
+    const once = key
+      ? { actorId: req.auth!.sub, key, payloadHash: hashActorPayload([canonicalCheckoutPayload(body), pickedId ?? null, email ?? null, phone ?? null, status]) }
+      : undefined;
 
-    const order = await createOrder({
-      customerId,
+    const order = await createOrderOnce(once, async () => createOrder({
+      customerId: pickedId ?? await resolveOnce(body),
       items: body.items,
       note: body.note,
       actor,
@@ -382,7 +396,8 @@ adminOrdersRouter.post(
       status: body.status,
       markPaid: body.status === 'CONFIRMED' ? body.markPaid : false,
       customerName: body.name,
-    });
+      once,
+    }), status, actor);
 
     const full = await prisma.order.findUniqueOrThrow({
       where: { id: order.id },

@@ -1,6 +1,8 @@
-import { type Order } from '@prisma/client';
+import type { Order, Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
+import { loadActorIdempotency } from '../lib/actorIdempotency.js';
 import { audit } from '../lib/audit.js';
+import { idempotencyKeyReused } from '../lib/checkoutIdempotency.js';
 import { createOrderWithUniqueCode } from '../modules/orders/createWithCode.js';
 import { snapshotOrderLines } from '../modules/orders/lineSnapshots.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
@@ -41,6 +43,46 @@ export interface CreateOrderInput {
   now?: Date;
   /** Лизингээр төлөх. */
   leasing?: boolean;
+  /** Давтан ирсэн хүсэлт хоёр дахь захиалга үүсгэхгүй. */
+  once?: OrderOnce;
+}
+
+/** Нэг ажилтны нэг маягт. Өөр ажилтны ижил түлхүүр хамаарахгүй. */
+export type OrderOnce = { actorId: string; key: string; payloadHash: string };
+const ONCE_KIND = 'ADMIN_ORDER';
+
+/** Энэ маягтаар аль хэдийн үүссэн захиалга. Түлхүүр захиалгатайгаа хамт хадгалагддаг тул хагас бүртгэл үлдэхгүй. */
+async function savedOrder(once: OrderOnce): Promise<string | null> {
+  const saved = await loadActorIdempotency(prisma, { kind: ONCE_KIND, ...once });
+  if (!saved) return null;
+  if (saved.payloadHash !== once.payloadHash) throw idempotencyKeyReused(saved.response);
+  return (saved.response as { id: string }).id;
+}
+
+/**
+ * Захиалгыг нэг л удаа үүсгэнэ. Зэрэг ирсэн ижил хүсэлт түрүүлснээ хүлээгээд түүний захиалгыг авна: түрүүлсэн нь
+ * сүүлийн үлдэгдлийг авсан, шинэ хэрэглэгчийг бүртгэсэн байсан ч алдаа биш.
+ */
+export async function createOrderOnce(once: OrderOnce | undefined, create: () => Promise<Order>, status?: 'NEW' | 'CONFIRMED', actor = ''): Promise<Order> {
+  if (!once) return create();
+  let id = await savedOrder(once);
+  if (!id) {
+    try {
+      return await create();
+    } catch (error) {
+      id = await savedOrder(once);
+      if (!id) throw error;
+    }
+  }
+  // Үүссэн ч баталгаажихаасаа өмнө тасарсан бол гүйцээнэ. Ажилтан дараа нь өөрчилсөн төлөвийг хөндөхгүй.
+  if (status === 'CONFIRMED') await confirmNew(id, actor);
+  return prisma.order.findUniqueOrThrow({ where: { id } });
+}
+
+async function confirmNew(orderId: string, actor: string, now = new Date()): Promise<void> {
+  const current = await prisma.order.findUnique({ where: { id: orderId }, select: { status: true, confirmedAt: true, deletedAt: true } });
+  if (current?.status !== 'NEW' || current.confirmedAt || current.deletedAt) return;
+  await changeOrderStatus(orderId, 'CONFIRMED', { actor, reason: 'Админ гараар оруулсан', now });
 }
 
 export async function createOrder(input: CreateOrderInput): Promise<Order> {
@@ -111,6 +153,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const holdCutoff = unpaidHoldCutoff((await getSettings()).unpaidCancelHours, now);
 
   const order = await prisma.$transaction(async (tx) => {
+    // Хамгийн түрүүнд: зэрэг ирсэн ижил хүсэлт энд хүлээж, үлдэгдэл хасахаас өмнө зогсоно.
+    if (input.once) await tx.actorIdempotency.create({ data: { kind: ONCE_KIND, actorId: input.once.actorId, idempotencyKey: input.once.key, payloadHash: input.once.payloadHash } });
     if (input.customerName && input.customerName !== customer.name) {
       await tx.customer.update({
         where: { id: input.customerId },
@@ -152,6 +196,12 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       },
       tx,
     );
+    if (input.once) {
+      await tx.actorIdempotency.update({
+        where: { kind_actorId_idempotencyKey: { kind: ONCE_KIND, actorId: input.once.actorId, idempotencyKey: input.once.key } },
+        data: { response: { id: created.id, code: created.code } satisfies Prisma.InputJsonObject },
+      });
+    }
 
     return created;
   });
@@ -167,17 +217,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         actor: input.actor,
       });
     }
-    const current = await prisma.order.findUnique({
-      where: { id: order.id },
-      select: { status: true },
-    });
-    if (current?.status === 'NEW') {
-      await changeOrderStatus(order.id, 'CONFIRMED', {
-        actor: input.actor,
-        reason: 'Админ гараар оруулсан',
-        now,
-      });
-    }
+    await confirmNew(order.id, input.actor, now);
   }
 
   return prisma.order.findUniqueOrThrow({ where: { id: order.id } });

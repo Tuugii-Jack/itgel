@@ -11,6 +11,7 @@ import { useAdminSession } from "@/lib/admin-session";
 import { adminOrderPaymentChoice, parseWholeQuantity, validCustomerContact } from "@/lib/adminWorkflow";
 import { dayLabel, money, phoneLabel } from "@/lib/format";
 import { formatSelections, priceForSelections, selectedSkuStock } from "@/lib/options";
+import { ORDER_REPLY_LOST, orderAttempts, orderReplyLost } from "@/lib/orderAttempt";
 import { useNavigate } from "@/lib/useNavigate";
 import { useToast } from "@/lib/toast";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
@@ -61,6 +62,7 @@ function CreateOrder() {
   const [paymentChoice, setPaymentChoice] = useState<"unpaid" | "confirmed_unpaid">("unpaid");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [attempts] = useState(orderAttempts);
 
   const buyerValid = Boolean(buyer.id) || (isNew && validCustomerContact(buyer.email, buyer.phone));
   const linesValid = lines.length > 0 && lines.every((line) => !problemOf(line, lines));
@@ -75,7 +77,7 @@ function CreateOrder() {
   const submit = async () => {
     setError(null);
     try {
-      const order = await adminApi.createOrder({
+      const form = {
         customerId: buyer.id ?? undefined,
         email: buyer.id ? undefined : buyer.email.trim() || undefined,
         phone: buyer.id ? undefined : buyer.phone.trim() || undefined,
@@ -83,11 +85,12 @@ function CreateOrder() {
         note: note.trim() || undefined,
         ...adminOrderPaymentChoice(paymentChoice),
         items: lines.map((line) => ({ productId: line.round.id, qty: line.qty, selections: line.selections })),
-      });
+      };
+      const order = await adminApi.createOrder(form, attempts.keyFor(form));
       toast.success(`${order.code} үүслээ.`);
       await navigate(workspaceHref("/workspace/shop", { order: order.id }));
     } catch (e) {
-      setError(messageOf(e, "Захиалга үүсгэж чадсангүй."));
+      setError(orderReplyLost(e) ? ORDER_REPLY_LOST : messageOf(e, "Захиалга үүсгэж чадсангүй."));
     }
   };
 
