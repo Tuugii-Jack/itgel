@@ -32,6 +32,7 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
   const [editing, setEditing] = useState(false);
   const [picking, setPicking] = useState(false);
   const [cargoUnsaved, setCargoUnsaved] = useState(false);
+  const [cargoFirst, setCargoFirst] = useState(false);
   const back = { label: "Ачааны багц", onClick: onBack };
   const order = orderId && <OrderDetail orderId={orderId} workspace="shop" backLabel="Ачааны багц руу" onClose={() => setOrderId(null)} onChanged={() => { orderChanged(); onListChanged(); }} />;
 
@@ -45,11 +46,8 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
   const facts = [batch.cargoRef && `Карго ${batch.cargoRef}`, `${dayLabel(batch.createdAt)}-нд үүссэн`, batch.etaFrom && batch.etaTo && `${rangeLabel(batch.etaFrom, batch.etaTo)}-нд ирэх`, batch.deadline && `${dayLabel(batch.deadline)}-нд захиалга хаагдах`, batch.weightKg != null && `${batch.weightKg} кг`].filter(Boolean).join(", ");
   const move = (next: boolean) => async () => {
     // Агуулахад орсны дараа карго өөрчлөгдөхгүй: бичээд хадгалаагүй үнэ чимээгүй алга болох ёсгүй.
-    if (next && cargoUnsaved) {
-      setTab("cargo");
-      toast.error("Карго үнийг бичсэн ч хадгалаагүй байна. Эхлээд «Карго хадгалах» дарна уу.");
-      return;
-    }
+    setCargoFirst(next && cargoUnsaved);
+    if (next && cargoUnsaved) return setTab("cargo");
     const target = BATCH_STAGE_LABEL[(next ? batch.nextStage : batch.previousStage)!];
     if (await run("stage", () => (next ? adminApi.advanceBatch(batch.id, batch.stage) : adminApi.revertBatchStage(batch.id, batch.stage)))) toast.success(`Багц «${target}» шатанд орлоо.`);
   };
@@ -72,6 +70,7 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
               {batch.nextStage && <AskButton size="sm" variant="soft" question={`Багцыг «${BATCH_STAGE_LABEL[batch.nextStage]}» шат руу шилжүүлэх үү?`} yes="Тийм, шилжүүлэх" busyText="Шилжүүлж байна…" detail={batch.nextStage === "AT_WAREHOUSE" ? "Дотор нь байгаа захиалгууд дагаж шилжинэ. Дараа нь бараа нэмэх, хасах, карго үнэ өөрчлөх боломжгүй." : "Багцын ажил дууссанд тооцогдоно."} onYes={move(true)}>{`«${BATCH_STAGE_LABEL[batch.nextStage]}» болгох`}</AskButton>}
               {batch.previousStage && <AskButton size="sm" variant="ghost" question={`Багцыг «${BATCH_STAGE_LABEL[batch.previousStage]}» шат руу буцаах уу?`} yes="Тийм, буцаах" busyText="Буцааж байна…" detail="Дотор нь байгаа захиалгууд дагаж буцна." onYes={move(false)}>Шат буцаах</AskButton>}
               {failureOf("stage") && <div className="w-full"><ErrorNote>{failureOf("stage")}</ErrorNote></div>}
+              {cargoFirst && cargoUnsaved && <div className="w-full"><ErrorNote>Карго үнийг бичсэн ч хадгалаагүй байна. Эхлээд «Карго хадгалах» дарна уу.</ErrorNote></div>}
             </div>
           </div>
           <Tabs className="border-t border-line px-4 py-3 md:px-4 md:py-0 md:border-b-0!" label="Ачааны ажлууд" value={tab} onChange={setTab} items={[{ id: "receive", label: "Хүлээн авах" }, { id: "cargo", label: "Карго" }, { id: "products", label: "Бараа", count: batch.products.length }, { id: "orders", label: "Захиалга", count: hasOrders ? batch.orders.length : undefined }, { id: "history", label: "Түүх" }]} />
