@@ -15,6 +15,7 @@ type PollOrder = Pick<
 > & {
   leasingFeePaid?: boolean;
   payPlan?: { overdue?: boolean; dueToday?: boolean } | null;
+  items?: { itemStatus: string; fulfilment?: PublicOrder["fulfilment"] }[];
 };
 
 function awaitingPayment(state: PollOrder["paymentState"]): boolean {
@@ -34,18 +35,15 @@ function feeHold(order: PollOrder): boolean {
 export function isTrackPaymentOpen(order: PollOrder | null | undefined): boolean {
   if (!order || order.status === "CANCELLED") return false;
   if (!awaitingPayment(order.paymentState) || order.dueAmount <= 0) return false;
-  if (order.cargoPayMethod === "CASH") return false;
-  if (order.isLeasing) return true;
-  if (order.fulfilment === "PICKUP") return false;
-  if (
-    order.paidAmount - order.refundedAmount >= order.subtotal &&
-    (order.status === "IN_BATCH" ||
-      order.status === "IN_TRANSIT" ||
-      (order.status === "ARRIVED" && order.fulfilment === null))
-  ) {
-    return false;
+  const goodsPaid = order.paidAmount - order.refundedAmount >= order.subtotal;
+  if (!order.isLeasing && goodsPaid && ["IN_BATCH", "IN_TRANSIT", "ARRIVED"].includes(order.status)) {
+    // Карго, хадгалалтын хураамж: бараа ирж, авах аргаа сонгосны дараа. Дэлгүүр төлбөр орсны дараа л бараагаа өгдөг
+    // бөгөөд бэлэн мөнгө авдаггүй тул өөрөө авах хүн ч эндээс төлнө.
+    const items = order.items ?? [];
+    const here = order.status === "ARRIVED" || items.some((item) => item.itemStatus === "arrived");
+    return here && Boolean(order.fulfilment || items.some((item) => item.fulfilment));
   }
-  return true;
+  return order.cargoPayMethod !== "CASH";
 }
 
 /**

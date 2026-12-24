@@ -543,3 +543,15 @@ test("захиалгын бүх хуудас, профайлд барааны з
     await page.waitFor(`${at}: ${wanted} зураг`, (src, n) => [...document.querySelectorAll("main img")].filter((e) => e.getAttribute("src") === src && e.getClientRects().length).length === n, image, wanted);
   }
 });
+
+test("өөрөө авахаар сонгосон хүн каргогоо захиалгын хуудаснаасаа QPay-ээр төлнө; товч дартал нэхэмжлэл үүсэхгүй", async () => {
+  const item = { id: "a", productId: "a", roundId: "a", name: "Ширээ", qty: 1, total: 100000, selections: {}, cancelled: false, itemStatus: "arrived", arrivedQty: 1, pickableQty: 1, waitingQty: 0, cargoFee: 10000, fulfilment: "PICKUP" };
+  const order = { ...myOrder("PH-PICK11", 3), status: "ARRIVED", paymentState: "PARTIAL", subtotal: 100000, paidAmount: 100000, refundedAmount: 0, dueAmount: 10000, cargoFee: 10000, unpaidCargoFee: 10000, fulfilment: "PICKUP", canChooseFulfilment: false, items: [item] };
+  await open({ dynamic: ({ path: at }) => (at === "/orders/PH-PICK11" ? { body: { data: order } } : at.startsWith("/orders/") ? { body: { data: { invoiceId: "I", qrText: "qr", qrImage: null, shortUrl: null, urls: [], amount: 10000, createdAt: null } } } : null) }, { path: "/t/PH-PICK11" });
+  await page.text("Үлдэгдэл 10,000₮");
+  await sleep(400);
+  assert.deepEqual(page.requests.filter((r) => r.path.includes("qpay")), []);
+  await page.press("QPay-ээр төлөх", 5);
+  await page.text("Банкны апп-аараа уншуулна уу");
+  assert.equal(page.requests.filter((r) => r.method === "POST" && r.path === "/orders/PH-PICK11/qpay/invoice").length, 1);
+});
