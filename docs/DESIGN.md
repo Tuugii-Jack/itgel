@@ -64,7 +64,7 @@
 | List / ListDesk | `/order` |
 | Product / ProductDesk | `/p/[id]` |
 | Cart / CartDesk | `/cart` (төлбөрийн хэлбэр сонгох хэсэг `/checkout`-оос энд орно) |
-| Login, LoginSend, LoginEnd / …Desk | `PhoneAuthForm` гардаг бүх газар, `/profile`-ийн утас солих |
+| Login, LoginSend, LoginEnd / …Desk | `features/auth` `SignIn` гардаг бүх газар, `/workspace/login`, `/profile`-ийн утас солих |
 | Feel / FeelDesk | хуудас биш: товч, ачаалал, мэдэгдлийн дүрэм |
 | Pay / PayDesk, Paid / PaidDesk | `/success/[code]` төлөөгүй, төлсөн төлөв |
 | Track / TrackDesk, Choose / ChooseDesk, Lease / LeaseDesk | `/t/[code]` явц, авах аргаа сонгох, лизинг |

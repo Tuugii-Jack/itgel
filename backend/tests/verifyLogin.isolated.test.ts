@@ -411,6 +411,38 @@ describe('ажилтан', () => {
     expect(await known(phone, mine), 'tokenVersion өөрчлөгдсөн').toBe(false);
   });
 
+  it('нэг компьютерээр нэвтэрдэг сүүлийн таван ажилтан бүгд танил; гарсан нь бусдыгаа мартуулахгүй', async () => {
+    const shared = browser();
+    const phones = [];
+    for (let i = 0; i < 6; i++) {
+      const phone = await staffPhone();
+      phones.push(phone);
+      await shared.post('/auth/staff/otp', { phone });
+      const { data } = await sentTo(phone);
+      expect((await shared.post('/auth/staff/verify', { phone, code: data.code })).status).toBe(200);
+      await minutePassed(phone);
+    }
+    /** Танихгүй хүний хязгаар дууссан үед код ирвэл танил гэсэн үг. */
+    const known = async (phone: string) => {
+      await prisma.phoneOtp.createMany({ data: Array.from({ length: 10 }, () => ({ phone, code: '1', purpose: 'STAFF_LOGIN', expiresAt: new Date(0), usedAt: new Date(), createdAt: new Date(Date.now() - 5 * 60_000) })) });
+      verify.reset();
+      await ask(phone, shared);
+      return verify.to(phone).length === 1;
+    };
+    const [first, ...lastFive] = phones as [string, ...string[]];
+    for (const phone of lastFive) expect(await known(phone), phone).toBe(true);
+    expect(await known(first), 'зургаа дахь нь хамгийн хуучныг шахна').toBe(false);
+
+    // Сүүлд нэвтэрсэн нь гарахад өөрөө ч, бусад нь ч танил хэвээр.
+    expect((await shared.post('/auth/logout')).status).toBe(200);
+    for (const phone of lastFive) expect(await known(phone), `гарсны дараа ${phone}`).toBe(true);
+    // Дахин нэвтрэхэд давхардаж, бусдыг шахахгүй.
+    const again = lastFive[0]!;
+    verify.reset(); await ask(again, shared);
+    expect((await shared.post('/auth/staff/verify', { phone: again, code: verify.to(again)[0]!.data.code })).status).toBe(200);
+    for (const phone of lastFive) expect(await known(phone), `дахин нэвтэрсний дараа ${phone}`).toBe(true);
+  });
+
   it('ажилтан биш, идэвхгүй дугаарт SMS явахгүй, хариу ижил', async () => {
     const [real, stranger, inactive] = [await staffPhone(), phoneOf(), await staffPhone(false)];
     const customer = (await signedIn()).phone;
@@ -502,7 +534,7 @@ describe('дугаар солих', () => {
 });
 
 it('вэб аль аргаар нэвтрүүлэхээ асууна', async () => {
-  expect((await browser().get('/auth/methods')).data).toEqual({ customer: 'verify', codeFallback: false });
+  expect((await browser().get('/auth/methods')).data).toEqual({ customer: 'verify', codeFallback: false, operatorFee: 150 });
 });
 
 it('логт код, бүтэн дугаар, түлхүүр байхгүй', async () => {

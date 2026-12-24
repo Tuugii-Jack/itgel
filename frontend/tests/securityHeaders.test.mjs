@@ -1,6 +1,8 @@
+import "./helpers/tsImports.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { contentSecurityPolicy, securityHeaders } from "../lib/securityHeaders.ts";
+
+const { contentSecurityPolicy, securityHeaders } = await import("../lib/securityHeaders.ts");
 
 const parse = (csp) =>
   Object.fromEntries(csp.split("; ").map((part) => [part.split(" ")[0], part.split(" ").slice(1)]));
@@ -9,7 +11,7 @@ const production = parse(contentSecurityPolicy({ apiUrl: "https://api.itgelshop.
 test("production policy only opens what the site uses", () => {
   assert.deepEqual(production["default-src"], ["'self'"]);
   assert.deepEqual(production["script-src"], ["'self'", "'unsafe-inline'"]);
-  assert.deepEqual(production["connect-src"], ["'self'", "https://api.itgelshop.mn"]);
+  assert.deepEqual(production["connect-src"], ["'self'", "https://api.itgelshop.mn", "https://api.verify.mn"]);
   assert.deepEqual(production["frame-src"], ["https://www.google.com", "blob:"]);
   for (const name of ["object-src", "frame-ancestors"]) assert.deepEqual(production[name], ["'none'"]);
   for (const name of ["base-uri", "form-action"]) assert.deepEqual(production[name], ["'self'"]);

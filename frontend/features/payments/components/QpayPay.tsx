@@ -110,7 +110,7 @@ function QrPanel({ invoice }: { invoice: QpayInvoice | null }) {
           // QPay base64 PNG. Өргөн дэлгэцэд ч тод үлдэнэ.
           // eslint-disable-next-line @next/next/no-img-element
           : image ? <img src={image} alt="QPay QR код" className="size-full object-contain [image-rendering:pixelated]" />
-            : invoice.qrText ? <Qr value={invoice.qrText} bare /> : null}
+            : invoice.qrText ? <Qr value={invoice.qrText} label="QPay QR код" bare /> : null}
       </div>
       <p role="status" className="mx-auto mt-4 mb-0 max-w-[330px] text-[16px] leading-[1.45] @3xl:text-[18px]">
         {/* Хоёр бичвэр нэг зайд: QR ирэхэд самбарын өндөр өөрчлөгдөхгүй. */}

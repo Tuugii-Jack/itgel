@@ -7,8 +7,8 @@ import { BackBar, BackLink } from "@/components/layout/BackBar";
 import { CopyCode } from "@/components/shop/CopyCode";
 import { OrderContact } from "@/components/shop/OrderContact";
 import { PickupQrCard } from "@/components/shop/PickupQrCard";
-import { Badge, Button, buttonClass, ErrorNote, LinkPending, ProgressStrip, Skeleton } from "@/components/ui";
-import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
+import { Badge, Button, buttonClass, ErrorNote, LinkPending, Notice, ProgressStrip, Skeleton } from "@/components/ui";
+import { SignInPage } from "@/features/auth/components/SignIn";
 import { useSettleOrder } from "@/features/checkout/useSettleOrder";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { PaySchedule } from "@/features/payments/components/PaySchedule";
@@ -19,7 +19,7 @@ import { leasingHoldsGoods } from "@/lib/leasing";
 import { isTrackPaymentOpen, shouldPollPayment } from "@/lib/orderPolling";
 import { buildOrderStages } from "@/lib/orderStages";
 import type { PollStopReason } from "@/lib/poller";
-import { useSession } from "@/lib/session";
+import { isNamed, useSession } from "@/lib/session";
 import { trackedOrderAfterError } from "@/lib/trackedOrders";
 import { usePolling } from "@/lib/usePolling";
 import type { PublicOrder, Store } from "@/types";
@@ -36,13 +36,11 @@ const TITLE = "m-0 text-[20px] leading-tight font-bold text-secondary lg:text-[2
 export function TrackPage({ code }: { code: string }) {
   const session = useSession();
   if (session.loading) return <TrackSkeleton />;
-  if (!session.me) {
+  if (!isNamed(session.me)) {
     return (
-      <div className="mx-auto w-full max-w-[460px] px-4 py-8 lg:py-14">
-        <h1 className="m-0 text-[30px] leading-[1.12] font-extrabold tracking-[-0.035em] text-secondary">Захиалга хянах</h1>
-        <p className="tnum mt-2 mb-5 text-[16px] leading-[1.5] text-ink-2">{code} захиалгыг зөвхөн захиалсан хүн харна. Захиалсан дугаараараа нэвтэрнэ үү.</p>
-        <PhoneAuthForm />
-      </div>
+      <SignInPage back="/t">
+        <Notice><span className="tnum">{code}</span> захиалгыг зөвхөн захиалсан хүн харна. Захиалсан дугаараараа нэвтэрнэ үү.</Notice>
+      </SignInPage>
     );
   }
   return <TrackDetail key={code} code={code} />;

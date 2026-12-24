@@ -102,9 +102,9 @@ export function phoneOtpStore(
         where: { ...prismaOtpWhere(id, now), ...owner },
         data: { attempts: { increment: 1 } },
       });
-      if (result.count !== 1) return null;
+      // Тоологдсон эсэхээс үл хамааран хоёр query: код байсан эсэх хугацаанаас мэдэгдэхгүй.
       const row = await db.phoneOtp.findUnique({ where: { id }, select: { attempts: true } });
-      return row?.attempts ?? null;
+      return result.count === 1 ? (row?.attempts ?? null) : null;
     },
   };
 }

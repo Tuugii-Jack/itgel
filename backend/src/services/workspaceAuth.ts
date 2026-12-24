@@ -40,19 +40,11 @@ type ActiveAdmin = {
   tokenVersion: number;
 };
 
+/** Дугаар ажилтных эсэхээс үл хамааран яг хоёр query: хариуны хугацаагаар ажилтны дугаарыг таахгүй. */
 export async function findActiveAdminByLoginPhone(phone: string): Promise<ActiveAdmin | null> {
-  const login = await prisma.adminLoginPhone.findUnique({
-    where: { phone },
-    include: { admin: { select: ADMIN_SELECT } },
-  });
-  if (login) return login.admin.isActive ? login.admin : null;
-
+  const login = await prisma.adminLoginPhone.findUnique({ where: { phone }, select: { adminUserId: true } });
   return prisma.adminUser.findFirst({
-    where: {
-      phone,
-      phoneVerifiedAt: { not: null },
-      isActive: true,
-    },
+    where: login ? { id: login.adminUserId, isActive: true } : { phone, phoneVerifiedAt: { not: null }, isActive: true },
     select: ADMIN_SELECT,
   });
 }
