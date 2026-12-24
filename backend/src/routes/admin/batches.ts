@@ -1,3 +1,4 @@
+import { BatchStage } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
@@ -746,15 +747,18 @@ adminBatchesRouter.post(
   }),
 );
 
+/** `from` — дэлгэц дээр харсан шат. Хуучин нээлттэй хуудас илгээдэггүй. */
+const stepBody = z.object({ from: z.nativeEnum(BatchStage).optional() }).optional();
+
 /**
  * POST /batches/:id/advance — дараагийн шат руу.
  * Дотор байгаа захиалгууд шатны дагуу автоматаар шилжинэ.
  */
 adminBatchesRouter.post(
   '/:id/advance',
-  validate({ params: idParams }),
+  validate({ params: idParams, body: stepBody }),
   asyncHandler(async (req, res) => {
-    const result = await advanceBatch(param(req, 'id'), actorOf(req));
+    const result = await advanceBatch(param(req, 'id'), actorOf(req), (req.body as z.infer<typeof stepBody>)?.from);
 
     res.json({
       data: {
@@ -773,9 +777,9 @@ adminBatchesRouter.post(
  */
 adminBatchesRouter.post(
   '/:id/stage/revert',
-  validate({ params: idParams }),
+  validate({ params: idParams, body: stepBody }),
   asyncHandler(async (req, res) => {
-    const result = await revertBatch(param(req, 'id'), actorOf(req));
+    const result = await revertBatch(param(req, 'id'), actorOf(req), (req.body as z.infer<typeof stepBody>)?.from);
 
     res.json({
       data: {

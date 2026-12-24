@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { Prisma } from '@prisma/client';
+import { OrderStatus, type Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
@@ -510,17 +510,14 @@ leasingOrdersRouter.post(
   '/:id/status/revert',
   validate({
     params: z.object({ id: z.string().min(1) }),
-    body: z.object({ reason: z.string().trim().max(300).optional() }).optional(),
+    body: z.object({ reason: z.string().trim().max(300).optional(), from: z.nativeEnum(OrderStatus).optional() }).optional(),
   }),
   asyncHandler(async (req, res) => {
     const orderId = param(req, 'id');
     await assertLeasingOrderMutation(orderId, req.auth!);
-    const reason =
-      req.body && typeof req.body === 'object' && 'reason' in req.body
-        ? (req.body as { reason?: string }).reason
-        : undefined;
+    const { reason, from } = (req.body ?? {}) as { reason?: string; from?: OrderStatus };
 
-    await revertOrderStatus(orderId, { actor: actorOf(req), reason });
+    await revertOrderStatus(orderId, { actor: actorOf(req), reason, from });
     res.json({ data: await scopedLeasingOrderResponse(req.auth!, orderId) });
   }),
 );

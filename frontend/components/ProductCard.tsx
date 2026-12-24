@@ -21,7 +21,7 @@ export function ProductCard({ product }: { product: Product }) {
   return (
     <Link href={`/p/${product.id}`} prefetch={false} className="press relative flex flex-col text-ink no-underline">
       <span className="relative block aspect-square overflow-hidden rounded-[14px] bg-surface-2 lg:rounded-[18px]">
-        <ProductImage src={product.images[0]} alt="" className="size-full" />
+        <ProductImage src={product.images[0]} alt="" sizes="(min-width: 1024px) 370px, 50vw" className="size-full" />
         {product.closeAt && <CloseBadge closeAt={product.closeAt} />}
       </span>
       <span className="mt-2.5 grow text-[15px] leading-[1.3] lg:mt-3.5 lg:text-[18px]">{product.name}</span>
@@ -53,7 +53,7 @@ export function ReadyProductRow({ product }: { product: Product }) {
   return (
     <div className="grid grid-cols-[124px_minmax(0,1fr)] items-center gap-3.5 lg:grid-cols-[minmax(0,230px)_minmax(0,1fr)] lg:gap-[22px]">
       <Link href={`/p/${product.id}`} prefetch={false} tabIndex={-1} aria-hidden className="press relative block aspect-square overflow-hidden rounded-[14px] bg-surface-2 lg:rounded-[18px]">
-        <ProductImage src={product.images[0]} alt="" className="size-full" />
+        <ProductImage src={product.images[0]} alt="" sizes="(min-width: 1024px) 230px, 124px" className="size-full" />
         <LinkPending />
       </Link>
       <div className="flex min-w-0 flex-col items-start gap-1">

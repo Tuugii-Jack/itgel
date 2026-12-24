@@ -165,6 +165,18 @@ test("олголт: нэрээр хайхад олон хүнээс сонгон
   assert.ok(text.includes("PH-050ABC") && text.includes("PH-051ABC") && !text.includes("PH-052ABC"));
 });
 
+test("хэсэгчлэн олгоход баримт дээр одоо өгөх тоо гарна, захиалсан бүх тоо биш", async () => {
+  await open(stockServer(), "/handover?code=PH-000ABC");
+  await page.text("Одоо өгөх бараа");
+  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => null; });
+  await click('[role="group"][aria-label*="Цагаан"] [aria-label="Хасах"]');
+  await page.press("Баримт хэвлэх");
+  const html = await page.waitFor("хэвлэсэн", () => window.printed[0]);
+  const rows = [...html.matchAll(/<span class="qty">(\d+) ш<\/span>/g)].map((match) => match[1]);
+  assert.deepEqual(rows, ["1", "2"], "3 захиалснаас 2-ыг өгнө; ирээгүй мөр гарахгүй");
+  assert.match(html, /Нийт: 3 ш/);
+});
+
 test("өгсөн түүх URL-д, түүний хүсэлт нээхэд л явна, баримт дахин хэвлэнэ", async () => {
   await open(stockServer(), "/handover");
   await page.text("Хүлээж байгаа 4 захиалга");
@@ -509,6 +521,48 @@ test("багцын шат солих, бараа салгах, захиалга 
   await page.press("Тийм, шилжүүлэх", 5);
   await page.text("Шат буцаах");
   assert.equal(sent("POST", "/admin/batches/b1/advance").length, 1);
+});
+
+test("багцын шат: бичигдсэн ч хариу нь тасарвал шинэ шатыг харуулна, хоёр шат алгасахгүй", async () => {
+  const server = stockServer();
+  await open(server, "/batches?batch=b1");
+  await page.press("«Агуулахад» болгох");
+  server.lose = 1;
+  await page.press("Тийм, шилжүүлэх", 5);
+  await page.text("Багцыг дахин уншлаа");
+  await page.text("«Дууссан» болгох");
+  assert.equal(server.batches.find((batch) => batch.id === "b1").stage, "AT_WAREHOUSE");
+  assert.deepEqual(sent("POST", "/admin/batches/b1/advance").map((r) => r.body), [{ from: "IN_TRANSIT" }]);
+});
+
+test("багц үүсгэсэн ч хариу нь тасарвал дахин дарахад хоёр дахь хоосон багц үүсэхгүй", async () => {
+  const server = stockServer();
+  await open(server, "/batches");
+  await page.text("Шинэ багц үүсгэх");
+  await page.eval(() => [...document.querySelectorAll("summary")].find((e) => e.innerText.includes("Шинэ багц үүсгэх")).click());
+  await set('input[placeholder^="Жишээ: 1-р сарын"]', "Шинэ ачаа");
+  server.lose = 1;
+  await page.press("Үүсгэх", 5);
+  await page.text("Дахин дарахад давхар үүсэхгүй");
+  await page.press("Үүсгэх", 3);
+  await page.waitFor("багц нээгдсэн", () => location.search.includes("batch="));
+  assert.equal(sent("POST", "/admin/batches").length, 1);
+  assert.equal(server.batches.filter((batch) => batch.name === "Шинэ ачаа").length, 1);
+});
+
+test("олголтын хариу хожуу ирэхэд энэ хооронд нээсэн дараагийн хүн хаагдахгүй", async () => {
+  const server = stockServer();
+  await open(server, "/handover?code=PH-000ABC");
+  await page.text("Одоо өгөх бараа");
+  server.delay = 900;
+  const give = await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.startsWith("Хүлээлгэн өгөх, ")).innerText.trim());
+  await page.press(give);
+  server.delay = 0;
+  await page.eval(() => history.pushState(null, "", "?code=PH-002ABC"));
+  await page.text("PH-002ABC");
+  await sleep(1_100);
+  assert.equal(await page.eval(() => new URLSearchParams(location.search).get("code")), "PH-002ABC");
+  await page.text("Одоо өгөх бараа");
 });
 
 test("бөөн SMS: асуухад харсан хүмүүст л явна. Жагсаалт өөрчлөгдсөн бол илгээхгүй, дахин шалгуулна", async () => {

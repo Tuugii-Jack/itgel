@@ -736,6 +736,13 @@ async function confirmSettlementPaymentTx(tx: Tx, paymentId: string, actor: stri
     }
   }
 
+  // Хэд хэдэн тооцоо сонгоод дутуу дүн төлөхөд бүгд түгжигддэг ч мөнгө нь эхнийхэд л хуваарилагдана. Үлдсэнийг чөлөөлнө:
+  // энэ төлбөр дууссан тул өөр юу ч тэднийг чөлөөлөхгүй, дахин төлөх боломжгүй болно.
+  await tx.itgelSettlement.updateMany({
+    where: { lockPaymentId: payment.id, status: { in: [...LOCKED_STATUSES] } },
+    data: { status: 'OPEN', lockPaymentId: null },
+  });
+
   await audit(
     {
       actor,
@@ -966,4 +973,22 @@ export async function listSettlementPayments(input: {
 
 export async function resumeSettlementPayment(paymentId: string, actor: string) {
   return attachQpayInvoice(paymentId, actor);
+}
+
+/**
+ * Дууссан (батлагдсан, буцаасан, цуцалсан) төлбөрт түгжээтэй үлдсэн тооцоог чөлөөлнө. Өмнө нь дутуу дүнтэй төлөлт бүр ийм мөр
+ * үлдээдэг байсан: тэднийг төлөх ч, цуцлах ч боломжгүй. Дүн, төлөлтийг өөрчлөхгүй; хүлээгдэж буй төлбөрт хүрэхгүй.
+ */
+export async function releaseFinishedSettlementLocks(): Promise<number> {
+  const released = await prisma.$queryRaw<{ id: string }[]>`
+    UPDATE "ItgelSettlement" s
+    SET status = 'OPEN', "lockPaymentId" = NULL, "updatedAt" = (now() AT TIME ZONE 'UTC')
+    FROM "ItgelSettlementPayment" p
+    WHERE p.id = s."lockPaymentId" AND p.status IN ('CONFIRMED', 'REJECTED', 'SUPERSEDED') AND s.status IN ('INVOICED', 'PENDING_BANK')
+    RETURNING s.id
+  `;
+  if (released.length > 0) {
+    await audit({ actor: 'system', action: 'ITGEL_SETTLEMENT_UNLOCKED', entity: 'ItgelSettlement', entityId: released[0]!.id, after: { settlementIds: released.map((row) => row.id) } });
+  }
+  return released.length;
 }

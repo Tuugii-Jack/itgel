@@ -351,6 +351,21 @@ test("өөр газар төлөгдсөн захиалгын бараа л са
   assert.equal(server.orders.length, 2);
 });
 
+test("өмнөх захиалга өөр газар төлөгдсөн ч дэлгэц дээр бичсэн тэмдэглэл шинэ захиалгадаа явна", async () => {
+  const server = orderServer();
+  await orderAndReturn(server, cartRows(1, 3));
+  await page.text("PH-NEW1");
+  await page.eval(() => document.querySelector("textarea").focus());
+  await page.type("Орой залгана уу");
+  server.pay("PH-NEW1");
+  await page.press(NEW_CART);
+  await page.text("төлөгдсөн байна. Барааг нь сагснаас хаслаа");
+  assert.equal(await page.eval(() => document.querySelector("textarea").value), "Орой залгана уу");
+  await page.press(PAY);
+  await arrive("PH-NEW2");
+  assert.equal(posts().at(-1).body.note, "Орой залгана уу");
+});
+
 test("төлбөр ороход зөвхөн тэр захиалгын мөр, тоо хасагдаж, дараа нэмсэн нь үлдэнэ", async () => {
   const server = orderServer();
   await orderAndReturn(server, cartRows(2, 1));

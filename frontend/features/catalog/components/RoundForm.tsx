@@ -9,7 +9,7 @@ import { datetimeLocalKey, fromDatetimeLocal } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import type { AdminBatch, AdminProduct, AdminRound, ProductStatus } from "@/types";
 import { createRoundOnce, REPLY_LOST, replyLost } from "../createOnce";
-import { countedBySku, draftProblem, rebaseStock, roundAmounts, seedDraft, seenStock, shownPrice, type SeenStock } from "../roundDraft";
+import { changedOf, countedBySku, draftProblem, rebaseStock, roundAmounts, seedDraft, seenStock, shownPrice, type SeenStock } from "../roundDraft";
 import { FormHead, KindSwitch } from "./FormParts";
 import { NOTE_MAX, NoteField } from "./ReleaseForm";
 import { CLOSE_TIME, CloseSection, closeText, joinClose, PriceSection, ProductSummary, ShopPreview, StockSection, stockTotal, type CloseAt } from "./RoundFields";
@@ -69,6 +69,8 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
   const missing = amounts.sellPrice <= 0 ? "Зарах үнээ бичнэ үү." : !ready && !closeAt ? "Захиалга хаах өдрөө сонгоно уу." : null;
   /** Багц нь замаас гарсан бол сервер холбоосыг дахин хүлээж авахгүй: хөндөөгүй бол илгээхгүй, эс тэгвэл юу ч хадгалагдахгүй. */
   const batchGone = Boolean(round?.batch && round.batch.stage !== "IN_TRANSIT");
+  /** Маягт нээгдэх үеийн утгууд: хадгалахад эндээс өөрчлөгдсөн нь л явна. */
+  const [opened] = useState(() => ({ ...amounts, closeAt, status, note: note.trim() || null, batchId: batchId || null }));
   const closing = round !== null && status === "CLOSED" && round.status !== "CLOSED" && !ready;
 
   const unlock = () => { locked.current = false; setSaving(false); };
@@ -81,7 +83,8 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
     setError(null);
     try {
       const link = !ready && !(batchGone && batchId === round?.batchId) ? { batchId: batchId || null } : {};
-      if (round) await adminApi.updateRound(round.id, { ...amounts, closeAt, status, note: note.trim() || null, ...link, ...(ready && seen && { seen }) });
+      const body = { ...amounts, closeAt, status, note: note.trim() || null, ...link };
+      if (round) await adminApi.updateRound(round.id, { ...changedOf(opened, body, ready), ...(ready && seen && { seen }) });
       else {
         const result = await createRoundOnce(product, { ...amounts, closeAt, status, note: note.trim() || undefined, ...link }, uncertain.current);
         if (typeof result === "object") {

@@ -66,3 +66,13 @@ test("энэ хооронд зарагдсан бол хөндөөгүй нүд 
   assert.equal(rebaseStock({ ...draft, stock: "7" }, seenStock(round), now).stock, "4");
   assert.equal(rebaseStock({ ...draft, stock: "12" }, seenStock(round), now).stock, "12");
 });
+
+test("гаргалт засах бие: хамт утгатай талбарууд хамтдаа, өөрчлөөгүй нь явахгүй", async () => {
+  const { changedOf } = await import("../features/catalog/roundDraft.ts");
+  const opened = { costPrice: 0, sellPrice: 100, stock: 3, optionPrices: [], skuStocks: [], closeAt: null, status: "ACTIVE", note: null, batchId: "b1" };
+  const ready = { ...opened, batchId: undefined }; delete ready.batchId;
+  assert.deepEqual(changedOf(opened, ready, true), { stock: 3, skuStocks: [] }, "үлдэгдлийг сервер `seen`-тэй тулгана");
+  assert.deepEqual(changedOf(opened, opened, false), {});
+  assert.deepEqual(changedOf(opened, { ...opened, sellPrice: 120 }, false), { sellPrice: 120, optionPrices: [] });
+  assert.deepEqual(changedOf(opened, { ...opened, batchId: null, status: "HIDDEN" }, false), { batchId: null, status: "HIDDEN" });
+});

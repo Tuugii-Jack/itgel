@@ -1,23 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button, ErrorNote, Field, Input } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
+import { orderReplyLost } from "@/lib/orderAttempt";
 import type { AdminBatch, AdminBatchDetail } from "@/types";
 
 const grid = "grid gap-4 md:grid-cols-2 lg:grid-cols-3";
+/** Утас, компьютерийн цаг серверийнхээс зөрж болно. */
+const CLOCK_SLACK_MS = 10 * 60_000;
 
 /** Шинэ багц «Зам дээр» шатнаас эхэлнэ. Алдаа гарвал бичсэн нь хэвээр. */
 export function CreateBatch({ onCreated }: { onCreated: (batch: AdminBatch) => void }) {
   const [name, setName] = useState("");
   const [cargoRef, setCargoRef] = useState("");
   const [error, setError] = useState<string | null>(null);
+  /** Хариу нь ирээгүй анхны оролдлогын цаг: дахин дарахад үүссэн багцаа олно, хоёр дахь хоосон багц үүсгэхгүй. */
+  const lostAt = useRef<number | null>(null);
   const create = async () => {
     setError(null);
+    const body = { name: name.trim(), cargoRef: cargoRef.trim() || undefined };
     try {
-      onCreated(await adminApi.createBatch({ name: name.trim(), cargoRef: cargoRef.trim() || undefined }));
+      const since = lostAt.current;
+      const made = since === null ? undefined : (await adminApi.batches({ q: body.name, pageSize: 20 })).data.find((batch) => batch.name === body.name && Date.parse(batch.createdAt) >= since - CLOCK_SLACK_MS);
+      onCreated(made ?? await adminApi.createBatch(body));
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Багц үүсгэж чадсангүй.");
+      if (orderReplyLost(e)) lostAt.current ??= Date.now();
+      setError(orderReplyLost(e) ? "Хариу ирсэнгүй. Дахин дарахад давхар үүсэхгүй." : e instanceof ApiError ? e.message : "Багц үүсгэж чадсангүй.");
     }
   };
   return (

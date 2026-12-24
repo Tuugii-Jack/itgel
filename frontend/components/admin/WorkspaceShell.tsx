@@ -129,7 +129,7 @@ function Sidebar({ portal, links, current }: { portal: WorkspacePortal; links: W
   return (
     <aside className={`sticky top-0 hidden h-dvh shrink-0 flex-col border-r border-line bg-bg px-3 py-[18px] lg:flex ${compact ? "w-[76px]" : "w-[252px]"}`}>
       <Link href={`/workspace/${portal}/today`} prefetch={false} className="mx-2 mb-[18px] flex items-center gap-3 text-secondary no-underline">
-        <Image src="/logo.webp" alt="Итгэл" width={50} height={34} priority className="h-[34px] w-auto" />
+        <Image src="/logo.webp" alt="Итгэл" width={50} height={34} priority unoptimized className="h-[34px] w-auto" />
         {!compact && <span><span className="block text-[20px] leading-[1.1] font-extrabold tracking-[-0.02em]">Итгэл</span><span className="block text-[14px] text-ink-2">{user?.role === "STAFF" ? ROLE_LABEL.STAFF : PORTAL_LABEL[portal]}</span></span>}
       </Link>
       <nav aria-label="Ажлын хэсгүүд" className="-mx-1 flex flex-1 flex-col gap-px overflow-y-auto px-1">

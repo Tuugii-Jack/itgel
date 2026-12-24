@@ -6,7 +6,7 @@ import { CallButton, OrderBadge } from "@/components/admin/shared";
 import { Button, ErrorNote, Skeleton } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { customerNameLabel, phoneLabel } from "@/lib/format";
-import type { GiveTarget } from "../target";
+import { receiptRows, type GiveTarget } from "../target";
 import { DueSection } from "./DueSection";
 import { GiveItems, giveQty, NO_CHOICE } from "./GiveItems";
 
@@ -35,8 +35,7 @@ export function HandoverDetail({ target, checking, checkError, onCheck, onGiven,
   checkError: string | null;
   onCheck: () => Promise<boolean>;
   onGiven: (pieces: number) => Promise<unknown>;
-  /** Сонгосон мөрийн id. Хоосон бол баримтад орох бүх мөр. */
-  onPrint: (ids: string[]) => void;
+  onPrint: (rows: { id: string; qty: number }[]) => void;
 }) {
   const [choice, setChoice] = useState(NO_CHOICE);
   const [checked, setChecked] = useState(false);
@@ -84,7 +83,7 @@ export function HandoverDetail({ target, checking, checkError, onCheck, onGiven,
           {(error ?? checkError) && <div className="mb-3"><ErrorNote>{error ?? checkError}</ErrorNote></div>}
           {!waitsPayment && target.blockReason && <div className="mb-3 text-[15px] font-semibold text-ink-2">{target.blockReason}</div>}
           <div className="flex gap-2.5">
-            <Button size="lg" variant="outline" aria-label="Баримт хэвлэх" disabled={!target.canPrint} onClick={() => onPrint([...chosen.map((line) => line.id), ...choice.receipt])} className="shrink-0 max-lg:w-14 max-lg:px-0"><Printer className="size-[22px]" aria-hidden /><span className="text-[16px] font-semibold max-lg:hidden">Баримт хэвлэх</span></Button>
+            <Button size="lg" variant="outline" aria-label="Баримт хэвлэх" disabled={!target.canPrint} onClick={() => onPrint(receiptRows(target.lines, { single, giving: new Map(chosen.map((line) => [line.id, giveQty(choice, line)])), ticked: choice.receipt }))} className="shrink-0 max-lg:w-14 max-lg:px-0"><Printer className="size-[22px]" aria-hidden /><span className="text-[16px] font-semibold max-lg:hidden">Баримт хэвлэх</span></Button>
             <Button size="lg" full disabled={!allowed || checking} className={waitsPayment ? "px-2! border-line! bg-line! text-ink-2! opacity-100!" : ""} busyText="Олгож байна…" onClick={give}>{waitsPayment ? "Төлбөр орохыг хүлээж байна" : chosen.length === 0 ? "Бараа сонгоно уу" : `Хүлээлгэн өгөх, ${pieces} ш`}</Button>
           </div>
         </div>

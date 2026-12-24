@@ -1,4 +1,4 @@
-import type { Batch, OrderStatus, Prisma } from '@prisma/client';
+import type { Batch, BatchStage, OrderStatus, Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { audit } from '../lib/audit.js';
 import { conflict, notFound } from '../lib/errors.js';
@@ -322,14 +322,26 @@ export interface AdvanceResult {
 }
 
 /**
+ * `from` — ажилтны дэлгэц дээр харсан шат. Хариу нь тасарсны дараа дахин дарсан, эсвэл өөр ажилтан түрүүлсэн бол хоёр дахь
+ * алхам хийхгүй. Багцын мөрийг түгжсэн тул зэрэг ирсэн хүсэлт ч дараалж шалгагдана.
+ */
+async function assertStage(tx: Tx, batchId: string, from: BatchStage | undefined): Promise<void> {
+  const [row] = await tx.$queryRaw<{ stage: BatchStage }[]>`SELECT stage FROM "Batch" WHERE id = ${batchId} FOR NO KEY UPDATE`;
+  if (row && from && row.stage !== from) {
+    throw conflict(`Багц аль хэдийн «${BATCH_STAGE_LABEL[row.stage]}» шатанд байна. Шалгаад дахин дарна уу.`, { code: 'STAGE_CHANGED', stage: row.stage });
+  }
+}
+
+/**
  * Багцыг дараагийн шат руу ахиулна.
  *
  * Багц ба доторх захиалга НЭГ транзакцад шилжинэ.
  * Агуулахад ороход захиалга автоматаар ARRIVED болохгүй — ирсэн тоог
  * сонголт бүрээр бүртгэсний дараа FIFO-оор хуваарилагдана.
  */
-export async function advanceBatch(batchId: string, actor: string): Promise<AdvanceResult> {
+export async function advanceBatch(batchId: string, actor: string, from?: BatchStage): Promise<AdvanceResult> {
   return prisma.$transaction(async (tx) => {
+    await assertStage(tx, batchId, from);
     const batch = await tx.batch.findFirst({
       where: { id: batchId, deletedAt: null },
       include: {
@@ -450,8 +462,9 @@ export async function advanceBatch(batchId: string, actor: string): Promise<Adva
  * Багцыг нэг алхам буцаана (админ санамсаргүй урагшлуулсан үед).
  * Хүлээлгэн өгсөн / цуцлагдсан захиалгыг хөндөхгүй.
  */
-export async function revertBatch(batchId: string, actor: string): Promise<AdvanceResult> {
+export async function revertBatch(batchId: string, actor: string, from?: BatchStage): Promise<AdvanceResult> {
   return prisma.$transaction(async (tx) => {
+    await assertStage(tx, batchId, from);
     const batch = await tx.batch.findFirst({
       where: { id: batchId, deletedAt: null },
       include: {

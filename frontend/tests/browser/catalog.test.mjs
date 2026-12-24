@@ -170,6 +170,8 @@ test("бараа засаад буцахад жагсаалт, шүүлт, ба�
   assert.equal(sent("GET", "/admin/products").length, 1, "буцахад дахин татахгүй");
   assert.ok(await page.eval(() => window.scrollY) > 400);
   await click("Бараа 025 засах");
+  // Маягт нээгдэхээс өмнө бичвэл жагсаалтын ижил нэртэй хайлтад орно.
+  await page.text("Бараа засах");
   await set("Барааны нэр", "Шинэ нэр");
   await click("Бараа");
   await page.text("Хадгалахгүй гарах уу?");
@@ -616,7 +618,7 @@ test("бэлэн бараа: үлдэгдэл, нөөцөлсөн тоо, дуу
 
 /* ---------- Гаргалт засах ---------- */
 
-test("гаргалт засах: илгээх бие хуучин маягттай яг ижил", async (t) => {
+test("гаргалт засах: зөвхөн өөрчилсөн талбар явна; бэлэн барааны үлдэгдэл харсан тоотойгоо", async (t) => {
   const run = (name, path, id, fill, expected) => t.test(name, async () => {
     const server = catalogServer();
     const round = server.products.flatMap((row) => row.rounds).find((row) => row.id === id);
@@ -631,10 +633,10 @@ test("гаргалт засах: илгээх бие хуучин маягтта
     assert.deepEqual(seen, round.closeAt ? undefined : { stock: round.stock, skuStocks: round.skuStocks }, "харсан үлдэгдлээ хамт хэлнэ");
     assert.equal(sent("GET", "/admin/products").length, 2, "нээхэд нэг, хадгалсны дараа нэг");
   });
-  const minute = (iso) => `${iso.slice(0, 16)}:00.000Z`;
-  await run("урьдчилсан", "/preorders", "r1", () => set("Дотоод тэмдэглэл", "шинэ"), (row) => ({ ...SAME, sellPrice: 285000, closeAt: minute(row.closeAt), note: "шинэ", optionPrices: byLength, batchId: "b1" }));
-  await run("бэлэн, сонголтгүй", "/ready", "r4", () => set("Ширхэг", "9"), () => ({ ...SAME, sellPrice: 265000, stock: 9, closeAt: null, note: null, optionPrices: [] }));
-  await run("бэлэн, сонголттой", "/ready", "r7", () => set("Хар", "5"), () => ({ ...SAME, sellPrice: 320000, stock: 8, closeAt: null, note: null, optionPrices: priced(combos([COLOR]).map((row) => [row, 320000])), skuStocks: combos([COLOR]).map((selections, i) => ({ selections, stock: [5, 3][i] })) }));
+  await run("урьдчилсан, тэмдэглэл", "/preorders", "r1", () => set("Дотоод тэмдэглэл", "шинэ"), () => ({ note: "шинэ" }));
+  await run("бэлэн, сонголтгүй", "/ready", "r4", () => set("Ширхэг", "9"), () => ({ stock: 9, skuStocks: [] }));
+  await run("бэлэн, сонголттой", "/ready", "r7", () => set("Хар", "5"), () => ({ stock: 8, skuStocks: combos([COLOR]).map((selections, i) => ({ selections, stock: [5, 3][i] })) }));
+  await run("бэлэн, үнэ", "/ready", "r7", () => set("Зарах үнэ", "310000"), () => ({ sellPrice: 310000, optionPrices: priced(combos([COLOR]).map((row) => [row, 310000])), stock: 7, skuStocks: combos([COLOR]).map((selections, i) => ({ selections, stock: [4, 3][i] })) }));
 });
 
 test("багц нь дууссан гаргалтын тэмдэглэлийг засаж болно", async () => {
@@ -644,7 +646,7 @@ test("багц нь дууссан гаргалтын тэмдэглэлийг �
   await page.press("Хадгалах");
   await page.text("Гаргалт хадгалагдлаа.");
   assert.equal("batchId" in writes()[0].body, false);
-  assert.equal(writes()[0].body.status, "CLOSED");
+  assert.deepEqual(writes()[0].body, { note: "шинэ" });
 });
 
 test("гаргалт хаах: төлөөгүй захиалга цуцлагдахыг хэлж асууна", async () => {

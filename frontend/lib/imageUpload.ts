@@ -1,8 +1,8 @@
 /** Браузерт зургийг WebP болгож File буцаана (JPEG/PNG/HEIC гэх мэт). */
 
 const DEFAULT_QUALITY = 0.85;
-/** Хамгийн урт тал — том зургийг багасна. */
-const MAX_EDGE = 2400;
+/** Хамгийн урт тал. Барааны зураг дэлгэц дээр хамгийн ихдээ 560px өргөн гардаг: 1600 нь нарийн дэлгэцэд ч тод, файл нь хөнгөн. */
+const MAX_EDGE = 1600;
 const PASSTHROUGH = new Set(["image/jpeg", "image/png", "image/webp", "image/avif"]);
 export const IMAGE_MAX_MB = 5;
 export const IMAGE_MAX_BYTES = IMAGE_MAX_MB * 1024 * 1024;

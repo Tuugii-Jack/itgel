@@ -8,8 +8,9 @@ import { placementOf, type Placement } from "./orderState";
 /**
  * Сагснаас үүссэн захиалга дууссан бол мартана. Төлөгдсөн бол түүнд орсон бараа, тоог л сагснаас хасна,
  * цуцлагдсан бол сагс хэвээр. Давтан дуудахад юу ч хийхгүй.
+ * `keepForm` — сагсны хуудас: дэлгэц дээр бичээстэй байгаа тэмдэглэл, төлбөрийн хэлбэр дараагийн захиалгынх тул арилгахгүй.
  */
-export function useSettleOrder(): (order: PublicOrder) => Placement {
+export function useSettleOrder({ keepForm = false } = {}): (order: PublicOrder) => Placement {
   const { me } = useSession();
   const { removeOrdered } = useCart();
   const customerId = me?.id;
@@ -17,7 +18,7 @@ export function useSettleOrder(): (order: PublicOrder) => Placement {
     const placement = placementOf(order);
     if (!customerId || placement === "unpaid") return placement;
     if (placement !== "placed") forgetCheckoutOrder(customerId, order.code);
-    else if (finishCheckoutOrder(customerId, order.code)) removeOrdered(order.items);
+    else if ((keepForm ? forgetCheckoutOrder : finishCheckoutOrder)(customerId, order.code)) removeOrdered(order.items);
     return placement;
-  }, [customerId, removeOrdered]);
+  }, [customerId, removeOrdered, keepForm]);
 }

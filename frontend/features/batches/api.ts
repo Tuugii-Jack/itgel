@@ -6,6 +6,7 @@ import type {
   ArrivalSmsPreview,
   BatchAuditRow,
   BatchProduct,
+  BatchStage,
   BatchSummary,
 } from "@/types";
 
@@ -50,12 +51,14 @@ export const adminBatchesApi = {
       body,
     }).then((r) => r.data),
 
-  advanceBatch: (id: string) =>
+  /** `from` — дэлгэц дээр харсан шат: өөрчлөгдсөн бол сервер хоёр дахь алхам хийхгүй, 409. */
+  advanceBatch: (id: string, from: BatchStage) =>
     request<AdminBatch & { ordersMoved: number }>(
       `/admin/batches/${id}/advance`,
       {
         ...adminAuth,
         method: "POST",
+        body: { from },
       },
     ).then((r) => r.data),
 
@@ -150,12 +153,13 @@ export const adminBatchesApi = {
   batchAudit: (batchId: string) =>
     request<BatchAuditRow[]>(`/admin/batches/${batchId}/audit`, adminAuth).then((r) => r.data),
 
-  revertBatchStage: (id: string) =>
+  revertBatchStage: (id: string, from: BatchStage) =>
     request<AdminBatch & { ordersMoved: number }>(
       `/admin/batches/${id}/stage/revert`,
       {
         ...adminAuth,
         method: "POST",
+        body: { from },
       },
     ).then((r) => r.data),
 

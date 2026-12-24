@@ -349,22 +349,34 @@ test("нэг захиалгын SMS: бичвэрийг харуулна, хар
   assert.deepEqual(sent("POST", "/leasing/orders/l1/sms/preview")[0].body, { text: "Өөр бичвэр" });
 });
 
-test("буцаалт: асууна, 5 даралт нэг бүртгэл, хариу тасарсан бол дахин дарахад давхар бүртгэхгүй", async () => {
-  const server = leasingServer(), { api } = server;
-  let drops = 1;
-  await open({ api: (entry) => { const reply = api(entry); return entry.path.endsWith("/refunds") && drops-- > 0 ? { drop: true, delay: 250 } : reply; } }, "?order=l1");
-  await page.press("Буцаалт бүртгэх");
-  await field("Буцаасан дүн", "40000");
-  await field("Шалтгаан", "Авахгүй болсон");
-  await page.press("Үргэлжлүүлэх");
-  await page.text("40,000₮ буцаасныг бүртгэх үү?");
+test("буцаалт: асууна, 5 даралт нэг бүртгэл, хариу тасарсан бол шинэ дүнг нь харуулж давхар бүртгэхгүй", async () => {
+  const server = leasingServer();
+  await open(server, "?order=l1");
+  const fill = async () => {
+    await page.press("Буцаалт бүртгэх");
+    await field("Буцаасан дүн", "40000");
+    await field("Шалтгаан", "Авахгүй болсон");
+    await page.press("Үргэлжлүүлэх");
+    await page.text("40,000₮ буцаасныг бүртгэх үү?");
+  };
+  await fill();
   assert.deepEqual(writes(), []);
+  server.delay = 250;
   await page.press("Тийм, бүртгэх", 5);
-  await alerts("Дахин дарахад давхар бүртгэхгүй.");
-  await page.press("Тийм, бүртгэх");
   await page.text("Буцаалт -40,000₮, дансаар");
-  assert.deepEqual(sent("POST", "/leasing/orders/l1/payments/refunds").map((r) => r.body), [{ amount: 40000, method: "BANK_TRANSFER", note: "Авахгүй болсон" }]);
-  assert.equal(server.orders[0].refundedAmount, 40000);
+  server.delay = 0;
+  // Бичигдсэн ч хариу нь, дараагийн уншилт нь тасарсан: ижил түлхүүрээр дахин явна.
+  await fill();
+  Object.assign(server, { lose: 1, offline: true });
+  await page.press("Тийм, бүртгэх");
+  await alerts("холбогдож чадсангүй");
+  server.offline = false;
+  await page.press("Тийм, бүртгэх");
+  await page.waitFor("нийт 80,000", () => document.body.innerText.includes("−80,000₮"));
+  const saved = sent("POST", "/leasing/orders/l1/payments/refunds");
+  assert.deepEqual(saved.map((r) => r.body), Array(3).fill({ amount: 40000, method: "BANK_TRANSFER", note: "Авахгүй болсон" }));
+  assert.deepEqual([saved[0].key === saved[1].key, saved[1].key === saved[2].key], [false, true]);
+  assert.equal(server.orders[0].refundedAmount, 80000);
 });
 
 test("бэлэн бараанд шилжүүлэх: дүнг нь харж батална, хариу тасарсан ч нэг л удаа шилжинэ", async () => {

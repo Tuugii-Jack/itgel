@@ -1,5 +1,6 @@
 import type { Payment, PaymentKind, PaymentMethod, Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
+import { beginActorIdempotency, hashActorPayload } from '../lib/actorIdempotency.js';
 import { audit } from '../lib/audit.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { assertRefundable, computeTotals, recalcOrderTotals, type OrderTotals } from './money.js';
@@ -42,17 +43,31 @@ export async function recordPayment(
   return result;
 }
 
-/** Захиалгын хуудаснаас гараар бүртгэх буцаалт. Хоцорсон төлбөр шийдэгдээгүй бол 409. */
+const REFUND_KIND = 'MANUAL_REFUND';
+
+/**
+ * Захиалгын хуудаснаас гараар бүртгэх буцаалт. Хоцорсон төлбөр шийдэгдээгүй бол 409.
+ * `once` — нэг маягтын түлхүүр: хариу нь тасарсны дараа дахин ирсэн хүсэлт хоёр дахь буцаалт бичихгүй, анхныхыг буцаана.
+ */
 export async function recordManualRefund(
   input: Omit<RecordPaymentInput, 'kind'>,
   role?: string,
+  once?: { actorId: string; key: string },
 ): Promise<{ payment: Payment; totals: OrderTotals }> {
   // Түгжээ хүлээж байх хооронд анхааруулга шийдэгдэж болзошгүй тул хүсэлт ИРСЭН мөчид ч шалгана.
   await assertNoOpenLatePayment(prisma, input.orderId, role);
   return prisma.$transaction(async (tx) => {
     await lockOrder(tx, input.orderId);
+    const payloadHash = hashActorPayload([input.orderId, input.amount, input.method ?? null, input.reference ?? null, input.note ?? null]);
+    const attempt = once && (await beginActorIdempotency(tx, { kind: REFUND_KIND, ...once, payloadHash }));
+    if (attempt && !attempt.created) {
+      const { paymentId } = attempt.record.response as { paymentId: string };
+      return { payment: await tx.payment.findUniqueOrThrow({ where: { id: paymentId } }), totals: await recalcOrderTotals(tx, input.orderId) };
+    }
     await assertNoOpenLatePayment(tx, input.orderId, role);
-    return recordPaymentWithTotals(tx, { ...input, kind: 'REFUND' });
+    const saved = await recordPaymentWithTotals(tx, { ...input, kind: 'REFUND' });
+    if (attempt) await tx.actorIdempotency.update({ where: { id: attempt.record.id }, data: { response: { paymentId: saved.payment.id } } });
+    return saved;
   });
 }
 

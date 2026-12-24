@@ -77,15 +77,16 @@ export function LeasingOrderBody({ detail, order, ledger, api, onChanged }: { de
             title={canTransfer ? "Хэрэглэгч авахгүй болсон бол" : "Мөнгө буцаасан бол"}
             hint={canTransfer ? "Барааг бэлэн бараа болгож өөр хүнд зарна. Төлсөн мөнгөний буцаалтыг тусад нь бүртгэнэ." : "Банкнаасаа буцаасны дараа энд бүртгэнэ. Систем мөнгө шилжүүлэхгүй."}
           >
-            <div className="flex flex-wrap gap-2 [&>form]:w-full [&>form]:pt-2">
+            <div className="flex flex-wrap gap-2 [&>[role=alert]]:w-full [&>form]:w-full [&>form]:pt-2">
               {canTransfer && <LeasingReadyTransfer key={order.id} order={order} onDone={() => { onChanged(); return load(true); }} />}
               {canRefund && (
                 <RecordRefund
+                  // Бүртгэгдмэгц шинэ маягт: дараагийн буцаалт шинэ түлхүүртэй.
                   key={`refund-${order.id}-${totals.refundedAmount}`}
                   max={ledger.maxRefundable}
                   disabled={busy}
                   error={failureOf("refund")}
-                  onSubmit={(body) => run("refund", () => api.recordRefund(order.id, body), "Буцаалт бүртгэгдлээ.")}
+                  onSubmit={(body, key) => run("refund", () => api.recordRefund(order.id, body, key), "Буцаалт бүртгэгдлээ.")}
                 />
               )}
             </div>

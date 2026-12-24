@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { imageConfig } from "./lib/imageSizes";
 import { securityHeaders } from "./lib/securityHeaders";
 
 const apiRewrite = process.env.API_REWRITE?.replace(/\/$/, "");
@@ -8,6 +9,7 @@ const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  images: imageConfig(process.env.NEXT_PUBLIC_IMAGE_HOST),
   async headers() {
     return [
       {

@@ -13,6 +13,12 @@ export function updateWorkspaceQuery(values: Record<string, string | null>, repl
   }
 }
 
+/** Одоо ч тэр дэлгэц нээлттэй юу. Хожуу ирсэн хариу энэ хооронд нээсэн өөр хүний, өөр барааны дэлгэцийг хаах ёсгүй. */
+export function atWorkspaceQuery(values: Record<string, string>): boolean {
+  const now = new URLSearchParams(window.location.search);
+  return Object.entries(values).every(([key, value]) => (now.get(key) ?? "") === value);
+}
+
 /** Шүүлт, дэлгэрэнгүй, browser Back/Forward нь нэг URL төлөвтэй. */
 export function useWorkspaceQuery(key: string, fallback = "", replace = false) {
   const search = useSearchParams();

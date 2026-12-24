@@ -132,11 +132,12 @@ export function OrderDetail({
                 {totals.dueAmount > 0 && <CopyPayLink code={order.code} />}
                 {canWritePayments && ledger.maxRefundable > 0 && (
                   <RecordRefund
+                    // Бүртгэгдмэгц шинэ маягт: дараагийн буцаалт шинэ түлхүүртэй.
                     key={`refund-${order.id}-${totals.refundedAmount}`}
                     max={ledger.maxRefundable}
                     disabled={busy}
                     error={failureOf("refund")}
-                    onSubmit={(body) => run("refund", () => api.recordRefund(order.id, body), "Буцаалт бүртгэгдлээ.")}
+                    onSubmit={(body, key) => run("refund", () => api.recordRefund(order.id, body, key), "Буцаалт бүртгэгдлээ.")}
                   />
                 )}
               </div>

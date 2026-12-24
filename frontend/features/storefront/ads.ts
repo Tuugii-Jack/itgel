@@ -26,7 +26,14 @@ export function writeLink(target: AdTarget, other: string): string | null | unde
   const text = PRESET[target] ?? (target === "other" ? other.trim() : "");
   if (!text) return target === "none" ? null : undefined;
   if (text.startsWith("/")) return SITE_URL + text;
-  return /^https?:\/\/\S+\.\S+$/.test(text) && URL.canParse(text) ? text : undefined;
+  if (!/^https?:\/\/\S+\.\S+$/.test(text)) return undefined;
+  // `URL.canParse` iOS 16-д байхгүй.
+  try {
+    new URL(text);
+    return text;
+  } catch {
+    return undefined;
+  }
 }
 
 export function linkLabel(url: string | null): string {
