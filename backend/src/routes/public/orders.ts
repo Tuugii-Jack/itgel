@@ -286,7 +286,7 @@ publicOrdersRouter.get(
     const order = await prisma.order.findFirst({
       where: { code, deletedAt: null, customerId: req.auth!.sub },
       include: {
-        items: { include: { product: true, round: { include: { cargoFees: true } } } },
+        items: { orderBy: { id: 'asc' }, include: { product: true, round: { include: { cargoFees: true } } } },
         batch: true,
         delivery: true,
         customer: true,

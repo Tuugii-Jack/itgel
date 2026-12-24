@@ -122,7 +122,7 @@ export function Receive({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: 
             {!correcting && canReceive && <>{(wide || Object.values(draft).some(Boolean)) && <Button size="sm" variant="ghost" onClick={() => change({})}>Цэвэрлэх</Button>}<Button size="sm" variant="soft" onClick={() => change(fullDraft(batch))}>{wide ? "Дутууг бүгдийг бөглөх" : "Бүгдийг бөглөх"}</Button></>}
           </div>
           <div className="flex w-full flex-wrap items-center justify-between gap-x-4 text-[15px]">
-            {!correcting && canReceive ? <label className="flex min-h-11 cursor-pointer items-center gap-2"><input type="checkbox" checked={onlyMissing} onChange={(event) => setOnlyMissing(event.target.checked)} className="size-5 accent-secondary" />Зөвхөн дутуу мөр</label> : <span className="text-ink-2">{correcting ? "Өмнөх олголт, төлбөр буцахгүй. Багасгахад шалтгаан заавал." : "Холбосон бүх бараа ирсэн."}</span>}
+            {!correcting && canReceive ? <label className="flex min-h-11 cursor-pointer items-center gap-2"><input type="checkbox" checked={onlyMissing} onChange={(event) => setOnlyMissing(event.target.checked)} className="size-5 accent-secondary" />Зөвхөн дутуу мөр</label> : <span className="text-ink-2">{correcting ? "Өмнөх олголт, төлбөр буцахгүй. Багасгахад шалтгаан заавал." : (batch.linkedQty ?? 0) > 0 ? "Холбосон бүх бараа ирсэн." : "Багцад орсон захиалга алга."}</span>}
             {canCorrect && <LinkButton onClick={() => { setCorrecting(!correcting); change({}); setPreview(null); }}>{correcting ? "Ирэлт бүртгэх рүү" : "Нийт тоог засах"}</LinkButton>}
           </div>
         </div>

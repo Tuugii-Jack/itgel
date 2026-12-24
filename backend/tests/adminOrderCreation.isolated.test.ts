@@ -76,6 +76,17 @@ describe('админы хялбар захиалга үүсгэх', () => {
     expect(result.status).toBe(409);
     expect(await prisma.order.count({ where: { customerId: seed.customer.id } })).toBe(0);
   });
+  it('төлбөр, цуцлалтын дараа барааны мөрүүдийн дараалал солигдохгүй', async () => {
+    const seed = await fixture();
+    const made = await submit({ customerId: seed.customer.id, items: [1, 2, 3].map((qty) => ({ productId: seed.round.id, qty })) });
+    expect(made.status).toBe(201);
+    const admin = await seedAdmin('ADMIN'); const id = made.json.data.id;
+    const order = async () => ((await (await fetch(`${server.url}/api/admin/orders/${id}`, { headers: admin.headers })).json()) as { data: { items: { id: string; qty: number }[] } }).data.items.map((item) => item.qty);
+    expect(await order()).toEqual([1, 2, 3]);
+    // Мөр шинэчлэгдмэгц PostgreSQL түүнийг хүснэгтийн төгсгөлд бичдэг: дараалал заагаагүй уншилт солигдоно.
+    await prisma.orderItem.updateMany({ where: { orderId: id, qty: 1 }, data: { stockHold: 'DEMAND' } });
+    expect(await order()).toEqual([1, 2, 3]);
+  });
   it('туслах админд үүсгэх эрх олгохгүй, холбоо барихгүй хүсэлтийг хориглоно', async () => {
     const seed = await fixture();
     const body = { customerId: seed.customer.id, items: [{ productId: seed.round.id, qty: 1 }] };

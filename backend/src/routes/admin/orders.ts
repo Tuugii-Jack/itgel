@@ -214,7 +214,7 @@ adminOrdersRouter.get(
       take: q.limit,
       include: {
         customer: true,
-        items: { include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: true } },
         batch: true,
         delivery: true,
       },
@@ -403,7 +403,7 @@ adminOrdersRouter.post(
       where: { id: order.id },
       include: {
         customer: true,
-        items: { include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: true } },
         batch: true,
         delivery: true,
       },
@@ -426,7 +426,7 @@ adminOrdersRouter.get(
       where: { id: orderId },
       include: {
         customer: true,
-        items: { include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: true } },
         batch: true,
         delivery: true,
       },
@@ -490,7 +490,7 @@ adminOrdersRouter.patch(
       where: { id: orderId },
       include: {
         customer: true,
-        items: { include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: true } },
         batch: true,
         delivery: true,
       },
@@ -529,7 +529,7 @@ adminOrdersRouter.post(
       where: { id: orderId },
       include: {
         customer: true,
-        items: { include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: true } },
         batch: true,
         delivery: true,
       },
