@@ -165,6 +165,7 @@ test("итгэл: олон мөрд хэсэгчлэн төлсний дараа
   await page.press("QPay-ээр 400,000₮ төлөх");
   await qr();
   // 266,000 (хамгийн эрт) бүтнээр, 299,000-аас 134,000. Гурав дахь нь нэхэмжлэлд ороогүй тул чөлөөтэй.
+  await page.waitFor("жагсаалт шинэчлэгдсэн", () => document.querySelectorAll('main input[type="checkbox"]').length === 1);
   assert.deepEqual(await boxes(), { "PH-001ABC": [false, false] });
   server.receive("q1");
   await page.press("Төлбөр шалгах");
