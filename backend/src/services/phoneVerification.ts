@@ -31,12 +31,11 @@ const FINISH_WITHIN_MS = 12 * 60_000;
 const REPEAT_WITHIN_MS = 2 * 60_000;
 export const PHONE_VERIFICATION_KEEP_MS = 7 * 24 * 60 * 60_000;
 
-/** Мессежид бичихэд андуурагддаг 0/O, 1/I-гүй. */
-const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const WORDS: Record<VerificationPurpose, string> = { LOGIN: 'NEVTREH', CHANGE_PHONE: 'DUGAAR' };
-/** Юунд зориулснаа бичвэр нь өөрөө хэлнэ: өөр хүний хүсэлтээр мэдэлгүй батлахаас сэргийлнэ. */
-const newText = (purpose: VerificationPurpose): string =>
-  `ITGEL ${WORDS[purpose]} ${Array.from({ length: 6 }, () => LETTERS[randomInt(LETTERS.length)]).join('')}`;
+/** Дугаар солих мессеж нэвтрэхээс ялгаатай: өөр хүний хүсэлтээр мэдэлгүй батлахаас сэргийлнэ. */
+const PREFIX: Record<VerificationPurpose, string> = { LOGIN: 'itgelshop', CHANGE_PHONE: 'itgelshop dugaar' };
+/** verify.mn том, жижиг үсэг, илүү зайг ялгадаг. Тоо үргэлж 6 орон: 0-ээр эхэлж болно. */
+export const messageText = (purpose: VerificationPurpose, code: number): string => `${PREFIX[purpose]} ${String(code).padStart(6, '0')}`;
+const newText = (purpose: VerificationPurpose): string => messageText(purpose, randomInt(1_000_000));
 
 const hash = (secret: string): string => createHash('sha256').update(secret).digest('hex');
 export const newBrowserSecret = (): string => randomBytes(32).toString('base64url');

@@ -81,8 +81,8 @@ describe('мессеж илгээж нэвтрэх', () => {
     const phone = phoneOf();
     const started = await b.start(phone);
     expect(started).toMatchObject({ phone, shortcode: '144773', operatorFee: 150 });
-    expect(started.text).toMatch(/^ITGEL NEVTREH [A-HJ-NP-Z2-9]{6}$/);
-    expect(started.smsUri).toContain('sms:144773');
+    expect(started.text).toMatch(/^itgelshop \d{6}$/);
+    expect(decodeURIComponent(started.smsUri)).toBe(`sms:144773?body=${started.text}`);
     expect(new Date(started.expiresAt).getTime()).toBeGreaterThan(Date.now());
 
     expect((await b.finish(started.id)).data).toEqual({ status: 'PENDING' });
@@ -211,6 +211,13 @@ describe('мессеж илгээж нэвтрэх', () => {
       expect((await b.post(path, body)).status, path).toBe(404);
     }
     expect(verify.calls).toEqual([]);
+  });
+});
+
+describe('илгээх бичвэр', () => {
+  it('жижиг үсэг, нэг зай, үргэлж 6 орон: 0-ээр эхэлсэн тоо богиносохгүй', () => {
+    expect([0, 42, 482_913, 999_999].map((code) => service.messageText('LOGIN', code))).toEqual(['itgelshop 000000', 'itgelshop 000042', 'itgelshop 482913', 'itgelshop 999999']);
+    expect(service.messageText('CHANGE_PHONE', 42)).toBe('itgelshop dugaar 000042');
   });
 });
 
@@ -484,7 +491,7 @@ describe('дугаар солих', () => {
     const again = await other.start(me.phone); verify.receive(again.sessionId); await other.finish(again.id);
     const next = phoneOf();
     const started = (await me.post('/me/phone/start', { phone: next })).data;
-    expect(started.text).toMatch(/^ITGEL DUGAAR [A-HJ-NP-Z2-9]{6}$/);
+    expect(started.text).toMatch(/^itgelshop dugaar \d{6}$/);
     expect((await me.post('/me/phone/finish', { id: started.id })).data).toEqual({ status: 'PENDING' });
     verify.receive(started.sessionId);
     // Дугаар солих баталгаагаар нэвтэрч болохгүй.

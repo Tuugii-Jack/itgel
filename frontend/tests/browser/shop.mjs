@@ -136,12 +136,12 @@ export function authServer({ mode = "verify", fallback = false, name = "Боло
   const server = { mode, starts: [], finishes: 0, codes: 0, polls: [], status: "PENDING", down: false, signedIn: false, name, staff: false, wrong: false, me: null, noCodes: false, resendAfterSec: 60 };
   const fail = (status, code, message) => ({ status, body: { error: { code, message } } });
   const customer = () => ({ ...me, name: server.name });
-  const begin = (word) => ({ phone }) => {
+  const begin = (prefix) => ({ phone }) => {
     if (server.down) return fail(503, "VERIFY_UNAVAILABLE", "Түр боломжгүй байна. Дараа дахин оролдоно уу.");
     server.starts.push(phone);
     server.status = "PENDING";
     const n = server.starts.length;
-    const text = `ITGEL ${word} 7K2M4${n}`;
+    const text = `${prefix} 04829${n}`;
     return { delay: 200, body: { data: { id: `att${n}`, sessionId: `session-${n}`, phone, shortcode: "144773", text, smsUri: `sms:144773?body=${encodeURIComponent(text)}`, expiresAt: new Date(Date.now() + life).toISOString(), operatorFee: 150 } } };
   };
   const finish = () => {
@@ -168,8 +168,8 @@ export function authServer({ mode = "verify", fallback = false, name = "Боло
     // `server.me` — /me-ийн саатал: { drop: true }, { status: 503, … }.
     "GET /me": () => server.me ?? (server.signedIn ? { body: { data: customer() } } : fail(401, "UNAUTHORIZED", "Нэвтэрнэ үү.")),
     "PATCH /me": (body) => { server.name = body.name; return { body: { data: customer() } }; },
-    "POST /auth/phone/start": begin("NEVTREH"), "POST /auth/phone/finish": finish,
-    "POST /me/phone/start": begin("DUGAAR"), "POST /me/phone/finish": finish,
+    "POST /auth/phone/start": begin("itgelshop"), "POST /auth/phone/finish": finish,
+    "POST /me/phone/start": begin("itgelshop dugaar"), "POST /me/phone/finish": finish,
     "POST /auth/otp": code(), "POST /me/phone/change": code(), "POST /me/phone/resend": code(),
     "POST /auth/verify": ({ code }) => {
       if (code !== "123456") return fail(401, "UNAUTHORIZED", "Код буруу байна.");

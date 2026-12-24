@@ -22,9 +22,9 @@ Cron хүргэлтийн төлөвийг шалгадаг; шинэ SMS дах
 
 Код: `services/sms.ts`, `services/smsDispatch.ts`, `services/smsDeliveryJob.ts`, `frontend/lib/smsBatch.ts`.
 
-## verify.mn (унтраалттай)
+## verify.mn (2026-12-25-наас асаалттай)
 
-Баримт: https://verify.mn/docs. Код: `services/verifyMn.ts`. Асаах хүртэл бүх SMS CallPro-оор явна.
+Баримт: https://verify.mn/docs. Код: `services/verifyMn.ts`. Дэлгүүрийн нэвтрэх код, «бараа ирлээ» verify.mn-ээр, лизингийн SMS CallPro-оор явна.
 
 | Env | Утга |
 |---|---|
@@ -45,9 +45,9 @@ Cron хүргэлтийн төлөвийг шалгадаг; шинэ SMS дах
 - Дугаар нэмэх, солих код `otp.signup` («burtgel batalgaajuulah kod»). `otp.confirm` нь «guilgee» гэж гүйлгээний код мэт гардаг.
 - «Бараа ирлээ» самбар нээгдэхэд хүлээгдэж буй 20 хүртэл мессежийн төлөвийг шууд асууна (4 секундэд багтаана). Cron хүлээхгүй.
 
-## Мессеж илгээж нэвтрэх (унтраалттай)
+## Мессеж илгээж нэвтрэх (2026-12-25-наас асаалттай)
 
-`PHONE_AUTH_MODE=code` (анхдагч) үед өмнөх шигээ. `verify` үед хэрэглэгч `ITGEL NEVTREH 7K2M4Q` маягийн бичвэрийг
+`PHONE_AUTH_MODE=code` (анхдагч) үед өмнөх шигээ. `verify` үед хэрэглэгч `itgelshop 482913` маягийн бичвэрийг
 өөрөө 144773 руу илгээж нэвтэрнэ (оператор 150₮ авна). Код: `services/phoneVerification.ts`, `verifySession.ts`, `staffLogin.ts`.
 
 | Зам | Юу хийх |
@@ -56,8 +56,12 @@ Cron хүргэлтийн төлөвийг шалгадаг; шинэ SMS дах
 | `POST /api/auth/phone/start` | Илгээх бичвэр, `smsUri`, `expiresAt`. Хөтчийг HttpOnly cookie-оор тэмдэглэнэ |
 | `POST /api/auth/phone/finish` | Сервер verify.mn-ээс төлөв, жинхэнэ дугаарыг асууж нэвтрүүлнэ. `PENDING`, `EXPIRED`, `VERIFIED` |
 | `POST /api/auth/staff/otp`, `/staff/verify` | Ажилтан кодоор. Дугаар ажилтных эсэхээс үл хамааран хариу ижил |
-| `POST /api/me/phone/start`, `/finish` | Дугаар солих: ШИНЭ дугаараас `ITGEL DUGAAR …` илгээнэ |
+| `POST /api/me/phone/start`, `/finish` | Дугаар солих: ШИНЭ дугаараас `itgelshop dugaar 482913` илгээнэ |
 
+- Бичвэр (`messageText`): жижиг үсэг, нэг зай, санамсаргүй 6 оронтой тоо (`randomInt`, 0-ээр эхэлж болно), хоёр цэггүй. verify.mn том,
+  жижиг үсгийг ялгадаг, эхэнд, төгсгөлд нь зай зөвшөөрдөггүй. «Мессеж нээх» товч, QR, «Хуулах» гурвуулаа яг энэ бичвэрийг өгнө. Утас эхний
+  үсгийг өөрөө томруулдаг тул гараар бичих хүнд «яг ингэж, жижиг үсгээр» гэж хэлнэ; CSS-ээр томруулж харуулахгүй.
+- Ижил бичвэртэй нээлттэй session байвал verify.mn 409 өгнө: шинэ тоогоор 3 хүртэл оролдоно.
 - Хөтөч төлөвийг `https://api.verify.mn/sessions/{sessionId}`-ээс 3 секунд тутам өөрөө асууна (CORS `*`). Манай сервер
   зөвхөн эхлэх, дуусгахад ажиллана. CSP-ийн `connect-src`-д энэ хаяг бий (`frontend/lib/verifyOrigin.ts`).
 - Хуудас далд байхад асуухаа зогсоож, буцаж ирмэгц шууд шалгана. Хөтөч verify.mn-д хүрэхгүй бол «Шалгах» товч манай сервероос асууна.
