@@ -278,6 +278,19 @@ test("шалгах төлбөр: асуулттай, нэг хүсэлт, амж
   assert.equal(await page.eval(() => document.querySelector("form [data-yes]").disabled), true);
 });
 
+test("захиалга оруулах: бусдад нөөцөлсөн барааг үлдсэн гэж тоолохгүй", async () => {
+  const server = adminServer();
+  const api = server.api;
+  server.api = (request) => {
+    const reply = api(request);
+    if (request.path === "/admin/products") reply.body.data.forEach((product) => product.rounds.forEach((round) => { if (round.type === "ready") Object.assign(round, { stock: 6, reserved: 4, available: 2 }); }));
+    return reply;
+  };
+  await open(server, "/workspace/shop/orders/new?customer=c1");
+  await page.text("2 ширхэг үлдсэн");
+  assert.ok(!(await body()).includes("6 ширхэг үлдсэн"));
+});
+
 test("захиалга оруулах: 5 даралт нэг захиалга, алдаа гарвал бүх зүйл хэвээр", async () => {
   const server = adminServer();
   await open(server, "/workspace/shop/orders/new?customer=c1");

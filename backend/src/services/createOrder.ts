@@ -155,7 +155,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const order = await prisma.$transaction(async (tx) => {
     // Хамгийн түрүүнд: зэрэг ирсэн ижил хүсэлт энд хүлээж, үлдэгдэл хасахаас өмнө зогсоно.
     if (input.once) await tx.actorIdempotency.create({ data: { kind: ONCE_KIND, actorId: input.once.actorId, idempotencyKey: input.once.key, payloadHash: input.once.payloadHash } });
-    if (input.customerName && input.customerName !== customer.name) {
+    if (input.customerName && !customer.name) {
       await tx.customer.update({
         where: { id: input.customerId },
         data: { name: input.customerName },

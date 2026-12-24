@@ -35,6 +35,8 @@ export interface OptionPrice {
 export interface SkuStock {
   selections: Record<string, string>;
   stock: number;
+  /** Зөвхөн админд: нөөцөлснийг хассан, захиалж болох тоо. Хэрэглэгчид `stock` өөрөө энэ тоо. */
+  available?: number;
 }
 
 /**

@@ -34,6 +34,16 @@ describe('админы хялбар захиалга үүсгэх', () => {
     expect(result.json.data.customer.id).toBe(seed.customer.id);
     expect(await prisma.customer.count({ where: { phone: seed.customer.phone } })).toBe(1);
   });
+  it('бүртгэлтэй хүний нэрийг солихгүй, нэргүй бол нөхнө', async () => {
+    const seed = await fixture(); const phone = seed.customer.phone;
+    const nameOf = async () => (await prisma.customer.findUniqueOrThrow({ where: { id: seed.customer.id } })).name;
+    const order = (name: string) => submit({ phone, name, items: [{ productId: seed.round.id, qty: 1 }] });
+    await prisma.customer.update({ where: { id: seed.customer.id }, data: { name: null } });
+    expect((await order('Анхны нэр')).status).toBe(201);
+    expect(await nameOf()).toBe('Анхны нэр');
+    expect((await order('Өөр нэр')).status).toBe(201);
+    expect(await nameOf()).toBe('Анхны нэр');
+  });
   it('утас ба и-мэйл өөр бүртгэл заахад нийлүүлж захиалга үүсгэхгүй', async () => {
     const seed = await fixture();
     const other = await prisma.customer.create({ data: { email: randomUUID() + '@ui.itgel.test' } });
