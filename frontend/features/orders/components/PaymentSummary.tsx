@@ -33,13 +33,16 @@ export function PaymentLines({ order, totals, stateLabel }: { order: AdminOrderD
 
 /** Төлөх үлдэгдэл томоор, доор нь яаж гарсан. */
 export function PaymentSummary({ order, totals, stateLabel }: { order: AdminOrderDetail; totals: PaymentLedger["totals"]; stateLabel: string }) {
-  const due = totals.dueAmount;
+  const net = totals.paidAmount - totals.refundedAmount;
+  // Цуцалсан захиалгаас мөнгө нэхэхгүй: зөвхөн буцаагаагүй үлдсэн мөнгийг хэлнэ.
+  const cancelled = order.status === "CANCELLED";
+  const due = cancelled ? 0 : totals.dueAmount;
   const alert = leasingScheduleAlert(order.payPlan);
   return (
     <>
-      <div className={`px-4 py-4 lg:px-6 ${due > 0 ? "bg-warn-bg text-warn" : due < 0 ? "bg-info-bg text-info" : "bg-ok-bg text-ok"}`}>
-        <div className="text-[16px] font-semibold">{order.debtClosedAt ? "Өр хаасан" : due > 0 ? "Төлөх үлдэгдэл" : due < 0 ? "Илүү төлсөн" : "Бүрэн төлсөн"}</div>
-        <div className="tnum text-[38px] leading-[1.1] font-extrabold tracking-[-0.03em] lg:text-[42px]">{money(due === 0 ? totals.paidAmount - totals.refundedAmount : Math.abs(due))}</div>
+      <div className={`px-4 py-4 lg:px-6 ${due > 0 || (cancelled && net > 0) ? "bg-warn-bg text-warn" : due < 0 ? "bg-info-bg text-info" : "bg-ok-bg text-ok"}`}>
+        <div className="text-[16px] font-semibold">{cancelled ? (net > 0 ? "Цуцалсан, буцаагаагүй үлдсэн" : "Цуцалсан, төлбөр авахгүй") : order.debtClosedAt ? "Өр хаасан" : due > 0 ? "Төлөх үлдэгдэл" : due < 0 ? "Илүү төлсөн" : "Бүрэн төлсөн"}</div>
+        <div className="tnum text-[38px] leading-[1.1] font-extrabold tracking-[-0.03em] lg:text-[42px]">{money(due === 0 ? net : Math.abs(due))}</div>
         {order.paymentClaimedAt && due > 0 && <p className="tnum mt-1.5 mb-0 text-[15px] font-semibold text-info">Хэрэглэгч {recentInline(order.paymentClaimedAt)} шилжүүлсэн гэж мэдэгдсэн. Энэ нь төлбөр орсны баталгаа биш.</p>}
         {order.debtClosedAt && <p className="mt-1.5 mb-0 text-[15px] text-ink-2">Хаасан дүн нь төлсөн мөнгө биш.</p>}
       </div>

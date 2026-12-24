@@ -127,9 +127,9 @@ export function OrderDetail({
               <PaymentSummary order={order} totals={totals} stateLabel={ledger.paymentStateLabel} />
               <div className="flex flex-col gap-3 px-4 pb-5 lg:px-6">
                 {qpayLoading && !qpay ? <Skeleton className="h-[54px]" /> : (
-                  <OrderQpayCard orderId={order.id} qpay={qpay} disabled={busy || Boolean(order.debtClosedAt)} failure={failure} main={totals.dueAmount > 0} onAction={run} readOnly={!canWritePayments || Boolean(order.debtClosedAt)} api={api} />
+                  <OrderQpayCard orderId={order.id} qpay={qpay} disabled={busy || Boolean(order.debtClosedAt)} failure={failure} main={totals.dueAmount > 0 && order.status !== "CANCELLED"} onAction={run} readOnly={!canWritePayments || Boolean(order.debtClosedAt)} api={api} />
                 )}
-                {totals.dueAmount > 0 && <CopyPayLink code={order.code} />}
+                {totals.dueAmount > 0 && order.status !== "CANCELLED" && <CopyPayLink code={order.code} />}
                 {canWritePayments && ledger.maxRefundable > 0 && (
                   <RecordRefund
                     // Бүртгэгдмэгц шинэ маягт: дараагийн буцаалт шинэ түлхүүртэй.

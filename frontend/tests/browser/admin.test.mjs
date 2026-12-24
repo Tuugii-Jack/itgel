@@ -180,6 +180,22 @@ test("захиалга цуцлах: асууна, нэг хүсэлт, алда
   assert.equal(await valueOf("Банкны гүйлгээний дугаар"), "ХААН 77");
 });
 
+test("цуцалсан захиалгаас мөнгө нэхэхгүй: үлдэгдэл, төлбөрийн холбоос, бараа цуцлах товч гарахгүй", async () => {
+  const server = adminServer();
+  const cancels = () => page.eval(() => [...document.querySelectorAll("button")].filter((e) => e.innerText.trim() === "Цуцлах" && e.getClientRects().length).length);
+  await open(server, "/workspace/shop?order=o1");
+  await page.text("Төлбөрийн холбоос хуулах");
+  assert.ok((await body()).includes("Төлөх үлдэгдэл") && (await cancels()) > 0);
+  await page.close();
+  server.orders.find((order) => order.id === "o1").status = "CANCELLED";
+  await open(server, "/workspace/shop?order=o1");
+  await page.text("Захиалга цуцлагдсан");
+  const text = await body();
+  assert.match(text, /Цуцалсан, (төлбөр авахгүй|буцаагаагүй үлдсэн)/);
+  assert.ok(!text.includes("Төлөх үлдэгдэл") && !text.includes("Төлбөрийн холбоос хуулах"));
+  assert.equal(await cancels(), 0);
+});
+
 test("дансны орлого хоёр алхамтай: шалгуулж байж нэг удаа бүртгэнэ, сүлжээ тасарвал бичсэн нь хэвээр", async () => {
   const server = adminServer();
   await open(server, "/workspace/shop?order=o1", PHONE);
