@@ -10,7 +10,7 @@ const { currentPayoutDay, groupReturns, maskAccount } = await import("../feature
 const { courierNames, filterDeliveries, printable } = await import("../features/deliveries/utils.ts");
 const { addedLines, correctedLines, draftKey, draftValid, fullDraft } = await import("../features/batches/arrivals.ts");
 const { createReadGuard } = await import("../lib/readGuard.ts");
-const { progressLine, smsStage } = await import("../features/batches/stage.ts");
+const { progressLine, smsStage, unpaidQty } = await import("../features/batches/stage.ts");
 const { closingText } = await import("../features/orders/productOrderView.ts");
 const { customerTarget, dueParts, orderTarget } = await import("../features/handover/target.ts");
 
@@ -130,4 +130,12 @@ test("шинэ агуулга гармагц дарагдсан давхар д�
   assert.ok(!guard.ready());
   now += 1;
   assert.ok(guard.ready());
+});
+
+test("төлбөр дутуу тул багцад ороогүй ширхэг", () => {
+  const batch = (linkedQty, ...orderedQty) => ({ linkedQty, products: orderedQty.map((qty) => ({ orderedQty: qty })) });
+  assert.equal(unpaidQty(batch(0, 6)), 6);
+  assert.equal(unpaidQty(batch(5, 4, 2)), 1);
+  assert.equal(unpaidQty(batch(6, 4, 2)), 0);
+  assert.equal(unpaidQty(batch(7, 4)), 0);
 });

@@ -9,6 +9,7 @@ import { adminApi, ApiError } from "@/lib/api";
 import { isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
 import { adminOrderPaymentChoice, parseWholeQuantity, validCustomerContact } from "@/lib/adminWorkflow";
+import { doublePress } from "@/lib/doublePress";
 import { dayLabel, money, phoneLabel } from "@/lib/format";
 import { formatSelections, priceForSelections, selectedSkuStock } from "@/lib/options";
 import { ORDER_REPLY_LOST, orderAttempts, orderReplyLost } from "@/lib/orderAttempt";
@@ -63,13 +64,18 @@ function CreateOrder() {
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [attempts] = useState(orderAttempts);
+  const [repeated] = useState(doublePress);
 
   const buyerValid = Boolean(buyer.id) || (isNew && validCustomerContact(buyer.email, buyer.phone));
   const linesValid = lines.length > 0 && lines.every((line) => !problemOf(line, lines));
   const subtotal = lines.reduce((sum, line) => sum + priceOf(line) * line.qty, 0);
   const pieces = lines.reduce((sum, line) => sum + line.qty, 0);
   const update = (key: string, patch: Partial<Line>) => setLines((rows) => rows.map((line) => (line.key === key ? { ...line, ...patch } : line)));
+  /** Сонголтгүй бараа дахин нэмэхэд тоо нь өснө. Сонголттой бол өөр хэмжээ, өнгө сонгохоор шинэ мөр болно. */
   const add = (row: RoundRow) => {
+    if (repeated(row.round.id)) return;
+    const added = row.product.options.length === 0 && lines.find((line) => line.round.id === row.round.id);
+    if (added) return update(added.key, { qty: Math.min((added.qty || 0) + 1, MAX_QTY) });
     const selections = row.round.skuStocks?.find((sku) => sku.stock > 0)?.selections ?? Object.fromEntries(row.product.options.map((option) => [option.name, option.values[0] ?? ""]));
     setLines((rows) => (rows.length >= MAX_LINES ? rows : [...rows, { ...row, selections: { ...selections }, key: crypto.randomUUID(), qty: 1 }]));
   };

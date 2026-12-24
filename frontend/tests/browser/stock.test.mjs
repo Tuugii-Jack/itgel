@@ -404,6 +404,25 @@ test("ачаа хүлээн авах: хуваарилалтыг харсны д
   assert.deepEqual(saved[1].body, { lines: [{ roundId: "g1", selections: { Сонголт: "160 см, хар" }, addQty: 4 }], expected: [{ roundId: "g1", selections: { Сонголт: "160 см, хар" }, arrivedQty: 8 }], notes: [] });
 });
 
+test("хариу ирсэн ч дэлгэц шинэчлэгдээгүй агшинд дарсан хоёр дахь даралт үйлдлийг давтахгүй", async () => {
+  const server = stockServer();
+  await open(server, "/batches?batch=b2", PHONE);
+  await page.text("Энэ удаа ирсэн тоо");
+  await set('input[aria-label="Хувцасны өлгүүр тавиур 160 см, хар энэ удаа ирсэн"]', "3");
+  // Удаан утас: React хариуг авсан ч зурах ажил нь хоцорно (scheduler MessageChannel-аар дарааллаа авдаг).
+  await page.eval(() => {
+    const send = MessagePort.prototype.postMessage;
+    MessagePort.prototype.postMessage = function (...args) { setTimeout(() => send.apply(this, args), 600); };
+  });
+  const previews = () => sent("POST", "/admin/batches/b2/arrivals/preview").length;
+  await page.press("Хэнд оногдохыг харах");
+  await sleep(250);
+  assert.equal(previews(), 1);
+  await page.press("Хэнд оногдохыг харах");
+  await page.text("PH-002ABC");
+  assert.equal(previews(), 1);
+});
+
 test("дутууг бүгдийг бөглөх, цэвэрлэх, нийт тоог шалтгаантай засах үйлдлүүд байсаар", async () => {
   const server = stockServer();
   await open(server, "/batches?batch=b2");

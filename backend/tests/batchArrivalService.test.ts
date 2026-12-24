@@ -292,7 +292,8 @@ describe('Cumulative batch arrival service', () => {
         },
         'test',
       ),
-    ).rejects.toMatchObject({ status: expect.any(Number) });
+      // 2 нэмэхэд захиалснаас илүү гарах ч шалтгаан нь илүү биш: өмнөх нь бүртгэгдсэн байна.
+    ).rejects.toMatchObject({ status: 409, message: 'Энэ хооронд ирэлт бүртгэгдсэн: одоо 2 ирсэн, 1 дутуу байна. Дахин шалгана уу.' });
     expect(items.map((row) => row.arrivedQty)).toEqual([1, 1, 0]);
   });
 
