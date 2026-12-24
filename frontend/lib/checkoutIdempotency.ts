@@ -11,7 +11,7 @@ function storage(): Storage | null {
   }
 }
 
-/** Нэг checkout үйлдлийн key — refresh/retry ижил, шинэ худалдан авалт өөр. */
+/** Эхний оролдлогоос серверийн хариу хүртэл нэг түлхүүр: хариу нь тасарвал, хуудас дахин ачаалбал ч ижил. */
 export function checkoutIdempotencyKey(): string {
   if (memoryKey) return memoryKey;
   const stored = storage()?.getItem(STORAGE_KEY);
@@ -28,9 +28,4 @@ export function checkoutIdempotencyKey(): string {
 export function clearCheckoutIdempotencyKey(): void {
   memoryKey = null;
   storage()?.removeItem(STORAGE_KEY);
-}
-
-export function rotateCheckoutIdempotencyKey(): string {
-  clearCheckoutIdempotencyKey();
-  return checkoutIdempotencyKey();
 }

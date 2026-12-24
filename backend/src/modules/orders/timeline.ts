@@ -1,5 +1,6 @@
 import type { OrderStatus } from '@prisma/client';
 import { addDays, toIso } from '../../lib/date.js';
+import { goodsPaid } from '../../services/money.js';
 import type { OrderWithItems } from './lifecycle.js';
 
 /**
@@ -128,4 +129,15 @@ export function buildTimeline(order: OrderWithItems, now = new Date()): Timeline
   }
 
   return result;
+}
+
+/** Хэрэглэгчийн явц: бүтэн төлсөн ч ажилтан баталгаажуулаагүй захиалгад төлбөр нь баталгаажсан гэж харагдана. */
+export function customerTimeline(order: OrderWithItems): TimelineStep[] {
+  const steps = buildTimeline(order);
+  if (order.status !== 'NEW' || !goodsPaid(order)) return steps;
+  return steps.map((step) => {
+    if (step.key === 'placed') return { ...step, status: 'done' };
+    if (step.key === 'confirmed') return { ...step, label: 'Төлбөр баталгаажсан', status: 'current', estimatedAt: null };
+    return step;
+  });
 }

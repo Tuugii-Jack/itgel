@@ -15,7 +15,7 @@ import {
   serializeOrderContact,
 } from "../../lib/leasingContact.js";
 import { customerNextActionOf } from "../../modules/orders/customerNextAction.js";
-import { buildTimeline } from "../../services/orders.js";
+import { customerTimeline } from "../../modules/orders/timeline.js";
 import {
   customerFacingStatusLabel,
   publicDelivery,
@@ -422,7 +422,7 @@ publicMeRouter.get(
           refundPayoutOn: refund.refundPayoutOn,
           refundPaid: refund.refundPaid,
           delivery: publicDelivery(order.delivery),
-          timeline: buildTimeline(order),
+          timeline: customerTimeline(order),
           nextAction: customerNextActionOf({
             code: order.code,
             status: order.status,

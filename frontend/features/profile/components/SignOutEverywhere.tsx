@@ -1,18 +1,15 @@
 "use client";
 
-import { AskButton, Card } from "@/components/ui";
+import { AskButton } from "@/components/ui";
 import { useSession } from "@/lib/session";
+import { FormBlock } from "./FormBlock";
 
 /** Утсаа гээсэн, өөр хүний төхөөрөмж дээр нэвтэрсэн үед. */
 export function SignOutEverywhere() {
   const { signOutEverywhere } = useSession();
 
   return (
-    <Card className='flex flex-col gap-3 p-4 lg:gap-4 lg:p-6'>
-      <div className='text-[15px] font-medium'>Нэвтэрсэн төхөөрөмжүүд</div>
-      <p className='m-0 text-[14px] text-ink-2'>
-        Утсаа гээсэн эсвэл өөр хүний төхөөрөмж дээр нэвтэрсэн бол бүгдээс нь гарна уу.
-      </p>
+    <FormBlock hint='Утсаа гээсэн эсвэл өөр хүний төхөөрөмж дээр нэвтэрсэн бол бүгдээс нь гарна уу.'>
       {/* Амжилттай бол энэ хэсэг дэлгэцээс алга болно; амжилтгүй бол дахин дарж болно. */}
       <AskButton
         variant='outline'
@@ -24,6 +21,6 @@ export function SignOutEverywhere() {
       >
         Бүх төхөөрөмжөөс гарах
       </AskButton>
-    </Card>
+    </FormBlock>
   );
 }

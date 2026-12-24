@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyCartQuotes, mergeCartLine, parseCartJson } from "../lib/cartParse.ts";
+import { applyCartQuotes, mergeCartLine, parseCartJson, subtractOrdered } from "../lib/cartParse.ts";
 
 test("keeps a valid v2 cart and drops broken rows", () => {
   const lines = parseCartJson(
@@ -110,4 +110,13 @@ test("price and availability notes are not restored from storage", () => {
   const [line] = parseCartJson(JSON.stringify([{ productId: "p1", name: "Цамц", price: 1, priceWas: 2, unavailable: true }]));
   assert.equal(line.priceWas, undefined);
   assert.equal(line.unavailable, undefined);
+});
+
+test("a paid order takes only its own lines and quantities out of the cart", () => {
+  const row = (productId, qty, selections = {}) => ({ productId, name: "x", price: 1, image: null, type: "order", selections, size: null, color: null, qty, arriveFrom: "", arriveTo: "", stock: 0 });
+  const item = (roundId, qty, selections = {}, cancelled = false) => ({ roundId, qty, selections, cancelled });
+  const cart = [row("a", 3), row("b", 1, { Өнгө: "Хар", Хэмжээ: "M" }), row("b", 1, { Өнгө: "Улаан", Хэмжээ: "M" }), row("c", 1)];
+  const left = subtractOrdered(cart, [item("a", 1), item("b", 1, { Хэмжээ: "M", Өнгө: "Хар" }), item("c", 1, {}, true), item("gone", 5)]);
+  assert.deepEqual(left.map((line) => [line.productId, line.qty, line.selections.Өнгө]), [["a", 2, undefined], ["b", 1, "Улаан"], ["c", 1, undefined]]);
+  assert.deepEqual(subtractOrdered([row("a", 1)], [item("a", 2)]), []);
 });

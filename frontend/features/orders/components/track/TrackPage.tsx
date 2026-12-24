@@ -1,0 +1,279 @@
+"use client";
+
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { BackBar, BackLink } from "@/components/layout/BackBar";
+import { CopyCode } from "@/components/shop/CopyCode";
+import { OrderContact } from "@/components/shop/OrderContact";
+import { PickupQrCard } from "@/components/shop/PickupQrCard";
+import { Badge, Button, buttonClass, ErrorNote, LinkPending, ProgressStrip, Skeleton } from "@/components/ui";
+import { PhoneAuthForm } from "@/features/auth/components/PhoneAuthForm";
+import { useSettleOrder } from "@/features/checkout/useSettleOrder";
+import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
+import { PaySchedule } from "@/features/payments/components/PaySchedule";
+import { ApiError } from "@/lib/api";
+import { dayLabel, money } from "@/lib/format";
+import { itemNeedsFulfilment } from "@/lib/fulfilment";
+import { leasingHoldsGoods } from "@/lib/leasing";
+import { isTrackPaymentOpen, shouldPollPayment } from "@/lib/orderPolling";
+import { buildOrderStages } from "@/lib/orderStages";
+import type { PollStopReason } from "@/lib/poller";
+import { useSession } from "@/lib/session";
+import { trackedOrderAfterError } from "@/lib/trackedOrders";
+import { usePolling } from "@/lib/usePolling";
+import type { PublicOrder, Store } from "@/types";
+import { headlineOf, STATUS_TONE, timelineOf } from "../../lib/trackView";
+import { FulfilmentChooser } from "../FulfilmentChooser";
+import { OrderMoney } from "../OrderMoney";
+import { DeliveryInfo, PickupInfo, StorageNote } from "./HandoverInfo";
+import { OrderedItems } from "./OrderedItems";
+import { useTrackShell } from "./TrackShell";
+
+const WRAP = "mx-auto w-full max-w-[1200px] px-4 lg:px-6";
+const TITLE = "m-0 text-[20px] leading-tight font-bold text-secondary lg:text-[24px]";
+
+export function TrackPage({ code }: { code: string }) {
+  const session = useSession();
+  if (session.loading) return <TrackSkeleton />;
+  if (!session.me) {
+    return (
+      <div className="mx-auto w-full max-w-[460px] px-4 py-8 lg:py-14">
+        <h1 className="m-0 text-[30px] leading-[1.12] font-extrabold tracking-[-0.035em] text-secondary">Захиалга хянах</h1>
+        <p className="tnum mt-2 mb-5 text-[16px] leading-[1.5] text-ink-2">{code} захиалгыг зөвхөн захиалсан хүн харна. Захиалсан дугаараараа нэвтэрнэ үү.</p>
+        <PhoneAuthForm />
+      </div>
+    );
+  }
+  return <TrackDetail key={code} code={code} />;
+}
+
+function TrackDetail({ code }: { code: string }) {
+  const { store, trackedOrders, syncOrder } = useTrackShell();
+  const settle = useSettleOrder();
+  // Профайлын «Авах аргаа сонгох» шууд сонголт руу оруулна.
+  const wantsChoice = useSearchParams().get("choose") === "1";
+  const [order, setOrder] = useState<PublicOrder | null>(() => trackedOrders.peek(code));
+  const [choosing, setChoosing] = useState(wantsChoice);
+  const [error, setError] = useState<string | null>(null);
+  const [stopped, setStopped] = useState<PollStopReason | null>(null);
+  const [restart, setRestart] = useState(0);
+  /** Хугацаа нь болоогүй төлөлтийг хэрэглэгч өөрөө төлж эхэлсэн үеийн дүн: түүнээс хойш л автоматаар шалгана. */
+  const [attemptAtPaid, setAttemptAtPaid] = useState<number | null>(null);
+  const mounted = useRef(false);
+
+  const load = useCallback(async () => {
+    try {
+      const next = await trackedOrders.fetch(code);
+      if (!mounted.current) return;
+      setOrder(next);
+      syncOrder(next);
+      setError(null);
+    } catch (e) {
+      if (!mounted.current) return;
+      setOrder((current) => trackedOrderAfterError(current, e));
+      setError(e instanceof ApiError ? e.message : "Захиалга ачаалж чадсангүй.");
+      throw e;
+    }
+  }, [code, trackedOrders, syncOrder]);
+  const reload = useCallback(() => load().catch(() => undefined), [load]);
+
+  useEffect(() => {
+    mounted.current = true;
+    void reload();
+    return () => {
+      mounted.current = false;
+    };
+  }, [reload]);
+
+  const paid = order?.paidAmount ?? 0;
+  const markAttempt = useCallback(() => setAttemptAtPaid(paid), [paid]);
+  const unpaid = Boolean(order && store && isTrackPaymentOpen(order));
+  const polling = Boolean(order && store && shouldPollPayment(order, { prepayAttemptAtPaid: attemptAtPaid }));
+  // Төлбөр бүртгэгдмэгц хуудас өөрөө шинэчлэгдэнэ.
+  usePolling(load, 15_000, polling, { restartKey: restart, onStopped: setStopped });
+
+  useEffect(() => {
+    if (order) settle(order);
+  }, [order, settle]);
+
+  if (error && !order) {
+    return (
+      <>
+        <BackBar title="Захиалга" href="/t" />
+        <div className={`${WRAP} py-4 lg:py-11`}>
+          <ErrorNote onRetry={reload}>{error}</ErrorNote>
+          <Link href="/t" className={`${buttonClass({ variant: "outline", size: "bar" })} mt-4`}>Өөр код оруулах<LinkPending /></Link>
+        </div>
+      </>
+    );
+  }
+  if (!order) return <TrackSkeleton />;
+
+  const hold = leasingHoldsGoods(order);
+  const goodsReady = order.canChooseFulfilment || order.items.some(itemNeedsFulfilment);
+  const canChoose = goodsReady && !hold;
+  if (canChoose && choosing) {
+    if (!store) return <TrackSkeleton />;
+    return (
+      <FulfilmentChooser
+        order={order}
+        store={store}
+        onBack={() => setChoosing(false)}
+        onDone={(more) => {
+          if (!more) setChoosing(false);
+          return reload();
+        }}
+      />
+    );
+  }
+
+  const payment = (unpaid || hold) && store && (
+    <PaymentPanel
+      order={order}
+      store={store}
+      onClaimed={reload}
+      onPayAttempt={markAttempt}
+      stopped={stopped === "max_duration" && polling}
+      onCheck={() => {
+        setStopped(null);
+        setRestart((n) => n + 1);
+      }}
+    />
+  );
+  return <Tracked order={order} store={store} payment={payment} onChoose={canChoose ? () => setChoosing(true) : undefined} />;
+}
+
+function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; store: Store | null; payment: ReactNode; onChoose?: () => void }) {
+  const { title, detail } = headlineOf(order);
+  const stages = order.nextAction?.progress?.length ? order.nextAction.progress : buildOrderStages(order.status);
+  const next = order.nextAction;
+  const plan = order.status === "CANCELLED" ? null : order.payPlan;
+  const waiting = order.status !== "CANCELLED" && order.status !== "HANDED_OVER" && order.items.every((item) => item.cancelled || item.itemStatus === "waiting");
+  return (
+    <article>
+      <header className="bg-primary-soft text-secondary">
+        <div className="flex items-center justify-between py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/profile" /><CopyCode code={order.code} /></div>
+        <div className={`${WRAP} px-5 pt-2.5 pb-[30px] lg:pt-9 lg:pb-12`}>
+          <div className="hidden md:block"><CopyCode code={order.code} /></div>
+          <h1 className="m-0 text-[34px] leading-[1.1] font-extrabold tracking-[-0.03em] md:mt-5 lg:text-[56px]">{title}</h1>
+          <p className="tnum mt-2.5 mb-0 max-w-[60ch] text-[18px] leading-[1.4] text-ink-2 lg:text-[20px]">{detail}</p>
+          <div className="mt-3.5 flex flex-wrap items-center gap-2">
+            {order.isLeasing && <Badge tone="brand">Лизинг</Badge>}
+            <span className="tnum text-[15px] text-ink-2">{dayLabel(order.createdAt)}-нд захиалсан</span>
+          </div>
+        </div>
+      </header>
+
+      <div className={`${WRAP} flex flex-col gap-8 pt-6 pb-10 lg:gap-11 lg:pt-10 lg:pb-20`}>
+        {order.status !== "CANCELLED" && <ProgressStrip steps={stages.map((stage) => stage.label)} current={stages.filter((stage) => stage.reached).length - 1} />}
+
+        {onChoose && (
+          <section className="flex flex-wrap items-center justify-between gap-4 rounded-[18px] border border-ok bg-ok-bg p-[18px]">
+            <div className="min-w-0 flex-[1_1_260px]">
+              <div className="text-[19px] leading-tight font-bold text-ok">{order.items.some((item) => item.fulfilment) ? "Үлдсэн бараагаа авна уу" : "Бараагаа яаж авах вэ?"}</div>
+              <div className="mt-1 text-[16px]">Дэлгүүрээс өөрөө авах, эсвэл хүргүүлэхээ сонгоно.</div>
+            </div>
+            <Button size="bar" onClick={onChoose} className="w-full sm:w-auto">Авах аргаа сонгох</Button>
+          </section>
+        )}
+        {next?.pickupQr && <PickupQrCard value={next.pickupQr} code={order.code} />}
+        {plan && payment ? (
+          <div className="grid gap-9 lg:grid-cols-2 lg:items-start lg:gap-14">
+            <div className="lg:order-last">{payment}</div>
+            <PaySchedule plan={plan} />
+          </div>
+        ) : payment}
+
+        <div className="grid gap-9 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-14">
+          <div className="flex flex-col gap-9">
+            {plan && !payment && <PaySchedule plan={plan} />}
+            <section>
+              <h2 className={`${TITLE} mb-4`}>Явц</h2>
+              <ol className="m-0 flex list-none flex-col gap-[18px] p-0">
+                {timelineOf(order).map((step) => (
+                  <li key={step.key} aria-current={step.state === "current" ? "step" : undefined} className="grid grid-cols-[20px_minmax(0,1fr)_auto] items-start gap-3">
+                    <span aria-hidden className={`slant-mark h-6 w-[18px] ${step.state === "current" ? "bg-secondary" : step.state === "done" ? "bg-primary" : "bg-[#d6d3d1]"}`} />
+                    <span className={`text-[16px] ${step.state === "current" ? "font-bold" : step.state === "done" ? "font-medium" : "font-medium text-ink-2"}`}>{step.label}</span>
+                    <span className="tnum text-right text-[14px] leading-6 text-ink-2">{step.when}</span>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          </div>
+
+          <section className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <h2 className={`${TITLE} mb-2`}>Захиалсан бараа</h2>
+            <OrderedItems order={order} />
+            <div className="pt-5"><OrderMoney order={order} /></div>
+          </section>
+
+          <div className="flex flex-col gap-9 empty:hidden">
+            {order.delivery && <DeliveryInfo order={order} />}
+            <PickupInfo order={order} store={store} />
+            <StorageNote order={order} />
+            {waiting && store && (
+              <section className="rounded-[20px] bg-primary-soft p-5">
+                <h2 className={TITLE}>Бараа ирэхэд</h2>
+                <p className="tnum mt-2 mb-0 text-[16px] leading-[1.5] text-ink-2">
+                  Дэлгүүрээс өөрөө авах, эсвэл гэртээ хүргүүлэхээ энд сонгоно.{store.storageFeePerDay > 0 && ` ${store.storageFreeDays} хоног үнэгүй хадгална.`}
+                </p>
+              </section>
+            )}
+            <OrderContact order={order} hours={store?.workHours} />
+          </div>
+        </div>
+        <OtherOrders current={order.code} />
+      </div>
+    </article>
+  );
+}
+
+/** Өөр захиалга руу шилжих. Дээр нь очиход урьдчилж татна. */
+function OtherOrders({ current }: { current: string }) {
+  const { myOrders, trackedOrders } = useTrackShell();
+  const others = myOrders.filter((order) => order.code !== current);
+  if (others.length === 0) return null;
+  return (
+    <section className="border-t border-line pt-7">
+      <h2 className={`${TITLE} mb-3`}>Бусад захиалга</h2>
+      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 lg:mx-0 lg:flex-wrap lg:px-0">
+        {others.map((order) => (
+          <Link
+            key={order.code}
+            href={`/t/${order.code}`}
+            prefetch={false}
+            onPointerEnter={() => trackedOrders.prefetch(order.code)}
+            onFocus={() => trackedOrders.prefetch(order.code)}
+            className="press relative flex shrink-0 flex-col gap-1.5 rounded-[14px] border border-[#d6d3d1] bg-bg px-4 py-3 text-ink no-underline active:bg-primary-soft"
+          >
+            <span className="tnum text-[16px] font-semibold">{order.code}</span>
+            <Badge tone={STATUS_TONE[order.status]}>{order.statusLabel}</Badge>
+            <span className="tnum text-[14px] text-ink-2">{dayLabel(order.createdAt)}, {money(order.dueAmount > 0 ? order.dueAmount : order.subtotal)}</span>
+            <LinkPending />
+          </Link>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export function TrackSkeleton() {
+  return (
+    <div role="status" aria-label="Ачаалж байна">
+      <div className="bg-primary-soft">
+        <div className="flex items-center justify-between py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/profile" /><Skeleton className="h-11 w-36 rounded-full! bg-bg!" /></div>
+        <div className={`${WRAP} px-5 pt-2.5 pb-[30px] lg:pt-9 lg:pb-12`}>
+          <Skeleton className="hidden h-11 w-36 rounded-full! bg-bg! md:block" />
+          <Skeleton className="h-10 w-64 bg-bg! md:mt-5 lg:h-14 lg:w-96" />
+          <Skeleton className="mt-3 h-12 w-full max-w-[420px] bg-bg! lg:h-7" />
+        </div>
+      </div>
+      <div className={`${WRAP} flex flex-col gap-7 pt-6 pb-10 lg:pt-10`}>
+        <Skeleton className="h-12 w-full" />
+        <Skeleton className="h-52 w-full" />
+        <Skeleton className="h-40 w-full" />
+      </div>
+    </div>
+  );
+}

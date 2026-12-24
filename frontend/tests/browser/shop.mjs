@@ -37,7 +37,7 @@ const stages = (at) => ["Захиалсан", "Баталгаажсан", "За�
 export const myOrder = (code, at = 1) => ({
   code, status: "CONFIRMED", statusLabel: "Баталгаажсан", subtotal: 285000, deliveryFee: 0, storageFee: 0, cargoFee: 0, paidAmount: 285000,
   refundedAmount: 0, dueAmount: 0, paymentState: "PAID", isLeasing: false, leasingFee: 0, itemCount: 1, items: [], timeline: [], payPlan: null,
-  canChooseFulfilment: false, fulfilment: null, delivery: null, contact: null, createdAt: "2026-12-20T04:00:00.000Z", splitOrders: [],
+  canChooseFulfilment: false, fulfilment: null, delivery: null, contact: null, createdAt: "2026-12-20T04:00:00.000Z", splitOrders: [], customer: { name: "Болор", phone: "9900****" },
   nextAction: { key: "wait", title: "Одоо юу хийх вэ?", detail: "Бэлтгэж байна.", cta: null, nextPayAmount: null, nextPayAt: null, etaFrom: null, etaTo: null, pickupQr: null, progress: stages(at) },
 });
 export const adminOrder = {
@@ -56,7 +56,53 @@ export const cartOf = (...items) => ({
   }))),
 });
 
-/** `routes["POST /orders"] = () => ({ status, body, delay })` — үлдсэн нь энгийн, амжилттай хариу. */
+/**
+ * `POST /orders`-ийн жинхэнэ дүрэм (backend/src/routes/public/orders.ts): нэг түлхүүр — нэг захиалга, өөр агуулгатай
+ * давтвал 409. `net` хариуг яаж хүргэхийг шийднэ: "ok" | "lost" (захиалга үүссэн, хариу тасарсан) | "offline" (огт хүрээгүй).
+ */
+export function orderServer() {
+  const server = { orders: [], net: "ok", delay: 0 };
+  const byKey = new Map();
+  const send = (reply) => ({ delay: server.delay, ...(server.net === "ok" ? reply : { drop: true }) });
+  server.routes = {
+    "POST /orders": (body, { key }) => {
+      if (server.net === "offline") return { drop: true };
+      const text = JSON.stringify(body);
+      const saved = byKey.get(key);
+      if (saved && saved.text !== text) return send({ status: 409, body: { error: { code: "CONFLICT", message: "Энэ Idempotency-Key өөр захиалгад ашиглагдсан.", details: { code: "IDEMPOTENCY_KEY_REUSED", orderCode: saved.order.code, splitCodes: [] } } } });
+      if (saved) return send({ status: 201, body: { data: saved.order } });
+      const order = {
+        ...myOrder(`PH-NEW${server.orders.length + 1}`, 0), status: "NEW", statusLabel: "Төлбөр хүлээж байна", paymentState: "UNPAID", paidAmount: 0,
+        isLeasing: Boolean(body.leasing), items: body.items.map((item, i) => ({ id: `i${i}`, productId: item.productId, roundId: item.productId, qty: item.qty, selections: item.selections ?? {}, name: "Бараа", total: item.expectedPrice * item.qty, cancelled: false, itemStatus: "waiting" })),
+      };
+      order.subtotal = order.dueAmount = order.items.reduce((sum, item) => sum + item.total, 0);
+      server.orders.push(order);
+      if (key) byKey.set(key, { text, order });
+      return send({ status: 201, body: { data: order } });
+    },
+    "GET /me/orders": () => ({ body: { data: server.orders, meta: { totalSpent: 0, activeCount: server.orders.length } } }),
+  };
+  const change = (code, patch) => Object.assign(server.orders.find((row) => row.code === code), patch);
+  /** Хугацаа нь дуусч устсан захиалга: 404 (backend/src/cron). */
+  server.remove = (code) => { server.removed = code; };
+  server.cancel = (code) => change(code, { status: "CANCELLED", statusLabel: "Цуцлагдсан" });
+  server.pay = (code) => {
+    const { subtotal } = server.orders.find((row) => row.code === code);
+    change(code, { paymentState: "PAID", paidAmount: subtotal, dueAmount: 0, statusLabel: "Төлсөн" });
+  };
+  /** Хожуу үүссэн захиалгын зам: `/orders/PH-NEW1`, `/orders/PH-NEW1/pay-method`. */
+  server.dynamic = ({ method, path, body }) => {
+    const order = server.orders.find((row) => path.startsWith(`/orders/${row.code}`));
+    if (!order) return null;
+    if (order.code === server.removed) return { status: 404, body: { error: { code: "NOT_FOUND", message: "Захиалга олдсонгүй." } } };
+    if (method === "PATCH") order.isLeasing = body.leasing;
+    if (path.endsWith("/qpay/invoice")) return { body: { data: { invoiceId: "INV", qrText: "qr", qrImage: null, shortUrl: null, urls: [], amount: order.dueAmount, createdAt: null } } };
+    return { body: { data: order } };
+  };
+  return server;
+}
+
+/** `routes["POST /orders"] = (body, request) => ({ status, body, delay, drop })` — үлдсэн нь энгийн, амжилттай хариу. */
 export function shopApi(routes = {}) {
   const defaults = {
     "GET /me": () => ({ body: { data: me } }),
@@ -72,9 +118,12 @@ export function shopApi(routes = {}) {
     "GET /admin/orders/order1/qpay": () => ({ body: { data: { enabled: true, ready: true, account: "shop", invoiceId: "INV", invoiceAt: null, dueAmount: 240000, paidAmount: 0, orderCode: adminOrder.code } } }),
     "GET /admin/orders/order1/qpay/payments": () => ({ body: { data: { rows: [{ paymentId: "PAY-1", status: "PAID", amount: 240000, wallet: "Khan", date: "2026-12-20" }] } } }),
   };
-  return ({ method, path, body }) => {
+  return (request) => {
+    const { method, path, body } = request;
+    const dynamic = routes.dynamic?.(request);
+    if (dynamic) return dynamic;
     const product = method === "GET" && products.find((p) => path === `/products/${p.id}`);
     if (product) return { body: { data: product } };
-    return (routes[`${method} ${path}`] ?? defaults[`${method} ${path}`] ?? (() => ({ body: { data: [] } })))(body);
+    return (routes[`${method} ${path}`] ?? defaults[`${method} ${path}`] ?? (() => ({ body: { data: [] } })))(body, request);
   };
 }

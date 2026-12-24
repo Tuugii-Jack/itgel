@@ -5,7 +5,7 @@ import {
   pickableQtyOf,
   waitingQtyOf,
 } from '../../lib/itemQty.js';
-import { paymentState, type OrderTotals } from '../../services/money.js';
+import { goodsPaid, paymentState, type OrderTotals } from '../../services/money.js';
 import { pickupQrValue } from '../../lib/pickupQr.js';
 
 export type CustomerProgressKey = 'placed' | 'confirmed' | 'transit' | 'arrived' | 'handed';
@@ -69,6 +69,8 @@ export function customerOrderProgress(input: {
   status: string;
   items: ItemLike[];
   readyStock?: boolean;
+  /** Барааны үнэ бүрэн төлөгдсөн. Ажилтан баталгаажуултал төлөв нь NEW хэвээр. */
+  paid?: boolean;
 }): CustomerNextAction['progress'] {
   const active = input.items.filter((item) => !item.cancelledAt);
   const hasWaiting = active.some((item) => waitingQtyOf(qtyLine(item)) > 0);
@@ -83,7 +85,7 @@ export function customerOrderProgress(input: {
   else if (hasArrivedOpen) current = 'arrived';
   else if (input.status === 'IN_TRANSIT' || input.status === 'IN_BATCH') current = 'transit';
   else if (input.status === 'ARRIVED' && hasWaiting) current = 'arrived';
-  else if (input.status === 'CONFIRMED') current = 'confirmed';
+  else if (input.status === 'CONFIRMED' || (input.status === 'NEW' && input.paid)) current = 'confirmed';
   else if (input.status === 'ARRIVED') current = 'arrived';
 
   const order: CustomerProgressKey[] = stages.map((s) => s.key);
@@ -150,6 +152,7 @@ export function customerNextActionOf(input: {
     status: input.status,
     items: input.items,
     readyStock: input.readyStock,
+    paid: goodsPaid(input.totals),
   });
 
   const base = {

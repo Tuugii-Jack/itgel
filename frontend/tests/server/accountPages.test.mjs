@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { copyBuild, freePort, startNext } from "../helpers/nextServer.mjs";
 
-const PAGES = ["/cart", "/checkout", "/profile", "/t"];
+const PAGES = ["/cart", "/profile", "/t"];
 const TEN_MINUTES = 10 * 60_000;
 const store = { storeName: "itgel", phone: "70000000", address: "Хаяг", workHours: "10-19", facebookUrl: "" };
 

@@ -16,7 +16,7 @@ const nextConfig: NextConfig = {
       },
       {
         // Сагс, төлбөр, профайл, захиалга хянах, амжилттай хуудас, удирдлага — хайлтад гарахгүй.
-        source: "/:page(cart|checkout|profile|success|t|workspace)/:path*",
+        source: "/:page(cart|profile|success|t|workspace)/:path*",
         headers: [{ key: "X-Robots-Tag", value: "noindex" }],
       },
     ];
@@ -30,6 +30,10 @@ const nextConfig: NextConfig = {
   // Тиймээс usePathname() төгсгөлийн `/`-тэй байж болно: lib/pathname.ts.
   skipTrailingSlashRedirect: true,
   allowedDevOrigins: ["127.0.0.1", "*.trycloudflare.com", "*.loca.lt"],
+  // Төлбөрийн хэлбэр сагсан дотор орсон. Хуучин хуудас нээлттэй байсан, хадгалсан холбоостой хүн сагс руугаа очно.
+  async redirects() {
+    return [{ source: "/checkout", destination: "/cart", permanent: false }];
+  },
   async rewrites() {
     if (!apiRewrite) return [];
     return [{ source: "/api/:path*", destination: `${apiRewrite}/api/:path*` }];

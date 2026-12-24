@@ -1,8 +1,9 @@
 "use client";
 
 import { type Dispatch, type SetStateAction } from "react";
-import { Button, Card, Field, Input } from "@/components/ui";
+import { Button, Field, Input } from "@/components/ui";
 import { useEmailChange } from "@/features/profile/hooks/useEmailChange";
+import { FormBlock } from "./FormBlock";
 
 export function EmailChangeForm({
   busy,
@@ -24,17 +25,12 @@ export function EmailChangeForm({
   } = useEmailChange(setBusy);
 
   return (
-    <Card className='flex flex-col gap-3 p-4 lg:gap-4 lg:p-6'>
-      <div className='text-[15px] font-medium'>
-        {email ? "И-мэйл солих" : "И-мэйл нэмэх"}
-      </div>
+    <FormBlock title={email ? "И-мэйл солих" : "И-мэйл нэмэх"} hint={email ? `Одоо: ${email}` : "Заавал биш. Захиалгын мэдэгдэл энд бас очно."}>
       {emailStep === "form" ? (
         <>
-          <div className='flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:gap-4'>
-            <Field label={email ? "Шинэ и-мэйл" : "И-мэйл"}>
-              <Input value={newEmail} onChange={setNewEmail} type='email' />
-            </Field>
-          </div>
+          <Field label={email ? "Шинэ и-мэйл" : "И-мэйл"}>
+            <Input value={newEmail} onChange={setNewEmail} type='email' autoComplete='email' />
+          </Field>
           <Button
             onClick={requestEmailChange}
             loading={busy}
@@ -71,6 +67,6 @@ export function EmailChangeForm({
           </div>
         </>
       )}
-    </Card>
+    </FormBlock>
   );
 }

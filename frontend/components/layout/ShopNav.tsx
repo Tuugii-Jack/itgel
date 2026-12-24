@@ -10,7 +10,7 @@ import { trimTrailingSlash } from "@/lib/pathname";
 export function ShopNav() {
   const { count } = useCart();
   const path = trimTrailingSlash(usePathname());
-  if (path === "/checkout" || path.startsWith("/success")) return null;
+  if (path.startsWith("/success")) return null;
   return (
     <BottomNav
       items={[

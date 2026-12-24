@@ -15,7 +15,6 @@ export function useBankAccountForm() {
     me.bank?.accountName ?? "",
   );
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
   const bank = me.bank;
   const [seenBank, setSeenBank] = useState(bank);
   if (bank !== seenBank) {
@@ -30,10 +29,11 @@ export function useBankAccountForm() {
     bankAccountNumber.trim().length >= 6 &&
     bankAccountName.trim().length > 0;
 
-  const saveBank = async () => {
+  /** true — товч «Хадгаллаа» гэж хэлнэ. */
+  const saveBank = async (): Promise<boolean> => {
     if (!complete) {
       toast.error("Банк, дансны дугаар, дансны нэрийг бөглөнө үү.");
-      return;
+      return false;
     }
     setSaving(true);
     try {
@@ -44,13 +44,12 @@ export function useBankAccountForm() {
         defaultPayoutBank: true,
       });
       await session.refresh();
-      setSaved(true);
-      setTimeout(() => setSaved(false), 1800);
-      toast.success("Данс хадгалагдлаа.");
+      return true;
     } catch (e) {
       toast.error(
         e instanceof ApiError ? e.message : "Данс хадгалах боломжгүй байна.",
       );
+      return false;
     } finally {
       setSaving(false);
     }
@@ -64,7 +63,6 @@ export function useBankAccountForm() {
     bankAccountName,
     setBankAccountName,
     saving,
-    saved,
     complete,
     saveBank,
   };

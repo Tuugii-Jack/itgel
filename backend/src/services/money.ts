@@ -183,6 +183,15 @@ export function paymentState(totals: OrderTotals): PaymentState {
   return 'PARTIAL';
 }
 
+/**
+ * Барааны үнэ бүрэн төлөгдсөн эсэх. Лизингт мөнгө эхлээд шимтгэлд орно. Карго, хураамж хамаарахгүй.
+ * Ажилтан баталгаажуултал захиалга NEW хэвээр байдаг: хэрэглэгчид «төлөгдсөн»-ийг үүгээр хэлнэ.
+ */
+export function goodsPaid(order: { subtotal: number; leasingFee?: number | null; paidAmount?: number | null; refundedAmount?: number | null }): boolean {
+  const paid = (order.paidAmount ?? 0) - (order.refundedAmount ?? 0);
+  return paid > 0 && paid >= order.subtotal + (order.leasingFee ?? 0);
+}
+
 /** Баталгаажуулах босго: энгийн захиалгад барааны 100%, лизингт шимтгэл (10%). */
 export function confirmThreshold(totals: {
   subtotal: number;

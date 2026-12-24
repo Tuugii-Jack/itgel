@@ -1,6 +1,6 @@
 "use client";
 
-import { Field, Input } from "@/components/ui";
+import { Field, Input, Select } from "@/components/ui";
 import { bankSelectOptions } from "@/lib/banks";
 
 export function BankAccountFields({
@@ -23,19 +23,14 @@ export function BankAccountFields({
   return (
     <div className="flex flex-col gap-3 lg:grid lg:grid-cols-2 lg:gap-4">
       <Field label="Банк">
-        <select
-          value={bankName}
-          disabled={disabled}
-          onChange={(e) => onBankName(e.target.value)}
-          className="h-11 w-full rounded-[8px] border border-line bg-bg px-3 text-[15px] disabled:text-muted"
-        >
+        <Select value={bankName} disabled={disabled} onChange={onBankName}>
           <option value="">Банк сонгох</option>
           {bankSelectOptions(bankName).map((opt) => (
             <option key={opt.value} value={opt.value}>
               {opt.label}
             </option>
           ))}
-        </select>
+        </Select>
       </Field>
       <Field label="Дансны дугаар">
         <Input

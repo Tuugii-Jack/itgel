@@ -104,6 +104,20 @@ export function Input({
   );
 }
 
+/** Урт жагсаалтаас нэгийг сонгох: дүүрэг, аймаг, банк. Утсанд системийн өөрийнх нь сонгогч нээгдэнэ. */
+export function Select({ value, onChange, disabled, children }: { value: string; onChange: (value: string) => void; disabled?: boolean; children: ReactNode }) {
+  return (
+    <select
+      value={value}
+      disabled={disabled}
+      onChange={(event) => onChange(event.target.value)}
+      className="h-[52px] w-full rounded-[12px] border border-muted bg-bg px-3 text-[16px] disabled:bg-surface-2"
+    >
+      {children}
+    </select>
+  );
+}
+
 export function Textarea({
   value,
   onChange,

@@ -22,7 +22,8 @@ import { asyncHandler, param, validate } from '../../middleware/validate.js';
 import { reserveReadyStock } from '../../services/readyStock.js';
 import { releaseExpiredReadyHoldsForRounds } from '../../services/stockHold.js';
 import { customerNextActionOf } from '../../modules/orders/customerNextAction.js';
-import { buildTimeline } from '../../services/orders.js';
+import { explainOwnHold } from '../../modules/orders/ownHold.js';
+import { customerTimeline } from '../../modules/orders/timeline.js';
 import { batchSummary, publicDelivery, publicOrderItem, customerFacingStatusLabel, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
 import { paidPayoutDaySet } from '../../services/returns.js';
 import { computeTotals, paymentState, recalcOrderTotals, unpaidCargoFee } from '../../services/money.js';
@@ -105,7 +106,7 @@ publicOrdersRouter.post(
         where: { customerId_idempotencyKey: { customerId, idempotencyKey } },
       });
       if (!existing) return null;
-      if (existing.payloadHash !== payloadHash) throw idempotencyKeyReused();
+      if (existing.payloadHash !== payloadHash) throw idempotencyKeyReused(existing.response);
       if (existing.response == null) throw idempotencyInFlight();
       return existing.response;
     };
@@ -125,9 +126,13 @@ publicOrdersRouter.post(
 
     // Захиалахын өмнө бүх мөрийг шалгана — хэсэгчилсэн захиалга үүсгэхгүй.
     for (const item of body.items) {
-      const { label, stock } = checkOrderable(item, checkout);
-      if (stock !== null && stock < item.qty) {
-        throw conflict(`${label} үлдэгдэл хүрэлцэхгүй байна (${stock}).`);
+      try {
+        const { label, stock } = checkOrderable(item, checkout);
+        if (stock !== null && stock < item.qty) {
+          throw conflict(`${label} үлдэгдэл хүрэлцэхгүй байна (${stock}).`);
+        }
+      } catch (refusal) {
+        throw await explainOwnHold(customerId, item, byId.get(item.productId), refusal);
       }
     }
 
@@ -380,7 +385,7 @@ publicOrdersRouter.get(
         refundPaid: refund.refundPaid,
         batch: batchSummary(order.batch),
         delivery: publicDelivery(order.delivery),
-        timeline: buildTimeline(order),
+        timeline: customerTimeline(order),
         canChooseFulfilment: orderCanChooseFulfilment(order),
         nextAction: customerNextActionOf({
           code: order.code,

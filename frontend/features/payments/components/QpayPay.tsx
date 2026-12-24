@@ -1,434 +1,239 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { deferEffect } from "@/lib/deferEffect";
-import { useOnKeyChange } from "@/lib/syncKey";
+import { useState, type ReactNode } from "react";
 import { Qr } from "@/components/Qr";
-import { Button, ChoiceGroup, Input } from "@/components/ui";
-import { api, ApiError } from "@/lib/api";
-import { money } from "@/lib/format";
-import { leasingFeePercentOf, formatLeasingPercent, leasingNowPayAmount, isLeasingSplitPay } from "@/lib/leasing";
-import { autoInvoiceDedupeKey, shouldIssueAutoInvoice } from "@/lib/qpayAutoInvoice";
-import { useToast } from "@/lib/toast";
+import { Button, ChoiceGroup, ErrorNote, Input, LinkButton, Skeleton } from "@/components/ui";
+import { ClockIcon, PhoneIcon } from "@/components/ui/icons";
+import { money, phoneLabel } from "@/lib/format";
 import { parseMoneyInput } from "@/lib/moneyInput";
 import type { PublicOrder, QpayInvoice, Store } from "@/types";
-import { PaymentRow as Row } from "./PaymentRow";
+import { useQpayInvoice, type PayPurpose } from "../hooks/useQpayInvoice";
 
-export function QpayPay({
-  order,
-  store,
-  ready,
-  hideAmounts,
-  onPaid,
-  onPayAttempt,
-  purpose = "ORDER",
-}: {
+type Props = {
   order: PublicOrder;
   store: Store;
   ready: boolean;
-  hideAmounts?: boolean;
+  purpose?: PayPurpose;
+  /** Дүнгийн дээрх нэр: «Төлөх дүн», «Одоо төлөх шимтгэл». */
+  label: string;
+  /** Утсанд доор нь, өргөн дэлгэцэд QR-ын хажууд гарна. */
+  children?: ReactNode;
+  footer?: ReactNode;
   onPaid?: () => void;
   onPayAttempt?: () => void;
-  purpose?: "ORDER" | "CARGO";
-}) {
-  const toast = useToast();
-  const onPayAttemptRef = useRef(onPayAttempt);
-  useEffect(() => {
-    onPayAttemptRef.current = onPayAttempt;
-  }, [onPayAttempt]);
-  const lastAutoInvoiceKey = useRef<string | null>(null);
-  const invoiceRequest = useRef(0);
-  const [invoice, setInvoice] = useState<QpayInvoice | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const cargoPay = purpose === "CARGO";
-  const feeFirst = Boolean(
-    !cargoPay && order.isLeasing && (order.nextPayKind === "FEE" || !order.leasingFeePaid),
+  /** Автомат шалгалт 10 минутын дараа зогссон. */
+  stopped?: boolean;
+  /** Зогссон шалгалтыг дахин эхлүүлнэ. */
+  onCheck?: () => void;
+};
+
+/** Дүн, QR, банкны апп, хүлээж буй мэдээлэл. Өргөн газарт хоёр багана болно. */
+export function QpayPay({ order, store, ready, purpose = "ORDER", label, children, footer, onPaid, onPayAttempt, stopped, onCheck }: Props) {
+  const pay = useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt });
+  const phone = order.contact?.phone ?? store.phone;
+  const amount = pay.invoice?.amount ?? pay.amount;
+
+  const head = (
+    <header className="@3xl:text-left text-center">
+      <div className="text-[16px] text-ink-2 @3xl:text-[18px]">{label}</div>
+      <div className="tnum mt-0.5 text-[44px] leading-[1.1] font-extrabold tracking-[-0.035em] text-secondary @3xl:text-[60px]">{money(amount)}</div>
+      <div className="tnum mt-2 text-[15px] text-ink-2 @3xl:text-[18px]">Захиалгын код <strong className="font-bold text-ink">{order.code}</strong></div>
+    </header>
   );
-  const splitPay = !cargoPay && isLeasingSplitPay(order);
-  const maxSplit = order.leasingPrincipalDue ?? order.dueAmount;
-  const suggestedSplit = order.payPlan?.nextAmount ?? order.nextPayAmount ?? 0;
-  const feePercent = formatLeasingPercent(
-    leasingFeePercentOf(order.leasingFee ?? 0, order.subtotal),
-  );
-  const [splitAmount, setSplitAmount] = useState(
-    suggestedSplit > 0 ? String(suggestedSplit) : "",
-  );
-  const chosenSplit = parseMoneyInput(splitAmount) ?? 0;
-  const cargoDue = order.unpaidCargoFee ?? 0;
-  const payAmount = cargoPay
-    ? cargoDue
-    : feeFirst
-      ? leasingNowPayAmount(order)
-      : splitPay
-        ? chosenSplit <= maxSplit ? chosenSplit : 0
-        : (order.nextPayAmount ?? order.dueAmount);
-  const payLabel = cargoPay
-    ? "Карго — Итгэл"
-    : feeFirst
-      ? `Одоо төлөх (${feePercent}% шимтгэл)`
-      : splitPay
-        ? "Энэ удаагийн төлөлт"
-        : "Төлөх дүн";
-  const presets = splitPresets(maxSplit, suggestedSplit);
-
-  const loadInvoice = useCallback(async (amount?: number, source: "auto" | "user" = "auto") => {
-    const generation = ++invoiceRequest.current;
-    if (source === "user") onPayAttemptRef.current?.();
-    setBusy(true);
-    setError(null);
-    try {
-      const inv = await api.createQpayInvoice(
-        order.code,
-        cargoPay
-          ? { purpose: "CARGO" }
-          : amount != null && amount > 0
-            ? { amount }
-            : undefined,
-      );
-      if (generation === invoiceRequest.current) setInvoice(inv);
-    } catch (e) {
-      if (generation !== invoiceRequest.current) return;
-      const message =
-        e instanceof ApiError ? e.message : "QPay нэхэмжлэл үүсгэж чадсангүй.";
-      setError(message);
-      if (e instanceof ApiError && e.code !== "QPAY_NOT_READY") {
-        toast.error(message);
-      }
-    } finally {
-      if (generation === invoiceRequest.current) setBusy(false);
-    }
-  }, [cargoPay, order.code, toast]);
-
-  const invoiceKey = [
-    String(ready),
-    order.code,
-    purpose,
-    String(order.nextPayKind ?? ""),
-    String(order.leasingFeePaid),
-    String(splitPay),
-    String(suggestedSplit),
-    String(cargoDue),
-  ].join("|");
-  useOnKeyChange(invoiceKey, () => {
-    lastAutoInvoiceKey.current = null;
-    if (ready) setInvoice(null);
-  });
-  useOnKeyChange(`${order.code}|${String(splitPay)}|${suggestedSplit}`, () => {
-    if (splitPay) setSplitAmount(suggestedSplit > 0 ? String(suggestedSplit) : "");
-  });
-
-  const requestedKind = cargoPay ? "cargo" : splitPay ? "split" : feeFirst ? "fee" : "full";
-  const requestedAmount = cargoPay
-    ? cargoDue
-    : splitPay
-      ? (suggestedSplit > 0 ? suggestedSplit : 0)
-      : feeFirst
-        ? leasingNowPayAmount(order)
-        : 0;
-
-  useEffect(() => {
-    if (!ready) return;
-    if (cargoPay && cargoDue <= 0) return;
-    const key = autoInvoiceDedupeKey({
-      code: order.code,
-      kind: requestedKind,
-      amount: requestedAmount,
-    });
-    return deferEffect(() => {
-      if (!shouldIssueAutoInvoice(lastAutoInvoiceKey.current, key)) return;
-      lastAutoInvoiceKey.current = key;
-      if (requestedKind === "split") {
-        if (requestedAmount > 0) void loadInvoice(requestedAmount);
-        return;
-      }
-      if (requestedKind === "cargo") {
-        if (requestedAmount > 0) void loadInvoice();
-        return;
-      }
-      void loadInvoice(requestedKind === "fee" ? requestedAmount : undefined);
-    });
-  }, [ready, requestedKind, requestedAmount, cargoPay, cargoDue, order.code, loadInvoice]);
-
-  const verifyPaid = useCallback(async () => {
-    setChecking(true);
-    try {
-      const st = await api.qpayVerify(order.code);
-      // Лизингт эхний 10% орсон ч нийт үлдэгдэл үлдэнэ — paidAmount өссөн бол амжилт.
-      if (st.paid || st.paidAmount > order.paidAmount) {
-        toast.success(
-          cargoPay
-            ? "Карго төлбөр Итгэлд бүртгэгдлээ."
-            : feeFirst
-              ? "Шимтгэл төлөгдлөө. Захиалга үүслээ."
-              : "QPay төлбөр амжилттай.",
-        );
-        onPaid?.();
-      }
-    } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Төлбөр шалгаж чадсангүй.";
-      toast.error(message);
-    } finally {
-      setChecking(false);
-    }
-  }, [cargoPay, feeFirst, onPaid, order.code, order.paidAmount, toast]);
-
-  const invoiceId = invoice?.invoiceId;
-  useEffect(() => {
-    if (!ready || !invoiceId) return;
-    const onFocus = () => {
-      void verifyPaid();
-    };
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [ready, invoiceId, verifyPaid]);
 
   if (!ready) {
     return (
-      <div className="rounded-[8px] border border-dashed border-line bg-surface p-4">
-        <div className="text-[15px] font-medium">
-          {cargoPay
-            ? "Карго (Итгэл) QPay бэлэн биш"
-            : order.isLeasing
-              ? "QPay Лизинг бэлэн биш"
-              : "QPay бэлэн биш"}
-        </div>
-        <p className="mt-1 mb-0 text-[13px] leading-[1.6] text-ink-2">
-          QPay түр ажиллахгүй байна.{" "}
-          <a href={`tel:${store.phone.replace(/\D/g, "")}`} className="tnum">
-            {store.phone}
-          </a>{" "}
-          дугаарт холбогдоно уу.
-        </p>
-        <div className="mt-3 text-[13px] text-muted">
-          {cargoPay
-            ? "Карго — Итгэл: "
-            : feeFirst
-              ? `Одоо төлөх (${feePercent}%): `
-              : splitPay
-                ? "Үндсэн үлдэгдэл: "
-                : "Үлдэгдэл: "}
-          <span className="tnum font-medium text-ink">
-            {money(
-              cargoPay
-                ? cargoDue
-                : feeFirst || splitPay
-                  ? leasingNowPayAmount(order)
-                  : order.dueAmount,
-            )}
-          </span>
-        </div>
+      <div className="flex flex-col gap-5">
+        {head}
+        <ErrorNote>QPay түр ажиллахгүй байна. <a href={`tel:${phone.replace(/\D/g, "")}`} className="tnum font-semibold">{phoneLabel(phone)}</a> дугаарт залгана уу.</ErrorNote>
+        {children}
       </div>
     );
   }
 
-  const qrAmount = invoice?.amount ?? payAmount;
+  // Нэхэмжлэл ирэхэд банкны жагсаалт нэмэгддэг: доорх зүйлийг тэр болтол зурахгүй, эс бөгөөс доош үсэрнэ.
+  const settled = Boolean(pay.invoice || pay.error || pay.split);
+
+  const check = async () => {
+    onCheck?.();
+    await pay.verify("user");
+  };
 
   return (
-    <div className="flex flex-col gap-3">
-      {cargoPay && !hideAmounts && (
-        <Row label="Карго — Итгэл" value={money(qrAmount || payAmount)} big />
-      )}
-
-      {feeFirst && !hideAmounts && (
-        <>
-          <Row label={`Одоо төлөх (${feePercent}% шимтгэл)`} value={money(qrAmount || payAmount)} big />
-          <Row label="Дараа төлнө (үндсэн)" value={money(order.subtotal)} />
-          <Row label="Нийт" value={money(order.dueAmount)} />
-        </>
-      )}
-
-      {splitPay && (
-        <>
-          <div>
-            <div className="mb-2 text-[13px] text-ink-2">
-              Хуваарьт дүн {money(suggestedSplit || maxSplit)}. Хүсвэл өөр дүн оруулж болно.
-            </div>
-            <div className="mb-2">
-              <ChoiceGroup
-                options={presets.map((n) => ({
-                  value: String(n),
-                  label: n === maxSplit ? "Бүгд" : n === suggestedSplit ? "Хуваарь" : money(n),
-                }))}
-                value={String(chosenSplit)}
-                onChange={(next) => {
-                  invoiceRequest.current++; setBusy(false);
-                  setSplitAmount(next);
-                  setInvoice(null);
-                }}
-              />
-            </div>
-            <Input
-              value={splitAmount}
-              onChange={(v) => {
-                invoiceRequest.current++; setBusy(false);
-                setSplitAmount(v);
-                setInvoice(null);
-              }}
-              inputMode="numeric"
-              placeholder={`1 – ${maxSplit}`}
-            />
-            {splitAmount && (chosenSplit <= 0 || chosenSplit > maxSplit) && <p className="mb-0 mt-2 text-[13px] text-danger">Дүнг бүхэл төгрөгөөр, үлдэгдлээс хэтрүүлэхгүй оруулна уу.</p>}
-          </div>
-          <Row label={payLabel} value={money(payAmount)} big />
-          {payAmount > 0 && !invoice && (
-            <Button
-              onClick={() => loadInvoice(payAmount, "user")}
-              loading={busy}
-              disabled={payAmount < 1 || payAmount > maxSplit}
-            >
-              {money(payAmount)}-өөр QR авах
-            </Button>
-          )}
-        </>
-      )}
-
-      {!order.isLeasing && !cargoPay && !hideAmounts && (
-        <Row label={payLabel} value={money(qrAmount || payAmount)} big />
-      )}
-
-      {busy && !invoice && !splitPay && (
-        <div className="py-6 text-center text-[13px] text-muted">QR үүсгэж байна…</div>
-      )}
-
-      {invoice && (
-        <>
-          {invoice.amount !== payAmount && payAmount > 0 && (
-            <Row label="QPay дүн" value={money(invoice.amount)} />
-          )}
-          <div className="flex flex-col items-center gap-3 py-2">
-            {invoice.qrImage ? (
-              // QPay base64 PNG
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={
-                  invoice.qrImage.startsWith("data:")
-                    ? invoice.qrImage
-                    : `data:image/png;base64,${invoice.qrImage}`
-                }
-                alt="QPay QR"
-                width={180}
-                height={180}
-                className="rounded-[8px] border border-line bg-white p-2"
-              />
-            ) : invoice.qrText ? (
-              <Qr value={invoice.qrText} size={160} />
-            ) : null}
-            <p className="m-0 text-center text-[13px] text-ink-2">
-              Банкны аппаараа QR уншуулна уу
-            </p>
-          </div>
-
-          {invoice.urls.length > 0 && (
-            <div className="flex flex-col gap-2">
-              <div className="text-[13px] text-muted">Эсвэл банкны апп нээх</div>
-              <div className="grid grid-cols-4 gap-2 sm:grid-cols-5">
-                {invoice.urls.map((u) => (
-                  <a
-                    key={u.link}
-                    href={u.link}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={u.description || u.name}
-                    onClick={() => onPayAttempt?.()}
-                    className="flex flex-col items-center gap-1 rounded-[8px] border border-line bg-bg px-1.5 py-2 no-underline transition-colors hover:border-primary hover:bg-primary-soft"
-                  >
-                    <BankLogo name={u.name} logo={u.logo} />
-                    <span className="line-clamp-2 w-full text-center text-[10px] leading-tight text-ink-2">
-                      {u.description || u.name}
-                    </span>
-                  </a>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {invoice.shortUrl && (
-            <a
-              href={invoice.shortUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[13px] text-ink-2"
-              onClick={() => onPayAttempt?.()}
-            >
-              QPay холбоос нээх
-            </a>
-          )}
-
-          <p className="m-0 text-[12px] text-muted">
-            Банкны аппаас буцаж ирээд төлбөр автоматаар бүртгэгдэнэ. Хэрэв шинэчлэгдэхгүй бол
-            доорх товчийг дарна уу.
-            {store.unpaidCancelHours > 0 && !cargoPay && (
-              <>
-                {" "}
-                <span className="tnum">{store.unpaidCancelHours}</span> цагийн дотор
-                {feeFirst
-                  ? " шимтгэл төлөөгүй бол захиалга устана."
-                  : " төлөөгүй бол захиалга устана. Мөнгө орсон бол үлдэнэ."}
-              </>
-            )}
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              onPayAttempt?.();
-              return verifyPaid();
-            }}
-            loading={checking}
-          >
-            Төлбөр шалгах
-          </Button>
-        </>
-      )}
-
-      {error && (
-        <div className="flex flex-col gap-2">
-          <div className="text-[13px] text-danger">{error}</div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() =>
-              loadInvoice(splitPay || feeFirst ? payAmount : undefined, "user")
-            }
-            loading={busy}
-            disabled={splitPay && payAmount < 1}
-          >
-            Дахин оролдох
-          </Button>
+    <div className="@container">
+      <div className="flex flex-col gap-6 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] @3xl:grid-rows-[auto_1fr] @3xl:gap-x-14 @3xl:gap-y-8">
+        <div className="@3xl:col-start-2 @3xl:pt-4">
+          {pay.split ? <SplitAmount order={order} label={label} pay={pay} /> : head}
         </div>
-      )}
+
+        <div className="flex flex-col gap-6 empty:hidden @3xl:col-start-1 @3xl:row-span-2 @3xl:row-start-1">
+          {(pay.invoice || (!pay.split && !pay.error)) && <QrPanel invoice={pay.invoice} />}
+          {pay.error && <ErrorNote onRetry={() => pay.issue(pay.split || pay.fee ? pay.amount : undefined, "user")}>{pay.error}</ErrorNote>}
+          {pay.invoice && <BankLinks invoice={pay.invoice} onOpen={() => onPayAttempt?.()} />}
+          {!settled && <BanksSkeleton />}
+        </div>
+
+        <div className={`flex-col gap-5 @3xl:col-start-2 @3xl:flex ${settled ? "flex" : "hidden"}`}>
+          {/* Утсанд төлөх, шалгах нь түрүүлж, тайлбар нь доор. */}
+          <div className="order-last flex flex-col gap-5 empty:hidden @3xl:order-none">{children}</div>
+          {pay.invoice && (
+            <>
+              <Waiting pay={pay} order={order} store={store} stopped={stopped} />
+              <div className="flex flex-col gap-2 @3xl:flex-row @3xl:flex-wrap @3xl:items-center">
+                <Button size="bar" onClick={check} busyText="Шалгаж байна…" className="w-full @3xl:w-auto">Төлбөр шалгах</Button>
+                <Help phone={phone} chatUrl={order.contact?.chatUrl ?? null} />
+              </div>
+            </>
+          )}
+          {!settled && <Skeleton className="h-[176px] w-full" />}
+          {settled && footer}
+        </div>
+      </div>
     </div>
   );
 }
 
-function splitPresets(max: number, scheduled = 0): number[] {
-  if (max <= 1) return max > 0 ? [max] : [];
-  const extra = scheduled > 0 && scheduled < max ? [scheduled] : [];
-  const raw = [0.25, 0.5, 1].map((p) => Math.max(1, Math.round(max * p)));
-  return [...new Set([...extra, ...raw.filter((n) => n <= max)])];
-}
+/** `BankLinks`-тэй ижил нөхцөлөөр гарна: том таблетад ч жагсаалт бий. */
+export const BanksSkeleton = () => (
+  <div aria-hidden className="flex flex-col gap-3 pointer-fine:@3xl:hidden">
+    <Skeleton className="h-6 w-44" />
+    <div className="grid grid-cols-2 gap-2">{Array.from({ length: 10 }, (_, i) => <Skeleton key={i} className="h-14" />)}</div>
+  </div>
+);
 
-function BankLogo({ name, logo }: { name: string; logo: string | null }) {
-  const [failed, setFailed] = useState(false);
-  if (!logo || failed) {
-    return (
-      <span className="flex h-10 w-10 items-center justify-center rounded-[8px] bg-surface text-center text-[9px] font-medium leading-tight text-ink">
-        {name.slice(0, 8)}
-      </span>
-    );
-  }
+function QrPanel({ invoice }: { invoice: QpayInvoice | null }) {
+  const image = invoice?.qrImage && (invoice.qrImage.startsWith("data:") ? invoice.qrImage : `data:image/png;base64,${invoice.qrImage}`);
   return (
-    // QPay CDN — next/image domain бүртгэхгүй.
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={logo}
-      alt={name}
-      width={40}
-      height={40}
-      onError={() => setFailed(true)}
-      className="h-10 w-10 rounded-[8px] bg-white object-contain"
-    />
+    <div data-qr-waiting={invoice ? undefined : ""} className="rounded-[20px] bg-primary-soft px-4 pt-[22px] pb-5 text-center text-secondary @3xl:rounded-[28px] @3xl:px-7 @3xl:py-9">
+      <div className="mx-auto grid aspect-square w-full max-w-[236px] place-items-center overflow-hidden rounded-[14px] bg-white p-3 @3xl:max-w-[340px]">
+        {!invoice ? <Skeleton className="size-full" />
+          // QPay base64 PNG. Өргөн дэлгэцэд ч тод үлдэнэ.
+          // eslint-disable-next-line @next/next/no-img-element
+          : image ? <img src={image} alt="QPay QR код" className="size-full object-contain [image-rendering:pixelated]" />
+            : invoice.qrText ? <Qr value={invoice.qrText} bare /> : null}
+      </div>
+      <p role="status" className="mx-auto mt-4 mb-0 max-w-[330px] text-[16px] leading-[1.45] @3xl:text-[18px]">
+        {/* Хоёр бичвэр нэг зайд: QR ирэхэд самбарын өндөр өөрчлөгдөхгүй. */}
+        <span className="grid *:col-start-1 *:row-start-1">
+          <span className={invoice ? "" : "invisible"}>Банкны апп-аараа уншуулна уу. <span className="pointer-fine:@3xl:hidden">Утаснаасаа төлөх бол доороос банкаа сонгоно.</span></span>
+          {!invoice && <span>QR үүсгэж байна…</span>}
+        </span>
+      </p>
+    </div>
   );
 }
+
+/** Гар утас, таблет дээр банкны апп нээнэ. Хулганатай компьютерт апп байхгүй тул нуугдана. */
+function BankLinks({ invoice, onOpen }: { invoice: QpayInvoice; onOpen: () => void }) {
+  if (invoice.urls.length === 0 && !invoice.shortUrl) return null;
+  return (
+    <section>
+      <div className="pointer-fine:@3xl:hidden">
+        <h2 className="m-0 mb-3 text-[20px] leading-tight font-bold text-secondary">Банкны апп нээх</h2>
+        <div className="grid grid-cols-2 gap-2">
+          {invoice.urls.map((bank) => (
+            <a key={bank.link} href={bank.link} target="_blank" rel="noopener noreferrer" onClick={onOpen} className="press flex min-h-14 min-w-0 items-center gap-2.5 rounded-[12px] border border-[#d6d3d1] bg-bg px-3 py-1.5 text-[15px] leading-tight font-semibold text-ink no-underline active:bg-primary-soft">
+              <BankLogo logo={bank.logo} />
+              <span className="min-w-0 wrap-break-word">{bank.description || bank.name}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+      {invoice.shortUrl && (
+        <a href={invoice.shortUrl} target="_blank" rel="noopener noreferrer" onClick={onOpen} className="mt-1 inline-flex min-h-11 items-center text-[15px] font-medium underline underline-offset-3">
+          QPay холбоосоор төлөх
+        </a>
+      )}
+    </section>
+  );
+}
+
+/** Банкны лого ачаалагдаагүй бол логоны налуу хэлбэр. */
+function BankLogo({ logo }: { logo: string | null }) {
+  const [failed, setFailed] = useState(false);
+  if (!logo || failed) return <span aria-hidden className="slant-mark mx-1 h-7 w-3 shrink-0 bg-primary" />;
+  // QPay CDN — next/image domain бүртгэхгүй.
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={logo} alt="" width={36} height={36} onError={() => setFailed(true)} className="size-9 shrink-0 rounded-[8px] bg-white object-contain" />;
+}
+
+function Waiting({ pay, order, store, stopped }: { pay: ReturnType<typeof useQpayInvoice>; order: PublicOrder; store: Store; stopped?: boolean }) {
+  const nothingPaid = order.paidAmount - order.refundedAmount <= 0;
+  const [title, text] = pay.notYet
+    ? ["Төлбөр хараахан ирээгүй байна", "Сая төлсөн бол түр хүлээгээд дахин шалгана уу."]
+    : stopped
+      ? ["Автомат шалгалт зогссон", "Төлсөн бол «Төлбөр шалгах» дарна уу. Дахин автоматаар шалгаж эхэлнэ."]
+      : ["Төлбөр хүлээж байна", "Төлмөгц энэ хуудас өөрөө шинэчлэгдэнэ."];
+  return (
+    <div role="status" className="flex gap-3 rounded-[16px] bg-warn-bg p-4 text-warn">
+      <ClockIcon />
+      <div>
+        <div className="text-[17px] font-bold">{title}</div>
+        <p className="tnum mt-1 mb-0 text-[15px] leading-[1.45]">
+          {text}
+          {!pay.cargo && nothingPaid && store.unpaidCancelHours > 0 && ` ${store.unpaidCancelHours} цагийн дотор ${pay.fee ? "шимтгэлээ " : ""}төлөөгүй бол захиалга цуцлагдана.`}
+        </p>
+      </div>
+    </div>
+  );
+}
+
+function Help({ phone, chatUrl }: { phone: string; chatUrl: string | null }) {
+  const link = "flex min-h-12 items-center justify-center gap-2 px-3 text-[16px] font-semibold text-secondary no-underline";
+  return (
+    <div className="flex flex-wrap justify-center gap-x-2">
+      <a href={`tel:${phone.replace(/\D/g, "")}`} className={`tnum ${link}`}><PhoneIcon />Асуудал гарвал {phoneLabel(phone)}</a>
+      {chatUrl && <a href={chatUrl} target="_blank" rel="noreferrer" className={`${link} underline! underline-offset-3`}>Чат бичих</a>}
+    </div>
+  );
+}
+
+/** Лизингийн хуваарьт төлөлт: хуваарийн дүн, бүгд, эсвэл өөр дүн. */
+function SplitAmount({ order, label, pay }: { order: PublicOrder; label: string; pay: ReturnType<typeof useQpayInvoice> }) {
+  const max = order.leasingPrincipalDue ?? order.dueAmount;
+  const scheduled = Math.min(pay.amount, max);
+  const [other, setOther] = useState(false);
+  const [typed, setTyped] = useState("");
+  const typedAmount = parseMoneyInput(typed) ?? 0;
+  const chosen = other ? typedAmount : scheduled;
+  const valid = chosen >= 1 && chosen <= max;
+  const late = order.payPlan?.overdue;
+  const shown = pay.invoice?.amount ?? scheduled;
+  const change = (value: string) => {
+    pay.reset();
+    setTyped(value);
+  };
+  return (
+    <section className="rounded-[20px] border border-warn-bd bg-warn-bg p-5 @3xl:p-6">
+      <div className={`text-[17px] font-semibold ${late ? "text-danger" : "text-warn"}`}>{label}</div>
+      <div className={`tnum text-[44px] leading-[1.1] font-extrabold tracking-[-0.04em] ${late ? "text-danger" : "text-warn"}`}>{money(shown)}</div>
+      <p className="tnum mt-2 mb-4 text-[16px] leading-[1.5]">
+        {max > shown ? `Дараа нь ${money(max - shown)} үлдэнэ.` : "Энэ төлөлтөөр лизинг дуусна."}
+      </p>
+      {other && (
+        <div className="mb-4 flex flex-col gap-3">
+          <ChoiceGroup
+            options={presetsOf(max).map((n) => ({ value: String(n), label: n === max ? "Бүгд" : money(n) }))}
+            value={String(typedAmount)}
+            onChange={change}
+          />
+          <Input value={typed} onChange={change} inputMode="numeric" placeholder={`1 – ${max.toLocaleString("en-US")}₮`} aria-label="Төлөх дүн" aria-invalid={Boolean(typed) && !valid} />
+          {typed && !valid && <p role="alert" className="m-0 text-[15px] text-danger">{money(max)}-өөс ихгүй, бүхэл төгрөгөөр бичнэ үү.</p>}
+        </div>
+      )}
+      {!pay.invoice && (
+        <Button size="bar" full disabled={!valid} busyText="QR үүсгэж байна…" onClick={() => pay.issue(chosen, "user")}>
+          {other && valid ? `${money(chosen)} QPay-ээр төлөх` : "QPay-ээр төлөх"}
+        </Button>
+      )}
+      <div className="mt-2 flex flex-wrap items-center justify-center gap-x-5">
+        {max > shown && !other && (
+          <LinkButton className="tnum min-h-11 text-[16px]" onClick={() => pay.issue(max, "user")}>Үлдсэнийг бүтнээр нь төлөх, {money(max)}</LinkButton>
+        )}
+        <LinkButton className="min-h-11 text-[16px]" onClick={() => { pay.reset(); setTyped(""); setOther(!other); }}>{other ? "Хуваарийн дүнгээр төлөх" : "Өөр дүн төлөх"}</LinkButton>
+      </div>
+    </section>
+  );
+}
+
+const presetsOf = (max: number): number[] => [...new Set([0.25, 0.5, 1].map((part) => Math.max(1, Math.round(max * part))))];

@@ -1,10 +1,11 @@
 "use client";
 
 import { type Dispatch, type SetStateAction } from "react";
-import { Button, Card, Field, Input } from "@/components/ui";
+import { Button, Field, Input } from "@/components/ui";
 import { usePhoneChange } from "@/features/profile/hooks/usePhoneChange";
 import { phoneLabel } from "@/lib/format";
 import { smsStatusLabel } from "@/lib/smsStatus";
+import { FormBlock } from "./FormBlock";
 
 export function PhoneChangeForm({
   busy,
@@ -28,13 +29,7 @@ export function PhoneChangeForm({
   } = usePhoneChange(setBusy);
 
   return (
-    <Card className='flex flex-col gap-3 p-4 lg:gap-4 lg:p-6'>
-      <div className='text-[15px] font-medium'>
-        {phone ? "Утас солих" : "Утас нэмэх"}
-      </div>
-      <p className='m-0 text-[13px] text-muted'>
-        Шинэ дугаар руу код очно. Баталгаажуулах хүртэл одоогийн дугаар хэвээр.
-      </p>
+    <FormBlock title={phone ? "Нэвтрэх утас солих" : "Утас нэмэх"} hint={`${phone ? `Одоо: ${phoneLabel(phone)}. ` : ""}Шинэ дугаар руу код очно. Баталгаажуулах хүртэл одоогийнх хэвээр.`}>
       {phoneStep === "form" ? (
         <>
           <Field label={phone ? "Шинэ утас" : "Утас"}>
@@ -94,6 +89,6 @@ export function PhoneChangeForm({
           </div>
         </>
       )}
-    </Card>
+    </FormBlock>
   );
 }

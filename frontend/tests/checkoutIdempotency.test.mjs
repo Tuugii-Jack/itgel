@@ -3,7 +3,6 @@ import { test } from "node:test";
 import {
   checkoutIdempotencyKey,
   clearCheckoutIdempotencyKey,
-  rotateCheckoutIdempotencyKey,
 } from "../lib/checkoutIdempotency.ts";
 
 const store = new Map();
@@ -36,11 +35,12 @@ test("a completed checkout starts the next purchase with a new key", () => {
   assert.notEqual(first, second);
 });
 
-test("a payload conflict rotates the key so the current cart can be submitted", () => {
+test("once an order is confirmed the next one gets a new key", () => {
   clearCheckoutIdempotencyKey();
   store.clear();
   const first = checkoutIdempotencyKey();
-  const rotated = rotateCheckoutIdempotencyKey();
+  clearCheckoutIdempotencyKey();
+  const rotated = checkoutIdempotencyKey();
   assert.notEqual(first, rotated);
   assert.equal(checkoutIdempotencyKey(), rotated);
 });

@@ -75,9 +75,13 @@ export function isUniqueConstraintError(error: unknown): boolean {
   return false;
 }
 
-export function idempotencyKeyReused(): AppError {
-  return conflict('Энэ Idempotency-Key өөр захиалгад аль хэдийн ашиглагдсан.', {
+/** Энэ түлхүүрээр өөр агуулгатай захиалга үүссэн. Аль нь болохыг хэлнэ: хариу нь тасарсан хүн түүнийгээ олно. */
+export function idempotencyKeyReused(saved: unknown): AppError {
+  const order = (saved ?? {}) as { code?: string; splitOrders?: { code: string }[] };
+  return conflict('Өмнөх захиалга тань аль хэдийн бүртгэгдсэн байна.', {
     code: 'IDEMPOTENCY_KEY_REUSED',
+    orderCode: order.code,
+    splitCodes: (order.splitOrders ?? []).map((row) => row.code),
   });
 }
 

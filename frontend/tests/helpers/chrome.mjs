@@ -69,8 +69,11 @@ export async function launchChrome() {
   };
 }
 
-/** `storage` — хуудас нээгдэхээс өмнө localStorage-д орно. `api({ method, path, body })` → { status?, body, delay? }. */
-async function openPage(send, listeners, { origin, width = 390, height = 844, storage = {}, cookies = {}, api }) {
+/**
+ * `storage` — хуудас нээгдэхээс өмнө localStorage-д орно.
+ * `api({ method, path, body, key })` → { status?, body, delay? }, эсвэл { drop: true }: хүсэлт очсон ч хариу нь замдаа тасарна.
+ */
+async function openPage(send, listeners, { origin, width = 390, height = 844, touch = width < 768, storage = {}, cookies = {}, api }) {
   const { browserContextId } = await send("Target.createBrowserContext");
   const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
@@ -90,10 +93,11 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, st
         "content-type": "application/json",
       };
       if (request.method === "OPTIONS") return reply(requestId, headers, 204, "");
-      const entry = { method: request.method, path: url.pathname.slice(4), query: url.search, body: request.postData ? JSON.parse(request.postData) : null };
+      const entry = { method: request.method, path: url.pathname.slice(4), query: url.search, body: request.postData ? JSON.parse(request.postData) : null, key: request.headers["Idempotency-Key"] ?? request.headers["idempotency-key"] };
       page.requests.push(entry);
       const result = await api(entry);
       if (result?.delay) await sleep(result.delay);
+      if (result?.drop) return call("Fetch.failRequest", { requestId, errorReason: "ConnectionReset" });
       return reply(requestId, headers, result?.status ?? 200, JSON.stringify(result?.body ?? { data: null }));
     }
     if (url.origin !== origin) return reply(requestId, { "content-type": "text/plain" }, 404, "");
@@ -109,7 +113,9 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, st
   });
   await Promise.all([
     call("Page.enable"), call("Runtime.enable"), call("Fetch.enable", { patterns: [{ urlPattern: "*" }] }),
-    call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 768 }),
+    call("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch }),
+    // Утас, таблетад хулгана байхгүй: `pointer: fine` биш болно.
+    call("Emulation.setTouchEmulationEnabled", { enabled: touch }),
     call("Page.addScriptToEvaluateOnNewDocument", {
       source: `if (location.origin === ${JSON.stringify(origin)}) for (const [k, v] of Object.entries(${JSON.stringify(storage)})) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);`,
     }),

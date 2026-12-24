@@ -160,6 +160,7 @@ body {
 
 /* Логоны налуу хэлбэр. */
 .slant { clip-path: polygon(22% 0, 100% 0, 78% 100%, 0 100%); }
+.slant-mark { clip-path: polygon(38% 0, 100% 0, 62% 100%, 0 100%); }
 .slant-end { clip-path: polygon(0 0, 100% 0, calc(100% - 9px) 100%, 0 100%); }
 .step-slant { margin-left: -5px; clip-path: polygon(12px 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
 li:first-child > .step-slant { margin-left: 0; border-radius: 8px 0 0 8px; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
