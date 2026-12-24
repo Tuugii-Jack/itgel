@@ -68,14 +68,15 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
     setError(null);
   }, []);
 
-  const invoiceKey = [ready, order.code, purpose, order.nextPayKind ?? "", order.leasingFeePaid, split, split ? amount : "", cargoDue].join("|");
+  // Дүн өөрчлөгдөх (ажилтан мөр цуцалсан), ижил дүнтэй хэсэг төлөгдөх (лизингийн үлдэгдэл буурсан) бүрд өмнөх QR хүчингүй.
+  const invoiceKey = [ready, order.code, purpose, order.nextPayKind ?? "", order.leasingFeePaid, split, amount, cargo ? "" : (order.leasingPrincipalDue ?? ""), cargoDue].join("|");
   useOnKeyChange(invoiceKey, () => {
     lastAutoInvoiceKey.current = null;
     if (ready) setInvoice(null);
   });
 
   const autoKind = cargo ? "cargo" : split ? null : fee ? "fee" : "full";
-  const autoAmount = cargo || fee ? amount : 0;
+  const autoAmount = autoKind ? amount : 0;
   useEffect(() => {
     if (!ready || !autoKind || (cargo && cargoDue <= 0)) return;
     const key = autoInvoiceDedupeKey({ code: order.code, kind: autoKind, amount: autoAmount });
