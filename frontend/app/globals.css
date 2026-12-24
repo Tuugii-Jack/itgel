@@ -143,7 +143,8 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-:is(button, a, summary, [tabindex]):focus-visible {
+/* Гарчиг руу алхам солигдоход л фокус шилждэг: дардаг зүйл биш тул хүрээгүй. */
+:is(button, a, summary, [tabindex]:not(h1, h2, h3)):focus-visible {
   outline: 2px solid var(--color-secondary);
   outline-offset: 2px;
 }

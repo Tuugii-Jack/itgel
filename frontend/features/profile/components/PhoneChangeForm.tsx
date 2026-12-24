@@ -89,9 +89,12 @@ export function PhoneChangeForm() {
           }}
           resend={async () => {
             try {
-              await api.resendPhoneChange(phone);
+              const { resendAfterSec } = await api.resendPhoneChange(phone);
+              setError(null);
+              return resendAfterSec;
             } catch (e) {
               setError(messageOf(e, "Код илгээж чадсангүй."));
+              return null;
             }
           }}
           onBack={() => reset()}

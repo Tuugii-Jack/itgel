@@ -8,7 +8,7 @@ import { CopyCode } from "@/components/shop/CopyCode";
 import { OrderContact } from "@/components/shop/OrderContact";
 import { PickupQrCard } from "@/components/shop/PickupQrCard";
 import { Badge, Button, buttonClass, ErrorNote, LinkPending, Notice, ProgressStrip, Skeleton } from "@/components/ui";
-import { SignIn } from "@/features/auth/components/SignIn";
+import { SignInPage } from "@/features/auth/components/SignIn";
 import { useSettleOrder } from "@/features/checkout/useSettleOrder";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { PaySchedule } from "@/features/payments/components/PaySchedule";
@@ -19,7 +19,7 @@ import { leasingHoldsGoods } from "@/lib/leasing";
 import { isTrackPaymentOpen, shouldPollPayment } from "@/lib/orderPolling";
 import { buildOrderStages } from "@/lib/orderStages";
 import type { PollStopReason } from "@/lib/poller";
-import { useSession } from "@/lib/session";
+import { isNamed, useSession } from "@/lib/session";
 import { trackedOrderAfterError } from "@/lib/trackedOrders";
 import { usePolling } from "@/lib/usePolling";
 import type { PublicOrder, Store } from "@/types";
@@ -36,15 +36,11 @@ const TITLE = "m-0 text-[20px] leading-tight font-bold text-secondary lg:text-[2
 export function TrackPage({ code }: { code: string }) {
   const session = useSession();
   if (session.loading) return <TrackSkeleton />;
-  if (!session.me) {
+  if (!isNamed(session.me)) {
     return (
-      <>
-        <BackBar title="Нэвтрэх" href="/t" />
-        <div className={`${WRAP} flex flex-col gap-6 pt-3 pb-10 lg:pt-14 lg:pb-20`}>
-          <Notice><span className="tnum">{code}</span> захиалгыг зөвхөн захиалсан хүн харна. Захиалсан дугаараараа нэвтэрнэ үү.</Notice>
-          <SignIn />
-        </div>
-      </>
+      <SignInPage back="/t">
+        <Notice><span className="tnum">{code}</span> захиалгыг зөвхөн захиалсан хүн харна. Захиалсан дугаараараа нэвтэрнэ үү.</Notice>
+      </SignInPage>
     );
   }
   return <TrackDetail key={code} code={code} />;

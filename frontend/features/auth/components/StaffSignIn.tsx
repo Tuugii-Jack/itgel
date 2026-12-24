@@ -28,12 +28,14 @@ export function StaffSignIn() {
     else if (methods?.customer === "code") window.location.replace(profileLoginPath(wanted() ?? "/workspace"));
   }, [methods, router]);
 
-  const sendCode = async () => {
-    setError(null);
+  const requestCode = async (): Promise<number | null> => {
     try {
-      setWaitSec((await api.sendStaffOtp(phone)).resendAfterSec);
+      const { resendAfterSec } = await api.sendStaffOtp(phone);
+      setError(null);
+      return resendAfterSec;
     } catch (e) {
       setError(messageOf(e, "Код авч чадсангүй."));
+      return null;
     }
   };
 
@@ -60,7 +62,7 @@ export function StaffSignIn() {
             setError(messageOf(e, "Код шалгаж чадсангүй."));
           }
         }}
-        resend={sendCode}
+        resend={requestCode}
         onBack={() => {
           setError(null);
           setWaitSec(null);
@@ -80,7 +82,7 @@ export function StaffSignIn() {
         error={error}
         submit="Код авах"
         busyText="Код илгээж байна…"
-        onSubmit={sendCode}
+        onSubmit={async () => setWaitSec(await requestCode())}
       />
     </div>
   );

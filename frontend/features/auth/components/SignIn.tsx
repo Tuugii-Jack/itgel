@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { Button, buttonClass, ErrorNote, Skeleton } from "@/components/ui";
+import { useState, type ReactNode } from "react";
+import { BackBar } from "@/components/layout/BackBar";
+import { Button, buttonClass, ErrorNote, LinkButton, Skeleton } from "@/components/ui";
 import { PhoneIcon, WalletIcon } from "@/components/ui/icons";
-import { api, ApiError, clearSessionClientState } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { money, phoneLabel } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { knownStoreContact } from "@/lib/storeContact";
@@ -19,16 +20,48 @@ type Step =
   | { at: "message"; attempt: Attempt }
   | { at: "expired" }
   | { at: "down" }
-  | { at: "code"; waitSec: number }
-  | { at: "name"; workspace: WorkspaceGrant | null };
+  | { at: "code"; waitSec: number };
 
 export const messageOf = (error: unknown, fallback: string): string => (error instanceof ApiError ? error.message : fallback);
+
+type Props = { onDone?: (workspace: WorkspaceGrant | null) => void; /** Сагс дотор: гарчиг жижиг. */ small?: boolean };
+
+/** Нэвтрэлт дуусаагүй хүнд гарах хэсэг. Сесстэй хүнд дугаар бичих маягт хэзээ ч гарахгүй: дахин 150₮ төлөх болно. */
+export function SignIn({ onDone, small }: Props) {
+  const { me, failed } = useSession();
+  if (me) return <NameStep onDone={onDone} small={small} />;
+  return failed ? <SessionFailed small={small} /> : <PhoneSignIn onDone={onDone} small={small} />;
+}
+
+/** Утасны дэлгэцийн нэвтрэх хуудас. `children` — яагаад нэвтрэхийг хэлэх тайлбар. */
+export function SignInPage({ back, children, ...props }: Props & { back: string; children?: ReactNode }) {
+  const { me, failed } = useSession();
+  return (
+    <>
+      <BackBar title={failed ? "Холбогдож чадсангүй" : "Нэвтрэх"} href={back} />
+      <div className="mx-auto flex w-full max-w-[1200px] flex-col gap-6 px-4 pt-3 pb-10 lg:px-6 lg:pt-14 lg:pb-20">
+        {!me && !failed && children}
+        <SignIn {...props} />
+      </div>
+    </>
+  );
+}
+
+function SessionFailed({ small }: { small?: boolean }) {
+  const { refresh } = useSession();
+  return (
+    <div role="alert" className="flex max-w-[480px] flex-col gap-5">
+      <StepTitle title="Мэдээллээ ачаалж чадсангүй" small={small}>Интернэтээ шалгана уу. Сэргэмэгц өөрөө үргэлжилнэ.</StepTitle>
+      <Button size="lg" full busyText="Ачаалж байна…" onClick={refresh}>Дахин оролдох</Button>
+    </div>
+  );
+}
 
 /**
  * Хэрэглэгчийн нэвтрэлт. Арга нь серверээс: өөрөө мессеж илгээх, эсвэл кодоор. Анх удаа, бүртгэлтэй гэж салгахгүй:
  * нэргүй хүнээс л нэрийг нь асууна.
  */
-export function SignIn({ onDone, small }: { onDone?: (workspace: WorkspaceGrant | null) => void; /** Сагс дотор: гарчиг жижиг. */ small?: boolean }) {
+function PhoneSignIn({ onDone, small }: Props) {
   const { signIn } = useSession();
   const toast = useToast();
   const methods = useAuthMethods();
@@ -42,25 +75,28 @@ export function SignIn({ onDone, small }: { onDone?: (workspace: WorkspaceGrant 
     setError(null);
     setStep(next);
   };
-  const finish = async (workspace: WorkspaceGrant | null) => {
+  const signedIn = async (customer: { name: string | null }, workspace: WorkspaceGrant | null) => {
+    // Cookie аль хэдийн шинэ хүнийх: тэмдгээ шууд тавьж, өмнөх хүний мэдээллийг арилгана. Нэргүй бол `NameStep` үргэлжлүүлнэ.
     await signIn(workspace);
+    if (!customer.name?.trim()) return;
     toast.success("Амжилттай нэвтэрлээ.");
     onDone?.(workspace);
   };
-  const signedIn = async (customer: { name: string | null }, workspace: WorkspaceGrant | null) => {
-    if (customer.name?.trim()) return finish(workspace);
-    // Cookie аль хэдийн шинэ хүнийх. Нэрээ бичиж дуустал өмнөх хүний тэмдэг үлдэх ёсгүй.
-    clearSessionClientState();
-    go({ at: "name", workspace });
-  };
 
-  const sendCode = async () => {
+  /** Дахин авах хүртэл хүлээх секунд. Яваагүй бол `null`. */
+  const requestCode = async (): Promise<number | null> => {
     try {
-      const sent = await api.sendOtp(phone);
-      go({ at: "code", waitSec: sent.resendAfterSec });
+      const { resendAfterSec } = await api.sendOtp(phone);
+      setError(null);
+      return resendAfterSec;
     } catch (e) {
       setError(messageOf(e, "Код илгээж чадсангүй."));
+      return null;
     }
+  };
+  const sendCode = async () => {
+    const waitSec = await requestCode();
+    if (waitSec !== null) go({ at: "code", waitSec });
   };
   const startMessage = async () => {
     try {
@@ -128,12 +164,11 @@ export function SignIn({ onDone, small }: { onDone?: (workspace: WorkspaceGrant 
             setError(codeError(e));
           }
         }}
-        resend={sendCode}
+        resend={requestCode}
         onBack={() => go({ at: "phone" })}
       />
     );
   }
-  if (step.at === "name") return <NameStep small={small} onSaved={() => finish(step.workspace)} />;
   if (step.at === "expired" || step.at === "down") {
     const down = step.at === "down";
     const shopPhone = knownStoreContact()?.phone;
@@ -175,14 +210,18 @@ export function SignIn({ onDone, small }: { onDone?: (workspace: WorkspaceGrant 
   );
 }
 
-function NameStep({ small, onSaved }: { small?: boolean; onSaved: () => Promise<void> }) {
+function NameStep({ small, onDone }: Props) {
+  const { workspace, refresh, signOut } = useSession();
+  const toast = useToast();
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const save = async () => {
     setError(null);
     try {
       await api.updateMe({ name: name.trim() });
-      await onSaved();
+      await refresh();
+      toast.success("Амжилттай нэвтэрлээ.");
+      onDone?.(workspace && { user: workspace });
     } catch (e) {
       setError(messageOf(e, "Нэр хадгалж чадсангүй."));
     }
@@ -203,6 +242,7 @@ function NameStep({ small, onSaved }: { small?: boolean; onSaved: () => Promise<
         {error && <ErrorNote>{error}</ErrorNote>}
         <Button size="lg" full busyText="Хадгалж байна…" disabled={!name.trim()} onClick={save}>Үргэлжлүүлэх</Button>
       </form>
+      <LinkButton className="min-h-12 w-fit text-[16px]" onClick={signOut}>Өөр дугаараар нэвтрэх</LinkButton>
     </div>
   );
 }

@@ -5,14 +5,14 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackBar } from "@/components/layout/BackBar";
 import { buttonClass, ErrorNote, LinkPending, Skeleton } from "@/components/ui";
-import { SignIn } from "@/features/auth/components/SignIn";
+import { SignInPage } from "@/features/auth/components/SignIn";
 import { useSettleOrder } from "@/features/checkout/useSettleOrder";
 import { api, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
 import { leasingFeeHold } from "@/lib/leasing";
 import { shouldPollSuccess } from "@/lib/orderPolling";
 import type { PollStopReason } from "@/lib/poller";
-import { useSession } from "@/lib/session";
+import { isNamed, useSession } from "@/lib/session";
 import { usePolling } from "@/lib/usePolling";
 import type { PublicOrder, Store } from "@/types";
 import { PaidOrder } from "./PaidOrder";
@@ -64,14 +64,7 @@ export function PayPage({ code }: { code: string }) {
     orders.forEach(settle);
   }, [orders, settle]);
 
-  if (!session.loading && !me) {
-    return (
-      <>
-        <BackBar title="Нэвтрэх" href="/" />
-        <div className={`${WRAP} pt-3 pb-10 lg:pt-14 lg:pb-20`}><SignIn /></div>
-      </>
-    );
-  }
+  if (!session.loading && !isNamed(me)) return <SignInPage back="/" />;
   if (error) {
     return (
       <div className={`${WRAP} py-6`}>

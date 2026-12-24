@@ -96,7 +96,8 @@ export function CodeStep({ phone, title = "Кодоо оруулна уу", hint
   error: string | null;
   onError: (message: string | null) => void;
   verify: (code: string) => Promise<void>;
-  resend: () => Promise<void>;
+  /** Дахин авах хүртэл хүлээх секунд. Код яваагүй бол `null`: бичсэн код, товч хэвээр үлдэнэ. */
+  resend: () => Promise<number | null>;
   /** Кодыг дахин авах хүртэл хүлээх секунд. */
   waitSec: number;
   onBack: () => void;
@@ -144,10 +145,11 @@ export function CodeStep({ phone, title = "Кодоо оруулна уу", hint
           className="tnum min-h-12 text-[16px]"
           disabled={left > 0}
           onClick={async () => {
-            await resend();
+            const wait = await resend();
+            if (wait === null) return;
             setCode("");
             tried.current = "";
-            setLeft(60);
+            setLeft(wait);
           }}
         >
           {left > 0 ? `Код дахин авах, ${left} сек` : "Код дахин авах"}

@@ -133,7 +133,7 @@ export function shopApi(routes = {}) {
  * `mode`: "code" | "verify". Жинхэнэ үйлчилгээ рүү хүсэлт гарахгүй.
  */
 export function authServer({ mode = "verify", fallback = false, name = "Болор", life = 300_000 } = {}) {
-  const server = { mode, starts: [], finishes: 0, codes: 0, polls: [], status: "PENDING", down: false, signedIn: false, name, staff: false, wrong: false };
+  const server = { mode, starts: [], finishes: 0, codes: 0, polls: [], status: "PENDING", down: false, signedIn: false, name, staff: false, wrong: false, me: null, noCodes: false, resendAfterSec: 60 };
   const fail = (status, code, message) => ({ status, body: { error: { code, message } } });
   const customer = () => ({ ...me, name: server.name });
   const begin = (word) => ({ phone }) => {
@@ -150,6 +150,11 @@ export function authServer({ mode = "verify", fallback = false, name = "Боло
     server.signedIn = true;
     return { delay: 200, body: { data: { status: "VERIFIED", customer: customer(), workspace: null } } };
   };
+  const code = (delay = 200) => ({ phone }) => {
+    if (server.noCodes) return { delay, ...fail(503, "SMS_UNAVAILABLE", "Код илгээж чадсангүй. Түр хүлээгээд дахин оролдоно уу.") };
+    server.codes += 1;
+    return { delay, body: { data: { phone, expiresInSec: 300, resendAfterSec: server.resendAfterSec, smsStatus: "queued" } } };
+  };
   const user = { id: "staff", name: "Туршилт Ажилтан", email: "staff@example.test", role: "STAFF", hasLoginPhone: true, loginPhones: ["99000001"], destinations: ["shop"] };
   server.receive = () => { server.status = "VERIFIED"; };
   server.external = (url) => {
@@ -160,17 +165,18 @@ export function authServer({ mode = "verify", fallback = false, name = "Боло
   };
   server.routes = {
     "GET /auth/methods": () => ({ body: { data: { customer: server.mode, codeFallback: fallback, operatorFee: 150 } } }),
-    "GET /me": () => (server.signedIn ? { body: { data: customer() } } : fail(401, "UNAUTHORIZED", "Нэвтэрнэ үү.")),
+    // `server.me` — /me-ийн саатал: { drop: true }, { status: 503, … }.
+    "GET /me": () => server.me ?? (server.signedIn ? { body: { data: customer() } } : fail(401, "UNAUTHORIZED", "Нэвтэрнэ үү.")),
     "PATCH /me": (body) => { server.name = body.name; return { body: { data: customer() } }; },
     "POST /auth/phone/start": begin("NEVTREH"), "POST /auth/phone/finish": finish,
     "POST /me/phone/start": begin("DUGAAR"), "POST /me/phone/finish": finish,
-    "POST /auth/otp": ({ phone }) => { server.codes += 1; return { delay: 200, body: { data: { phone, expiresInSec: 300, resendAfterSec: 60, smsStatus: "queued" } } }; },
+    "POST /auth/otp": code(), "POST /me/phone/change": code(), "POST /me/phone/resend": code(),
     "POST /auth/verify": ({ code }) => {
       if (code !== "123456") return fail(401, "UNAUTHORIZED", "Код буруу байна.");
       server.signedIn = true;
       return { body: { data: { customer: customer(), workspace: null } } };
     },
-    "POST /auth/staff/otp": ({ phone }) => { server.codes += 1; return { delay: 200, body: { data: { phone, expiresInSec: 300, resendAfterSec: 60 } } }; },
+    "POST /auth/staff/otp": code(),
     "POST /auth/staff/verify": ({ code }) => {
       if (code !== "123456") return fail(401, "UNAUTHORIZED", "Код буруу эсвэл хугацаа нь дууссан байна.");
       server.staff = true;
