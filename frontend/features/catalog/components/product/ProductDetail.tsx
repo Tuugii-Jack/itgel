@@ -39,7 +39,7 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
   );
   const sum = (
     <div>
-      <div className="text-[13px] text-ink-2 lg:text-[14px]">Нийт</div>
+      <div className="text-[14px] text-ink-2">Нийт</div>
       <div className="tnum text-[20px] leading-[1.2] font-extrabold lg:text-[24px]">{money(total)}</div>
     </div>
   );
