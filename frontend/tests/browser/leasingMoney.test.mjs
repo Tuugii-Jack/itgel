@@ -494,6 +494,21 @@ test("бэлэн бараа: тоо засахад зарагдсаныг мэд
   assert.equal(server.goods[1].rounds[0].stock, 7);
 });
 
+test("бэлэн бараа: нэр нь хадгалагдсан ч тоо нь 409 болсны дараа нэрээ буцаавал анхны нэр нь явна", async () => {
+  const server = leasingServer();
+  await open(server, "/ready?edit=g2&round=rg2");
+  await page.text("1 ш нь захиалгад түр баригдсан");
+  await field("Барааны нэр", "Андуурсан");
+  await field("Тоо ширхэг", "8");
+  server.goods[1].rounds[0].stock = 2;
+  await page.press("Хадгалах");
+  await nearby("одоо 2 ш");
+  await field("Барааны нэр", "Модон ор");
+  await page.press("Хадгалах");
+  await closed();
+  assert.deepEqual([server.goods[1].name, server.goods[1].rounds[0].stock], ["Модон ор", 8]);
+});
+
 test("бэлэн бараа: сонголт нэмэхэд бичсэн тоо хэвээр; хослол бүрийн үлдэгдэл явна", async () => {
   const server = leasingServer();
   await open(server, "/ready?edit=g3&round=rg3");

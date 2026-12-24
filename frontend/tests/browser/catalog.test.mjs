@@ -716,6 +716,40 @@ test("засаж байхад зарагдвал: хөндөөгүй тоо бу
   assert.deepEqual(at(6).skuStocks.map((row) => row.stock), [10, 2]);
 });
 
+test("засаж байхад өөр ажилтан сонголт нэмсэн бол дахин дарсан ч түүний үлдэгдэл устахгүй, маягтаа дахин нээхийг хэлнэ", async () => {
+  const server = catalogServer();
+  const row = server.products[6];
+  await open(server, "/ready?edit=r7");
+  await page.text("Дэлгүүрт ингэж харагдана");
+  const added = [...row.rounds[0].skuStocks, { selections: { Өнгө: "Ногоон" }, stock: 5 }];
+  row.rounds[0] = { ...row.rounds[0], stock: 12, skuStocks: added };
+  await set("Зарах үнэ", "330000");
+  for (let i = 0; i < 2; i += 1) {
+    await page.press("Хадгалах");
+    await until("серверийн хариу", () => writes().length === i + 1);
+    await nearby("Өөр ажилтан «Ногоон» сонголт нэмсэн байна.");
+  }
+  assert.deepEqual(row.rounds[0].skuStocks, added);
+});
+
+test("хариу нь тасарсан засварыг буцааж хадгалахад анхны утга нь явна: хуучин үнэ дэлгүүрт үлдэхгүй", async () => {
+  const server = catalogServer();
+  const round = () => server.products[0].rounds.find((entry) => entry.id === "r1");
+  await open(server, "/preorders?edit=r1");
+  await page.text("Дэлгүүрт ингэж харагдана");
+  const before = round().note;
+  await set("Дотоод тэмдэглэл", "андуурсан");
+  server.net = "lost";
+  await page.press("Хадгалах");
+  await nearby("Хариу ирсэнгүй");
+  assert.equal(round().note, "андуурсан");
+  server.net = "ok";
+  await set("Дотоод тэмдэглэл", before ?? "");
+  await page.press("Хадгалах");
+  await page.text("Гаргалт хадгалагдлаа.");
+  assert.equal(round().note, before ?? null);
+});
+
 test("сонголт нь дараа нэмэгдсэн, нийт тоогоор явж байгаа гаргалтын үнийг засахад үлдэгдэл 0 болохгүй", async () => {
   const server = catalogServer();
   const row = server.products[6];

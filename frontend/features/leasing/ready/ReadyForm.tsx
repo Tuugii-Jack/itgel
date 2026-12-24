@@ -11,7 +11,7 @@ import { ProductOptionsEditor } from "@/features/catalog/components/ProductOptio
 import { StockSection } from "@/features/catalog/components/RoundFields";
 import { useProductImages } from "@/features/catalog/hooks/useProductImages";
 import { productProblem, seedProduct, withTyped, type ProductDraft } from "@/features/catalog/productDraft";
-import { countedBySku, draftProblem, MAX_OPTION_COMBOS, rebaseStock, reseedStock, seedDraft, seenStock, type RoundDraft, type SeenStock } from "@/features/catalog/roundDraft";
+import { countedBySku, draftProblem, MAX_OPTION_COMBOS, rebaseStock, reseedStock, seedDraft, seenAfter, seenStock, unknownOptions, type RoundDraft, type SeenStock } from "@/features/catalog/roundDraft";
 import { ApiError, leasingApi } from "@/lib/api";
 import { parseMoneyInput } from "@/lib/moneyInput";
 import { useToast } from "@/lib/toast";
@@ -50,6 +50,8 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
   const creating = useRef<Promise<string> | null>(null);
   const lost = useRef<LostCreate | null>(null);
   const typed = useRef<Record<number, string>>({});
+  const sent = useRef(new Set<string>());
+  const mark = <T extends object>(body: T): T => { for (const key of Object.keys(body)) sent.current.add(key); return body; };
 
   const edit = (next: Partial<Goods>) => { setError(null); setDraft((old) => ({ ...old, ...next })); };
   const editRound = (next: Partial<RoundDraft>) => { setError(null); setDraft((old) => ({ ...old, round: { ...old.round, ...next } })); };
@@ -109,11 +111,11 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
       const template = readyTemplate(draft, images, Boolean(product?.description));
       const sellPrice = parseMoneyInput(draft.round.sell)!, amounts = stockBody(draft.round, counted);
       if (product && round) {
-        const goods = changedOnly(opened.template, template);
-        if (Object.keys(goods).length > 0) { await leasingApi.updateProduct(product.id, goods); setStored(true); }
-        const counts = JSON.stringify(amounts) !== opened.stock || JSON.stringify(draft.options) !== opened.options ? { ...amounts, seen } : {};
-        const sale = { ...(sellPrice !== opened.sell && { sellPrice }), ...counts, ...(as !== round.status && { status: as }) };
-        if (Object.keys(sale).length > 0) await leasingApi.updateRound(round.id, sale);
+        const goods = changedOnly(opened.template, template, sent.current);
+        if (Object.keys(goods).length > 0) { await leasingApi.updateProduct(product.id, mark(goods)); setStored(true); }
+        const counts = JSON.stringify(amounts) !== opened.stock || JSON.stringify(draft.options) !== opened.options || sent.current.has("stock") ? { ...amounts, seen } : {};
+        const sale = { ...((sellPrice !== opened.sell || sent.current.has("sellPrice")) && { sellPrice }), ...counts, ...((as !== round.status || sent.current.has("status")) && { status: as }) };
+        if (Object.keys(sale).length > 0) await leasingApi.updateRound(round.id, mark(sale));
       } else {
         const body = { ...template, sellPrice, ...amounts, status: as, ...ownerField };
         const made = ids.current ? null : await create(body);
@@ -128,11 +130,12 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
       await onSaved();
     } catch (e) {
       const now = e instanceof ApiError && (e.details as ({ code?: string } & SeenStock) | undefined);
-      if (now && now.code === "STOCK_CHANGED") {
+      const after = now && now.code === "STOCK_CHANGED" ? seenAfter(seen, now, draft.round) : null;
+      if (now && after) {
         editRound(rebaseStock(draft.round, seen, now));
-        setSeen(seenStock(now));
+        setSeen(after.seen);
       }
-      stop(replyLost(e) ? ids.current ? "Хариу ирсэнгүй. Бичсэн зүйл хэвээр байна, дахин хадгална уу." : REPLY_LOST : e instanceof ApiError ? e.message : "Хадгалж чадсангүй.");
+      stop(replyLost(e) ? ids.current ? "Хариу ирсэнгүй. Бичсэн зүйл хэвээр байна, дахин хадгална уу." : REPLY_LOST : after?.unknown.length ? unknownOptions(after.unknown) : e instanceof ApiError ? e.message : "Хадгалж чадсангүй.");
     }
   };
 

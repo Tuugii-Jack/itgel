@@ -134,6 +134,7 @@ export function catalogServer({ role = "ADMIN", count = 0, long = false, product
             const settle = (label, now, was, next) => { if (now === undefined || was === undefined || now === was || next === now) return next; if (next !== was) changed.push(`${label && `«${label}» `}одоо ${now} ш`); return now; };
             const of = (rows, selections) => rows.find((row) => key(row.selections) === key(selections))?.stock;
             body = { ...body, stock: body.skuStocks.length ? body.stock : settle("", found.stock, body.seen.stock, body.stock), skuStocks: body.skuStocks.map((row) => ({ ...row, stock: settle(Object.values(row.selections).join(", "), of(found.skuStocks, row.selections), of(body.seen.skuStocks, row.selections), row.stock) })) };
+            for (const row of found.skuStocks) if (row.stock > 0 && of(body.skuStocks, row.selections) === undefined && of(body.seen.skuStocks, row.selections) === undefined) changed.push(`«${Object.values(row.selections).join(", ")}» одоо ${row.stock} ш`);
             if (changed.length) return refuse(409, `Үлдэгдэл энэ хооронд өөрчлөгдсөн: ${changed.join(", ")}. Шалгаад дахин хадгална уу.`, { code: "STOCK_CHANGED", stock: found.stock, skuStocks: found.skuStocks });
           }
           const next = applyRound(found, body);

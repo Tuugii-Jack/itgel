@@ -82,4 +82,13 @@ test("гаргалт засах бие: хамт утгатай талбаруу
   assert.deepEqual(changedOf(opened, opened, false), {});
   assert.deepEqual(changedOf(opened, { ...opened, sellPrice: 120 }, false), { sellPrice: 120, optionPrices: [] });
   assert.deepEqual(changedOf(opened, { ...opened, batchId: null, status: "HIDDEN" }, false), { batchId: null, status: "HIDDEN" });
+  assert.deepEqual(changedOf(opened, opened, false, new Set(["sellPrice", "status"])), { sellPrice: 100, optionPrices: [], status: "ACTIVE" }, "өмнөх оролдлогод явсан талбар буцаасан ч дахин явна");
+});
+
+test("409-ийн дараа маягтын мэдэхгүй сонголт «харсан» болохгүй", async () => {
+  const { seenAfter } = await import("../features/catalog/roundDraft.ts");
+  const round = { sellPrice: 1000, stock: 7, skuStocks: [{ selections: { Өнгө: "Хар" }, stock: 4 }, { selections: { Өнгө: "Цагаан" }, stock: 3 }] };
+  const draft = seedDraft([COLOR], round, true), sold = [{ selections: { Өнгө: "Хар" }, stock: 2 }, { selections: { Өнгө: "Цагаан" }, stock: 3 }];
+  assert.deepEqual(seenAfter(seenStock(round), { stock: 5, skuStocks: sold }, draft), { seen: { stock: 5, skuStocks: sold }, unknown: [] });
+  assert.deepEqual(seenAfter(seenStock(round), { stock: 10, skuStocks: [...sold, { selections: { Өнгө: "Ногоон" }, stock: 5 }] }, draft), { seen: { stock: 10, skuStocks: sold }, unknown: ["Ногоон"] });
 });

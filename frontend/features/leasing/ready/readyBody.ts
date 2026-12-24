@@ -19,9 +19,12 @@ export const stockBody = (draft: RoundDraft, bySku: boolean) => {
   return { stock, skuStocks };
 };
 
-/** Зөвхөн өөрчилсөн талбар: өөр ажилтны энэ хооронд зассаныг хуучин утгаар дарахгүй. */
-export function changedOnly<T extends object>(before: T, now: T): Partial<T> {
-  return Object.fromEntries(Object.entries(now).filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(before[key as keyof T]))) as Partial<T>;
+/**
+ * Зөвхөн өөрчилсөн талбар: өөр ажилтны энэ хооронд зассаныг хуучин утгаар дарахгүй. `sent` — энэ маягтаас өмнө нь илгээсэн
+ * талбарууд: аль хэдийн хадгалагдсан байж болох тул буцаасан утга нь ч явна.
+ */
+export function changedOnly<T extends object>(before: T, now: T, sent: ReadonlySet<string> = new Set()): Partial<T> {
+  return Object.fromEntries(Object.entries(now).filter(([key, value]) => sent.has(key) || JSON.stringify(value) !== JSON.stringify(before[key as keyof T]))) as Partial<T>;
 }
 
 export type ReadyBody = ReturnType<typeof readyTemplate> & { sellPrice: number; stock: number; status: ProductStatus; ownerAdminId?: string };
