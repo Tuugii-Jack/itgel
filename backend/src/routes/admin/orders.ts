@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import type { Prisma } from '@prisma/client';
+import { OrderStatus, type Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { normalizePhone, PHONE_RE } from '../../lib/code.js';
@@ -513,17 +513,16 @@ adminOrdersRouter.post(
     body: z
       .object({
         reason: z.string().trim().max(300).optional(),
+        /** Дэлгэц дээр харсан төлөв. */
+        from: z.nativeEnum(OrderStatus).optional(),
       })
       .optional(),
   }),
   asyncHandler(async (req, res) => {
     const orderId = param(req, 'id');
-    const reason =
-      req.body && typeof req.body === 'object' && 'reason' in req.body
-        ? (req.body as { reason?: string }).reason
-        : undefined;
+    const { reason, from } = (req.body ?? {}) as { reason?: string; from?: OrderStatus };
 
-    await revertOrderStatus(orderId, { actor: actorOf(req), reason });
+    await revertOrderStatus(orderId, { actor: actorOf(req), reason, from });
 
     const order = await prisma.order.findUniqueOrThrow({
       where: { id: orderId },
