@@ -15,8 +15,12 @@ const WAIT_MAX_MS = 24 * 3_600_000;
 type List = { q: string; products: AdminProduct[]; page: number; pages: number; total: number };
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
 
+/** Жагсаалт хаанаас ирэх. Тогтмол функц байна. */
+type Source = (query: { q?: string; page?: number; pageSize: number }, ready: boolean) => ReturnType<typeof adminApi.products>;
+const SHOP: Source = (query, ready) => adminApi.products({ type: ready ? "ready" : "order", ...query });
+
 /** Урьдчилсан эсвэл бэлэн гаргалтууд. Таб нь татсан жагсаалтаас хуваагдана: солиход хүсэлт явахгүй. */
-export function useReleases(ready: boolean, visible: boolean) {
+export function useReleases(ready: boolean, visible: boolean, source: Source = SHOP) {
   const [search] = useWorkspaceQuery("q", "", true);
   const q = search.trim().slice(0, 100);
   const [list, setList] = useState<List | null>(null);
@@ -26,7 +30,7 @@ export function useReleases(ready: boolean, visible: boolean) {
   const last = useRef<string | null>(null);
   const loaded = useRef<string | null>(null);
 
-  const fetchPage = useCallback((page: number) => adminApi.products({ type: ready ? "ready" : "order", q: q || undefined, page: page > 1 ? page : undefined, pageSize: PAGE_SIZE }), [ready, q]);
+  const fetchPage = useCallback((page: number) => source({ q: q || undefined, page: page > 1 ? page : undefined, pageSize: PAGE_SIZE }, ready), [source, ready, q]);
   const load = useCallback(async () => {
     const request = ++requests.current;
     // Дахин татаж байхад маягт нээгдвэл хариуг хаяна: буцаж ирэхэд хуучин жагсаалтад итгэхгүй.

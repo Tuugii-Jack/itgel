@@ -1,49 +1,37 @@
 "use client";
 
 import Link from "next/link";
-import { Download, SlidersHorizontal } from "lucide-react";
-import { useState } from "react";
+import { Download } from "lucide-react";
 import { PageHead, Panel } from "@/components/admin/shared";
-import { SearchField } from "@/components/admin/SearchField";
-import { Stats } from "@/components/admin/Stats";
-import { Button, Empty, ErrorNote, Field, Input, LinkPending, Select, Skeleton, Stale, Tabs } from "@/components/ui";
+import { Button, Empty, ErrorNote, LinkPending, Stale, Tabs } from "@/components/ui";
 import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
 import { adminApi } from "@/lib/api";
-import { dayLabel, money, num } from "@/lib/format";
-import { noonOf } from "@/lib/month";
-import { downloadReportCsv } from "@/lib/reportCsv";
+import { money } from "@/lib/format";
 import { useDeferredReload } from "@/lib/useDeferredReload";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
-import { DISPLAY_STATUS_OPTIONS } from "../types";
+import { clearFilters, countText, downloadLines, isFiltered, ListSkeleton, MoreRows, SettlementFilters, SettlementStats } from "../parts";
+import { PaymentList } from "../PaymentList";
+import { UnpaidList } from "../UnpaidList";
+import type { SettleTab } from "../useSettlements";
 import { BankPayment } from "./BankPayment";
 import { MissingOwners } from "./MissingOwners";
-import { PaymentList } from "./PaymentList";
-import { UnpaidList } from "./UnpaidList";
-import { RESULT_OPTIONS, useShopSettlements, type SettleTab } from "./useShopSettlements";
+import { useShopSettlements } from "./useShopSettlements";
 
 const openOrder = (id: string) => updateWorkspaceQuery({ order: id });
-const CLEAR = { q: null, status: null, from: null, to: null, result: null };
 
 /** Лизингийн тооцоо: лизингээр зарсан барааны үнийг лизингээс авна. Дансны орлогыг зөвхөн ADMIN, хоёр алхмаар бүртгэнэ. */
 export function SettlementsPage() {
   const { user } = useAdminSession();
   const canBank = user?.role === "ADMIN";
   const page = useShopSettlements(canBank);
-  const { today, tab, day, from, to, status, result, q, owner, summary, pending, operators, options, extras, lines, history } = page;
+  const { tab, owner, summary, pending, operators, options, extras, lines, history } = page;
   const [orderId] = useWorkspaceQuery("order");
-  const [filtering, setFiltering] = useState(Boolean(from || to || status || day !== today));
   const orderChanged = useDeferredReload(() => Promise.all([page.reload(), extras.reload()]).then(() => undefined), !orderId);
-  const set = (values: Record<string, string | null>) => updateWorkspaceQuery(values);
 
   const rows = lines.list?.rows ?? [];
-  const totals = lines.list?.totals;
-  const list = tab === "" ? lines : history;
-  const filtered = tab === "" ? Boolean(q || status || from || to) : tab === "history" && Boolean(result || from || to);
-  const on = day === today ? "Өнөөдөр" : `${dayLabel(noonOf(day))}-нд`;
-  const numbers = summary.data;
-  const csv = () => downloadReportCsv("itgel-settlements.csv", ["Захиалга", "Хэрэглэгч", "Бараа", "Ширхэг", "Нийт", "Орсон", "Үлдэгдэл", "Төлөв"], rows.map((line) => [line.orderCode, line.customerName, line.productName, line.qty, line.amount, line.paidAmount, line.remainingAmount, line.statusLabel]));
+  const filtered = isFiltered(page);
 
   return (
     <>
@@ -54,18 +42,10 @@ export function SettlementsPage() {
           title="Лизингийн тооцоо"
           hint="Лизингээр зарсан барааны үнийг лизингээс авна."
           back={{ label: "Цэс", href: "/workspace/shop/menu", phone: true }}
-          actions={tab === "" && <Button size="sm" variant="outline" disabled={!lines.fresh || rows.length === 0} onClick={csv}><Download className="size-[18px]" aria-hidden />CSV татах</Button>}
+          actions={tab === "" && <Button size="sm" variant="outline" disabled={!lines.fresh || rows.length === 0} onClick={() => downloadLines(rows)}><Download className="size-[18px]" aria-hidden />CSV татах</Button>}
         />
         <div className="flex flex-col gap-3.5 lg:gap-5">
-          {summary.error && <ErrorNote onRetry={summary.reload}>{summary.error}</ErrorNote>}
-          {numbers ? (
-            <Stale busy={!summary.fresh && !summary.error}><Stats label="Тооцооны нийлбэр" items={[
-              { label: "Нийт авах", value: money(numbers.totalUnpaidRemaining), tone: numbers.totalUnpaidRemaining > 0 ? "warn" : undefined },
-              { label: `${on} үүссэн`, value: money(numbers.createdOnDayAmount), note: numbers.createdOnDayOrders > 0 ? `${numbers.createdOnDayOrders} захиалга` : undefined },
-              { label: `${on} төлсөн`, value: money(numbers.paidOnDayAmount), note: [numbers.paidOnDayCount > 0 && `${numbers.paidOnDayCount} гүйлгээ`, numbers.paidUnknownCount && `${numbers.paidUnknownCount} нь огноогүй`].filter(Boolean).join(", ") || undefined },
-              { label: "Баталгаа хүлээж байгаа", value: money(numbers.pendingBankAmount), note: numbers.pendingQpayAmount ? `QPay ${money(numbers.pendingQpayAmount)}` : undefined },
-            ]} /></Stale>
-          ) : !summary.error && <Skeleton className="h-[170px] rounded-[14px] lg:h-[96px]" />}
+          <SettlementStats page={page} total="Нийт авах" waiting="Баталгаа хүлээж байгаа" />
 
           {extras.error && <ErrorNote onRetry={extras.reload}>{extras.error}</ErrorNote>}
           {extras.data && extras.data.missing.orderCount > 0 && operators.data && (
@@ -73,34 +53,19 @@ export function SettlementsPage() {
           )}
 
           <div className="lg:overflow-clip lg:rounded-[14px] lg:border lg:border-line lg:bg-bg">
-            <Tabs className="max-lg:-mx-4 max-lg:mb-3.5 max-lg:px-4 lg:px-3" label="Тооцооны хэсэг" value={tab} onChange={(next: SettleTab) => { set({ tab: next || null }); if (next === "pending" && pending.fresh) void pending.reload(); }} items={[
-              { id: "", label: "Авах", count: tab === "" && lines.fresh ? totals?.count : numbers?.totalUnpaidCount },
+            <Tabs className="max-lg:-mx-4 max-lg:mb-3.5 max-lg:px-4 lg:px-3" label="Тооцооны хэсэг" value={tab} onChange={(next: SettleTab) => { updateWorkspaceQuery({ tab: next || null }); if (next === "pending" && pending.fresh) void pending.reload(); }} items={[
+              { id: "", label: "Авах", count: tab === "" && lines.fresh ? lines.list?.totals.count : summary.data?.totalUnpaidCount },
               { id: "pending", label: "Баталгаа хүлээж байгаа", count: pending.data?.length },
               { id: "history", label: "Түүх" },
             ]} />
             <div className="flex flex-col gap-3 pb-3.5 lg:px-5 lg:py-3.5">
-              <div className="flex flex-wrap items-end gap-2.5">
-                {tab === "" && <SearchField value={q} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Захиалга, хэрэглэгч, бараа" className="min-w-0 flex-1 basis-60" />}
-                <div className="min-w-0 flex-1 basis-48 lg:max-w-[260px]"><Field label="Хариуцагч"><Select value={owner} onChange={(value) => set({ owner: value || null })}>
-                  <option value="">{canBank && tab === "" ? "Хариуцагч сонгоно уу" : "Бүх хариуцагч"}</option>
-                  {operators.data?.map((operator) => <option key={operator.id} value={operator.id}>{operator.name}{operator.isActive ? "" : ", идэвхгүй"}</option>)}
-                </Select></Field></div>
-                {tab === "history" && <div className="min-w-0 flex-1 basis-40 lg:max-w-[200px]"><Field label="Төлөв"><Select value={result} onChange={(value) => set({ result: value || null })}>{RESULT_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></Field></div>}
-                <Button variant="outline" aria-expanded={filtering} className={`min-h-[52px]! ${from || to || (tab === "" && status) || day !== today ? "border-secondary!" : ""}`} onClick={() => setFiltering(!filtering)}><SlidersHorizontal className="size-5" aria-hidden />{tab === "" ? "Огноо, төлөв" : "Огноо"}</Button>
-              </div>
-              {filtering && (
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  <Field label="Дээрх тооны өдөр"><Input type="date" value={day} onChange={(value) => set({ day: value && value !== today ? value : null })} /></Field>
-                  {tab !== "pending" && <><Field label="Эхлэх"><Input type="date" value={from} onChange={(value) => set({ from: value || null })} /></Field><Field label="Дуусах"><Input type="date" value={to} onChange={(value) => set({ to: value || null })} /></Field></>}
-                  {tab === "" && <Field label="Төлөв"><Select value={status} onChange={(value) => set({ status: value || null })}>{DISPLAY_STATUS_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</Select></Field>}
-                </div>
-              )}
+              <SettlementFilters page={page} noOwner={canBank && tab === "" ? "Хариуцагч сонгоно уу" : "Бүх хариуцагч"} dayText="Дээрх тооны өдөр" />
               {operators.error && <ErrorNote onRetry={operators.reload}>{operators.error}</ErrorNote>}
               {options.error && <ErrorNote onRetry={options.reload}>{options.error}</ErrorNote>}
               {tab !== "pending" && (
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-[15px] text-ink-2">
-                  <span className="tnum">{!list.fresh ? (list.error ? "" : "Уншиж байна…") : tab === "" ? `${num(totals!.count)} мөр, үлдэгдэл ${money(totals!.remainingAmount)}${rows.length < totals!.count ? `, ${num(rows.length)} нь харагдаж байна` : ""}` : `${num(history.list!.totals.count)} төлөлт`}</span>
-                  {filtered && <Button size="sm" variant="ghost" onClick={() => set(CLEAR)}>Шүүлт цэвэрлэх</Button>}
+                  <span className="tnum">{countText(page)}</span>
+                  {filtered && <Button size="sm" variant="ghost" onClick={clearFilters}>Шүүлт цэвэрлэх</Button>}
                 </div>
               )}
               {canBank && tab === "" && (page.canSelect ? (
@@ -112,22 +77,22 @@ export function SettlementsPage() {
               {tab === "" && <>
                 {lines.error && <div className="mb-3 lg:m-4"><ErrorNote onRetry={lines.reload}>{lines.error}</ErrorNote></div>}
                 <Stale busy={lines.list !== null && !lines.fresh && !lines.error}>
-                  {lines.list === null ? !lines.error && <Rows /> : rows.length === 0 ? <Empty>{filtered || owner ? "Шүүлтэд тохирох тооцоо алга." : "Авах үлдэгдэл алга."}</Empty> : <UnpaidList page={page} lines={rows} onOpen={openOrder} />}
+                  {lines.list === null ? !lines.error && <ListSkeleton /> : rows.length === 0 ? <Empty>{filtered || owner ? "Шүүлтэд тохирох тооцоо алга." : "Авах үлдэгдэл алга."}</Empty> : <UnpaidList page={page} lines={rows} onOpen={openOrder} />}
                 </Stale>
-                {lines.fresh && lines.list?.nextCursor && <More loading={lines.moreLoading} onClick={lines.loadMore}>Дараагийн мөрүүд</More>}
+                {lines.fresh && lines.list?.nextCursor && <MoreRows loading={lines.moreLoading} onClick={lines.loadMore}>Дараагийн мөрүүд</MoreRows>}
               </>}
               {tab === "pending" && <>
                 {pending.error && <div className="mb-3 lg:m-4"><ErrorNote onRetry={pending.reload}>{pending.error}</ErrorNote></div>}
                 <Stale busy={pending.data !== null && !pending.fresh && !pending.error}>
-                  {pending.data === null ? !pending.error && <Rows /> : pending.data.length === 0 ? <Empty>Баталгаа хүлээж байгаа төлбөр алга.</Empty> : <PaymentList payments={pending.data} onOpen={openOrder} actions={canBank ? { locked: !pending.fresh, once: page.once } : undefined} />}
+                  {pending.data === null ? !pending.error && <ListSkeleton /> : pending.data.length === 0 ? <Empty>Баталгаа хүлээж байгаа төлбөр алга.</Empty> : <PaymentList payments={pending.data} onOpen={openOrder} actions={canBank ? { locked: !pending.fresh, once: page.once } : undefined} />}
                 </Stale>
               </>}
               {tab === "history" && <>
                 {history.error && <div className="mb-3 lg:m-4"><ErrorNote onRetry={history.reload}>{history.error}</ErrorNote></div>}
                 <Stale busy={history.list !== null && !history.fresh && !history.error}>
-                  {history.list === null ? !history.error && <Rows /> : history.list.rows.length === 0 ? <Empty>Энэ шүүлтээр төлөлт алга.</Empty> : <PaymentList payments={history.list.rows} onOpen={openOrder} />}
+                  {history.list === null ? !history.error && <ListSkeleton /> : history.list.rows.length === 0 ? <Empty>Энэ шүүлтээр төлөлт алга.</Empty> : <PaymentList payments={history.list.rows} onOpen={openOrder} />}
                 </Stale>
-                {history.fresh && history.list?.nextCursor && <More loading={history.moreLoading} onClick={history.loadMore}>Дараагийн түүх</More>}
+                {history.fresh && history.list?.nextCursor && <MoreRows loading={history.moreLoading} onClick={history.loadMore}>Дараагийн түүх</MoreRows>}
               </>}
             </div>
             {tab === "" && page.canSelect && <BankPayment page={page} />}
@@ -143,10 +108,4 @@ export function SettlementsPage() {
       </div>
     </>
   );
-}
-
-const Rows = () => <div aria-hidden className="flex flex-col gap-2.5 lg:gap-0">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-[190px] rounded-[14px] lg:m-3 lg:h-[52px]" />)}</div>;
-
-function More({ children, loading, onClick }: { children: string; loading: boolean; onClick: () => Promise<void> }) {
-  return <div className="flex justify-center pt-4 lg:border-t lg:border-line lg:py-4"><Button variant="outline" loading={loading} onClick={onClick}>{children}</Button></div>;
 }

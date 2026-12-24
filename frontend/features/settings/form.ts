@@ -87,6 +87,6 @@ export function settingsChanges(saved: Settings, edits: SettingsEdits): { body: 
 }
 
 /** Хадгалагдсан талбарыг хасна. Хадгалж байх хугацаанд дахин бичсэн нь үлдэнэ. */
-export function withoutSaved(edits: SettingsEdits, sent: SettingsEdits): SettingsEdits {
-  return Object.fromEntries(Object.entries(edits).filter(([key, value]) => value !== sent[key as keyof SettingsForm])) as SettingsEdits;
+export function withoutSaved<T extends object>(edits: T, sent: T): T {
+  return Object.fromEntries(Object.entries(edits).filter(([key, value]) => value !== sent[key as keyof T])) as T;
 }

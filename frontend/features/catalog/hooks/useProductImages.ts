@@ -14,8 +14,9 @@ const refusesFile = (e: unknown) => e instanceof ApiError && [400, 413, 415, 422
 /**
  * Барааны зургууд. Орсон зураг бүр тэр дороо жагсаалтад орно, үлдсэн файл нь дараалалд хүлээнэ: сүлжээ тасарвал «Дахин
  * оролдох» зөвхөн ороогүйг нь илгээнэ. Дарааллыг нэг нэгээр хадгална: хоцорсон хүсэлт шинийг дарж бичихгүй.
+ * `api` — лизинг өөрийн замаараа оруулна.
  */
-export function useProductImages(initial: string[], ensureId: () => Promise<string>) {
+export function useProductImages(initial: string[], ensureId: () => Promise<string>, api: Pick<typeof adminApi, "saveImages" | "uploadImage"> = adminApi) {
   const [images, setImages] = useState(initial);
   const [pending, setPending] = useState<PendingImage[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -37,7 +38,7 @@ export function useProductImages(initial: string[], ensureId: () => Promise<stri
 
   const send = async () => {
     const next = latest.current;
-    await adminApi.saveImages(await ensureId(), next);
+    await api.saveImages(await ensureId(), next);
     saved.current = next;
   };
   /** Нэг удаад нэг хүсэлт. Явж байх хооронд өөрчлөгдсөн бол дуусмагц сүүлийнхийг нь илгээнэ. */
@@ -59,7 +60,7 @@ export function useProductImages(initial: string[], ensureId: () => Promise<stri
       for (const item of queue.current.filter((entry) => !entry.bad)) {
         try {
           const file = await prepareAdminImage(item.file).then((ready) => { assertImageUnderLimit(ready); return ready; }).catch((e: unknown) => { throw new BadFile(e instanceof Error ? e.message : "Зургийг уншиж чадсангүй."); });
-          const { publicUrl } = await adminApi.uploadImage(id, file);
+          const { publicUrl } = await api.uploadImage(id, file);
           show([...latest.current, publicUrl]);
           URL.revokeObjectURL(item.preview);
           line(queue.current.filter((entry) => entry !== item));

@@ -95,6 +95,12 @@ export function rebaseStock(draft: RoundDraft, seen: SeenStock, now: SeenStock):
   };
 }
 
+/** Барааны сонголт өөрчлөгдөхөд ижил хослолд бичсэн тоо хэвээр, шинэ хослол хоосон эхэлнэ. */
+export function reseedStock(options: ProductOption[], rows: StockRow[], saved?: SkuStock[]): StockRow[] {
+  const typed = new Map(rows.map((row) => [row.key, row.stock]));
+  return seedSkuStockDrafts(options, saved, true).map((row) => ({ ...row, stock: typed.get(row.key) ?? row.stock }));
+}
+
 /** Дэлгүүрт харагдах үнэ: backend/src/lib/optionPrices.ts `displayPriceRange`-тай ижил. */
 export function shownPrice({ sellPrice, optionPrices }: Pick<ReturnType<typeof roundAmounts>, "sellPrice" | "optionPrices">): { price: number; priceMax: number } {
   const all = optionPrices.length ? optionPrices.map((row) => row.sellPrice) : [sellPrice];

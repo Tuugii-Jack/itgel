@@ -24,7 +24,7 @@ export async function createRoundOnce(product: AdminProduct, body: RoundBody, un
 }
 
 /** Утас, компьютерийн цаг серверийнхээс зөрж болно. */
-const CLOCK_SLACK_MS = 10 * 60_000;
+export const CLOCK_SLACK_MS = 10 * 60_000;
 
 /** `since` — хариу нь ирээгүй анхны оролдлогын цаг, эсвэл null. */
 export async function createProductOnce(body: { name: string }, since: number | null): Promise<{ product: AdminProduct; found: boolean }> {

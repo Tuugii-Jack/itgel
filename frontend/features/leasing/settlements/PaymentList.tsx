@@ -1,18 +1,18 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Badge, Button, Confirm, ErrorNote, Field, Input, LinkButton } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { customerNameLabel, dayLabel, money } from "@/lib/format";
 import { useToast } from "@/lib/toast";
-import type { SettlementPayment } from "../types";
-import { PAYMENT_STATUS_LABEL, PAYMENT_STATUS_TONE } from "../view";
+import type { SettlementPayment } from "./types";
+import { PAYMENT_STATUS_LABEL, PAYMENT_STATUS_TONE } from "./view";
 
 const whenOf = (payment: SettlementPayment) => (payment.status !== "CONFIRMED" ? `${dayLabel(payment.createdAt)}-нд бүртгэсэн`
   : payment.confirmedAt ? `${dayLabel(payment.confirmedAt)}-нд баталсан${payment.confirmedAtSource === "AUDIT" ? " (нөхсөн огноо)" : ""}` : "баталсан огноо тодорхойгүй");
 
 type Actions = { locked: boolean; once: (action: () => Promise<unknown>) => Promise<void> };
 
-/** Лизингийн төлөлтүүд. `actions` өгвөл дансны гүйлгээг батлах, буцаах товчтой: зөвхөн ADMIN. */
-export function PaymentList({ payments, onOpen, actions }: { payments: SettlementPayment[]; onOpen: (orderId: string) => void; actions?: Actions }) {
+/** Лизингийн төлөлтүүд. `actions` өгвөл дансны гүйлгээг батлах, буцаах товчтой: зөвхөн ADMIN. `footer` — лизингийн талын QPay үйлдэл. */
+export function PaymentList({ payments, onOpen, actions, footer }: { payments: SettlementPayment[]; onOpen: (orderId: string) => void; actions?: Actions; footer?: (payment: SettlementPayment) => ReactNode }) {
   return <ul className="m-0 flex list-none flex-col gap-2.5 p-0 lg:gap-0">{payments.map((payment) => (
     <li key={payment.id} className="min-w-0 rounded-[14px] border border-line bg-bg p-3.5 lg:rounded-none lg:border-0 lg:border-t lg:px-5 lg:py-4 lg:first:border-t-0">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5"><strong className="tnum text-[19px] font-extrabold">{money(payment.amount)}</strong><Badge tone={PAYMENT_STATUS_TONE[payment.status] ?? "neutral"}>{PAYMENT_STATUS_LABEL[payment.status] ?? payment.status}</Badge></div>
@@ -28,6 +28,7 @@ export function PaymentList({ payments, onOpen, actions }: { payments: Settlemen
         </li>
       ))}</ul>
       {actions && payment.method === "BANK_TRANSFER" && payment.status === "PENDING" && <Decide payment={payment} {...actions} />}
+      {footer?.(payment)}
     </li>
   ))}</ul>;
 }

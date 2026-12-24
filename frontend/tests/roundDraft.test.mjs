@@ -2,7 +2,7 @@ import "./helpers/tsImports.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-const { draftProblem, effectivePrices, EVERY_COMBO, optionCounts, priceByOf, rebaseStock, roundAmounts, seedDraft, seenStock, shownPrice, splitPrices } = await import("../features/catalog/roundDraft.ts");
+const { draftProblem, effectivePrices, EVERY_COMBO, optionCounts, priceByOf, rebaseStock, reseedStock, roundAmounts, seedDraft, seenStock, shownPrice, splitPrices } = await import("../features/catalog/roundDraft.ts");
 const SIZE = { name: "Урт", values: ["120 см", "160 см"] };
 const COLOR = { name: "Өнгө", values: ["Хар", "Цагаан"] };
 const price = (selections, sellPrice) => ({ selections, price: sellPrice, sellPrice });
@@ -65,6 +65,13 @@ test("энэ хооронд зарагдсан бол хөндөөгүй нүд 
   assert.deepEqual(rebaseStock(typed, seenStock(round), now).skus.map((row) => row.stock), ["2", "9"]);
   assert.equal(rebaseStock({ ...draft, stock: "7" }, seenStock(round), now).stock, "4");
   assert.equal(rebaseStock({ ...draft, stock: "12" }, seenStock(round), now).stock, "12");
+});
+
+test("сонголт нэмэхэд бичсэн тоо үлдэж, шинэ хослол хоосон", () => {
+  const draft = seedDraft([COLOR], { stock: 5, skuStocks: [{ selections: { Өнгө: "Цагаан" }, stock: 2 }] }, true);
+  const typed = draft.skus.map((row, i) => (i === 0 ? { ...row, stock: "9" } : row));
+  assert.deepEqual(reseedStock([{ name: "Өнгө", values: [...COLOR.values, "Ногоон"] }], typed).map((row) => row.stock), ["9", "2", ""]);
+  assert.deepEqual(reseedStock([COLOR], [], [{ selections: { Өнгө: "Хар" }, stock: 4 }]).map((row) => row.stock), ["4", ""]);
 });
 
 test("гаргалт засах бие: хамт утгатай талбарууд хамтдаа, өөрчлөөгүй нь явахгүй", async () => {

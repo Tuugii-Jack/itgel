@@ -6,7 +6,7 @@ import type { AdminCategory } from "@/types";
 import { NAME_MAX } from "../productDraft";
 
 /** Нэр, ангилал, тайлбар. Дэлгүүр, лизинг хоёр хамт хэрэглэнэ. */
-export function ProductBasicsCard({ name, onName, description, onDescription, categoryId, onCategory, categories, descriptionRows = 5 }: {
+export function ProductBasicsCard({ name, onName, description, onDescription, categoryId, onCategory, categories, descriptionRows = 5, title = "Нэр, ангилал" }: {
   name: string;
   onName: (value: string) => void;
   description: string;
@@ -15,9 +15,10 @@ export function ProductBasicsCard({ name, onName, description, onDescription, ca
   onCategory: (value: string) => void;
   categories: AdminCategory[];
   descriptionRows?: number;
+  title?: string;
 }) {
   return (
-    <Section title="Нэр, ангилал">
+    <Section title={title}>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(210px,100%),1fr))] gap-[18px]">
         <Field label="Барааны нэр"><Input value={name} onChange={onName} maxLength={NAME_MAX} autoComplete="off" /></Field>
         <Field label="Ангилал">
