@@ -4,7 +4,7 @@ import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { ADMIN } from "./admin.mjs";
-import { cash, dueMany, lease, leasingServer, resale } from "./leasing.mjs";
+import { cash, dueMany, lease, leasingServer, resale, saleMany, ubDay } from "./leasing.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -501,6 +501,118 @@ test("өнөөдрийн ажил: хожуу хариу шинэ сонголт
 test("өнөөдрийн ажил бүх өргөнд багтана", async () => {
   await fits(leasingServer({ long: true }), "/today", "Өнөөдөр төлөгдөх ёстой");
   await fits(leasingServer({ long: true }), "/today?card=unpaid_itgel", "PH-L04GXD");
+});
+
+/* --- Хэрэглэгчид --- */
+const crowd = (n) => Array.from({ length: n }, (_, i) => lease(i + 1, i % 20, "CONFIRMED", 300000, 0, { customer: { id: `c${i + 1}`, name: `Хүн ${i + 1}`, phone: String(99300001 + i), email: null } }));
+
+test("хэрэглэгчид: үлдэгдэл, залгах; хайлт URL-д, хожуу хариу шинийг дарахгүй, буцаахад түгжигдэхгүй", async () => {
+  const server = leasingServer();
+  server.slow = (path, q) => (path === "/leasing/customers" && q.get("q") === "Анужин" ? 1_500 : 0);
+  await open(server, "/customers");
+  await page.text("Б. Энхээ");
+  assert.deepEqual(sent("GET", "/leasing/customers").map((r) => r.query), ["?page=1&pageSize=100"]);
+  const row = (name) => page.eval((who) => [...document.querySelectorAll("tbody tr")].find((e) => e.innerText.includes(who)).innerText, name);
+  assert.match(await row("Г. Содон"), /328,000₮/);
+  assert.match(await row("Н. Билгүүн"), /Үлдэгдэлгүй/);
+  assert.ok(await page.eval(() => Boolean(document.querySelector('a[href="tel:99200002"]'))), "залгах");
+  await set('main input[placeholder^="Нэр"]', "Анужин");
+  await page.waitFor("URL", () => new URLSearchParams(location.search).get("q") === "Анужин");
+  for (const end = Date.now() + 3_000; Date.now() < end && sent("GET", "/leasing/customers").length < 2; await sleep(30));
+  await set('main input[placeholder^="Нэр"]', "");
+  await page.waitFor("жагсаалт сэргэсэн", () => !document.querySelector("main [aria-busy]") && document.body.innerText.includes("Г. Содон"));
+  await sleep(1_500);
+  assert.ok((await body()).includes("Г. Содон"), "хожуу хариу");
+  assert.equal(await page.eval(() => document.querySelectorAll("main [aria-busy]").length), 0, "түгжээтэй үлдэхгүй");
+  assert.deepEqual(writes(), []);
+});
+
+test("хэрэглэгчийг нээхэд зөвхөн түүний хүсэлт, захиалга нь URL-д, буцахад дахин татахгүй", async () => {
+  await open(leasingServer(), "/customers?id=c1");
+  await page.text("Захиалгууд");
+  await sleep(200);
+  assert.deepEqual(asked(), ["/leasing/customers/c1"]);
+  assert.ok(!(await body()).includes("Хадгалах"), "лизингийн админ хэрэглэгч засдаггүй");
+  await press("PH-L01GXD нээх");
+  await page.text("Төлөлтийн хуваарь");
+  assert.deepEqual([await query("id"), await query("order")], ["c1", "l1"]);
+  await page.eval(() => history.back());
+  await page.text("Захиалгууд");
+  await page.press("Хэрэглэгчид");
+  await page.text("Б. Энхээ");
+  await press("Г. Содон нээх");
+  await page.text("Захиалгууд");
+  await page.eval(() => history.back());
+  await page.text("Б. Энхээ");
+  assert.equal(sent("GET", "/leasing/customers").length, 1);
+});
+
+test("100-аас олон хэрэглэгчийг цааш үзнэ, хоосон ба алдаа", async () => {
+  await open(leasingServer({ orders: crowd(130) }), "/customers", PHONE);
+  await page.text("130 хүн.");
+  await page.press("Цааш үзэх, 30 үлдсэн");
+  await page.waitFor("бүгд", () => document.querySelectorAll("main li").length === 130);
+  await set('main input[placeholder^="Нэр"]', "байхгүй");
+  await page.text("Хэрэглэгч олдсонгүй.");
+  await page.close();
+  await open({ api: (entry) => (entry.path.startsWith("/leasing/customers") ? { drop: true } : leasingServer().api(entry)) }, "/customers?id=c1");
+  await alerts("холбогдож чадсангүй");
+});
+
+test("хэрэглэгчид бүх өргөнд багтана", async () => {
+  await fits(leasingServer({ long: true, orders: [lease(1, 40, "ARRIVED", 12890000, 1000, { customer: { id: "c1", name: "Р. Уянга", phone: "99200001", email: "maa-ash-urt-hayag-tsahim-shuudan@example.test" } }), lease(2, 5, "CONFIRMED", 300000, 0)] }), "/customers", "Захиалгын дүн");
+  await fits(leasingServer({ long: true }), "/customers?id=c7", "Захиалгууд");
+});
+
+/* --- Борлуулалт --- */
+test("борлуулалт: нийлбэр, төлбөрийн байдал, өөрийн захиалга руу холбоос; нэмэлт хүсэлтгүй", async () => {
+  await open(leasingServer(), "/sales");
+  await page.text("PH-S09WKN");
+  await page.text("зарах боломжтой 5");
+  assert.deepEqual(page.requests.filter((r) => r.path.startsWith("/leasing/")).map((r) => r.path + r.query).sort(), ["/leasing/finance/ready/sales?page=1&pageSize=50", "/leasing/finance/ready/stock"]);
+  const totals = await page.eval(() => document.querySelector('[aria-label="Нийлбэр"]').innerText.replace(/\s+/g, " "));
+  assert.equal(totals, "Орсон 624,000₮ Буцаасан 35,000₮ Цэвэр 589,000₮ Авах үлдэгдэл 528,000₮");
+  const row = (code) => page.eval((name) => [...document.querySelectorAll("tbody tr")].find((e) => e.innerText.includes(name)).innerText.replace(/\s+/g, " "), code);
+  assert.match(await row("PH-S09WKN"), /289,000₮ Төлсөн$/);
+  assert.match(await row("PH-S10WKN"), /Лизингээс шилжсэн, өмнөх төлбөр 90,000₮ 250,000₮ 250,000₮ дутуу$/);
+  assert.match(await row("PH-S11WKN"), /578,000₮ 278,000₮ дутуу Орсон 300,000₮$/i);
+  assert.match(await row("PH-S12WKN"), /35,000₮ Буцаасан$/);
+  await openRow("PH-S09WKN");
+  await page.text("289,000₮-өөс 289,000₮ төлсөн");
+  assert.equal(await query("order"), "l9");
+});
+
+test("борлуулалтын шүүлт URL-д: хуудас эхэндээ буцна, хожуу хариу шинийг дарахгүй", async () => {
+  const server = leasingServer({ sales: saleMany(120) });
+  server.slow = (path, q) => (q.get("status") === "NEW" ? 1_000 : 0);
+  await open(server, "/sales?page=3", PHONE);
+  await page.waitFor("3-р хуудас", () => document.querySelectorAll("main li").length === 20);
+  await page.text("Энэ хуудсыг CSV татах");
+  await field("Төлөв", "NEW");
+  await page.waitFor("URL", () => location.search === "?status=NEW");
+  await field("Төлөв", "CONFIRMED");
+  await page.waitFor("шинэ шүүлт", () => document.querySelectorAll("main li").length === 50);
+  await sleep(1_100);
+  assert.equal(await page.eval(() => document.querySelectorAll("main li").length), 50);
+  await field("Эхлэх өдөр", ubDay(-1));
+  await page.waitFor("огноогоор", () => document.querySelectorAll("main li").length < 20);
+  assert.equal(await query("from"), ubDay(-1));
+  await field("Дуусах өдөр", ubDay(-5));
+  await page.text("Энэ шүүлтээр борлуулалт алга.");
+  await page.text("Дуусах өдөр эхлэх өдрөөс өмнө байна.");
+  assert.deepEqual(writes(), []);
+});
+
+test("борлуулалт: алдаанд дахин оролдоно, бүх өргөнд багтана", async () => {
+  const { api } = leasingServer();
+  let down = true;
+  await open({ api: (entry) => (down && entry.path === "/leasing/finance/ready/sales" ? { drop: true } : api(entry)) }, "/sales");
+  await alerts("холбогдож чадсангүй");
+  down = false;
+  await page.press("Дахин оролдох");
+  await page.text("PH-S09WKN");
+  await page.close();
+  await fits(leasingServer({ long: true, sales: saleMany(120).map((row, i) => (i ? row : { ...row, refundedAmount: 40000, attributedMoney: true, unallocatedPaid: 12500000, sourceTransfer: { id: "t", sourceOrderId: "l1", paidKeptAmount: 12900000 } })) }), "/sales", "PH-S01WKN");
 });
 
 /* --- Эрх --- */

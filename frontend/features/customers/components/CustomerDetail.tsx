@@ -21,7 +21,7 @@ import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery
 import { changesOf, formOf, phoneDigits, type CustomerDetail as Customer, type CustomerForm, type CustomerOrder } from "../form";
 import { useCustomer } from "../hooks/useCustomer";
 
-const owes = (order: CustomerOrder) => order.status !== "CANCELLED" && order.dueAmount > 0;
+export const owes = (order: CustomerOrder) => order.status !== "CANCELLED" && order.dueAmount > 0;
 
 export function CustomerDetail({ id, onBack, onChanged }: { id: string; onBack: () => void; onChanged: () => void }) {
   const { user } = useAdminSession();
@@ -72,7 +72,7 @@ export function CustomerDetail({ id, onBack, onChanged }: { id: string; onBack: 
                   { label: "Дутуу", value: money(debt), tone: debt > 0 ? "warn" : undefined },
                   { label: "Өгсөн", value: data.stats.handedOver },
                 ]} />
-                <Orders orders={data.orders} due={filter === "due"} />
+                <CustomerOrders orders={data.orders} due={filter === "due"} />
               </div>
               {canWrite && <Info data={data} canBank={canViewCustomerBank(user?.role)} onSave={async (body) => { await save(body); onChanged(); }} />}
             </div>
@@ -85,7 +85,7 @@ export function CustomerDetail({ id, onBack, onChanged }: { id: string; onBack: 
 
 function Money({ order }: { order: CustomerOrder }) {
   const due = order.dueAmount;
-  const line = order.status === "CANCELLED" ? null : due > 0 ? <span className="text-warn">{money(due)} дутуу</span> : due < 0 ? <span className="text-info">{money(-due)} илүү төлсөн</span> : <span className="text-ok">Үлдэгдэлгүй</span>;
+  const line = order.status === "CANCELLED" ? null : due > 0 ? <span className={order.payPlan?.overdue ? "text-danger" : "text-warn"}>{money(due)} дутуу{order.payPlan?.overdue && ", хоцорсон"}</span> : due < 0 ? <span className="text-info">{money(-due)} илүү төлсөн</span> : <span className="text-ok">Үлдэгдэлгүй</span>;
   return <span className="tnum block min-w-0"><strong className="block text-[16px] font-bold max-lg:text-[18px]">{money(order.subtotal)}</strong><span className="block text-[14px] font-semibold empty:hidden">{line}</span></span>;
 }
 
@@ -96,7 +96,7 @@ function Goods({ order }: { order: CustomerOrder }) {
   return <><span className="tnum block text-[15px] text-ink-2">{relativeDay(order.createdAt)}, {qty} ш</span>{items[0] && <span className="block truncate text-[14px] text-ink-2">{items[0].name}{items.length > 1 && `, дахиад ${items.length - 1}`}</span>}</>;
 }
 
-function Orders({ orders, due }: { orders: CustomerOrder[]; due: boolean }) {
+export function CustomerOrders({ orders, due }: { orders: CustomerOrder[]; due: boolean }) {
   const wide = useWide();
   const rows = due ? orders.filter(owes) : orders;
   const open = (id: string) => updateWorkspaceQuery({ order: id });
