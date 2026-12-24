@@ -69,13 +69,14 @@ export type TrackStep = { key: string; label: string; when: string; state: Timel
 
 /**
  * Явцын мөрүүд. Болоогүй алхамд серверийн таамаг огноог харуулахгүй: зөвхөн багцын бодит ирэх огноо.
- * Бэлэн бараа замд гардаггүй: болсон гэж тэмдэглэгдсэн ч огноогүй алхам алгасагдана.
+ * Бэлэн бараа замд гардаггүй: захиалга шууд «ирсэн» болоход тэр шатууд огноотой тэмдэглэгддэг ч харуулахгүй.
  */
 export function timelineOf(order: AnyOrder): TrackStep[] {
   const eta = etaOf(order);
   const ready = isReadyStock(order);
   return (order.timeline ?? [])
-    .filter((step) => step.at || step.status === "current" || (step.status === "pending" && order.status !== "CANCELLED" && !(ready && (step.key === "sent_to_supplier" || step.key === "in_transit"))))
+    .filter((step) => !(ready && (step.key === "sent_to_supplier" || step.key === "in_transit")))
+    .filter((step) => step.at || step.status === "current" || (step.status === "pending" && order.status !== "CANCELLED"))
     .map((step) => {
       const happened = Boolean(step.at) || step.status !== "pending";
       const exact = step.key === "placed" || step.key === "confirmed" || step.key === "handed_over" || step.key === "cancelled";

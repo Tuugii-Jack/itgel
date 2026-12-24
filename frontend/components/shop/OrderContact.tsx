@@ -18,7 +18,7 @@ export function OrderContact({ order, hours }: { order: Pick<PublicOrder, "conta
         )}
         {contact.chatUrl && <a href={contact.chatUrl} target="_blank" rel="noreferrer" className={`${buttonClass({ variant: "outline", size: "bar" })} flex-[1_1_120px]`}>Чат бичих</a>}
       </div>
-      <p className="tnum m-0 text-center text-[14px] text-ink-2">{[contact.title, contact.phone && phoneLabel(contact.phone), !leasing && hours].filter(Boolean).join(" · ")}</p>
+      <p className="tnum m-0 text-center text-[14px] text-ink-2">{[contact.title, contact.phone && phoneLabel(contact.phone), !leasing && hours].filter(Boolean).join(", ")}</p>
     </div>
   );
 }
