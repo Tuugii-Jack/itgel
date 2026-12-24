@@ -21,7 +21,7 @@ export function InfoForms() {
         {details.error && <ErrorNote>{details.error}</ErrorNote>}
         <Button size="bar" onClick={details.save} className="w-full sm:w-fit sm:min-w-44">Хадгалах</Button>
       </FormBlock>
-      <PhoneChangeForm busy={busy} setBusy={setBusy} />
+      <PhoneChangeForm />
       <EmailChangeForm busy={busy} setBusy={setBusy} />
     </div>
   );

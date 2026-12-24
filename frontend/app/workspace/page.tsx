@@ -1,6 +1,7 @@
 "use client";
 
 import { Spinner } from "@/components/ui";
+import { StaffFrame } from "@/features/auth/components/StaffFrame";
 import { WorkspaceChooser } from "@/features/auth/components/WorkspaceChooser";
 import { isOwner } from "@/lib/admin-role";
 import { AdminSessionProvider, useAdminSession } from "@/lib/admin-session";
@@ -43,14 +44,9 @@ function Hub() {
   }
 
   return (
-    <div className="flex min-h-dvh items-center justify-center px-4">
-      <div className="flex w-full max-w-[420px] flex-col gap-3">
-        <div className="text-[20px] font-medium">Хэсэг сонгох</div>
-        <p className="m-0 text-[14px] text-ink-2">
-          Хүссэн хэсэгтээ орж, дахин нэвтрэлгүйгээр сольж болно.
-        </p>
-        <WorkspaceChooser role={user.role} destinations={user.destinations} />
-      </div>
-    </div>
+    <StaffFrame>
+      <h1 className="m-0 mb-[18px] text-[28px] leading-tight font-extrabold tracking-[-0.03em] text-secondary">Хаашаа орох вэ</h1>
+      <WorkspaceChooser role={user.role} destinations={user.destinations} />
+    </StaffFrame>
   );
 }

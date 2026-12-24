@@ -16,7 +16,8 @@ const toEnd = ({ currentTarget: field }: { currentTarget: HTMLInputElement }) =>
 
 export function FindPage() {
   const navigate = useNavigate();
-  const { me } = useSession();
+  const { me, failed } = useSession();
+  const known = Boolean(me) || failed;
   const [error, setError] = useState<string | null>(null);
   /** Удирдлагагүй талбар: хуудас JS-ээс өмнө харагддаг тул удаан утсан дээр түрүүлж бичсэн код алга болохгүй. */
   const input = useRef<HTMLInputElement>(null);
@@ -63,8 +64,8 @@ export function FindPage() {
         <Button ref={button} full size="lg" onClick={find} busyText="Хайж байна…">Хайх</Button>
       </div>
       <div className="mt-7 border-t border-line pt-6">
-        <p className="mt-0 mb-3 text-[16px] leading-[1.5]">{me ? "Кодоо олохгүй бол бүх захиалгаасаа хараарай." : "Кодоо олохгүй байвал утсаараа нэвтэрч бүх захиалгаа харна."}</p>
-        <Link href="/profile" className={buttonClass({ variant: "outline", size: "bar", full: true })}>{me ? "Миний захиалга" : "Утсаараа нэвтрэх"}<LinkPending /></Link>
+        <p className="mt-0 mb-3 text-[16px] leading-[1.5]">{known ? "Кодоо олохгүй бол бүх захиалгаасаа хараарай." : "Кодоо олохгүй байвал утсаараа нэвтэрч бүх захиалгаа харна."}</p>
+        <Link href="/profile" className={buttonClass({ variant: "outline", size: "bar", full: true })}>{known ? "Миний захиалга" : "Утсаараа нэвтрэх"}<LinkPending /></Link>
       </div>
     </div>
   );

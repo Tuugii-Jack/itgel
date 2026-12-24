@@ -26,7 +26,7 @@ import { deferEffect } from "./deferEffect";
 import { clearCheckoutDraft } from "./checkoutDraft";
 import { clearCheckoutIdempotencyKey } from "./checkoutIdempotency";
 import { canAccessLeasingPortal, canAccessShopPortal, isAdminRole } from "./admin-role";
-import { profileLoginPath, workspaceHome } from "./safeNext";
+import { profileLoginPath, staffLoginPath, workspaceHome } from "./safeNext";
 import { useToast } from "./toast";
 
 export interface WorkspaceUser {
@@ -44,6 +44,10 @@ interface AdminSession {
   loading: boolean;
   signOut: () => Promise<void>;
 }
+
+/** Ажилтан хаанаас нэвтрэхийг сервер шийднэ. Хариу өгөхгүй бол өмнөх газар. */
+const loginPath = (next: string | null): Promise<string> =>
+  api.authMethods().then(({ customer }) => (customer === "verify" ? staffLoginPath(next) : profileLoginPath(next)), () => profileLoginPath(next));
 
 const Ctx = createContext<AdminSession | null>(null);
 
@@ -112,8 +116,11 @@ export function AdminSessionProvider({
   useEffect(() => {
     if (loading) return;
     if (!user) {
-      router.replace(profileLoginPath(pathname));
-      return;
+      let alive = true;
+      loginPath(pathname).then((path) => alive && router.replace(path));
+      return () => {
+        alive = false;
+      };
     }
     if (!allowed(user.role)) {
       router.replace(workspaceHome(user.role));
@@ -132,7 +139,7 @@ export function AdminSessionProvider({
     clearCheckoutDraft();
     clearCheckoutIdempotencyKey();
     setUser(null);
-    router.replace("/profile");
+    router.replace(await loginPath(null));
   }, [router, toast]);
 
   const value = useMemo<AdminSession>(
