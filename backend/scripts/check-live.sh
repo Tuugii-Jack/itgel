@@ -15,7 +15,7 @@ say() {
   elif [ -n "$mitigated" ]; then guarded=$((guarded + 1)); echo "◦ $1: хамгаалалт ажиллаж байна ($mitigated), хөтчөөр шалга"
   else bad=$((bad + 1)); echo "✗ $1: «$3» гарах ёстой, «$2» гарлаа"; fi
 }
-# API-д хамгаалалт зогсоох ёсгүй: зогсоосон бол түгжээ (Launch lock) авагдаагүй, эсвэл QPay-ийн callback ч хаагдана.
+# API-д хамгаалалт зогсоох ёсгүй: зогсоосон бол түгжээ (Launch block) авагдаагүй, эсвэл QPay-ийн callback ч хаагдана.
 api() { [ -z "$mitigated" ] || { bad=$((bad + 1)); echo "✗ $1: API-г Vercel-ийн дүрэм хааж байна ($mitigated)"; return; }; say "$@"; }
 
 get "$API/health"; api "API ажиллаж байна" "$(has '"ok":true')" тийм
