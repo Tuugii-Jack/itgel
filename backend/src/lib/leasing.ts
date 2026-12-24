@@ -301,7 +301,7 @@ export function leasingFeeHold(order: Parameters<typeof leasingView>[0]): boolea
 
 /**
  * Шимтгэл 0₮ — захиалга админд үүсээгүй.
- * `confirmLeasingIfFeePaid` шимтгэл ормогц CONFIRMED болгодог тул
+ * `confirmPaidOrder` шимтгэл ормогц CONFIRMED болгодог тул
  * NEW + paidAmount 0 нь энэ төлөвийн Prisma шүүлт.
  */
 export const LEASING_FEE_HOLD_FILTER = {

@@ -127,6 +127,7 @@ export async function closeOrderInvoices(
       const recorded = await applyQpayPayment(
         orderId, invoice.id, found.paidAmount, found.paymentIds[0],
         invoice.account === 'leasing' ? 'system:leasing-qpay' : 'system:qpay',
+        { cancelling: true },
       );
       if (recorded) result.paid = true;
     } catch (error) {
