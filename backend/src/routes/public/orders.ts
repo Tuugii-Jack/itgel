@@ -24,7 +24,7 @@ import { releaseExpiredReadyHoldsForRounds } from '../../services/stockHold.js';
 import { customerNextActionOf } from '../../modules/orders/customerNextAction.js';
 import { explainOwnHold } from '../../modules/orders/ownHold.js';
 import { customerTimeline } from '../../modules/orders/timeline.js';
-import { batchSummary, publicDelivery, publicOrderItem, customerFacingStatusLabel, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
+import { batchSummary, CUSTOMER_REFUNDS, publicDelivery, publicOrderItem, customerFacingStatusLabel, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
 import { paidPayoutDaySet } from '../../services/returns.js';
 import { computeTotals, paymentState, recalcOrderTotals, unpaidCargoFee } from '../../services/money.js';
 import { syncOrderCargoFee, lineCargoFee } from '../../services/cargoFee.js';
@@ -290,7 +290,7 @@ publicOrdersRouter.get(
         batch: true,
         delivery: true,
         customer: true,
-        payments: { where: { kind: 'REFUND' }, select: { createdAt: true } },
+        payments: CUSTOMER_REFUNDS,
       },
     });
 
@@ -336,7 +336,7 @@ publicOrdersRouter.get(
       });
     }
 
-    const dates = refundPayoutDatesFor({ items: order.items, refunds: order.payments });
+    const dates = refundPayoutDatesFor(order.payments);
     const paidDays = await paidPayoutDaySet(order.customerId, dates);
     const refund = refundPayoutStatus(dates, paidDays);
 
@@ -380,7 +380,7 @@ publicOrdersRouter.get(
           phone: maskPhone(order.customer.phone),
           email: order.customer.email,
         },
-        items: order.items.map((item) => publicOrderItem(item, paidDays)),
+        items: order.items.map((item) => publicOrderItem(item, { rows: order.payments, paidDays })),
         refundPayoutOn: refund.refundPayoutOn,
         refundPaid: refund.refundPaid,
         batch: batchSummary(order.batch),

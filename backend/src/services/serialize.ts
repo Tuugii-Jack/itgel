@@ -10,6 +10,7 @@ import type {
   RoundOptionPrice,
   RoundSkuStock,
   SizeChartRow,
+  Prisma,
 } from '@prisma/client';
 import { computeArrival, payoutDateForReturn, toIso } from '../lib/date.js';
 import { effectiveRoundStatus } from '../lib/roundShop.js';
@@ -195,7 +196,8 @@ export function publicOrderItem(
     } | null;
     product?: { images?: string[] } | null;
   },
-  paidDays?: ReadonlySet<string>,
+  /** Ажилтны бүртгэсэн буцаалтууд (`CUSTOMER_REFUNDS`), шилжүүлсэн өдрүүд. */
+  refund?: { rows: { createdAt: Date }[]; paidDays: ReadonlySet<string> },
 ) {
   const selections = (() => {
     const fromJson = selectionsOf(item.selections);
@@ -205,7 +207,12 @@ export function publicOrderItem(
   const { size, color } = sizeColorFromSelections(selections);
   const qty = qtySnapshotOf(item);
   const itemStatus = itemQtyStatusOf(item);
-  const refundPayoutOn = item.cancelledAt ? payoutDateForReturn(item.cancelledAt) : null;
+  // Цуцлагдсан нь мөнгө буцна гэсэн үг биш (төлөөгүй, лизинг мөнгөө үлдээсэн): бүртгэсэн буцаалт л амлалт.
+  const ownRefund = item.cancelledAt
+    // Нэг transaction дотор буцаалтын цаг цуцлалтаас хэдэн мс эрт бичигдэж болно.
+    ? refund?.rows.filter((row) => row.createdAt.getTime() >= item.cancelledAt!.getTime() - 60_000).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0]
+    : undefined;
+  const refundPayoutOn = ownRefund ? payoutDateForReturn(ownRefund.createdAt) : null;
   return {
     id: item.id,
     cancelled: item.cancelledAt !== null,
@@ -236,26 +243,22 @@ export function publicOrderItem(
     fulfilment: item.fulfilment,
     /** waiting | arrived | handed_over | cancelled */
     itemStatus,
-    /** Сар бүрийн 10/20/30 — цуцлагдсан мөрийн буцаалт аль өдөрт орох. */
+    /** Сар бүрийн 10/20/30 — бүртгэсэн буцаалт аль өдөрт орох. Буцаалт бүртгээгүй бол null. */
     refundPayoutOn,
     /** Админ данс руу шилжүүлснийг баталгаажуулсан. */
-    refundPaid: Boolean(refundPayoutOn && paidDays?.has(refundPayoutOn)),
+    refundPaid: Boolean(refundPayoutOn && refund?.paidDays.has(refundPayoutOn)),
   };
 }
 
+/** Ажилтны буцаалтын жагсаалтад (services/returns.ts) ордог буцаалтууд: хэрэглэгчид зөвхөн эдгээрийг амлана. */
+export const CUSTOMER_REFUNDS = {
+  where: { kind: 'REFUND', actor: { startsWith: 'admin:' } },
+  select: { createdAt: true },
+} satisfies Prisma.PaymentFindManyArgs;
+
 /** Захиалгын буцаалтын 10/20/30 өдрүүд (давхардалгүй, өсөхөөр). */
-export function refundPayoutDatesFor(input: {
-  items: { cancelledAt: Date | null }[];
-  refunds?: { createdAt: Date }[];
-}): string[] {
-  return [
-    ...new Set([
-      ...input.items
-        .filter((item) => item.cancelledAt)
-        .map((item) => payoutDateForReturn(item.cancelledAt!)),
-      ...(input.refunds ?? []).map((row) => payoutDateForReturn(row.createdAt)),
-    ]),
-  ].sort();
+export function refundPayoutDatesFor(refunds: { createdAt: Date }[]): string[] {
+  return [...new Set(refunds.map((row) => payoutDateForReturn(row.createdAt)))].sort();
 }
 
 /** Төлөгдөөгүй хамгийн ойрын өдөр; бүгд орсон бол сүүлийн өдөр + paid. */
