@@ -77,9 +77,10 @@ test("ирэлт: зөвхөн бичсэн мөр явна, бутархайг 
   assert.deepEqual(fullDraft(batch), { [black]: "4" });
   assert.equal(draftValid({ [black]: "3.5" }), false);
   assert.equal(draftValid({ [black]: "" }), true);
-  assert.deepEqual(correctedLines(batch, { [black]: "8" }), { lines: [], less: false });
+  assert.deepEqual(correctedLines(batch, { [black]: "8" }), { lines: [], seen: [], less: false });
   assert.equal(correctedLines(batch, { [black]: "9" }).less, false);
-  assert.deepEqual(correctedLines(batch, { [white]: "4" }), { lines: [{ roundId: "r1", selections: { Өнгө: "цагаан" }, arrivedQty: 4 }], less: true });
+  // `seen` — дэлгэц дээр харсан тоо: өөр ажилтан өөрчилсөн бол сервер татгалзана.
+  assert.deepEqual(correctedLines(batch, { [white]: "4" }), { lines: [{ roundId: "r1", selections: { Өнгө: "цагаан" }, arrivedQty: 4 }], seen: [{ roundId: "r1", selections: { Өнгө: "цагаан" }, arrivedQty: 5 }], less: true });
   // Хоосолсон нүд 0 биш: ирсэн барааг андуурч буцаахгүй.
   assert.deepEqual(correctedLines(batch, { [white]: "" }).lines, []);
 });
