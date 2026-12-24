@@ -35,6 +35,13 @@ describe('ADMIN-only manual incoming bank payments', () => {
     expect(results[0]!.body.data!.payment).toMatchObject({ method: 'BANK_TRANSFER', payeeKind: 'SHOP' });
     expect((await post(f.admin.headers, f.order.id, { ...body, amount: 7001 })).status).toBe(409);
   });
+  it('дотор нь илүү зайтай ижил гүйлгээний дугаарыг хоёр удаа бүртгэхгүй', async () => {
+    const f = await fixture(); const id = randomUUID().slice(0, 8);
+    expect((await post(f.admin.headers, f.order.id, { amount: 5000, method: 'BANK_TRANSFER', reference: `TSH ${id}` })).status).toBe(201);
+    expect((await post(f.admin.headers, f.order.id, { amount: 5000, method: 'BANK_TRANSFER', reference: ` tsh  ${id} ` })).body.data?.replayed).toBe(true);
+    expect((await post(f.admin.headers, f.order.id, { amount: 1000, method: 'BANK_TRANSFER', reference: `TSH   ${id}` })).status).toBe(409);
+    expect(await prisma.payment.count({ where: { orderId: f.order.id } })).toBe(1);
+  });
   it('rejects LEASING, OWNER, STAFF, CUSTOMER, anonymous and forged JWT role', async () => {
     const f = await fixture(true); const body = { amount: 1000, method: 'BANK_TRANSFER', reference: randomUUID(), payeeKind: 'LEASING' };
     // Make the leasing order visible to its operator, using a real ledger receipt.
