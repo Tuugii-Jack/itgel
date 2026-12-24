@@ -187,21 +187,38 @@ function ready(server, { refuse }) {
   };
 }
 
+/* --- Тохиргоо (backend/src/routes/leasing/settings.ts) --- */
+export const leasingSettings = (long) => ({
+  feeTiers: [{ minAmount: 500000, ratePercent: 11 }, { minAmount: 400000, ratePercent: 12 }, { minAmount: 0, ratePercent: 15 }], suggestedFeeTiers: [{ minAmount: 300000, ratePercent: 13 }, { minAmount: 0, ratePercent: 16 }], payGaps: [5, 8, 8],
+  choiceHint: "Эхлээд {fee} шимтгэл төлнө.", termsTitle: long ? LONG.product.slice(0, 80) : "Лизингийн нөхцөл", termsBody: long ? `${LONG.product} ${LONG.product}` : "Шимтгэл нь {percent}%.", smsDueToday: long ? LONG.product : "Өнөөдөр {dun}₮ төлнө.", smsOverdue: "Хоцорсон {honog} хоног.", smsArrivedUnpaid: "Бараа ирлээ, {ner}.",
+  bankName: long ? LONG.name : "Хаан банк", bankAccountNumber: "5000111222", bankAccountName: long ? LONG.name : "Итгэл лизинг", paymentNote: "", publicName: "Итгэл лизинг", contactPhone: "", chatUrl: "",
+  settlementAdmin: { id: "op1", name: long ? LONG.name : "Л. Админ", email: long ? `${"l".repeat(60)}@example.test` : "l@example.test", isActive: true }, updatedAt: day(1),
+});
+const setup = (server, { write }) => ({ method, path, body }) => {
+  if (path !== "/leasing/settings") return null;
+  if (method === "GET") return server.reads[path] ?? { delay: server.slow(path), body: { data: server.settings } };
+  return write(() => {
+    if (body.contactPhone && !/^[5-9]\d{7}$/.test(body.contactPhone)) return problem(400, "Холбоо барих утас 8 оронтой монгол дугаар байх ёстой.", "BAD_REQUEST");
+    server.settings = { ...server.settings, ...body, ...(body.feeTiers && { feeTiers: [...body.feeTiers].sort((a, b) => b.minAmount - a.minAmount) }) };
+    return { body: { data: server.settings } };
+  });
+};
+
 /** `server.fail`, `server.delay` бичих хүсэлтэд; `server.reads[зам]` унших хүсэлтийн алдаа, `server.slow(зам, query)` саатал. */
 export function leasingServer({ role = "LEASING", lines = [0, 1, 2, 3].map((i) => lineOf(i)), goods: products = READY(), long = false, ...rest } = {}) {
   return adminServer({ role, ...rest, more: (server, tools) => {
     Object.assign(server, {
-      lines: lines.map((entry) => ({ ...entry, ...(long ? { customerName: LONG.name, productName: LONG.product } : {}) })), pending: [], received: new Set(), made: 0, lost: false, noInvoice: false, qpayReady: true, reads: {}, slow: () => 0, net: "ok", uploads: () => null, uploaded: 0,
+      lines: lines.map((entry) => ({ ...entry, ...(long ? { customerName: LONG.name, productName: LONG.product } : {}) })), pending: [], received: new Set(), made: 0, lost: false, noInvoice: false, qpayReady: true, reads: {}, slow: () => 0, net: "ok", uploads: () => null, uploaded: 0, settings: leasingSettings(long),
       goods: products.map((row) => (long ? { ...row, name: LONG.product, options: row.options.map((option) => ({ name: LONG.name.slice(0, 40), values: option.values.map((_, i) => `${LONG.name.slice(0, 36)}${i}`) })) } : row)),
       operators: [{ id: "op1", name: long ? LONG.name : "Л. Админ", email: "l@example.test", isActive: true }, { id: "op2", name: "Х. Хуучин", email: "x@example.test", isActive: false }],
     });
     server.history = [paymentOf("old1", "BANK_TRANSFER", "CONFIRMED", [server.lines[1]].filter(Boolean)), paymentOf("old2", "QPAY", "SUPERSEDED", [server.lines[2]].filter(Boolean))];
-    const itgel = settle(server, tools), stock = ready(server, tools);
+    const itgel = settle(server, tools), stock = ready(server, tools), config = setup(server, tools);
     return ({ method, path, query: raw, body }) => {
       const query = new URLSearchParams(raw);
       if (path.startsWith("/leasing/") && role !== "LEASING" && role !== "OWNER") return problem(403, "Хандах эрхгүй.", "FORBIDDEN");
       if (path.startsWith("/leasing/finance/itgel")) return itgel({ method, at: path.slice(22), query }, body);
-      return stock({ method, path, query, body });
+      return stock({ method, path, query, body }) ?? config({ method, path, query, body });
     };
   } });
 }

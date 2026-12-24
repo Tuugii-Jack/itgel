@@ -5,7 +5,7 @@ import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { ADMIN } from "./admin.mjs";
 import { COLOR } from "./catalog.mjs";
-import { leasingServer, lineOf, manyReady } from "./leasingMoney.mjs";
+import { leasingServer, leasingSettings, lineOf, manyReady } from "./leasingMoney.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -589,4 +589,94 @@ test("бэлэн бараа: 260 бараа хуудаслаж, хайлт шу�
 
 test("бэлэн бараа бүх өргөнд: жагсаалт, засах, нэмэх", async () => {
   for (const [path, text, role] of [["/ready", "Зарж болох"], ["/ready?edit=g3&round=rg3", "Дэлгүүрт харуулах"], ["/ready?new=1", "Лизингийн эзэмшигч", "OWNER"]]) await fits(leasingServer({ long: true, role }), path, text);
+});
+
+/* --- Тохиргоо --- */
+const CONFIG = "/leasing/settings";
+const section = (name) => page.waitFor(`хэсэг «${name}»`, (label) => { const found = [...document.querySelectorAll('nav[aria-label="Тохиргооны хэсэг"] button')].find((e) => e.innerText.trim() === label); found?.click(); return Boolean(found); }, name);
+/** Шатлалын мөрийн талбар. */
+const tier = (row, name, value) => page.waitFor(`${row}-р шатлал, ${name}`, ([n, label, text]) => { const input = [...(document.querySelector(`[aria-label="${n}-р шатлал"]`)?.querySelectorAll("label") ?? [])].find((e) => e.innerText.startsWith(label))?.querySelector("input"); if (!input) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, text); input.dispatchEvent(new Event("input", { bubbles: true })); return true; }, [row, name, value]);
+const stored = () => page.text("Өөрчлөлт алга");
+
+test("тохиргоо: зөвхөн өөрчилсөн талбар явна, өөр хүний энэ хооронд зассан нь хэвээр; 5 даралт нэг хүсэлт, тасарсан ч бичсэн нь үлдэнэ", async () => {
+  const server = leasingServer();
+  await open(server, "/settings?section=contact", PHONE);
+  assert.equal(await page.waitFor("нэр", () => document.querySelector("main input")?.value), "Итгэл лизинг");
+  assert.deepEqual(page.requests.map((r) => r.path).filter((path) => path !== "/admin/auth/me"), [CONFIG]);
+  await field("Утас", "9911");
+  await page.press("Хадгалах");
+  await nearby("8 оронтой монгол дугаар");
+  await field("Утас", "99112233");
+  server.settings = { ...server.settings, bankAccountNumber: "777" };
+  server.fail = { drop: true };
+  await page.press("Хадгалах");
+  await nearby("холбогдож чадсангүй");
+  assert.equal(await valueOf("Утас"), "99112233");
+  server.fail = null;
+  server.delay = 250;
+  await page.press("Хадгалах", 5);
+  await stored();
+  assert.deepEqual(wrote().map((r) => r[2]), [{ contactPhone: "9911" }, { contactPhone: "99112233" }, { contactPhone: "99112233" }]);
+  assert.equal(server.settings.bankAccountNumber, "777");
+  await section("Данс");
+  assert.equal(await page.waitFor("данс", () => [...document.querySelectorAll("main input")][0]?.value), "777");
+});
+
+test("тохиргоо: шимтгэл, хуваарийн буруу, хоосон утга илгээгдэхгүй; хэсэг солиход бичсэн нь хэвээр, буцааж болно", async () => {
+  const server = leasingServer();
+  await open(server, "/settings");
+  await page.press("Шатлал нэмэх");
+  await page.press("Хадгалах");
+  await nearby("бүхэл тоогоор");
+  await tier(1, "Үнэ", "300000");
+  await tier(1, "Шимтгэл", "13,5");
+  await page.press("2 хуваах");
+  await field("Сүүлийнх хүртэл", "90");
+  await page.press("Хадгалах");
+  await nearby("60 хүртэл");
+  await field("Сүүлийнх хүртэл", "16");
+  await section("Нөхцөл");
+  await field("Гарчиг", "Шинэ нөхцөл");
+  await page.text("Хадгалаагүй: Шимтгэл, хуваарь, Нөхцөл");
+  assert.deepEqual(writes(), []);
+  await page.press("Хадгалах");
+  await stored();
+  assert.deepEqual(wrote(), [["PATCH", CONFIG, { feeTiers: [{ minAmount: 300000, ratePercent: 13.5 }, ...leasingSettings().feeTiers], payGaps: [5, 16], termsTitle: "Шинэ нөхцөл" }]]);
+  await section("Шимтгэл, хуваарь");
+  await click("3-р шатлалыг хасах");
+  await page.press("Буцаах");
+  await stored();
+  assert.equal(await page.eval(() => document.querySelectorAll('main [role="group"][aria-label$="шатлал"]').length), 4);
+  await click("Жишээг авах");
+  await page.waitFor("жишээ", () => document.querySelectorAll('main [role="group"][aria-label$="шатлал"]').length === 2);
+  assert.equal(writes().length, 1);
+});
+
+test("тохиргоо: SMS загварыг анхных руу нь буцаана; тооцоог хадгалаагүй шимтгэлээр турших", async () => {
+  await open(leasingServer(), "/settings?section=sms");
+  await click("Хоцорсон: анхны бичвэр");
+  assert.match(await valueOf("Хоцорсон"), /хугацаа хэтэрсэн байна/);
+  await field("Өнөөдөр төлөх", "а".repeat(401));
+  await page.press("Хадгалах");
+  await nearby("400 тэмдэгтээс урт");
+  await section("Шимтгэл, хуваарь");
+  await tier(3, "Шимтгэл", "10");
+  await section("Тооцоо турших");
+  await field("Барааны үнэ", "300,000");
+  for (const text of ["Одоо төлөх шимтгэл, 10%", "30,000₮", "3 хуваахад, нэг удаад", "100,000₮", "330,000₮", "Эхлээд 30,000₮ шимтгэл төлнө.", "Шимтгэл нь 10%."]) await page.text(text);
+  assert.deepEqual(writes(), []);
+});
+
+test("тохиргоо: уншиж чадаагүй бол дахин оролдоно; OWNER ч нээнэ", async () => {
+  const server = leasingServer({ role: "OWNER" });
+  server.reads[CONFIG] = { status: 500, body: { error: { code: "ERROR", message: "Түр алдаа." } } };
+  await open(server, "/settings");
+  await nearby("Түр алдаа.");
+  delete server.reads[CONFIG];
+  await click("Дахин оролдох");
+  await page.text("Шатлал нэмэх");
+});
+
+test("тохиргоо бүх өргөнд", async () => {
+  for (const [id, text] of [["terms", "Шатлал нэмэх"], ["contact", "Чатын холбоос"], ["payment", "Нэмэлт заавар"], ["copy", "Дэлгэрэнгүй"], ["sms", "Бараа ирсэн, төлөөгүй"], ["preview", "Нийт төлөх"]]) await fits(leasingServer({ long: true }), `/settings?section=${id}`, text);
 });
