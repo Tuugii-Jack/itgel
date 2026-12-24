@@ -63,6 +63,8 @@ export function ItgelPage() {
           </div>
 
           {page.closedNote && <ErrorNote>{page.closedNote}</ErrorNote>}
+          {/* Нээлттэй нэхэмжлэл уншигдаагүйг мэдэхгүй өнгөрвөл дахин төлж болзошгүй. */}
+          {tab === "" && pending.error && <ErrorNote onRetry={pending.reload}>{pending.error}</ErrorNote>}
           {tab === "" && (
             <div className="flex flex-col gap-3.5 lg:grid lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-5">
               {active && <InvoicePanel key={active.id} page={page} active={active} jump={atOpen !== undefined && active.id !== atOpen} className="lg:col-start-2" />}

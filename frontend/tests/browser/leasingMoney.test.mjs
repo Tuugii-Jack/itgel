@@ -335,13 +335,15 @@ test("итгэл: шүүлт URL-д; солигдож байхад хуучин 
   assert.ok(await page.eval(() => !location.search));
 });
 
-test("итгэл: QPay идэвхгүй бол төлөх товч хаалттай, хэнд хэлэхийг бичнэ", async () => {
+test("итгэл: QPay идэвхгүй бол төлөх товч хаалттай; хүлээгдэж байгаа нэхэмжлэл уншигдаагүйг нуухгүй", async () => {
   const server = leasingServer();
   server.qpayReady = false;
+  server.reads["/pending"] = { status: 500, body: { error: { code: "ERROR", message: "Түр алдаа." } } };
   await open(server, "/itgel");
   await check("PH-001ABC сонгох");
   await page.text("Итгэлийн QPay одоогоор идэвхгүй");
   assert.equal(await enabled("QPay-ээр төлөх"), false);
+  await nearby("Түр алдаа.");
 });
 
 test("итгэл: олон бараатай захиалга мөр мөрөөр, 50-аас хэтрэхгүй; 210 мөр дээр чагт шууд", async () => {

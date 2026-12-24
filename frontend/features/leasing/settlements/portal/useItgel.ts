@@ -42,8 +42,8 @@ export function useItgel(canPay: boolean, isOwner: boolean) {
   const forget = (id: string) => setOpened((current) => (current?.id === id ? null : current));
 
   /** Үйлдэл амжилтгүй болсон ч шинэчилсэн жагсаалтад нэхэмжлэл нь алга: товчнууд нь хаагдсан тул шалтгааныг нь хуудас өөрөө хэлнэ. */
-  const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
-  const closedNote = failure && pending.data && !pending.data.some((payment) => payment.id === failure.id) ? failure.message : null;
+  const [failure, setFailure] = useState<{ owner: string; id: string; message: string } | null>(null);
+  const closedNote = failure?.owner === owner && pending.data && !pending.data.some((payment) => payment.id === failure.id) ? failure.message : null;
 
   const settled = (id: string, status: string) => {
     forget(id);
@@ -65,7 +65,7 @@ export function useItgel(canPay: boolean, isOwner: boolean) {
     try {
       await action();
     } catch (error) {
-      setFailure({ id, message: reasonOf(error, "Үйлдэл амжилтгүй боллоо.") });
+      setFailure({ owner, id, message: reasonOf(error, "Үйлдэл амжилтгүй боллоо.") });
       if (outcomeUnknown(error)) forget(id);
       throw error;
     }
