@@ -10,6 +10,17 @@ dotenv.config({
 /** Хоосон string → undefined (Vercel дээр optional env хоосон байж болно). */
 const emptyToUndef = (v: unknown) => (typeof v === 'string' && v.trim() === '' ? undefined : v);
 
+/** Түлхүүр зөвхөн баримтын хаяг руу явна: буруу тавигдсан хаяг нэвтрэлтийг зогсоох, түлхүүрийг алдах ёсгүй. */
+function localVerifyUrl(value: string | undefined): string | undefined {
+  if (!value) return undefined;
+  const url = new URL(value);
+  if (['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) return value.replace(/\/+$/, '');
+  if (url.href !== 'https://api.verify.mn/') {
+    console.warn(`[env] VERIFY_API_URL (${url.host}${url.pathname}) зөвхөн локал тестэд хэрэглэгдэнэ. Үл тоож, https://api.verify.mn-ээр явна.`);
+  }
+  return undefined;
+}
+
 const schema = z.object({
   PORT: z.coerce.number().int().positive().default(4000),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -50,8 +61,8 @@ const schema = z.object({
   PHONE_AUTH_MODE: z.preprocess(emptyToUndef, z.enum(['code', 'verify']).default('code')),
   /** verify үед кодоор нэвтрэх нөөц зам. Өдрийн бага хязгаартай. */
   PHONE_CODE_FALLBACK: z.preprocess(emptyToUndef, z.enum(['off', 'on']).default('off')),
-  /** Зөвхөн тест өөр хаяг өгнө. */
-  VERIFY_API_URL: z.preprocess(emptyToUndef, z.string().url().optional()),
+  /** Зөвхөн локал тестийн сервер өөр хаяг өгнө. */
+  VERIFY_API_URL: z.preprocess(emptyToUndef, z.string().url().optional()).transform(localVerifyUrl),
 
   /** Gmail SMTP — холбоо барих и-мэйл баталгаажуулах, захиалгын мэдэгдэл. */
   SMTP_HOST: z.preprocess(emptyToUndef, z.string().optional()),
