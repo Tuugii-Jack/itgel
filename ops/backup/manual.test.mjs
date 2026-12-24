@@ -16,11 +16,13 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'itgel-manual-test-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
+/** Терминалд үлдсэн өөр сангийн хаяг: скрипт үүнийг биш, заасан файлыг л ашиглах ёстой. */
+const otherDatabase = 'postgresql://itgel:itgel@127.0.0.1:1/oor_san';
 let files = 0;
 const run = (script, url, args = []) => {
   const env = join(dir, `env-${(files += 1)}`);
   writeFileSync(env, `DIRECT_URL=${url}\n`);
-  const result = spawnSync(join(here, script), script === 'manual.sh' ? [env] : args, { encoding: 'utf8', env: { ...process.env, HOME: dir, ENV_FILE: env, PGSSLMODE: 'disable' } });
+  const result = spawnSync(join(here, script), script === 'manual.sh' ? [env] : args, { encoding: 'utf8', env: { ...process.env, DIRECT_URL: otherDatabase, HOME: dir, ENV_FILE: env, PGSSLMODE: 'disable' } });
   return { code: result.status, output: result.stdout + result.stderr };
 };
 /** Production-ы тохиргоотой адил: Prisma-ийн параметр psql-д очвол холболт унана. */
