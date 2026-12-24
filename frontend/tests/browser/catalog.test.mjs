@@ -709,6 +709,25 @@ test("засаж байхад зарагдвал: хөндөөгүй тоо бу
   assert.deepEqual(at(6).skuStocks.map((row) => row.stock), [10, 2]);
 });
 
+test("сонголт нь дараа нэмэгдсэн, нийт тоогоор явж байгаа гаргалтын үнийг засахад үлдэгдэл 0 болохгүй", async () => {
+  const server = catalogServer();
+  const row = server.products[6];
+  row.rounds[0] = { ...row.rounds[0], stock: 14, skuStocks: [], optionPrices: [] };
+  await open(server, "/ready?edit=r7");
+  await page.text("Нийт 14 ш");
+  await set("Зарах үнэ", "330000");
+  await page.press("Хадгалах");
+  await page.text("Гаргалт хадгалагдлаа.");
+  assert.deepEqual([writes()[0].body.stock, writes()[0].body.skuStocks, row.rounds[0].stock], [14, [], 14]);
+  await click("Хээтэй цагаан шкаф, 2-р гаргалт: үлдэгдэл засах");
+  await click("Сонголт бүрээр тоолох");
+  await set("Хар", "5");
+  await set("Цагаан", "6");
+  await page.press("Хадгалах");
+  await until("хослолоор хадгалагдсан", () => row.rounds[0].skuStocks.length === 2);
+  assert.equal(row.rounds[0].stock, 11);
+});
+
 /* ---------- Ангилал ---------- */
 
 test("ангилал: нэмэх, нэр засах, нуух, устгах; бие хуучинтай ижил, 5 даралт нэг хүсэлт", async () => {

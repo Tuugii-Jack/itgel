@@ -55,25 +55,28 @@ export const splitPrices = (draft: RoundDraft, priceBy: string): RoundDraft => (
 
 const amount = (raw: string): number => parseMoneyInput(raw) ?? 0;
 
-/** Харагдаж байгаа талбаруудыг л шалгана. */
-export function draftProblem(draft: RoundDraft, ready: boolean, hasOptions: boolean): string | null {
+/** Гаргасны дараа сонголт нэмэгдсэн бараа нийт тоогоор зарагддаг: хослол бүрийн хоосон нүдээр хадгалбал үлдэгдэл 0 болно. */
+export const countedBySku = (options: ProductOption[], round: { stock: number; skuStocks?: SkuStock[] } | null): boolean => options.length > 0 && (!round || Boolean(round.skuStocks?.length) || round.stock === 0);
+
+/** Харагдаж байгаа талбаруудыг л шалгана. `bySku` — үлдэгдлийг хослол бүрээр тоолдог. */
+export function draftProblem(draft: RoundDraft, ready: boolean, hasOptions: boolean, bySku = hasOptions): string | null {
   const badPrice = (raw: string) => Boolean(raw.trim()) && parseMoneyInput(raw) === null;
   const badStock = (raw: string) => parseWholeQuantity(raw || "0") === null;
   if (badPrice(draft.sell) || (hasOptions && draft.priceBy && draft.prices.some((row) => badPrice(row.sell)))) return "Үнийг бүхэл тоогоор зөв оруулна уу.";
-  if (ready && (hasOptions ? draft.skus.some((row) => badStock(row.stock)) : badStock(draft.stock))) return "Үлдэгдлийг бүхэл тоогоор зөв оруулна уу.";
+  if (ready && (bySku ? draft.skus.some((row) => badStock(row.stock)) : badStock(draft.stock))) return "Үлдэгдлийг бүхэл тоогоор зөв оруулна уу.";
   if (draft.prices.length > MAX_OPTION_COMBOS) return `Хослол хэт олон (${draft.prices.length}). Дээд тал нь ${MAX_OPTION_COMBOS}: барааныхаа сонголтыг цөөлнө үү.`;
   return null;
 }
 
 /** Сервер рүү явах үнэ, үлдэгдэл. */
-export function roundAmounts(draft: RoundDraft, ready: boolean, hasOptions: boolean) {
+export function roundAmounts(draft: RoundDraft, ready: boolean, hasOptions: boolean, bySku = hasOptions) {
   const base = amount(draft.sell);
   const optionPrices = hasOptions ? effectivePrices(draft).filter((row) => amount(row.sell) > 0).map((row) => ({ selections: row.selections, sellPrice: amount(row.sell), costPrice: 0 })) : [];
-  const skuStocks = ready && hasOptions ? draft.skus.map((row) => ({ selections: row.selections, stock: Number(row.stock) || 0 })) : [];
+  const skuStocks = ready && bySku ? draft.skus.map((row) => ({ selections: row.selections, stock: Number(row.stock) || 0 })) : [];
   return {
     costPrice: 0,
     sellPrice: base > 0 ? base : optionPrices.length ? Math.min(...optionPrices.map((row) => row.sellPrice)) : 0,
-    stock: !ready ? 0 : hasOptions ? skuStockSum(skuStocks) ?? 0 : Number(draft.stock) || 0,
+    stock: !ready ? 0 : bySku ? skuStockSum(skuStocks) ?? 0 : Number(draft.stock) || 0,
     optionPrices,
     skuStocks,
   };

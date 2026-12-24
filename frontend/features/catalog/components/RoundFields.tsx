@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Section } from "@/components/admin/Section";
 import { ProductImage } from "@/components/ProductImage";
-import { ChoiceGroup, Input, Pressable } from "@/components/ui";
+import { ChoiceGroup, Input, LinkButton, Pressable } from "@/components/ui";
 import { parseWholeQuantity } from "@/lib/adminWorkflow";
 import { closingLabel, isClosed } from "@/lib/closing";
 import { dayKey, dayLabel } from "@/lib/format";
@@ -66,15 +66,16 @@ export function PriceSection({ product: { options }, draft, onChange }: Draft) {
 }
 
 /** Ширхэгийн нийлбэр. Буруу бичсэн нүдийг тооцохгүй. */
-export const stockTotal = (draft: RoundDraft, hasOptions: boolean): number => (hasOptions ? draft.skus.map((row) => row.stock) : [draft.stock]).reduce((sum, raw) => sum + (parseWholeQuantity(raw || "0") ?? 0), 0);
+export const stockTotal = (draft: RoundDraft, bySku: boolean): number => (bySku ? draft.skus.map((row) => row.stock) : [draft.stock]).reduce((sum, raw) => sum + (parseWholeQuantity(raw || "0") ?? 0), 0);
 
-export function StockSection({ product: { options }, draft, onChange, reserved = 0 }: Draft & { reserved?: number }) {
-  const total = stockTotal(draft, options.length > 0);
+export function StockSection({ product: { options }, draft, onChange, reserved = 0, bySku = options.length > 0, onBySku }: Draft & { reserved?: number; bySku?: boolean; onBySku?: () => void }) {
+  const total = stockTotal(draft, bySku);
   return (
     <Section title="Үлдэгдэл" aside={<span className="tnum text-[16px] font-bold">Нийт {total} ш</span>}>
-      {options.length > 0
+      {bySku
         ? <SkuStockEditor options={options} rows={draft.skus} onChange={(skus) => onChange({ ...draft, skus })} />
         : <label className="flex max-w-[220px] flex-col gap-1.5"><span className="text-[16px] font-semibold">Ширхэг</span><Input value={draft.stock} onChange={(stock) => onChange({ ...draft, stock })} inputMode="numeric" className="tnum text-[18px]! font-bold" /></label>}
+      {options.length > 0 && !bySku && <p className="mt-3 mb-0 text-[15px] text-ink-2">Энэ гаргалтын үлдэгдэл нийт тоогоор явж байна. <LinkButton className="text-[15px]" onClick={onBySku}>Сонголт бүрээр тоолох</LinkButton></p>}
       {reserved > 0 && <p className="tnum mt-3 mb-0 text-[15px] text-ink-2">{reserved} ш нь төлбөрөө хүлээж байна: үүнээс бага тоо тавих боломжгүй.</p>}
       {total === 0 && <p className="mt-3 mb-0 text-[15px] text-warn">0 ш бол дэлгүүрт «Дууссан» гэж гарна.</p>}
     </Section>

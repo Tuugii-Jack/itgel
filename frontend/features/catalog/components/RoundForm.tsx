@@ -9,7 +9,7 @@ import { datetimeLocalKey, fromDatetimeLocal } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import type { AdminBatch, AdminProduct, AdminRound, ProductStatus } from "@/types";
 import { createRoundOnce, REPLY_LOST, replyLost } from "../createOnce";
-import { draftProblem, rebaseStock, roundAmounts, seedDraft, seenStock, shownPrice, type SeenStock } from "../roundDraft";
+import { countedBySku, draftProblem, rebaseStock, roundAmounts, seedDraft, seenStock, shownPrice, type SeenStock } from "../roundDraft";
 import { FormHead, KindSwitch } from "./FormParts";
 import { NOTE_MAX, NoteField } from "./ReleaseForm";
 import { CLOSE_TIME, CloseSection, closeText, joinClose, PriceSection, ProductSummary, ShopPreview, StockSection, stockTotal, type CloseAt } from "./RoundFields";
@@ -61,10 +61,11 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
 
   const edit = <T,>(set: (value: T) => void) => (value: T) => { setTouched(true); setError(null); setAsking(false); set(value); };
   const hasOptions = product.options.length > 0;
-  const amounts = roundAmounts(draft, ready, hasOptions);
+  const [bySku, setBySku] = useState(() => countedBySku(product.options, round));
+  const amounts = roundAmounts(draft, ready, hasOptions, bySku);
   const closeLocal = ready ? "" : joinClose(close);
   const closeAt = closeLocal ? fromDatetimeLocal(closeLocal) : null;
-  const total = stockTotal(draft, hasOptions);
+  const total = stockTotal(draft, bySku);
   const missing = amounts.sellPrice <= 0 ? "Зарах үнээ бичнэ үү." : !ready && !closeAt ? "Захиалга хаах өдрөө сонгоно уу." : null;
   /** Багц нь замаас гарсан бол сервер холбоосыг дахин хүлээж авахгүй: хөндөөгүй бол илгээхгүй, эс тэгвэл юу ч хадгалагдахгүй. */
   const batchGone = Boolean(round?.batch && round.batch.stage !== "IN_TRANSIT");
@@ -73,7 +74,7 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
   const unlock = () => { locked.current = false; setSaving(false); };
   const save = async () => {
     if (locked.current || missing) return;
-    const problem = draftProblem(draft, ready, hasOptions) ?? (note.trim().length > NOTE_MAX ? `Тэмдэглэл ${NOTE_MAX} тэмдэгтээс урт байна.` : null);
+    const problem = draftProblem(draft, ready, hasOptions, bySku) ?? (note.trim().length > NOTE_MAX ? `Тэмдэглэл ${NOTE_MAX} тэмдэгтээс урт байна.` : null);
     if (problem) return setError(problem);
     locked.current = true;
     setSaving(true);
@@ -139,7 +140,7 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
       <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.55fr)_minmax(300px,1fr)] lg:gap-5">
         <fieldset disabled={saving} className="m-0 flex min-w-0 flex-col gap-3.5 border-0 p-0 lg:gap-5">
           <Section title="Бараа"><ProductSummary product={product} /></Section>
-          {ready && <StockSection product={product} draft={draft} onChange={edit(setDraft)} reserved={round?.reserved} />}
+          {ready && <StockSection product={product} draft={draft} onChange={edit(setDraft)} reserved={round?.reserved} bySku={bySku} onBySku={() => edit(setBySku)(true)} />}
           <PriceSection product={product} draft={draft} onChange={edit(setDraft)} />
           {!ready && (
             <CloseSection value={close} onChange={edit(setClose)} closeAt={closeAt}>
