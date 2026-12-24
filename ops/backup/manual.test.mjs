@@ -16,11 +16,13 @@ const here = fileURLToPath(new URL('.', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'itgel-manual-test-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
 
+/** Терминалд үлдсэн өөр сангийн хаяг: скрипт үүнийг биш, заасан файлыг л ашиглах ёстой. */
+const otherDatabase = 'postgresql://itgel:itgel@127.0.0.1:1/oor_san';
 let files = 0;
 const run = (script, url, args = []) => {
   const env = join(dir, `env-${(files += 1)}`);
   writeFileSync(env, `DIRECT_URL=${url}\n`);
-  const result = spawnSync(join(here, script), script === 'manual.sh' ? [env] : args, { encoding: 'utf8', env: { ...process.env, HOME: dir, ENV_FILE: env, PGSSLMODE: 'disable' } });
+  const result = spawnSync(join(here, script), script === 'manual.sh' ? [env] : args, { encoding: 'utf8', env: { ...process.env, DIRECT_URL: otherDatabase, HOME: dir, ENV_FILE: env, PGSSLMODE: 'disable' } });
   return { code: result.status, output: result.stdout + result.stderr };
 };
 /** Production-ы тохиргоотой адил: Prisma-ийн параметр psql-д очвол холболт унана. */
@@ -42,6 +44,23 @@ test('нээлтийн тоо, төлсөн ч шинэ захиалгын ас�
   for (const args of [['-f', join(scripts, 'paid-but-new.sql')], ['-f', join(scripts, 'launch-counts.sql')], ['-v', 'since=2026-01-01', '-f', join(scripts, 'launch-counts.sql')]]) {
     const result = run('read.sh', withPrisma, args);
     assert.equal(result.code, 0, result.output);
+  }
+});
+
+test('Setting мөр байхгүй бол тоо 0 гарахгүй, алдаа өгнө', () => {
+  const name = `itgel_no_setting_${Date.now()}`;
+  const admin = (text, target = source.href) => spawnSync('psql', ['-X', '-q', '-v', 'ON_ERROR_STOP=1', target], { encoding: 'utf8', input: text });
+  const empty = new URL(source); empty.pathname = `/${name}`;
+  assert.equal(admin(`CREATE DATABASE ${name}`).status, 0);
+  try {
+    const schema = spawnSync('pg_dump', ['--schema-only', '--no-owner', '--no-privileges', source.href], { encoding: 'utf8', maxBuffer: 64e6 });
+    assert.equal(admin(schema.stdout, empty.href).status, 0);
+    const result = run('read.sh', empty.href, ['-f', join(here, '../../backend/scripts/launch-counts.sql')]);
+    assert.notEqual(result.code, 0, result.output);
+    assert.match(result.output, /Setting/);
+    assert.doesNotMatch(result.output, /Цуцлагдах болзолтой/);
+  } finally {
+    admin(`DROP DATABASE ${name}`);
   }
 });
 

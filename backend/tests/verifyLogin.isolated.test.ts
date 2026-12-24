@@ -1,6 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startFakeVerify, VERIFY_KEY } from './helpers/fakeVerify.js';
 
+/** Хариуны ард явдаг ажлууд: тест тэднийг цагаар таахгүй, дуустал нь хүлээнэ. */
+const background = vi.hoisted(() => [] as Promise<unknown>[]);
+vi.mock('@vercel/functions', () => ({ waitUntil: (task: Promise<unknown>) => { background.push(task); } }));
+
 let verify: Awaited<ReturnType<typeof startFakeVerify>>;
 let app: { url: string; close: () => Promise<void> };
 let prisma: typeof import('../src/prisma.js').prisma;
@@ -343,7 +347,7 @@ describe('ажилтан', () => {
   const minutePassed = (phone: string) => prisma.phoneOtp.updateMany({ where: { phone, createdAt: { gt: new Date(Date.now() - 60_000) } }, data: { createdAt: new Date(Date.now() - 2 * 60_000) } });
   const ask = async (phone: string, b = browser()) => { const reply = await b.post('/auth/staff/otp', { phone }); await settled(); await minutePassed(phone); return reply; };
   /** Код хариуны ард явдаг тул дуусахыг нь хүлээнэ. */
-  const settled = () => new Promise((resolve) => setTimeout(resolve, 60));
+  const settled = async () => { while (background.length) await Promise.all(background.splice(0)); };
 
   it('хэн ч ажилтны танил хөтчийг түгжиж чадахгүй; танихгүй хүсэлт өөрийн хязгаартай', async () => {
     const phone = await staffPhone();

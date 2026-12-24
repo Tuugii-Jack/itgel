@@ -80,7 +80,7 @@ export function useProductDetail(id: string, initial: Product | null) {
     if (missingOpt) return refuse(`${missingOpt.name} сонгоно уу.`, missingOpt.name);
     if (!isOrder && lineStock < qty) return refuse("Энэ сонголтын үлдэгдэл хүрэлцэхгүй байна.");
     setNotice(null);
-    cart.add({
+    const added = cart.add({
       productId: product.id,
       name: product.name,
       price: unitPrice,
@@ -95,7 +95,7 @@ export function useProductDetail(id: string, initial: Product | null) {
       stock: lineStock,
       ownerKind: product.ownerKind === "LEASING" ? "LEASING" : "SHOP",
     });
-    toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
+    if (added) toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
   };
 
   return {

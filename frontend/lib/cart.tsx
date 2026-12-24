@@ -32,7 +32,8 @@ interface CartContext {
   ready: boolean;
   count: number;
   subtotal: number;
-  add: (line: CartLine) => void;
+  /** `false` — давхар даралт байсан тул нэмээгүй. */
+  add: (line: CartLine) => boolean;
   setQty: (index: number, qty: number) => void;
   remove: (index: number) => void;
   applyQuotes: (quotes: CartQuote[]) => void;
@@ -98,6 +99,10 @@ function getServerCartSnapshot() {
   return serverSnapshot;
 }
 
+/** Удаан утсан дээр хариу хараагүй хүн товчийг дахин дардаг: тэр нь дахиад нэг ширхэг авах гэсэн үг биш. */
+const DOUBLE_PRESS_MS = 700;
+let lastAdd = { same: "", at: 0 };
+
 export function CartProvider({ children }: { children: ReactNode }) {
   const { lines, ready } = useSyncExternalStore(
     subscribeCart,
@@ -110,7 +115,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const add = useCallback((line: CartLine) => {
+    const same = `${line.productId} ${JSON.stringify(line.selections)} ${line.qty}`;
+    const now = Date.now();
+    if (same === lastAdd.same && now - lastAdd.at < DOUBLE_PRESS_MS) return false;
+    lastAdd = { same, at: now };
     setCartLines(mergeCartLine(snapshot.lines, line));
+    return true;
   }, []);
 
   const setQty = useCallback((index: number, qty: number) => {

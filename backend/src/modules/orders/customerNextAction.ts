@@ -133,7 +133,7 @@ export function customerNextActionOf(input: {
   const allHanded =
     active.length > 0 && active.every((item) => handedQtyOf(qtyLine(item)) >= item.qty);
   const qtyNote =
-    arrivedPieces > 0 || handedPieces > 0
+    handedPieces > 0 || (arrivedPieces > 0 && waitingPieces > 0)
       ? ` Ирсэн ${arrivedPieces}, олгосон ${handedPieces}, одоо авах ${pickablePieces}, ирээгүй ${waitingPieces}.`
       : '';
   const etaFrom =

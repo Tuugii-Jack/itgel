@@ -45,9 +45,13 @@ export function PaidOrder({ orders, store }: { orders: PublicOrder[]; store: Sto
               {items.map(({ item, order: row }) => (
                 <Step key={item.id} icon={isReady(item) ? <BoxIcon /> : <TruckIcon />} title={item.name}>{arrivalOf(item, row)}</Step>
               ))}
-              <Step icon={<BellIcon />} title="Ирмэгц мэдэгдэнэ">
+              {items.length > 0 && items.every(({ item }) => isReady(item)) ? (
+                <Step icon={<BellIcon />} title={leasing ? "Барааны үнээ төлнө" : "Авах аргаа сонгоно"}>
+                  {leasing ? "Барааны үнээ бүрэн төлсний дараа авна." : "«Захиалгаа харах» хэсэгт дэлгүүрээс өөрөө авах, эсвэл хүргүүлэхээ сонгоно."}
+                </Step>
+              ) : <Step icon={<BellIcon />} title="Ирмэгц мэдэгдэнэ">
                 {phoneLabel(order.customer.phone)} дугаарт SMS очно. {leasing ? "Барааны үнээ бүрэн төлсний дараа авна." : "Тэр үед авах аргаа сонгож, каргогоо төлнө."}
-              </Step>
+              </Step>}
             </ul>
           </section>
         )}
