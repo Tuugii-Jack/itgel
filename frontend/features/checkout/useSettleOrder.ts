@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useCart } from "@/lib/cart";
-import { forgetCheckoutOrder } from "@/lib/checkoutDraft";
+import { finishCheckoutOrder, forgetCheckoutOrder } from "@/lib/checkoutDraft";
 import { useSession } from "@/lib/session";
 import type { PublicOrder } from "@/types";
 import { placementOf, type Placement } from "./orderState";
@@ -15,7 +15,9 @@ export function useSettleOrder(): (order: PublicOrder) => Placement {
   const customerId = me?.id;
   return useCallback((order) => {
     const placement = placementOf(order);
-    if (customerId && placement !== "unpaid" && forgetCheckoutOrder(customerId, order.code) && placement === "placed") removeOrdered(order.items);
+    if (!customerId || placement === "unpaid") return placement;
+    if (placement !== "placed") forgetCheckoutOrder(customerId, order.code);
+    else if (finishCheckoutOrder(customerId, order.code)) removeOrdered(order.items);
     return placement;
   }, [customerId, removeOrdered]);
 }
