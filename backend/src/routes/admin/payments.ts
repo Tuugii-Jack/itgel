@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
+import { readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
 import { forbidden, notFound } from '../../lib/errors.js';
 import { leasingPayeeSums } from '../../lib/money.js';
 import { isOwnerRole } from '../../lib/adminRoles.js';
@@ -199,6 +200,8 @@ adminPaymentsRouter.post(
       role: req.auth?.role,
     });
 
+    // Түлхүүргүй бол хуучин нээлттэй хуудас: өмнөхөөрөө.
+    const key = readCheckoutIdempotencyKey(req.headers['idempotency-key']);
     const { payment, totals } = await recordManualRefund({
       orderId: order.id,
       amount: body.amount,
@@ -207,7 +210,7 @@ adminPaymentsRouter.post(
       note: body.note ?? null,
       actor: actorOf(req),
       payeeKind: order.isLeasing || order.payeeKind === 'LEASING' ? 'LEASING' : 'SHOP',
-    }, req.auth?.role);
+    }, req.auth?.role, key ? { actorId: req.auth!.sub, key } : undefined);
 
     res.status(201).json({
       data: { payment: serializePayment(payment), totals },

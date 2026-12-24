@@ -15,7 +15,7 @@ import { useToast } from "@/lib/toast";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { openTarget, orderCodeOf, useHandover } from "../hooks/useHandover";
 import type { ReceiptSource } from "../target";
-import { isReceiptItem, printReceipt } from "../utils";
+import { printReceipt } from "../utils";
 import { HandoverDetail, HandoverDetailSkeleton, TargetFacts } from "./HandoverDetail";
 import { HistoryPanel } from "./HistoryPanel";
 import { PendingList, PeopleList } from "./PendingList";
@@ -47,12 +47,10 @@ export function HandoverPage() {
   const store = useReceiptStore(history || target !== null);
   useOnKeyChange(wanted, () => { setText(page.q || page.code); setScanning(false); });
 
-  const print = (source: ReceiptSource, ids: string[]) => {
-    const all = source.items.filter(isReceiptItem);
-    // Олон захиалгатай хүний зөвхөн сонгосон мөр. Нэг захиалга бүтнээрээ нэг баримттай.
-    const picked = target?.code ? [] : all.filter((item) => ids.includes(item.id));
+  const print = (source: ReceiptSource, rows: { id: string; qty: number }[]) => {
+    const qty = new Map(rows.map((row) => [row.id, row.qty]));
     try {
-      printReceipt(source, picked.length > 0 ? picked : all, target?.code ? target.shopDue : 0, store);
+      printReceipt(source, source.items.filter((item) => !item.cancelled && qty.has(item.id)).map((item) => ({ ...item, qty: qty.get(item.id)! })), target?.code ? target.shopDue : 0, store);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Хэвлэж чадсангүй.");
     }
@@ -76,7 +74,7 @@ export function HandoverPage() {
       checking={looking}
       checkError={lookError}
       onCheck={page.look}
-      onPrint={(ids) => print(target.receipt, ids)}
+      onPrint={(rows) => print(target.receipt, rows)}
       onGiven={(pieces) => {
         setGiven(`${pieces} ширхэг өгсөн.`);
         openTarget({}, true);

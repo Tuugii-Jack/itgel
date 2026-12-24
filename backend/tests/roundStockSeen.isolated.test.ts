@@ -98,6 +98,35 @@ describe('гаргалтын үлдэгдлийг засах', () => {
     expect((await now()).slice(0, 2)).toEqual([2, 2]);
   });
 
+  it('лизингийн маягт нээлттэй байхад зарагдсан тоо буцаж нэмэгдэхгүй, зассан тоо нь зөрвөл 409', async () => {
+    const owner = await seedAdmin('LEASING');
+    const { id, sell, now } = await plain(6);
+    const { productId } = await prisma.productRound.update({ where: { id }, data: { ownerKind: 'LEASING', ownerAdminId: owner.admin.id } });
+    await prisma.product.update({ where: { id: productId }, data: { ownerKind: 'LEASING', ownerAdminId: owner.admin.id } });
+    const save = async (body: unknown) => (await fetch(`${app.url}/api/leasing/products/rounds/${id}`, { method: 'PATCH', headers: owner.headers, body: JSON.stringify(body) })).status;
+    const seen = { stock: 6, skuStocks: [] };
+    await sell(2);
+    expect(await save({ sellPrice: 25_000, stock: 6, skuStocks: [], seen })).toBe(200);
+    expect(await now()).toEqual([4, 4, 25_000]);
+    expect(await save({ sellPrice: 26_000, stock: 9, skuStocks: [], seen })).toBe(409);
+    expect(await now()).toEqual([4, 4, 25_000]);
+    expect(await save({ stock: 9, skuStocks: [], seen: { stock: 4, skuStocks: [] } })).toBe(200);
+    expect((await now()).slice(0, 2)).toEqual([9, 9]);
+  });
+
+  it('маягт нээснээс хойш өөр ажилтны нэмсэн сонголтыг чимээгүй устгахгүй', async () => {
+    const { id, list, now } = await colors({ Хар: 4 });
+    const seen = { stock: 4, skuStocks: list({ Хар: 4 }) };
+    expect((await patch(two, id, { skuStocks: list({ Хар: 4, Улаан: 5 }), seen })).status).toBe(200);
+    const late = await patch(one, id, { sellPrice: 25_000, skuStocks: list({ Хар: 4 }), seen });
+    expect(late.status).toBe(409);
+    expect(late.error?.message).toMatch(/«Улаан» одоо 5 ш/);
+    expect(await now()).toEqual({ total: 9, Хар: 4, Улаан: 5 });
+    // Өөрөө хассан сонголт нь `seen`-д байдаг: устгаж болно.
+    expect((await patch(one, id, { skuStocks: list({ Хар: 4 }), seen: { stock: 9, skuStocks: list({ Хар: 4, Улаан: 5 }) } })).status).toBe(200);
+    expect(await now()).toEqual({ total: 4, Хар: 4 });
+  });
+
   it('`seen` илгээдэггүй хуучин хуудас өмнөх шигээ ажиллана', async () => {
     const { id, sell, now } = await plain(6);
     await sell(2);

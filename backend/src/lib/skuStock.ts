@@ -93,6 +93,11 @@ export function keepSoldStock(
     const key = skuKeyOf(row.selections);
     return { ...row, stock: settle(Object.values(row.selections).join(', '), nowBy.get(key), wasBy.get(key), row.stock) };
   });
+  // Маягт нээснээс хойш өөр ажилтны нэмсэн сонголт: энэ маягт түүнийг мэдэхгүй тул хадгалбал үлдэгдэлтэй нь устгана.
+  const sentKeys = new Set((sent.skuStocks ?? []).map((row) => skuKeyOf(row.selections)));
+  if (sent.skuStocks) for (const row of current.skuStocks) {
+    if (row.stock > 0 && !sentKeys.has(row.skuKey) && !wasBy.has(row.skuKey)) changed.push(`«${Object.values(selectionsOf(row.selections)).join(', ')}» одоо ${row.stock} ш`);
+  }
   const stock = skuStocks?.length || sent.stock === undefined ? sent.stock : settle('', current.stock, seen.stock, sent.stock);
   if (changed.length > 0) {
     throw conflict(`Үлдэгдэл энэ хооронд өөрчлөгдсөн: ${changed.join(', ')}. Шалгаад дахин хадгална уу.`, {
