@@ -8,7 +8,7 @@ import { formatPlaceLine } from "@/lib/locations";
 import { formatSelections } from "@/lib/options";
 import { useWide } from "@/lib/useWide";
 import type { ArchiveProduct } from "@/types";
-import { useKeyed } from "../hooks/useKeyed";
+import { useKeyed } from "@/lib/useKeyed";
 import { ArchiveOrders } from "./ArchiveOrders";
 
 type Props = { id: string; back: { label: string; onClick: () => void } };
@@ -23,8 +23,8 @@ function Waiting({ title, back, error, retry }: { title: string; back: Props["ba
 
 /** Нэг барааны бүх түүх: гаргалт бүр, хэн авсан. */
 export function ArchiveProductView({ id, back }: Props) {
-  const { data, error, retry } = useKeyed(id, fetchProduct);
-  if (!data) return <Waiting title="Бараа" back={back} error={error} retry={retry} />;
+  const { data, error, reload } = useKeyed(id, fetchProduct);
+  if (!data) return <Waiting title="Бараа" back={back} error={error} retry={reload} />;
   const { product, rounds, summary, buyers } = data;
   return (
     <div>
@@ -100,8 +100,8 @@ function Buyers({ buyers }: { buyers: Buyer[] }) {
 
 /** Нэг хүний бүх захиалга, устгасан, цуцалсантай нь. */
 export function ArchiveCustomerView({ id, back }: Props) {
-  const { data, error, retry } = useKeyed(id, fetchCustomer);
-  if (!data) return <Waiting title="Хэрэглэгч" back={back} error={error} retry={retry} />;
+  const { data, error, reload } = useKeyed(id, fetchCustomer);
+  if (!data) return <Waiting title="Хэрэглэгч" back={back} error={error} retry={reload} />;
   const { customer, summary, topProducts, orders } = data;
   const place = customer.district || customer.khoroo ? `, ${formatPlaceLine(customer.district, customer.khoroo)}` : "";
   return (

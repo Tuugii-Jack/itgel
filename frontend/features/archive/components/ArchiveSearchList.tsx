@@ -6,7 +6,7 @@ import { NextIcon } from "@/components/ui/icons";
 import { adminApi } from "@/lib/api";
 import { customerNameLabel, phoneLabel } from "@/lib/format";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
-import { useKeyed } from "../hooks/useKeyed";
+import { useKeyed } from "@/lib/useKeyed";
 
 const search = (q: string) => adminApi.archiveSearch(q);
 
@@ -14,7 +14,7 @@ const search = (q: string) => adminApi.archiveSearch(q);
 export function ArchiveSearchList({ tab, onOpen }: { tab: "product" | "customer"; onOpen: (id: string) => void }) {
   const [q] = useWorkspaceQuery("q", "", true);
   const wanted = q.trim();
-  const { data, fresh, error, retry } = useKeyed(wanted || null, search, 350);
+  const { data, fresh, error, reload } = useKeyed(wanted || null, search, 350);
   const product = tab === "product";
   const row = "press relative flex min-h-[72px] items-center gap-3 px-4 py-3 text-ink no-underline hover:bg-surface active:bg-primary-soft lg:px-5";
   const link = (id: string, children: ReactNode) => {
@@ -38,7 +38,7 @@ export function ArchiveSearchList({ tab, onOpen }: { tab: "product" | "customer"
   return (
     <div className="flex flex-col gap-3.5">
       <SearchField value={q} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder={product ? "Барааны нэрээр хайх" : "Нэр эсвэл утсаар хайх"} />
-      {error && <ErrorNote onRetry={retry}>{error}</ErrorNote>}
+      {error && <ErrorNote onRetry={reload}>{error}</ErrorNote>}
       {!wanted ? <Empty>{product ? "Барааны нэрээ бичнэ үү." : "Нэр эсвэл утсаа бичнэ үү."}</Empty>
         : list ? <Stale busy={!fresh && !error}>{list.length === 0 ? <Empty>{product ? "Бараа олдсонгүй." : "Хэрэглэгч олдсонгүй."}</Empty> : <ul className="m-0 list-none overflow-clip rounded-[14px] border border-line bg-bg p-0">{list}</ul>}</Stale>
         : !error && <div aria-hidden className="flex flex-col gap-2.5">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-[72px] rounded-[14px]" />)}</div>}

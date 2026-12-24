@@ -9,16 +9,20 @@ import { deferEffect } from "@/lib/deferEffect";
 export function useKeyed<T>(key: string | null, fetcher: (key: string) => Promise<T>, waitMs = 0) {
   const [found, setFound] = useState<{ key: string; data: T } | null>(null);
   const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
+  const [loading, setLoading] = useState(true);
   const request = useRef(0);
   const load = useCallback(async () => {
     if (!key) return;
     const current = ++request.current;
     setFailed(null);
+    setLoading(true);
     try {
       const data = await fetcher(key);
       if (current === request.current) setFound({ key, data });
     } catch (e) {
       if (current === request.current) setFailed({ key, message: e instanceof ApiError ? e.message : "Ачаалж чадсангүй." });
+    } finally {
+      if (current === request.current) setLoading(false);
     }
   }, [key, fetcher]);
   useEffect(() => {
@@ -30,5 +34,5 @@ export function useKeyed<T>(key: string | null, fetcher: (key: string) => Promis
     const timer = setTimeout(load, waitMs);
     return () => { clearTimeout(timer); requests.current++; };
   }, [load, waitMs]);
-  return { data: key ? (found?.data ?? null) : null, fresh: key !== null && found?.key === key, error: key !== null && failed?.key === key ? failed.message : null, retry: load };
+  return { data: key ? (found?.data ?? null) : null, fresh: key !== null && found?.key === key && !loading, error: key !== null && failed?.key === key ? failed.message : null, reload: load };
 }

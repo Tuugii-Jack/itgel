@@ -10,7 +10,7 @@ import { dayLabel, money, num } from "@/lib/format";
 import { noonOf, parseDays } from "@/lib/month";
 import { useMonthQuery } from "@/lib/useMonthQuery";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
-import { useKeyed } from "../hooks/useKeyed";
+import { useKeyed } from "@/lib/useKeyed";
 import { ArchiveCustomerView, ArchiveProductView } from "./ArchiveDetail";
 import { ArchiveOrders } from "./ArchiveOrders";
 import { ArchiveSearchList } from "./ArchiveSearchList";
@@ -74,7 +74,7 @@ function ByDay({ month }: { month: string }) {
 
   return (
     <div className="flex flex-col gap-5 lg:gap-6">
-      {calendar.error && <ErrorNote onRetry={calendar.retry}>{calendar.error}</ErrorNote>}
+      {calendar.error && <ErrorNote onRetry={calendar.reload}>{calendar.error}</ErrorNote>}
       {calendar.data ? (
         <Stale busy={!calendar.fresh && !calendar.error}>
           {cards.length === 0 ? <Empty>Энэ сард захиалга байхгүй.</Empty>
@@ -84,7 +84,7 @@ function ByDay({ month }: { month: string }) {
 
       {day && (
         <div ref={result} className="scroll-mt-4 lg:scroll-mt-24">
-          {found.error && <div className="mb-3.5"><ErrorNote onRetry={found.retry}>{found.error}</ErrorNote></div>}
+          {found.error && <div className="mb-3.5"><ErrorNote onRetry={found.reload}>{found.error}</ErrorNote></div>}
           {found.data ? (
             <Stale busy={!found.fresh && !found.error} className={found.fresh ? "" : "pointer-events-none"}>
               <Stats label="Өдрийн нийлбэр" className="mb-3.5 lg:mb-5" items={[

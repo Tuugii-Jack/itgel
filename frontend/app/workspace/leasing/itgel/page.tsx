@@ -9,9 +9,7 @@ export default function LeasingItgelPage() {
   return (
     <ItgelWorkspace
       key={user?.id ?? "leasing-itgel"}
-      variant="leasing"
       canPay={canWriteLeasingMoney(user?.role)}
-      canConfirmBank={false}
       showOwnerFilter={isOwner(user?.role)}
       canWriteOrder={canWriteLeasingMoney(user?.role)}
     />

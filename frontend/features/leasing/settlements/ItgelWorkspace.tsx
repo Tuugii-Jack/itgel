@@ -20,13 +20,11 @@ import {
   LinkButton,
   Skeleton,
 } from "@/components/ui";
-import { adminApi, leasingApi, ApiError } from "@/lib/api";
-import { money } from "@/lib/format";
+import { leasingApi, ApiError } from "@/lib/api";
+import { dayKey, money } from "@/lib/format";
 import { useToast } from "@/lib/toast";
-import type { Tone } from "@/components/ui";
 import {
   DISPLAY_STATUS_OPTIONS,
-  type SettlementDisplayStatus,
   type SettlementInvoice,
   type SettlementLine,
   type SettlementListPage,
@@ -48,12 +46,11 @@ import {
   MAX_SETTLEMENT_SELECTION,
   payRequestFromPreview,
 } from "./selection";
+import { groupByOrder, mismatchNote, PAYMENT_STATUS_LABEL, statusTone } from "./view";
 
 function ubToday() {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ulaanbaatar" }).format(new Date());
 }
-
-const PAYMENT_STATUS_LABEL: Record<string, string> = { PENDING: "Хүлээгдэж буй", CONFIRMED: "Баталгаажсан", REJECTED: "Буцаасан", SUPERSEDED: "Цуцалсан" };
 
 function PaymentEvidence({ payment }: { payment: SettlementPayment }) {
   return <div className="flex flex-col gap-1 text-[13px] text-ink-2">
@@ -63,55 +60,13 @@ function PaymentEvidence({ payment }: { payment: SettlementPayment }) {
   </div>;
 }
 
-function statusTone(status: SettlementDisplayStatus): Tone {
-  if (status === "PAID") return "ok";
-  if (status === "PARTIAL") return "info";
-  if (status === "QPAY_PENDING" || status === "BANK_PENDING") return "warn";
-  if (status === "VOID") return "neutral";
-  return "danger";
-}
-
-function mismatchNote(line: SettlementLine) {
-  const parts: string[] = [];
-  if (line.mismatch.orderMissing) parts.push("эх захиалга олдсонгүй");
-  if (line.mismatch.itemMissing) parts.push("барааны мөр олдсонгүй");
-  if (line.mismatch.orderCode) parts.push("захиалгын код зөрсөн");
-  if (line.mismatch.qty) parts.push("тоо зөрсөн");
-  if (line.mismatch.unitPrice) parts.push("анхны үнэ зөрсөн");
-  if (line.mismatch.ledger) parts.push("төлсөн/үлдэгдэл нийлбэр зөрсөн");
-  return parts.length ? `Snapshot хэвээр. ${parts.join(", ")}.` : null;
-}
-
-function groupByOrder(lines: SettlementLine[]) {
-  const map = new Map<string, SettlementLine[]>();
-  for (const line of lines) {
-    const list = map.get(line.orderId) ?? [];
-    list.push(line);
-    map.set(line.orderId, list);
-  }
-  return [...map.entries()].map(([orderId, items]) => ({
-    orderId,
-    orderCode: items[0]!.orderCode,
-    customerName: items[0]!.customerName,
-    items,
-    remaining: items.reduce((sum, row) => sum + row.remainingAmount, 0),
-    amount: items.reduce((sum, row) => sum + row.amount, 0),
-    paid: items.reduce((sum, row) => sum + row.paidAmount, 0),
-  }));
-}
-
+/** Лизингийн портал: Итгэлд QPay-ээр төлнө. Дансны орлогыг зөвхөн үндсэн ADMIN бүртгэдэг (`shop/`). */
 export function ItgelWorkspace({
-  variant,
   canPay,
-  canRegisterBank = false,
-  canConfirmBank,
   showOwnerFilter,
   canWriteOrder,
 }: {
-  variant: "leasing" | "admin";
   canPay: boolean;
-  canRegisterBank?: boolean;
-  canConfirmBank: boolean;
   showOwnerFilter: boolean;
   canWriteOrder: boolean;
 }) {
@@ -143,27 +98,19 @@ export function ItgelWorkspace({
   const [paymentId, setPaymentId] = useState<string | null>(null);
   const [invoicePending, setInvoicePending] = useState(false);
   const [invoiceCreating, setInvoiceCreating] = useState(false);
-  const [bankOpen, setBankOpen] = useState(false);
-  const [bankRef, setBankRef] = useState("");
-  const [bankDate, setBankDate] = useState(ubToday);
-  const [receiptUrl, setReceiptUrl] = useState("");
   const [customOpen, setCustomOpen] = useState(false);
   const [customAmount, setCustomAmount] = useState("");
   const [preview, setPreview] = useState<SettlementPreview | null>(null);
-  const [rejectId, setRejectId] = useState<string | null>(null);
-  const [rejectReason, setRejectReason] = useState("");
   const [paymentOptions, setPaymentOptions] = useState<SettlementPaymentOptions | null>(null);
   const loadGeneration = useRef(0);
   const paymentSubmitting = useRef(false);
 
   const ownerQuery = ownerAdminId || undefined;
-  const ownerRequired = showOwnerFilter && (canPay || canRegisterBank);
+  const ownerRequired = showOwnerFilter && canPay;
   const canSelectPay = canPay && (!ownerRequired || Boolean(ownerAdminId));
-  const canSelectRows = (canPay || canRegisterBank) && (!ownerRequired || Boolean(ownerAdminId));
-  const canBankPay = canRegisterBank && canSelectRows && paymentOptions?.manualBankAllowed === true;
   const selectionScope = [ownerQuery, from, to, q, status].join("|");
   useOnKeyChange(selectionScope, () => {
-    setSelected(new Map()); setPreview(null); setCustomOpen(false); setBankOpen(false);
+    setSelected(new Map()); setPreview(null); setCustomOpen(false);
     setInvoice(null); setPaymentId(null); setInvoicePending(false);
   });
   const selectionKey = [...selected].map(([id, row]) => `${id}:${row.remaining}`).sort().join("|");
@@ -177,19 +124,9 @@ export function ItgelWorkspace({
   const load = useCallback(async () => {
     const generation = ++loadGeneration.current;
     try {
-      const summaryReq =
-        variant === "leasing"
-          ? leasingApi.itgelSummary({ day, ownerAdminId: ownerQuery })
-          : adminApi.leasingSettlementSummary({ day, ownerAdminId: ownerQuery });
-      const opsReq = showOwnerFilter
-        ? variant === "leasing"
-          ? leasingApi.itgelOperators()
-          : adminApi.leasingSettlementOperators()
-        : Promise.resolve([] as SettlementOperator[]);
-      const pendingReq =
-        variant === "leasing"
-          ? leasingApi.itgelPending(ownerQuery)
-          : adminApi.leasingSettlementPayments({ status: "PENDING", ownerAdminId: ownerQuery }).then((page) => page.rows);
+      const summaryReq = leasingApi.itgelSummary({ day, ownerAdminId: ownerQuery });
+      const opsReq = showOwnerFilter ? leasingApi.itgelOperators() : Promise.resolve([] as SettlementOperator[]);
+      const pendingReq = leasingApi.itgelPending(ownerQuery);
       const unpaidQuery = {
         from: from || undefined,
         to: to || undefined,
@@ -206,13 +143,9 @@ export function ItgelWorkspace({
       };
       const listReq: Promise<SettlementListPage | SettlementPaymentPage | null> =
         tab === "unpaid"
-          ? variant === "leasing"
-            ? leasingApi.itgelSettlements(unpaidQuery)
-            : adminApi.leasingSettlements(unpaidQuery)
+          ? leasingApi.itgelSettlements(unpaidQuery)
           : tab === "history"
-            ? variant === "leasing"
-              ? leasingApi.itgelPayments(historyQuery)
-              : adminApi.leasingSettlementPayments(historyQuery)
+            ? leasingApi.itgelPayments(historyQuery)
             : Promise.resolve(null);
 
       const [dayData, ops, pendingRows, list] = await Promise.all([summaryReq, opsReq, pendingReq, listReq]);
@@ -238,7 +171,7 @@ export function ItgelWorkspace({
     } finally {
       if (generation === loadGeneration.current) setLoading(false);
     }
-  }, [variant, day, from, to, q, status, historyStatus, ownerQuery, tab, showOwnerFilter]);
+  }, [day, from, to, q, status, historyStatus, ownerQuery, tab, showOwnerFilter]);
 
   useEffect(() => {
     const requests = loadGeneration;
@@ -246,13 +179,12 @@ export function ItgelWorkspace({
     return () => { cancel(); requests.current++; };
   }, [load]);
   useEffect(() => {
-    if (!canPay && !canRegisterBank) return;
+    if (!canPay) return;
     let active = true;
-    const request = variant === 'admin' ? adminApi.settlementBankOptions() : leasingApi.itgelPaymentOptions();
-    void request.then((options) => { if (active) setPaymentOptions(options); })
+    void leasingApi.itgelPaymentOptions().then((options) => { if (active) setPaymentOptions(options); })
       .catch(() => { if (active) setPaymentOptions(null); });
     return () => { active = false; };
-  }, [canPay, canRegisterBank, variant]);
+  }, [canPay]);
 
   const restoredPendingQpay = restoredQpay(pending, ownerRequired ? ownerQuery ?? null : undefined);
   const activePaymentId = paymentId ?? restoredPendingQpay?.id ?? null;
@@ -270,26 +202,15 @@ export function ItgelWorkspace({
     const generation = loadGeneration.current;
     setBusy(true);
     try {
-      const page =
-        variant === "leasing"
-          ? await leasingApi.itgelSettlements({
-              from: from || undefined,
-              to: to || undefined,
-              status: status || undefined,
-              q: q || undefined,
-              remaining: "1",
-              ownerAdminId: ownerQuery,
-              cursor: nextCursor,
-            })
-          : await adminApi.leasingSettlements({
-              from: from || undefined,
-              to: to || undefined,
-              status: status || undefined,
-              q: q || undefined,
-              remaining: "1",
-              ownerAdminId: ownerQuery,
-              cursor: nextCursor,
-            });
+      const page = await leasingApi.itgelSettlements({
+        from: from || undefined,
+        to: to || undefined,
+        status: status || undefined,
+        q: q || undefined,
+        remaining: "1",
+        ownerAdminId: ownerQuery,
+        cursor: nextCursor,
+      });
       if (generation !== loadGeneration.current) return;
       setLines((prev) => appendUniqueById(prev, page.rows));
       setSelected((prev) => mergeSelectionOnPage(prev, page.rows));
@@ -307,22 +228,13 @@ export function ItgelWorkspace({
     const generation = loadGeneration.current;
     setBusy(true);
     try {
-      const page =
-        variant === "leasing"
-          ? await leasingApi.itgelPayments({
-              status: historyStatus || undefined,
-              from: from || undefined,
-              to: to || undefined,
-              ownerAdminId: ownerQuery,
-              cursor: historyCursor,
-            })
-          : await adminApi.leasingSettlementPayments({
-              status: historyStatus || undefined,
-              from: from || undefined,
-              to: to || undefined,
-              ownerAdminId: ownerQuery,
-              cursor: historyCursor,
-            });
+      const page = await leasingApi.itgelPayments({
+        status: historyStatus || undefined,
+        from: from || undefined,
+        to: to || undefined,
+        ownerAdminId: ownerQuery,
+        cursor: historyCursor,
+      });
       if (generation !== loadGeneration.current) return;
       setHistory((prev) => appendUniqueById(prev, page.rows));
       setHistoryCursor(page.nextCursor);
@@ -371,13 +283,8 @@ export function ItgelWorkspace({
     setInvoicePending(Boolean(result.invoicePending));
   };
 
-  const pay = async (
-    method: "QPAY" | "BANK_TRANSFER",
-    amount?: number,
-    allocations?: { settlementId: string; amount: number }[],
-  ) => {
-    if (!(method === 'BANK_TRANSFER' ? canBankPay : canSelectPay) || paymentSubmitting.current || busy || loading) return;
-    if (method === "BANK_TRANSFER" && !canBankPay) return;
+  const pay = async (amount?: number, allocations?: { settlementId: string; amount: number }[]) => {
+    if (!canSelectPay || paymentSubmitting.current || busy || loading) return;
     const request = allocations && amount !== undefined ? payRequestFromPreview({ amount, allocations }) : { settlementIds: [...selected.keys()], amount, allocations };
     const { settlementIds } = request;
     if (settlementIds.length === 0) {
@@ -391,34 +298,22 @@ export function ItgelWorkspace({
     }
     paymentSubmitting.current = true;
     setBusy(true);
-    if (method === "QPAY") setInvoiceCreating(true);
+    setInvoiceCreating(true);
     try {
-      const body = {
+      const result = await leasingApi.itgelPay({
         settlementIds,
-        method,
+        method: "QPAY",
         amount: request.amount,
         allocations: request.allocations,
         ownerAdminId: ownerQuery,
-        bankRef: method === "BANK_TRANSFER" ? bankRef : undefined,
-        bankDate: method === "BANK_TRANSFER" ? bankDate : undefined,
-        receiptUrl: method === "BANK_TRANSFER" && receiptUrl ? receiptUrl : undefined,
-      };
-      const result = variant === 'admin'
-        ? await adminApi.registerSettlementBank({ ...body, ownerAdminId: ownerQuery!, bankRef, bankDate })
-        : await leasingApi.itgelPay(body);
-      if (method === "QPAY") {
-        showInvoice(result);
-        if (result.invoice?.qrText || result.invoice?.qrImage || result.invoice?.invoiceId) {
-          toast.success(result.resumed ? "Хадгалсан нэхэмжлэлийг үргэлжлүүллээ." : "QPay нэхэмжлэл бэлэн.");
-        } else if (result.invoicePending) {
-          toast.error("QPay нэхэмжлэл тодорхойгүй. Үргэлжлүүлж хайна; шинээр үүсгэхгүй.");
-        } else {
-          toast.error("QPay хариу ирээгүй. Амжилттай гэж үзэхгүй.");
-        }
+      });
+      showInvoice(result);
+      if (result.invoice?.qrText || result.invoice?.qrImage || result.invoice?.invoiceId) {
+        toast.success(result.resumed ? "Хадгалсан нэхэмжлэлийг үргэлжлүүллээ." : "QPay нэхэмжлэл бэлэн.");
+      } else if (result.invoicePending) {
+        toast.error("QPay нэхэмжлэл тодорхойгүй. Үргэлжлүүлж хайна; шинээр үүсгэхгүй.");
       } else {
-        toast.success("Гүйлгээ хадгалагдлаа. Хүлээгдэж буй хэсгээс дүнг тулгаж батална.");
-        setBankOpen(false);
-        setBankRef(''); setReceiptUrl('');
+        toast.error("QPay хариу ирээгүй. Амжилттай гэж үзэхгүй.");
       }
       setCustomOpen(false);
       setSelected(new Map());
@@ -520,43 +415,13 @@ export function ItgelWorkspace({
     }
   };
 
-  const confirmBank = async (id: string) => {
-    if (!canConfirmBank || busy) return;
-    setBusy(true);
-    try {
-      await adminApi.confirmLeasingBankPayment(id);
-      toast.success("Шилжүүлгийг баталлаа.");
-      await load();
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Баталгаажуулж чадсангүй.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const rejectBank = async () => {
-    if (!canConfirmBank || busy || !rejectId || rejectReason.trim().length < 3) return;
-    setBusy(true);
-    try {
-      await adminApi.rejectLeasingBankPayment(rejectId, rejectReason.trim());
-      toast.success("Буцаалаа.");
-      setRejectId(null);
-      setRejectReason("");
-      await load();
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Буцааж чадсангүй.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (openOrderId) {
     return (
       <OrderDetail
         orderId={openOrderId}
-        api={variant === "leasing" ? leasingApi : adminApi}
+        api={leasingApi}
         canWrite={canWriteOrder}
-        workspace={variant === "leasing" ? "leasing" : "shop"}
+        workspace="leasing"
         onClose={() => setOpenOrderId(null)}
         onChanged={() => void load()}
       />
@@ -564,14 +429,10 @@ export function ItgelWorkspace({
   }
 
   return (
-    <div className={canSelectRows && selectedAmount > 0 ? "pb-64 sm:pb-28" : ""}>
+    <div className={canSelectPay && selectedAmount > 0 ? "pb-64 sm:pb-28" : ""}>
       <PageHead
-        title={variant === "leasing" ? "Итгэлд төлөх" : "Лизингийн тооцоо"}
-        hint={
-          variant === "leasing"
-            ? "Төлөх захиалгуудаа сонгоод Итгэлийн QPay-ээр төлнө. Хэрэглэгчийн төлөлтөөс тусдаа Итгэлтэй хийх тооцоо."
-            : "Хэнээс, ямар захиалгад, хэд орсон, хэд үлдсэнийг энд батална. Дансны мэдүүлэг өр хаахгүй."
-        }
+        title="Итгэлд төлөх"
+        hint="Төлөх захиалгуудаа сонгоод Итгэлийн QPay-ээр төлнө. Хэрэглэгчийн төлөлтөөс тусдаа Итгэлтэй хийх тооцоо."
       />
 
       {canPay && <Card className="mb-5 flex flex-col gap-3 p-4">
@@ -582,19 +443,12 @@ export function ItgelWorkspace({
           <li>Дансны орлогыг зөвхөн үндсэн ADMIN бүртгэнэ.</li>
         </ol>
         <div className="flex flex-wrap gap-2">
-          <Button disabled={busy || !canSelectPay || selectedAmount <= 0 || loading || paymentOptions?.qpayReady === false} onClick={() => pay("QPAY")}>QPay-ээр төлөх{selectedAmount > 0 ? ` · ${money(selectedAmount)}` : ""}</Button>
+          <Button disabled={busy || !canSelectPay || selectedAmount <= 0 || loading || paymentOptions?.qpayReady === false} onClick={() => pay()}>QPay-ээр төлөх{selectedAmount > 0 ? ` · ${money(selectedAmount)}` : ""}</Button>
           <Button variant="outline" disabled={!canSelectPay || selectedAmount <= 0 || busy || loading} onClick={() => { setCustomOpen(true); setCustomAmount(String(selectedAmount)); setPreview(null); }}>Хэсэгчлэн төлөх</Button>
-          {paymentOptions?.manualBankAllowed && <Button variant="outline" disabled={!canBankPay || selectedAmount <= 0 || busy || loading} onClick={() => { setPreview(null); setBankOpen(true); }}>Дансны гүйлгээ бүртгэх</Button>}
         </div>
         <p className="m-0 text-[12px] text-muted">{selected.size ? `${selected.size} мөр · ${selectedOrders} захиалга сонгосон. ` : "Төлбөрийн товч идэвхжүүлэхийн тулд мөрөө сонгоно уу. "}Нэг удаад ихдээ 50 мөр төлнө.</p>
         {paymentOptions?.qpayReady === false && <p className="m-0 text-[13px] text-warn">Итгэлийн QPay одоогоор идэвхгүй. Үндсэн админтай холбогдоно уу.</p>}
 
-      </Card>}
-
-      {canRegisterBank && <Card className="mb-5 flex flex-col gap-3 p-4">
-        <div className="font-medium">Дансаар орсон төлбөр</div>
-        <p className="m-0 text-[13px] text-ink-2">Эзэн болон тооцоогоо сонгоод, бодитоор орсон гүйлгээг бүртгэнэ. Зөвхөн ADMIN эрхтэй. QPay төлбөрийг энд давхар нэмэхгүй.</p>
-        <Button variant="outline" disabled={!canBankPay || selectedAmount <= 0 || busy || loading} onClick={() => { setPreview(null); setCustomAmount(String(selectedAmount)); setBankOpen(true); }}>Дансны гүйлгээ бүртгэх{selectedAmount > 0 ? ` · ${money(selectedAmount)}` : ''}</Button>
       </Card>}
 
       <div className="mb-4 flex flex-wrap gap-2">
@@ -741,7 +595,7 @@ export function ItgelWorkspace({
       {tab === "unpaid" && (
         <>
           <div className="mb-4 flex flex-wrap items-center gap-2">
-            {canSelectRows && <Button size="sm" variant="outline" disabled={busy || loading} onClick={() => {
+            {canSelectPay && <Button size="sm" variant="outline" disabled={busy || loading} onClick={() => {
               const available = lines.filter((line) => line.selectable && line.remainingAmount > 0);
               setSelected(addSettlementSelection(new Map(), available));
             }}>Харагдаж буй боломжит мөрүүдийг сонгох</Button>}
@@ -766,7 +620,7 @@ export function ItgelWorkspace({
                   <Card key={group.orderId} className="p-3 sm:p-4">
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="flex min-w-0 items-start gap-3">
-                        {canSelectRows && selectable.length > 0 && (
+                        {canSelectPay && selectable.length > 0 && (
                           <input
                             type="checkbox"
                             className="mt-1 h-5 w-5"
@@ -810,7 +664,7 @@ export function ItgelWorkspace({
                       <div className="mt-3 flex flex-col gap-2 border-t border-line pt-3">
                         {group.items.map((line) => (
                           <div key={line.id} className="flex items-start gap-3 rounded-[8px] bg-surface px-3 py-2">
-                            {canSelectRows && line.selectable ? (
+                            {canSelectPay && line.selectable ? (
                               <input
                                 type="checkbox"
                                 className="mt-1 h-5 w-5"
@@ -903,23 +757,6 @@ export function ItgelWorkspace({
                           </Button>
                         </>
                       )}
-                      {p.method === "BANK_TRANSFER" && canConfirmBank && p.status === "PENDING" && (
-                        <>
-                          <Button disabled={busy} size="sm" onClick={() => confirmBank(p.id)}>
-                            Батлах
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => {
-                              setRejectId(p.id);
-                              setRejectReason("");
-                            }}
-                          >
-                            Буцаах
-                          </Button>
-                        </>
-                      )}
                     </div>
                   </div>
                   <PaymentEvidence payment={p} />
@@ -938,20 +775,6 @@ export function ItgelWorkspace({
                 </Card>
               ))}
             </div>
-          )}
-          {rejectId && (
-            <Card className="mt-4 flex max-w-[480px] flex-col gap-3 p-4">
-              <div className="text-[15px] font-medium">Шилжүүлэг буцаах</div>
-              <Input value={rejectReason} onChange={setRejectReason} placeholder="Шалтгаан" />
-              <div className="flex gap-2">
-                <Button disabled={busy || rejectReason.trim().length < 3} onClick={rejectBank}>
-                  Буцаах
-                </Button>
-                <Button variant="ghost" onClick={() => setRejectId(null)}>
-                  Болих
-                </Button>
-              </div>
-            </Card>
           )}
         </>
       )}
@@ -972,7 +795,7 @@ export function ItgelWorkspace({
                     {p.method === "QPAY" ? "QPay" : "Данс"} · нийт {money(p.amount)} · {PAYMENT_STATUS_LABEL[p.status] ?? p.status}
                   </div>
                   <div className="text-[13px] text-ink-2">
-                    {p.status === "CONFIRMED" ? historyDateLabel(p) : p.createdAt.slice(0, 10)}
+                    {p.status === "CONFIRMED" ? historyDateLabel(p) : dayKey(p.createdAt)}
                     {p.ownerName ? ` · ${p.ownerName}` : ""}
                     {p.bankRef ? ` · ${p.bankRef}` : ""}
                   </div>
@@ -1004,7 +827,7 @@ export function ItgelWorkspace({
         </>
       )}
 
-      {canSelectRows && tab === "unpaid" && selectedAmount > 0 && (
+      {canSelectPay && tab === "unpaid" && selectedAmount > 0 && (
         <div data-bottom-bar className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg p-3 sm:p-4">
           <div className="mx-auto flex max-w-5xl flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="text-[14px]">
@@ -1012,10 +835,10 @@ export function ItgelWorkspace({
               <span className="tnum font-medium">{money(selectedAmount)}</span>
             </div>
             <div className="flex flex-col gap-2 sm:flex-row">
-              {canPay && <Button disabled={busy || loading || paymentOptions?.qpayReady === false} className="min-h-11 w-full sm:w-auto" onClick={() => pay("QPAY")}>
+              <Button disabled={busy || loading || paymentOptions?.qpayReady === false} className="min-h-11 w-full sm:w-auto" onClick={() => pay()}>
                 QPay-ээр төлөх
-              </Button>}
-              {canPay && <Button
+              </Button>
+              <Button
                 variant="outline"
                 disabled={busy || loading}
                 className="min-h-11 w-full sm:w-auto"
@@ -1026,10 +849,7 @@ export function ItgelWorkspace({
                 }}
               >
                 Дүн оруулж төлөх
-              </Button>}
-              {canBankPay && <Button variant="outline" disabled={busy || loading} className="min-h-11 w-full sm:w-auto" onClick={() => { setPreview(null); setCustomAmount(String(selectedAmount)); setBankOpen(true); }}>
-                Дансны гүйлгээ бүртгэх
-              </Button>}
+              </Button>
             </div>
           </div>
         </div>
@@ -1062,7 +882,6 @@ export function ItgelWorkspace({
                   disabled={busy || paymentOptions?.qpayReady === false}
                   onClick={() =>
                     pay(
-                      "QPAY",
                       preview.amount,
                       preview.allocations.map((line) => ({ settlementId: line.settlementId, amount: line.amount })),
                     )
@@ -1070,56 +889,12 @@ export function ItgelWorkspace({
                 >
                   QPay · {money(preview.amount)}
                 </Button>
-                <Button
-                  variant="outline"
-                  disabled={!canBankPay || busy}
-                  onClick={() => {
-                    setBankOpen(true);
-                  }}
-                >
-                  Дансаар
-                </Button>
               </div>
             </>
           )}
         </Card>
       )}
 
-      {bankOpen && canBankPay && (
-        <Card className="fixed inset-x-3 bottom-3 z-30 flex max-h-[85dvh] max-w-[480px] flex-col gap-3 overflow-auto p-4 sm:left-auto sm:bottom-24 sm:right-6">
-          <div className="text-[15px] font-medium">Дансаар шилжүүлсэн</div>
-          <div className="rounded-lg bg-surface p-3 text-[13px]">Хариуцагч: {operators.find((operator) => operator.id === ownerAdminId)?.name ?? '—'}<div className="mt-1 text-ink-2">Хүлээн авагч: {paymentOptions?.recipientName ?? 'Итгэл'}</div></div>
-          <Field label="Орсон дүн" hint={`Хамгийн ихдээ ${money(selectedAmount)}`}><Input disabled={busy} value={customAmount} onChange={setCustomAmount} inputMode="numeric" /></Field>
-          <p className="m-0 text-[13px] text-ink-2">
-            Баримт оруулсан төдийд өр хаагдахгүй. Бүртгэх дүн: {parseMoneyInput(customAmount, selectedAmount) !== null ? money(parseMoneyInput(customAmount, selectedAmount)!) : '—'}
-          </p>
-          <Field label="Банкны гүйлгээний дугаар" hint="Банкны нэр + давтагдашгүй дугаар. QPay төлбөрийг давхар нэмэхгүй.">
-            <Input disabled={busy} value={bankRef} onChange={setBankRef} maxLength={120} />
-          </Field>
-          <Field label="Огноо">
-            <Input disabled={busy} type="date" value={bankDate} onChange={setBankDate} />
-          </Field>
-          <Field label="Баримтын холбоос">
-            <Input disabled={busy} value={receiptUrl} onChange={setReceiptUrl} placeholder="https://" />
-          </Field>
-          <div className="flex gap-2">
-            <Button
-              disabled={busy || !bankRef.trim() || !bankDate || loading || parseMoneyInput(customAmount, selectedAmount) === null}
-              onClick={() =>
-                pay(
-                  "BANK_TRANSFER",
-                  parseMoneyInput(customAmount, selectedAmount) ?? undefined,
-                )
-              }
-            >
-              Гүйлгээ хадгалах
-            </Button>
-            <Button disabled={busy} variant="ghost" onClick={() => setBankOpen(false)}>
-              Болих
-            </Button>
-          </div>
-        </Card>
-      )}
     </div>
   );
 }

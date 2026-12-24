@@ -4,7 +4,7 @@ import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { ADMIN, LONG } from "./admin.mjs";
-import { monthKeys, peopleServer, personOf, ubDay } from "./people.mjs";
+import { lineOf, monthKeys, peopleServer, personOf, ubDay } from "./people.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -394,4 +394,199 @@ test("архив: хайлт, нээсэн бараа, хэрэглэгч URL-д
 test("архив бүх өргөнд: урт нэртэй ч хуудас өргөсөхгүй", async () => {
   const server = peopleServer({ long: true });
   for (const [path, text] of [[`/archive?day=${month}-10`, "PH-000ABC10"], ["/archive?tab=product&q=ор", LONG.product], ["/archive?tab=product&item=p0", "Хэдэн хүн авсан"], ["/archive?tab=customer&item=c1", "Хамгийн их авдаг бараа"]]) await fits(server, path, text, [320, 390, 768, 1024, 1280, 1440]);
+});
+
+/* --- Лизингийн тооцоо --- */
+const SETTLE = "/admin/leasing-settlements";
+const ITGEL = "/leasing/finance/itgel";
+const check = (label) => page.waitFor(`чагт «${label}»`, (name) => { const box = [...document.querySelectorAll('main input[type="checkbox"]')].find((e) => e.getAttribute("aria-label") === name); if (!box || box.disabled) return false; box.click(); return true; }, label);
+
+test("лизингийн портал «Итгэлд төлөх»: QPay, хэсэгчилсэн төлөлтийн хүсэлт хэвээр", async () => {
+  await open(peopleServer({ role: "LEASING" }), "/workspace/leasing/itgel");
+  await page.text("Итгэлд төлөх");
+  await check("PH-000ABC сонгох");
+  await check("PH-001ABC сонгох");
+  await page.text("Сонгосон 2 захиалга");
+  await page.press("QPay-ээр төлөх");
+  await page.text("Хаан банк");
+  assert.deepEqual(writes().map((r) => [r.method, r.path, r.body]), [["POST", `${ITGEL}/pay`, { settlementIds: ["s0", "s1"], method: "QPAY" }]]);
+  await check("PH-002ABC сонгох");
+  await page.press("Дүн оруулж төлөх");
+  await field("Төгрөг (бүхэл)", "100000");
+  await page.press("Хуваарилалт харах");
+  await page.text("Сонгоогүй өрөнд орохгүй");
+  await page.press("QPay · 100,000₮");
+  await page.waitFor("хоёр дахь төлөлт", () => !document.body.innerText.includes("Сонгоогүй өрөнд орохгүй"));
+  assert.deepEqual(writes().slice(1).map((r) => [r.method, r.path, r.body]), [
+    ["POST", `${ITGEL}/preview`, { settlementIds: ["s2"], amount: 100000 }],
+    ["POST", `${ITGEL}/pay`, { settlementIds: ["s2"], method: "QPAY", amount: 100000, allocations: [{ settlementId: "s2", amount: 100000 }] }],
+  ]);
+});
+
+test("лизингийн портал: хүлээгдэж буй QPay-г шалгах, үргэлжлүүлэх, цуцлах; данс бүртгэх, батлах товчгүй", async () => {
+  const server = peopleServer({ role: "LEASING" });
+  server.pending = [{ ...server.pending[0], id: "q7", method: "QPAY", bankRef: null, bankDate: null }];
+  await open(server, "/workspace/leasing/itgel");
+  await page.press("Хүлээгдэж буй төлбөр");
+  await page.text("энэ өрөнд");
+  for (const [name, action] of [["Төлбөр шалгах", "verify"], ["Үргэлжлүүлэх", "resume"], ["Цуцлах", "cancel"]]) {
+    await page.press(name);
+    await page.waitFor(action, () => true);
+    for (const end = Date.now() + 3_000; Date.now() < end && !page.requests.some((r) => r.path.endsWith(`/q7/${action}`)); await sleep(30));
+    await sleep(500);
+  }
+  assert.deepEqual(writes().map((r) => r.path), ["verify", "resume", "cancel"].map((action) => `${ITGEL}/payments/q7/${action}`));
+  const text = await body();
+  for (const word of ["Дансны гүйлгээ бүртгэх", "Батлах", "Эзэнгүй", "Хариуцагчгүй"]) assert.ok(!text.includes(word), word);
+  assert.deepEqual(page.requests.filter((r) => r.path.startsWith("/admin/") && r.path !== "/admin/auth/me"), []);
+});
+
+const missingOf = (n) => Array.from({ length: n }, (_, i) => ({ id: `m${i}`, code: `PH-1M6XF${i}`, customerName: "Р. Уянга", confirmedAt: null, amount: 758000, itemCount: 1, paidAmount: 0, recordedMissing: i === 0 }));
+
+test("тооцоо: дансны орлогыг хариуцагчаа сонгож, чагталж бүртгэнэ; хүсэлтийн агуулга өмнөх шигээ, 5 даралт нэг хүсэлт", async () => {
+  const server = peopleServer();
+  await open(server, "/leasing-settlements");
+  await page.text("PH-000ABC");
+  await sleep(300);
+  assert.deepEqual(asked(), ["exceptions", "missing-owners", "operators", "payment-options", "payments", "settlements", "summary", "unpaid-ready-holds"].map((at) => `${SETTLE}/${at}`), "өмнөх шигээ 8 хүсэлт");
+  assert.equal(await page.eval(() => document.querySelectorAll('main input[type="checkbox"]').length), 0, "хариуцагчгүйгээр чагталж болохгүй");
+  await field("Хариуцагч", "op1");
+  await check("PH-000ABC сонгох");
+  await check("PH-001ABC сонгох");
+  await page.text("613,000₮");
+  await page.press("Дансны орлого бүртгэх");
+  assert.equal(await valueOf("Орсон дүн"), "613000");
+  await field("Орсон дүн", "700000");
+  assert.equal(await page.eval(() => [...document.querySelectorAll("dialog[open] button")].at(-1).disabled), true, "үлдэгдлээс их дүн");
+  await field("Орсон дүн", "500000");
+  await field("Банкны гүйлгээний дугаар", "ХААН 240112");
+  server.delay = 250;
+  await page.press("500,000₮ бүртгэх", 5);
+  await nearby("Энэ гүйлгээний дугаар бүртгэгдсэн байна.");
+  assert.equal(await valueOf("Орсон дүн"), "500000");
+  await field("Банкны гүйлгээний дугаар", "ХААН 77 ");
+  server.fail = { drop: true };
+  await page.press("500,000₮ бүртгэх");
+  await nearby("холбогдож чадсангүй");
+  assert.equal(await valueOf("Банкны гүйлгээний дугаар"), "ХААН 77 ");
+  server.fail = null;
+  await page.press("500,000₮ бүртгэх", 5);
+  await page.waitFor("цонх хаагдсан", () => !document.querySelector("dialog[open]"));
+  assert.equal(writes().length, 3);
+  const { bankDate, ...rest } = writes().at(-1).body;
+  assert.deepEqual([writes().at(-1).path, rest, bankDate], [`${SETTLE}/bank-payment`, { settlementIds: ["s0", "s1"], method: "BANK_TRANSFER", amount: 500000, ownerAdminId: "op1", bankRef: "ХААН 77 " }, ubDay()]);
+  await page.waitFor("хоёр төлбөр хүлээж байна", () => [...document.querySelectorAll('nav[aria-label="Тооцооны хэсэг"] button')][1].innerText.replace(/\s+/g, " ").endsWith("байгаа 2"));
+  assert.ok(!(await body()).includes("613,000₮"), "сонголт хоосорсон");
+});
+
+test("тооцоо: батлах, буцаах хоёулаа асууж, алдаа нь дэргэдээ, шалтгаан хэвээр", async () => {
+  const server = peopleServer();
+  server.delay = 250;
+  await open(server, "/leasing-settlements?tab=pending", PHONE);
+  await page.press("Буцаах");
+  await field("Яагаад буцааж байна", " дүн зөрсөн ");
+  assert.deepEqual(writes(), []);
+  server.fail = { status: 409, body: { error: { code: "CONFLICT", message: "Төлөв өөрчлөгдсөн байна." } } };
+  await page.press("Шилжүүлгийг буцаах", 5);
+  await nearby("Төлөв өөрчлөгдсөн байна.");
+  assert.equal(await valueOf("Яагаад буцааж байна"), " дүн зөрсөн ");
+  assert.deepEqual(writes().map((r) => [r.path, r.body]), [[`${SETTLE}/payments/pay1/reject`, { reason: "дүн зөрсөн" }]]);
+  await page.press("Болих");
+  await page.press("Батлах");
+  await page.text("758,000₮ дансанд орсон уу?");
+  assert.equal(writes().length, 1);
+  await page.press("Тийм, батлах", 5);
+  await nearby("Төлөв өөрчлөгдсөн байна.");
+  assert.equal(writes().length, 2);
+  server.fail = null;
+  await page.press("Тийм, батлах", 5);
+  await page.text("Баталгаа хүлээж байгаа төлбөр алга.");
+  assert.deepEqual(writes().slice(1).map((r) => [r.method, r.path, r.body]), [1, 2].map(() => ["POST", `${SETTLE}/payments/pay1/confirm`, null]));
+  await tab("Тооцооны хэсэг", "Түүх");
+  await page.text("Баталгаажсан");
+  await page.text("Цуцалсан");
+});
+
+test("тооцоо: хариуцагчгүй захиалгад асууж тооцоо үүсгэнэ, дараа нь жагсаалт шинэчлэгдэнэ", async () => {
+  const server = peopleServer();
+  server.missing = missingOf(3);
+  await open(server, "/leasing-settlements");
+  await page.text("Хариуцагчгүй 3 захиалга");
+  await check("PH-1M6XF2 сонгох");
+  await page.press("Тооцоо үүсгэх");
+  await page.text("2 захиалгын тооцоог Л. Админ дээр үүсгэх үү?");
+  assert.deepEqual(writes(), []);
+  const lists = sent("GET", `${SETTLE}/settlements`).length;
+  server.delay = 250;
+  await page.press("Тийм, үүсгэх", 5);
+  await page.text("Хариуцагчгүй 1 захиалга");
+  assert.deepEqual(writes().map((r) => [r.path, r.body]), [[`${SETTLE}/missing-owners/assign`, { ownerAdminId: "op1", orderIds: ["m0", "m2"] }]]);
+  assert.equal(sent("GET", `${SETTLE}/settlements`).length, lists + 1);
+});
+
+test("тооцоо: шүүлт солигдмогц сонголт хоосорч, хуучин мөрийг чагталж болохгүй; хожуу хариу дарж бичихгүй", async () => {
+  const server = peopleServer();
+  server.slow = (path, query) => (path.endsWith("/settlements") && query.get("status") === "PARTIAL" ? 1_300 : 0);
+  await open(server, "/leasing-settlements?owner=op1");
+  await check("PH-001ABC сонгох");
+  await page.text("1 захиалга, 1 мөр.");
+  await page.press("Огноо, төлөв");
+  await field("Төлөв", "PARTIAL");
+  await sleep(150);
+  assert.ok(!(await body()).includes("1 захиалга, 1 мөр."));
+  assert.ok(await page.eval(() => [...document.querySelectorAll('main tbody input[type="checkbox"]')].every((e) => e.disabled && !e.checked)));
+  assert.equal(await enabled("CSV татах"), false);
+  await field("Төлөв", "UNPAID");
+  await page.waitFor("төлөөгүй нь", () => document.querySelectorAll("main tbody tr").length === 3);
+  await sleep(1_400);
+  assert.equal(await page.eval(() => document.querySelectorAll("main tbody tr").length), 3);
+  assert.match(await page.eval(() => location.search), /owner=op1&status=UNPAID/);
+});
+
+test("тооцоо: олон бараатай захиалгыг мөрөөр чагтална, дээд тал нь 50, цааш үзэхэд сонголт хэвээр", async () => {
+  const lines = [lineOf(0, { id: "a1", selectable: false, lockedReason: "Дансны баталгаа хүлээж байна.", displayStatus: "BANK_PENDING", statusLabel: "Баталгаа хүлээж байна" }), lineOf(0, { id: "a2", productName: "Ханын толь" }), ...Array.from({ length: 60 }, (_, i) => lineOf(i + 1))];
+  const server = peopleServer({ lines });
+  await open(server, "/leasing-settlements?owner=op1");
+  await page.text("Дансны баталгаа хүлээж байна.");
+  await check("PH-000ABC, Ханын толь сонгох");
+  await page.text("1 захиалга, 1 мөр.");
+  await page.press("Дараагийн мөрүүд");
+  await page.text("PH-060ABC");
+  await page.text("1 захиалга, 1 мөр.");
+  await page.press("Харагдаж байгааг сонгох");
+  await page.text("50 захиалга, 50 мөр.");
+  assert.ok(await page.eval(() => document.querySelector('[aria-label="PH-060ABC сонгох"]').disabled));
+  await page.press("Сонголт цэвэрлэх");
+  await gone("50 захиалга, 50 мөр.");
+});
+
+test("тооцоо: захиалга нээгээд буцахад сонголт хэвээр", async () => {
+  await open(peopleServer(), "/leasing-settlements?owner=op1");
+  await check("PH-001ABC сонгох");
+  await page.press("PH-001ABC");
+  await page.text("Дансаар орсон бол");
+  await page.eval(() => history.back());
+  await page.text("1 захиалга, 1 мөр.");
+  assert.equal(sent("GET", `${SETTLE}/settlements`).length, 1);
+});
+
+test("тооцоо: OWNER харна, дансны орлого бүртгэх, батлах товчгүй", async () => {
+  await open(peopleServer({ role: "OWNER" }), "/leasing-settlements?owner=op1");
+  await page.text("PH-000ABC");
+  assert.equal(await page.eval(() => document.querySelectorAll('main input[type="checkbox"]').length), 0);
+  await tab("Тооцооны хэсэг", "Баталгаа хүлээж байгаа");
+  await page.text("ХААН 240112");
+  assert.equal(await enabled("Батлах"), null);
+  assert.deepEqual(sent("GET", `${SETTLE}/payment-options`), []);
+});
+
+test("тооцоо бүх өргөнд: урт нэртэй ч хуудас өргөсөхгүй", async () => {
+  const lines = [lineOf(0), lineOf(0, { id: "s9", sku: "SKU-1", qty: 3, lockedReason: "Түгжээтэй байна." }), lineOf(1), lineOf(2)];
+  for (const [path, text] of [["/leasing-settlements?owner=op1", "PH-000ABC"], ["/leasing-settlements?tab=pending", "ХААН 240112"], ["/leasing-settlements?tab=history", "Цуцалсан"]]) {
+    const server = peopleServer({ long: true, lines });
+    server.missing = missingOf(2).map((order) => ({ ...order, customerName: LONG.name }));
+    server.exceptions = [{ id: "e1", kind: "LATE", label: "Хоцорсон төлбөр", orderId: null, settlementPaymentId: null, qpayInvoiceId: "INV-1", reference: LONG.product, amount: 39900, note: LONG.product, createdAt: "" }];
+    server.holds = 3;
+    await fits(server, path, text, [320, 390, 768, 1024, 1280, 1440]);
+  }
 });
