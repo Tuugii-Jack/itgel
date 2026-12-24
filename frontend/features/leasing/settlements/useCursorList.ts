@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
-import { appendUniqueById } from "../selection";
+import { appendUniqueById } from "./selection";
 
 type Page<T, Totals> = { rows: T[]; nextCursor: string | null; totals: Totals };
 const SEARCH_WAIT_MS = 350;

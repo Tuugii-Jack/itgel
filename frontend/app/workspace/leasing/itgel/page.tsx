@@ -1,17 +1,5 @@
-"use client";
+import { ItgelPage } from "@/features/leasing/settlements/portal/ItgelPage";
 
-import { ItgelWorkspace } from "@/features/leasing/settlements/ItgelWorkspace";
-import { canWriteLeasingMoney, isOwner } from "@/lib/admin-role";
-import { useAdminSession } from "@/lib/admin-session";
-
-export default function LeasingItgelPage() {
-  const { user } = useAdminSession();
-  return (
-    <ItgelWorkspace
-      key={user?.id ?? "leasing-itgel"}
-      canPay={canWriteLeasingMoney(user?.role)}
-      showOwnerFilter={isOwner(user?.role)}
-      canWriteOrder={canWriteLeasingMoney(user?.role)}
-    />
-  );
+export default function Page() {
+  return <ItgelPage />;
 }

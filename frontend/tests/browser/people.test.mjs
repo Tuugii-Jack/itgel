@@ -408,16 +408,16 @@ test("лизингийн портал «Итгэлд төлөх»: QPay, хэс�
   await page.text("Итгэлд төлөх");
   await check("PH-000ABC сонгох");
   await check("PH-001ABC сонгох");
-  await page.text("Сонгосон 2 захиалга");
+  await page.text("2 захиалга сонгосон");
   await page.press("QPay-ээр төлөх");
-  await page.text("Хаан банк");
+  await page.text("Банкны апп-аараа уншуулна уу");
   assert.deepEqual(writes().map((r) => [r.method, r.path, r.body]), [["POST", `${ITGEL}/pay`, { settlementIds: ["s0", "s1"], method: "QPAY" }]]);
   await check("PH-002ABC сонгох");
-  await page.press("Дүн оруулж төлөх");
-  await field("Төгрөг (бүхэл)", "100000");
+  await page.press("Хэсэгчлэн төлөх");
+  await field("Төлөх дүн", "100000");
   await page.press("Хуваарилалт харах");
   await page.text("Сонгоогүй өрөнд орохгүй");
-  await page.press("QPay · 100,000₮");
+  await page.press("QPay-ээр 100,000₮ төлөх");
   await page.waitFor("хоёр дахь төлөлт", () => !document.body.innerText.includes("Сонгоогүй өрөнд орохгүй"));
   assert.deepEqual(writes().slice(1).map((r) => [r.method, r.path, r.body]), [
     ["POST", `${ITGEL}/preview`, { settlementIds: ["s2"], amount: 100000 }],
@@ -429,10 +429,11 @@ test("лизингийн портал: хүлээгдэж буй QPay-г шал�
   const server = peopleServer({ role: "LEASING" });
   server.pending = [{ ...server.pending[0], id: "q7", method: "QPAY", bankRef: null, bankDate: null }];
   await open(server, "/workspace/leasing/itgel");
-  await page.press("Хүлээгдэж буй төлбөр");
-  await page.text("энэ өрөнд");
+  await tab("Тооцооны хэсэг", "Хүлээгдэж байгаа");
+  await page.text("QPay,");
   for (const [name, action] of [["Төлбөр шалгах", "verify"], ["Үргэлжлүүлэх", "resume"], ["Цуцлах", "cancel"]]) {
     await page.press(name);
+    if (action === "cancel") { assert.equal(writes().length, 2, "асуухаас өмнө цуцлахгүй"); await page.press("Тийм, цуцлах"); }
     await page.waitFor(action, () => true);
     for (const end = Date.now() + 3_000; Date.now() < end && !page.requests.some((r) => r.path.endsWith(`/q7/${action}`)); await sleep(30));
     await sleep(500);

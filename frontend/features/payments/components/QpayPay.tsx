@@ -101,18 +101,19 @@ export const BanksSkeleton = () => (
   </div>
 );
 
-function QrPanel({ invoice }: { invoice: QpayInvoice | null }) {
+/** `compact` — нарийн самбар дотор: ажилтны хуудас. */
+export function QrPanel({ invoice, compact }: { invoice: QpayInvoice | null; compact?: boolean }) {
   const image = invoice?.qrImage && (invoice.qrImage.startsWith("data:") ? invoice.qrImage : `data:image/png;base64,${invoice.qrImage}`);
   return (
-    <div data-qr-waiting={invoice ? undefined : ""} className="rounded-[20px] bg-primary-soft px-4 pt-[22px] pb-5 text-center text-secondary @3xl:rounded-[28px] @3xl:px-7 @3xl:py-9">
-      <div className="mx-auto grid aspect-square w-full max-w-[236px] place-items-center overflow-hidden rounded-[14px] bg-white p-3 @3xl:max-w-[340px]">
+    <div data-qr-waiting={invoice ? undefined : ""} className={`bg-primary-soft text-center text-secondary ${compact ? "rounded-[14px] p-4" : "rounded-[20px] px-4 pt-[22px] pb-5 @3xl:rounded-[28px] @3xl:px-7 @3xl:py-9"}`}>
+      <div className={`mx-auto grid aspect-square w-full place-items-center overflow-hidden rounded-[14px] bg-white p-3 ${compact ? "max-w-[212px]" : "max-w-[236px] @3xl:max-w-[340px]"}`}>
         {!invoice ? <Skeleton className="size-full" />
           // QPay base64 PNG. Өргөн дэлгэцэд ч тод үлдэнэ.
           // eslint-disable-next-line @next/next/no-img-element
           : image ? <img src={image} alt="QPay QR код" className="size-full object-contain [image-rendering:pixelated]" />
             : invoice.qrText ? <Qr value={invoice.qrText} label="QPay QR код" bare /> : null}
       </div>
-      <p role="status" className="mx-auto mt-4 mb-0 max-w-[330px] text-[16px] leading-[1.45] @3xl:text-[18px]">
+      <p role="status" className={`mx-auto mb-0 max-w-[330px] text-[16px] leading-[1.45] ${compact ? "mt-3" : "mt-4 @3xl:text-[18px]"}`}>
         {/* Хоёр бичвэр нэг зайд: QR ирэхэд самбарын өндөр өөрчлөгдөхгүй. */}
         <span className="grid *:col-start-1 *:row-start-1">
           <span className={invoice ? "" : "invisible"}>Банкны апп-аараа уншуулна уу. <span className="pointer-fine:@3xl:hidden">Утаснаасаа төлөх бол доороос банкаа сонгоно.</span></span>
@@ -124,7 +125,7 @@ function QrPanel({ invoice }: { invoice: QpayInvoice | null }) {
 }
 
 /** Гар утас, таблет дээр банкны апп нээнэ. Хулганатай компьютерт апп байхгүй тул нуугдана. */
-function BankLinks({ invoice, onOpen }: { invoice: QpayInvoice; onOpen: () => void }) {
+export function BankLinks({ invoice, onOpen }: { invoice: QpayInvoice; onOpen: () => void }) {
   if (invoice.urls.length === 0 && !invoice.shortUrl) return null;
   return (
     <section>

@@ -3,38 +3,50 @@ import { LinkButton } from "@/components/ui";
 import { customerNameLabel, dayLabel, money } from "@/lib/format";
 import { PAY_TEXT } from "@/lib/orderPayLine";
 import { useWide } from "@/lib/useWide";
-import { MAX_SETTLEMENT_SELECTION } from "../selection";
-import type { SettlementLine } from "../types";
-import { groupByOrder, mismatchNote, statusTone, type SettlementGroup } from "../view";
-import type { useShopSettlements } from "./useShopSettlements";
+import { MAX_SETTLEMENT_SELECTION } from "./selection";
+import type { SettlementLine } from "./types";
+import type { useSettlementPicks } from "./useSettlements";
+import { groupByOrder, mismatchNote, statusTone, type SettlementGroup } from "./view";
 
-type Page = ReturnType<typeof useShopSettlements>;
+/** Сонголт, хариуцагчийн шүүлт. Хариуцагч сонгоогүй бол мөр бүрд хариуцагч нь бичигдэнэ. */
+export type ListPicks = Pick<ReturnType<typeof useSettlementPicks>, "selected" | "canSelect" | "canPick" | "toggle"> & { owner: string };
 const box = "shrink-0 cursor-pointer accent-secondary disabled:cursor-default disabled:opacity-40";
 
-const goodsOf = (line: SettlementLine) => `${line.productName}${line.qty > 1 ? `, ${line.qty} ш × ${money(line.unitPrice)}` : ""}${line.sku ? `, ${line.sku}` : ""}`;
+export const goodsOf = (line: SettlementLine) => `${line.productName}${line.qty > 1 ? `, ${line.qty} ш × ${money(line.unitPrice)}` : ""}${line.sku ? `, ${line.sku}` : ""}`;
 
-function Notes({ line }: { line: SettlementLine }) {
+export function Notes({ line }: { line: SettlementLine }) {
   const mismatch = mismatchNote(line);
   return <>{line.lockedReason && <span className="block text-[14px] font-semibold wrap-anywhere text-warn">{line.lockedReason}</span>}{mismatch && <span className="block text-[14px] wrap-anywhere text-warn">{mismatch}</span>}</>;
 }
-const Status = ({ line }: { line: SettlementLine }) => <span className={`block text-[14px] font-semibold ${PAY_TEXT[statusTone(line.displayStatus)]}`}>{line.statusLabel}</span>;
+export const Status = ({ line }: { line: SettlementLine }) => <span className={`block text-[14px] font-semibold ${PAY_TEXT[statusTone(line.displayStatus)]}`}>{line.statusLabel}</span>;
 
-/** Авах үлдэгдэл захиалгаар. Олон бараатай захиалга мөр мөрөөрөө дэлгэгдэнэ: бараа бүрийг тусад нь чагталж болно. */
-export function UnpaidList({ page, lines, onOpen }: { page: Page; lines: SettlementLine[]; onOpen: (orderId: string) => void }) {
-  const wide = useWide();
-  const groups = useMemo(() => groupByOrder(lines), [lines]);
+/** Захиалгыг бүхэлд нь. Сонгох бараагүй бол гарахгүй. */
+export function GroupBox({ page, group, size, id }: { page: ListPicks; group: SettlementGroup; size: string; id?: string }) {
+  const { selected, canSelect, canPick, toggle } = page;
+  const rows = group.items.filter((row) => row.selectable);
+  if (!canSelect || rows.length === 0) return null;
+  const on = rows.every((row) => selected.has(row.id));
+  return <input id={id} type="checkbox" aria-label={`${group.orderCode} сонгох`} checked={on} disabled={!canPick || (!on && selected.size >= MAX_SETTLEMENT_SELECTION)} onChange={() => toggle(group)} className={`${box} ${size}`} />;
+}
+/** Олон бараатай захиалгын нэг бараа. */
+export function LineBox({ page, group, line, id }: { page: ListPicks; group: SettlementGroup; line: SettlementLine; id?: string }) {
+  const { selected, canSelect, canPick, toggle } = page;
+  if (!canSelect || !line.selectable) return null;
+  return <input id={id} type="checkbox" aria-label={`${group.orderCode}, ${line.productName} сонгох`} checked={selected.has(line.id)} disabled={!canPick || (!selected.has(line.id) && selected.size >= MAX_SETTLEMENT_SELECTION)} onChange={() => toggle(group, line)} className={`${box} size-5`} />;
+}
+
+export function useFolded() {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const fold = (id: string) => setFolded((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
-  const { selected, canSelect, canPick, toggle } = page;
-  const full = selected.size >= MAX_SETTLEMENT_SELECTION;
+  return { folded, fold };
+}
 
-  const groupBox = (group: SettlementGroup, size: string) => {
-    const rows = group.items.filter((row) => row.selectable);
-    if (!canSelect || rows.length === 0) return null;
-    const on = rows.every((row) => selected.has(row.id));
-    return <input type="checkbox" aria-label={`${group.orderCode} сонгох`} checked={on} disabled={!canPick || (!on && full)} onChange={() => toggle(group)} className={`${box} ${size}`} />;
-  };
-  const lineBox = (group: SettlementGroup, line: SettlementLine) => canSelect && line.selectable && <input type="checkbox" aria-label={`${group.orderCode}, ${line.productName} сонгох`} checked={selected.has(line.id)} disabled={!canPick || (!selected.has(line.id) && full)} onChange={() => toggle(group, line)} className={`${box} size-5`} />;
+/** Авах үлдэгдэл захиалгаар. Олон бараатай захиалга мөр мөрөөрөө дэлгэгдэнэ: бараа бүрийг тусад нь чагталж болно. */
+export function UnpaidList({ page, lines, onOpen }: { page: ListPicks; lines: SettlementLine[]; onOpen: (orderId: string) => void }) {
+  const wide = useWide();
+  const groups = useMemo(() => groupByOrder(lines), [lines]);
+  const { folded, fold } = useFolded();
+  const { selected, canSelect } = page;
   const about = (group: SettlementGroup) => (
     <>
       <LinkButton className="tnum max-sm:-my-2.5 text-[17px]! font-bold! text-ink! no-underline! hover:underline!" onClick={() => onOpen(group.orderId)}>{group.orderCode}</LinkButton>
@@ -50,7 +62,7 @@ export function UnpaidList({ page, lines, onOpen }: { page: Page; lines: Settlem
       <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">{groups.map((group) => (
         <li key={group.orderId} className={`flex min-w-0 flex-col rounded-[14px] border bg-bg ${group.items.some((row) => selected.has(row.id)) ? "border-secondary" : "border-line"}`}>
           <div className="flex flex-1 items-start gap-3 p-3.5">
-            {groupBox(group, "mt-0.5 size-[26px]")}
+            <GroupBox page={page} group={group} size="mt-0.5 size-[26px]" />
             <div className="min-w-0 flex-1">
               {about(group)}
               <dl className="tnum mt-2.5 mb-0 flex flex-col gap-1.5 text-[15px]">
@@ -61,7 +73,7 @@ export function UnpaidList({ page, lines, onOpen }: { page: Page; lines: Settlem
               {group.items.length > 1 && !folded.has(group.orderId) && (
                 <ul className="tnum m-0 mt-3 flex list-none flex-col p-0 text-[15px]">{group.items.map((line) => (
                   <li key={line.id} className="flex items-start gap-3 border-t border-line py-2.5 last:pb-0">
-                    {lineBox(group, line)}
+                    <LineBox page={page} group={group} line={line} />
                     <div className="min-w-0 flex-1"><span className="block font-semibold wrap-anywhere">{goodsOf(line)}</span><span className="block text-ink-2">Үнэ {money(line.amount)}, төлсөн {money(line.paidAmount)}</span><span className="block">Үлдэгдэл <strong>{money(line.remainingAmount)}</strong></span><Status line={line} /><Notes line={line} /></div>
                   </li>
                 ))}</ul>
@@ -82,7 +94,7 @@ export function UnpaidList({ page, lines, onOpen }: { page: Page; lines: Settlem
       {groups.map((group) => (
         <tbody key={group.orderId} className={group.items.some((row) => selected.has(row.id)) ? "bg-primary-soft" : ""}>
           <tr>
-            {canSelect && <td className={`${cell} pl-5`}>{groupBox(group, "block size-5")}</td>}
+            {canSelect && <td className={`${cell} pl-5`}><GroupBox page={page} group={group} size="block size-5" /></td>}
             <td className={`${cell} ${canSelect ? "" : "pl-5"}`}>{about(group)}</td>
             <td className={cell}>{dayLabel(group.items[0]!.confirmedAt)}</td>
             <td className={`${cell} text-right`}>{money(group.amount)}</td>
@@ -92,7 +104,7 @@ export function UnpaidList({ page, lines, onOpen }: { page: Page; lines: Settlem
           {group.items.length > 1 && !folded.has(group.orderId) && group.items.map((line) => (
             <tr key={line.id}>
               {canSelect && <td className={`${sub} pl-5`} />}
-              <td className={`${sub} ${canSelect ? "" : "pl-5"}`} colSpan={2}><span className="flex items-start gap-3">{lineBox(group, line)}<span className="min-w-0"><span className="block wrap-anywhere">{goodsOf(line)}</span><Notes line={line} /></span></span></td>
+              <td className={`${sub} ${canSelect ? "" : "pl-5"}`} colSpan={2}><span className="flex items-start gap-3"><LineBox page={page} group={group} line={line} /><span className="min-w-0"><span className="block wrap-anywhere">{goodsOf(line)}</span><Notes line={line} /></span></span></td>
               <td className={`${sub} text-right`}>{money(line.amount)}</td>
               <td className={`${sub} text-right`}>{money(line.paidAmount)}</td>
               <td className={`${sub} pr-5 text-right`}>{money(line.remainingAmount)}<Status line={line} /></td>
