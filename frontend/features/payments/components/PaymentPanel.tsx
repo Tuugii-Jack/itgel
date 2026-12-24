@@ -1,12 +1,12 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
+import { OrderItemList } from "@/features/orders/components/OrderItemList";
 import { money } from "@/lib/format";
 import { orderAccruesStorage } from "@/lib/fulfilment";
 import {
   DEFAULT_LEASING_TERMS_BODY, DEFAULT_LEASING_TERMS_TITLE, fillLeasingCopy, leasingFeeCaption, leasingFeeHold, leasingFeePercentOf, leasingPercentTag,
 } from "@/lib/leasing";
-import { selectionValues } from "@/lib/options";
 import type { PublicOrder, Store } from "@/types";
 import { PaySchedule } from "./PaySchedule";
 import { QpayPay } from "./QpayPay";
@@ -42,7 +42,7 @@ export function PaymentPanel({ order, store, detailed, footer, onClaimed, onPayA
     <div className="flex flex-col gap-9">
       {owesLeasing && (
         <QpayPay {...shared} ready={ready} label={labelOf(order, feeHold)}>
-          {detailed && <Items order={order} />}
+          {detailed && <OrderItemList order={order} />}
           {detailed && <Amounts order={order} />}
           {leasingAccount && !leasing && <p className="m-0 text-[15px] leading-[1.5] text-ink-2">Энэ барааны мөнгө лизингийн дансанд орно.</p>}
           {feeHold && <Terms order={order} store={store} />}
@@ -63,22 +63,6 @@ function labelOf(order: PublicOrder, feeHold: boolean): string {
   if (!order.isLeasing || (order.leasingPrincipalDue ?? 0) <= 0) return "Төлөх дүн";
   if (order.payPlan?.overdue) return "Хугацаа хэтэрсэн төлөлт";
   return order.payPlan?.dueToday ? "Өнөөдөр төлөх" : "Дараагийн төлөлт";
-}
-
-function Items({ order }: { order: PublicOrder }) {
-  return (
-    <ul className="m-0 flex list-none flex-col gap-3 p-0">
-      {order.items.filter((item) => !item.cancelled).map((item) => (
-        <li key={item.id} className="flex items-baseline justify-between gap-4">
-          <span className="min-w-0">
-            <span className="block text-[16px] leading-[1.3] font-semibold wrap-break-word">{item.name}</span>
-            <span className="text-[14px] text-ink-2">{[selectionValues(item.selections, item.size, item.color), `${item.qty} ширхэг`].filter(Boolean).join(", ")}</span>
-          </span>
-          <span className="tnum shrink-0 text-[16px] font-bold">{money(item.total)}</span>
-        </li>
-      ))}
-    </ul>
-  );
 }
 
 /** Төлөх дүн яаж гарсныг хэлэх мөрүүд. Зөвхөн барааны үнэ бол давтахгүй. */

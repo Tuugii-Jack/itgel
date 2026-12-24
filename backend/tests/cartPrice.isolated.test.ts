@@ -282,3 +282,21 @@ describe('ажилтан баталгаажуулаагүй, бүтэн төлс
     expect(await prisma.order.findUniqueOrThrow({ where: { code } })).toMatchObject({ status: 'NEW', confirmedAt: null });
   });
 });
+
+describe('захиалгын мөрийн зураг', () => {
+  type Row = { items: { name: string; image: string | null }[] };
+
+  it('барааны эхний зургийг өгнө, зураггүй бол null', async () => {
+    const s = await shop();
+    const bare = await seedCatalog();
+    await prisma.productRound.update({ where: { id: bare.round.id }, data: { closeAt: new Date(Date.now() + 86_400_000) } });
+    await prisma.product.update({ where: { id: s.product.id }, data: { images: ['https://img.test/one.jpg', 'https://img.test/two.jpg'] } });
+    const { code } = (await s.order([{ productId: s.id, qty: 1 }, { productId: bare.round.id, qty: 1 }], randomUUID())).data!;
+    const expected = [null, 'https://img.test/one.jpg'];
+    for (const path of [`/orders/${code}`, '/me/orders']) {
+      const data = await s.get(path) as Row | Row[];
+      const row = Array.isArray(data) ? data[0]! : data;
+      expect(row.items.map((item) => item.image).sort((a, b) => (a ?? '').localeCompare(b ?? '')), path).toEqual(expected);
+    }
+  });
+});
