@@ -1,5 +1,6 @@
 /** Лизингийн порталын мөнгө, бараа, тохиргоо, SMS: `admin.mjs`-ийн хуурамч серверт нэмэгдэх замууд. Дүрэм нь backend/src/routes/leasing-тэй ижил. */
-import { adminServer, day, LONG, picture } from "./admin.mjs";
+import { createHash } from "node:crypto";
+import { adminServer, day, LONG, NAMES, picture } from "./admin.mjs";
 import { COLOR, combos, round } from "./catalog.mjs";
 import { lineOf, paymentOf, ubDay } from "./people.mjs";
 
@@ -204,21 +205,50 @@ const setup = (server, { write }) => ({ method, path, body }) => {
   });
 };
 
+/* --- SMS (backend/src/routes/leasing/sms.ts, services/smsDispatch.ts) --- */
+export const people = (n, long) => Array.from({ length: n }, (_, i) => ({ id: `c${i}`, name: long ? LONG.name : NAMES[i % NAMES.length], phone: i === 4 ? "70112233" : `99${100000 + i}`, email: null }));
+const tokenOf = (phones, text) => createHash("sha256").update(["leasing", "", ...phones.map((phone) => `${phone}\n${text}`).sort()].join("\n--\n")).digest("hex");
+const texting = (server, { write }) => ({ path, query, body }) => {
+  if (path === "/leasing/customers") {
+    const q = lower(query.get("q")), found = server.people.filter((person) => !q || `${lower(person.name)} ${person.phone}`.includes(q));
+    return { delay: server.slow(path, query), body: { data: found.slice(0, Number(query.get("pageSize"))), meta: { total: found.length, page: 1, pages: 1 } } };
+  }
+  if (!path.startsWith("/leasing/sms")) return null;
+  // Сервер холбоосыг хасдаг: асуултад яг явах бичвэр нь харагдана.
+  const text = body.text.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim(), chars = [...text].length;
+  if (path === "/leasing/sms/preview") return write(() => ({ body: { data: { sender: "72720000", text, chars, segments: chars <= 70 ? 1 : Math.ceil(chars / 67), phones: body.phones, invalid: [], previewToken: tokenOf(body.phones, text) } } }));
+  if (body.previewToken !== tokenOf(body.phones, body.text)) return problem(409, "Preview-ийн дараа мессеж эсвэл дугаар өөрчлөгдсөн. Дахин шалгана уу.");
+  const deliver = () => {
+    const failed = [];
+    for (const phone of body.phones) {
+      if (server.dead.has(phone)) { failed.push({ phone, error: "Дугаар ашиглалтад байхгүй." }); continue; }
+      const key = `${body.sendKey}:${phone}`;
+      if (!server.sms.some((row) => row.key === key)) server.sms.push({ key, phone, text: body.text });
+    }
+    const sent = body.phones.length - failed.length;
+    return sent === 0 ? problem(400, failed[0].error, "BAD_REQUEST") : { body: { data: { ok: true, phone: body.phones[0], sent, pending: sent, delivered: 0, unknown: 0, failed, invalid: [] } } };
+  };
+  server.batches += 1;
+  // `lostBatch` — энэ дугаартай хүсэлтийн хариу замдаа тасарсан ч мессеж явсан.
+  if (server.batches === server.lostBatch) { deliver(); return { drop: true }; }
+  return write(deliver);
+};
+
 /** `server.fail`, `server.delay` бичих хүсэлтэд; `server.reads[зам]` унших хүсэлтийн алдаа, `server.slow(зам, query)` саатал. */
 export function leasingServer({ role = "LEASING", lines = [0, 1, 2, 3].map((i) => lineOf(i)), goods: products = READY(), long = false, ...rest } = {}) {
   return adminServer({ role, ...rest, more: (server, tools) => {
     Object.assign(server, {
-      lines: lines.map((entry) => ({ ...entry, ...(long ? { customerName: LONG.name, productName: LONG.product } : {}) })), pending: [], received: new Set(), made: 0, lost: false, noInvoice: false, qpayReady: true, reads: {}, slow: () => 0, net: "ok", uploads: () => null, uploaded: 0, settings: leasingSettings(long),
+      lines: lines.map((entry) => ({ ...entry, ...(long ? { customerName: LONG.name, productName: LONG.product } : {}) })), pending: [], received: new Set(), made: 0, lost: false, noInvoice: false, qpayReady: true, reads: {}, slow: () => 0, net: "ok", uploads: () => null, uploaded: 0, settings: leasingSettings(long), people: people(9, long), sms: [], batches: 0, lostBatch: 0, dead: new Set(),
       goods: products.map((row) => (long ? { ...row, name: LONG.product, options: row.options.map((option) => ({ name: LONG.name.slice(0, 40), values: option.values.map((_, i) => `${LONG.name.slice(0, 36)}${i}`) })) } : row)),
       operators: [{ id: "op1", name: long ? LONG.name : "Л. Админ", email: "l@example.test", isActive: true }, { id: "op2", name: "Х. Хуучин", email: "x@example.test", isActive: false }],
     });
     server.history = [paymentOf("old1", "BANK_TRANSFER", "CONFIRMED", [server.lines[1]].filter(Boolean)), paymentOf("old2", "QPAY", "SUPERSEDED", [server.lines[2]].filter(Boolean))];
-    const itgel = settle(server, tools), stock = ready(server, tools), config = setup(server, tools);
+    const itgel = settle(server, tools), stock = ready(server, tools), config = setup(server, tools), sms = texting(server, tools);
     return ({ method, path, query: raw, body }) => {
       const query = new URLSearchParams(raw);
       if (path.startsWith("/leasing/") && role !== "LEASING" && role !== "OWNER") return problem(403, "Хандах эрхгүй.", "FORBIDDEN");
       if (path.startsWith("/leasing/finance/itgel")) return itgel({ method, at: path.slice(22), query }, body);
-      return stock({ method, path, query, body }) ?? config({ method, path, query, body });
+      return stock({ method, path, query, body }) ?? config({ method, path, query, body }) ?? sms({ path, query, body });
     };
   } });
 }

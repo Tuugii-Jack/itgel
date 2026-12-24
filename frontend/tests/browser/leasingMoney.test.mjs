@@ -5,7 +5,7 @@ import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { ADMIN } from "./admin.mjs";
 import { COLOR } from "./catalog.mjs";
-import { leasingServer, leasingSettings, lineOf, manyReady } from "./leasingMoney.mjs";
+import { leasingServer, leasingSettings, lineOf, manyReady, people } from "./leasingMoney.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -679,4 +679,146 @@ test("тохиргоо: уншиж чадаагүй бол дахин оролд
 
 test("тохиргоо бүх өргөнд", async () => {
   for (const [id, text] of [["terms", "Шатлал нэмэх"], ["contact", "Чатын холбоос"], ["payment", "Нэмэлт заавар"], ["copy", "Дэлгэрэнгүй"], ["sms", "Бараа ирсэн, төлөөгүй"], ["preview", "Нийт төлөх"]]) await fits(leasingServer({ long: true }), `/settings?section=${id}`, text);
+});
+
+/* --- SMS --- */
+const SMS = "/leasing/sms";
+const person = (name) => page.waitFor(`хүн «${name}»`, (n) => { const row = [...document.querySelectorAll('ul[aria-label="Хэрэглэгчид"] label')].find((e) => e.innerText.includes(n)); const box = row?.querySelector("input"); if (!box || box.disabled) return false; box.click(); return true; }, name);
+const sentSms = () => sent("POST", SMS);
+/** Асуултад харагдаж байгаа хүмүүс. */
+const asking = (n) => page.waitFor(`асуулт, ${n} дугаар`, (count) => document.querySelector('[role="alertdialog"]')?.innerText.startsWith(`${count} дугаарт SMS илгээх үү?`) && [...document.querySelectorAll('ul[aria-label="Хүлээн авах хүмүүс"] li')].map((e) => e.innerText.trim()), n);
+const settle = () => sleep(750);
+
+test("SMS: яг хэнд, юу очихыг харуулж нэг асууна; Болих бол явахгүй, 5 даралт нэг хүсэлт, бие өмнөх шигээ", async () => {
+  const server = leasingServer();
+  await open(server, "/sms", PHONE);
+  await person("Б. Болор");
+  assert.deepEqual(page.requests.map((r) => r.path).filter((path) => path !== "/admin/auth/me"), ["/leasing/customers"]);
+  await person("Э. Анужин");
+  await type("Таслалаар", "8811-2233, 99100000");
+  await type("Жишээ: itgel", "itgel 1-р сарын 1-нд амарна. https://bad.test/x");
+  await page.text("3 / 40 дугаар");
+  await page.press("Шалгах");
+  assert.deepEqual(await asking(3), ["Б. Болор 9910-0000", "Э. Анужин 9910-0001", "8811-2233"]);
+  await page.text("Нийт 3 SMS");
+  assert.ok(!(await page.eval(() => document.querySelector('[role="alertdialog"]').innerText)).includes("bad.test"), "илгээх бичвэр нь серверийн цэвэрлэсэн нь");
+  await page.press("Болих");
+  assert.deepEqual(sentSms(), []);
+  await page.press("Шалгах");
+  await asking(3);
+  await settle();
+  server.delay = 250;
+  await page.press("Тийм, илгээх", 5);
+  await page.text("3 хүнд илгээлээ");
+  const [{ body: sentBody }] = sentSms();
+  assert.equal(sentSms().length, 1);
+  assert.deepEqual(Object.keys(sentBody), ["phones", "text", "previewToken", "sendKey"]);
+  assert.deepEqual([sentBody.phones, sentBody.text], [["99100000", "99100001", "88112233"], "itgel 1-р сарын 1-нд амарна."]);
+  assert.deepEqual(sent("POST", `${SMS}/preview`)[0].body, { phones: ["99100000", "99100001", "88112233"], text: "itgel 1-р сарын 1-нд амарна. https://bad.test/x" });
+  await page.text("0 / 40 дугаар");
+  assert.equal(await valueOf("Мессеж"), "");
+});
+
+test("SMS: хариу тасарвал үлдсэн нь зогсоно; дахин илгээхэд, хуудас дахин ачаалсан ч хэнд ч хоёр очихгүй", async () => {
+  const server = leasingServer();
+  server.lostBatch = 2;
+  await open(server, "/sms");
+  const list = Array.from({ length: 20 }, (_, i) => `8811${1000 + i}`);
+  const compose = async () => { await type("Таслалаар", list.join(", ")); await type("Жишээ: itgel", "itgel амралтын мэдэгдэл"); await page.press("Шалгах"); await asking(20); await settle(); };
+  await compose();
+  await page.press("Тийм, илгээх");
+  await nearby("8 / 20 дугаарын хүсэлт дууссан");
+  assert.equal(sentSms().length, 2, "дараагийн хэсэг явахгүй");
+  assert.equal(server.sms.length, 16);
+  await page.goto(`${AT}/sms`);
+  await page.text("Өмнөх илгээлт бүрэн дуусаагүй");
+  await compose();
+  await page.press("Тийм, илгээх");
+  await page.text("20 хүнд илгээлээ");
+  await gone("Өмнөх илгээлт бүрэн дуусаагүй");
+  assert.equal(new Set(sentSms().map((r) => r.body.sendKey)).size, 1);
+  assert.deepEqual(sentSms().map((r) => r.body.phones.length), [8, 8, 8, 8, 4]);
+  assert.deepEqual(server.sms.map((row) => row.phone).sort(), list);
+  // Дууссаны дараах шинэ мессеж шинэ түлхүүртэй.
+  await compose();
+  await page.press("Тийм, илгээх");
+  for (const end = Date.now() + 5_000; Date.now() < end && server.sms.length < 40;) await sleep(30);
+  assert.equal(server.sms.length, 40);
+  assert.equal(new Set(sentSms().map((r) => r.body.sendKey)).size, 2);
+});
+
+test("SMS: яваагүй хүн л сонгоотой үлдэнэ, дахин илгээхэд бусдад очихгүй; бичвэр солиход анхааруулна", async () => {
+  const server = leasingServer();
+  server.dead.add("99100001");
+  await open(server, "/sms");
+  for (const name of ["Б. Болор", "Э. Анужин", "Д. Номин"]) await person(name);
+  await type("Жишээ: itgel", "itgel мэдэгдэл");
+  await page.press("Шалгах");
+  await asking(3);
+  await settle();
+  await page.press("Тийм, илгээх");
+  await nearby("2 хүнд илгээсэн, 1 хүнд яваагүй. Э. Анужин 9910-0001: Дугаар ашиглалтад байхгүй.");
+  await page.text("1 / 40 дугаар");
+  assert.equal(await valueOf("Мессеж"), "itgel мэдэгдэл");
+  await type("Жишээ: itgel", "itgel өөр мэдэгдэл");
+  await page.text("өмнөхийг авсан хүнд шинэ мессеж бас очно");
+  await page.press("Өмнөх бичвэрийг буцаах");
+  server.dead.clear();
+  await page.press("Шалгах");
+  assert.deepEqual(await asking(1), ["Э. Анужин 9910-0001"]);
+  await settle();
+  await page.press("Тийм, илгээх");
+  await page.text("1 хүнд илгээлээ");
+  assert.equal(new Set(sentSms().map((r) => r.body.sendKey)).size, 1);
+  assert.deepEqual(server.sms.map((row) => row.phone).sort(), ["99100000", "99100001", "99100002"]);
+});
+
+test("SMS: буруу, олон дугаар, урт бичвэр илгээгдэхгүй; асуулт гарсны дараа өөрчилбөл шинээр шалгана", async () => {
+  await open(leasingServer(), "/sms");
+  assert.equal(await page.waitFor("товч", () => { const b = [...document.querySelectorAll("main button")].find((e) => e.innerText.trim() === "Шалгах"); return b?.disabled ? "off" : b && "on"; }), "off");
+  await type("Жишээ: itgel", "а".repeat(211));
+  await type("Таслалаар", "99112233 99112233, 1234");
+  await page.text("Буруу: 1234");
+  await click("Зөвийг нь үлдээх");
+  assert.equal(await valueOf("Өөр дугаар"), "99112233");
+  await page.text("Мессеж 210 тэмдэгтээс урт байна");
+  await type("Жишээ: itgel", "а".repeat(71));
+  await page.text("71 / 210 тэмдэгт, 2 SMS");
+  await type("Таслалаар", Array.from({ length: 41 }, (_, i) => `8811${1000 + i}`).join(" "));
+  await page.text("Нэг удаад 40 хүртэл дугаарт илгээнэ");
+  assert.equal(await enabled("Шалгах"), false);
+  await type("Таслалаар", "88112233");
+  await page.press("Шалгах");
+  await asking(1);
+  await type("Таслалаар", "88112234");
+  await page.waitFor("асуулт хаагдсан", () => !document.querySelector('[role="alertdialog"]'));
+  assert.deepEqual(sentSms(), []);
+});
+
+test("SMS: хайлт URL-д, солигдож байхад хуучин мөрийг сонгохгүй, сонгосон хүн хэвээр", async () => {
+  const server = leasingServer();
+  server.people = people(45);
+  server.slow = (at, query) => (query.get("q") === "анужин" ? 900 : 0);
+  await open(server, "/sms");
+  await page.text("45 хүнээс эхний 30 нь");
+  await person("Б. Болор");
+  await type("Нэр, утас", "анужин");
+  await page.waitFor("түгжигдсэн", () => [...document.querySelectorAll('ul[aria-label="Хэрэглэгчид"] input')].every((e) => e.disabled));
+  for (const end = Date.now() + 3_000; Date.now() < end && !page.requests.some((r) => r.query.includes("q="));) await sleep(30);
+  await type("Нэр, утас", "номин");
+  await page.waitFor("номин", () => { const rows = [...document.querySelectorAll('ul[aria-label="Хэрэглэгчид"] li')]; return rows.length === 5 && rows.every((e) => e.innerText.includes("Номин")); });
+  await sleep(900);
+  assert.ok(!(await body()).includes("Анужин"));
+  await page.text("Б. Болор 9910-0000");
+  await click("Б. Болор хасах");
+  await page.text("0 / 40 дугаар");
+});
+
+test("SMS бүх өргөнд: урт нэр, асуулттай", async () => {
+  await fits(leasingServer({ long: true }), "/sms", "0 / 40 дугаар", async () => {
+    await page.waitFor("хүн", () => { const all = [...document.querySelectorAll('ul[aria-label="Хэрэглэгчид"] input')]; all[0]?.click(); return Boolean(all[0]); });
+    await type("Жишээ: itgel", "Х".repeat(140));
+    await page.press("Шалгах");
+    await asking(1);
+  });
 });
