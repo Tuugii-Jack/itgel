@@ -489,6 +489,7 @@ test("0 карготой сонголт эхний сонголтын үнээр
   await page.press("Карго хадгалах");
   await page.press("Тийм, хадгалах", 5);
   await gone("Карго үнийг хадгалах уу?");
+  await gone("Карго үнийг бичсэн ч хадгалаагүй байна");
   const items = sent("POST", "/admin/batches/b1/cargo-fees")[0].body.items;
   assert.deepEqual(items.map((item) => item.roundId), [products[0].roundId]);
   assert.deepEqual(items[0].variants.slice(0, 2).map((v) => [v.cargoFee, v.seen]), [[7500, 5000], [0, 0]]);
