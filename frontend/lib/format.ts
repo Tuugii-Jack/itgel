@@ -111,6 +111,13 @@ export function fromDatetimeLocal(value: string): string {
   return new Date(`${withSec}+08:00`).toISOString();
 }
 
+const WEEKDAY_NAMES = ["Ням", "Даваа", "Мягмар", "Лхагва", "Пүрэв", "Баасан", "Бямба"];
+
+/** «12-р сарын 23, Лхагва». Хөтөч бүрд монгол гарагийн нэр байдаггүй: Chrome англиар гаргадаг. */
+export function todayLabel(date: Date = new Date()): string {
+  return `${dayLabel(date)}, ${WEEKDAY_NAMES[new Date(`${dayKey(date)}T00:00:00Z`).getUTCDay()]}`;
+}
+
 const WEEKDAYS: Record<string, string> = {
   Sun: "Ня",
   Mon: "Да",

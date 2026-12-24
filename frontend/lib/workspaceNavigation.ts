@@ -41,7 +41,7 @@ const SHOP: WorkspaceLink[] = [
 ];
 const LEASING: WorkspaceLink[] = [
   { href: "/workspace/leasing/today", label: "Өнөөдрийн ажил", group: "Ажил", icon: "today", keywords: "today unuudur ajil", tab: "Өнөөдөр" },
-  { href: "/workspace/leasing", label: "Захиалга", group: "Ажил", icon: "orders", keywords: "zahialga order tulbur", tab: "Захиалга" },
+  { href: "/workspace/leasing", label: "Захиалга", group: "Ажил", icon: "orders", keywords: "zahialga order tulbur unuudriin tulult", count: "dueToday", tab: "Захиалга" },
   { href: "/workspace/leasing/customers", label: "Хэрэглэгчид", group: "Ажил", icon: "customers", keywords: "hereglegch customer utas" },
   { href: "/workspace/leasing/sms", label: "SMS", group: "Ажил", icon: "sms", keywords: "message sanuulga sms", tab: "SMS" },
   { href: "/workspace/leasing/ready", label: "Бэлэн бараа", group: "Бараа ба тооцоо", icon: "stock", keywords: "belen stock baraa" },

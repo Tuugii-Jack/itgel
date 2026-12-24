@@ -4,14 +4,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronRight, QrCode, RefreshCw, Search } from "lucide-react";
 import { PageHead, Pager } from "@/components/admin/shared";
 import { useSearchDialog } from "@/components/admin/WorkspaceShell";
-import { Button, buttonClass, Empty, ErrorNote, IconButton, LinkPending, Pressable, Skeleton, Slant, Stale } from "@/components/ui";
-import { CheckIcon } from "@/components/ui/icons";
+import { Button, buttonClass, Empty, ErrorNote, IconButton, LinkButton, LinkPending, Pressable, Skeleton, Slant, Stale } from "@/components/ui";
+import { CheckIcon, MessageIcon } from "@/components/ui/icons";
 import { PaymentAlerts } from "@/features/orders/components/PaymentAlerts";
 import { adminApi, leasingApi, ApiError } from "@/lib/api";
 import { isOwner } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
 import { deferEffect } from "@/lib/deferEffect";
-import { dayLabel, money, recentLabel } from "@/lib/format";
+import { money, recentLabel, todayLabel } from "@/lib/format";
 import { smsStatusLabel } from "@/lib/smsStatus";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { rememberCounts } from "@/lib/workspaceCounts";
@@ -19,8 +19,8 @@ import { normalizeWorkHref } from "@/lib/workspaceNavigation";
 
 export type TodayCard = { key: string; label: string; count: number; amount: number | null;
   paidAmount?: number | null; remainingAmount?: number | null; href: string };
-type TodayRow = { id: string; code?: string; amount?: number; label?: string; href?: string;
-  at?: string | null; purpose?: string; status?: string; error?: string; createdAt?: string };
+type TodayRow = { id: string; code?: string; amount?: number; paidAmount?: number; remainingAmount?: number; label?: string; href?: string;
+  at?: string | null; purpose?: string; status?: string; error?: string; createdAt?: string; relatedId?: string | null; relatedType?: string | null };
 
 /** `urgent` — улаан мөр. `clear` — ажилгүй үед доод мөрөнд нэг дор хэлэх нэр. */
 const WORK: Record<string, { hint: string; clear: string; urgent?: boolean; priority: number }> = {
@@ -35,10 +35,26 @@ const WORK: Record<string, { hint: string; clear: string; urgent?: boolean; prio
   sms_unknown: { hint: "Хүргэлтийн хариу ирээгүй", clear: "тодорхойгүй SMS", priority: 8 },
 };
 const purposeLabel = (value?: string) => value?.includes("arrival") ? "Бараа ирсэн мэдэгдэл" : value?.includes("otp") ? "Нэвтрэх код" : "Төлбөрийн мэдэгдэл";
-// Хөтөч бүрд монгол гарагийн нэр байдаггүй: Chrome англиар гаргадаг.
-const WEEKDAYS = ["Ням", "Даваа", "Мягмар", "Лхагва", "Пүрэв", "Баасан", "Бямба"];
 const clock = new Intl.DateTimeFormat("mn-MN", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "Asia/Ulaanbaatar" });
 const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/**
+ * Лизингийн порталын холбоос. Сервер тооцоог үндсэн админы хуудас руу заадаг ч лизингийн админ тэнд орох эрхгүй:
+ * тооцоо нь өөрийнх нь «Итгэлд төлөх», зөрүүг эзэмшигч л шийднэ. Хоосон бол товч гарахгүй.
+ */
+function leasingHref(key: string, href: string | undefined, owner: boolean): string | undefined {
+  if (key === "unpaid_itgel") return "/workspace/leasing/itgel";
+  if (key === "money_exception" && !owner) return undefined;
+  if (href === "/workspace/leasing") return `${href}?goods=all`;
+  return href?.startsWith("/workspace/leasing/today") ? "/workspace/leasing/sms" : href;
+}
+/** Төлөлтийн мөрд үлдсэн нь, SMS-ийн мөрд захиалга руу нь орох холбоос. */
+const leasingRow = (row: TodayRow, key: string, owner: boolean): TodayRow => ({
+  ...row,
+  amount: row.remainingAmount ?? row.amount,
+  label: row.paidAmount ? (row.remainingAmount ? `${money(row.paidAmount)} төлсөн` : "Өнөөдрийнхөө төлөлтийг төлсөн") : row.label,
+  href: row.relatedType === "order" && row.relatedId ? `/workspace/leasing?order=${encodeURIComponent(row.relatedId)}` : leasingHref(key, row.href, owner),
+});
 
 function detailOf(card: TodayCard): string {
   if (card.key === "arrived_unhanded" && card.amount != null) return `${card.amount} ширхэг агуулахад байна`;
@@ -69,6 +85,8 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const countRequest = useRef(0);
   const rowRequest = useRef(0);
+  const leasing = portal === "leasing";
+  const hrefOf = (card: TodayCard) => (leasing ? leasingHref(card.key, card.href, isOwner(user?.role)) : normalizeWorkHref(card.href));
   // Шалгах төлбөрийг шийдэх товчтой нь хамт гаргана: ерөнхий мөрийн жагсаалт татахгүй.
   const showsAlerts = portal === "shop" && openKey === "money_exception";
 
@@ -127,6 +145,7 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
   const paid = cards?.find((card) => card.key === "collected_today");
   const shownRows = rowsFor === openKey ? rows : null;
   const today = day ? new Date(`${day}T04:00:00Z`) : null;
+  const link = current && hrefOf(current);
   const money0 = (big: string) => paid && (
     <Pressable onClick={() => openCard(paid.key)} className="flex flex-col rounded-[10px] text-left lg:items-end lg:text-right">
       <span className="tnum text-[15px] text-ink-2">Өнөөдөр орсон төлбөр<span className="max-lg:hidden">, {paid.count} гүйлгээ</span></span>
@@ -140,8 +159,8 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
       <div className={openKey ? "max-lg:hidden" : ""}>
         <PageHead
           title="Өнөөдрийн ажил"
-          hint={<span className="tnum flex flex-wrap items-center gap-x-1">{today ? `${dayLabel(today)}, ${WEEKDAYS[today.getUTCDay()]}` : "Өнөөдрийн хийх зүйлс"}{updatedAt && <span className="max-lg:hidden">. Сүүлд шинэчилсэн {updatedAt}</span>}<IconButton label="Шинэчлэх" loading={refreshing} onClick={() => Promise.all([load(), loadRows()])} className="-my-2.5"><RefreshCw className="size-[18px]" aria-hidden /></IconButton></span>}
-          actions={<div className="max-lg:hidden">{money0("text-[34px]")}</div>}
+          hint={<span className="tnum flex flex-wrap items-center gap-x-1">{today ? todayLabel(today) : "Өнөөдрийн хийх зүйлс"}{leasing && paid && <>. <LinkButton onClick={() => openCard(paid.key)}>Өнөөдөр орсон төлбөр {money(paid.amount ?? 0)}</LinkButton></>}{updatedAt && <span className="max-lg:hidden">{leasing && paid ? "" : ". "}Сүүлд шинэчилсэн {updatedAt}</span>}<IconButton label="Шинэчлэх" loading={refreshing} onClick={() => Promise.all([load(), loadRows()])} className="-my-2.5"><RefreshCw className="size-[18px]" aria-hidden /></IconButton></span>}
+          actions={!leasing && <div className="max-lg:hidden">{money0("text-[34px]")}</div>}
         />
         <div className="mb-4 flex gap-2 lg:hidden">
           <Pressable onClick={() => showSearch(true)} aria-label="Хурдан хайлт" className="flex h-[52px] flex-1 items-center gap-3 rounded-[12px] border border-muted bg-bg px-4 text-left text-[16px] text-ink-2"><Search className="size-5" aria-hidden />Код, нэр, утас</Pressable>
@@ -179,7 +198,7 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
                   {clear.length > 0 && <div className="flex items-start gap-2 px-5 py-3.5 text-[15px] text-ok"><CheckIcon /><span>{capital(clear.join(", "))} алга</span></div>}
                 </div>
               )}
-              {paid && <div className="mt-4 rounded-[14px] border border-line bg-bg p-4 lg:hidden">{money0("text-[34px]")}</div>}
+              {paid && !leasing && <div className="mt-4 rounded-[14px] border border-line bg-bg p-4 lg:hidden">{money0("text-[34px]")}</div>}
             </Stale>
           )}
         </div>
@@ -190,14 +209,16 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 lg:px-6">
                 <h2 className="m-0 text-[20px] font-bold text-secondary max-lg:sr-only">{current?.label ?? "Жагсаалт"}{!showsAlerts && total > 0 && shownRows ? `, ${total}` : ""}</h2>
                 <div className="flex flex-wrap gap-2">
-                  {current && <Link href={normalizeWorkHref(current.href)} prefetch={false} className={buttonClass({ size: "sm", variant: "outline" })}>Ажлын хуудас<ArrowRight className="size-4" aria-hidden /><LinkPending /></Link>}
+                  {link && (leasing && openKey === "due_today"
+                    ? <Link href={link} prefetch={false} className={buttonClass({ size: "sm" })}><MessageIcon />SMS сануулах<LinkPending /></Link>
+                    : <Link href={link} prefetch={false} className={buttonClass({ size: "sm", variant: "outline" })}>Ажлын хуудас<ArrowRight className="size-4" aria-hidden /><LinkPending /></Link>)}
                   <Button size="sm" variant="ghost" className="max-lg:hidden" onClick={closeCard}>Хаах</Button>
                 </div>
               </div>
               {showsAlerts ? <PaymentAlerts embedded onChanged={load} /> : <>
                 {rowsError && <div className="p-4"><ErrorNote onRetry={loadRows}>{rowsError}</ErrorNote></div>}
                 {shownRows === null ? !rowsError && <div className="p-4"><Skeleton className="h-40" /></div> : shownRows.length === 0 ? <Empty>Энэ жагсаалтад хийх ажил алга.</Empty> : (
-                  <Stale busy={rowsBusy}><ul className="m-0 list-none divide-y divide-line p-0">{shownRows.map((row) => <WorkRow key={row.id} row={row} pieces={openKey === "arrived_unhanded"} />)}</ul></Stale>
+                  <Stale busy={rowsBusy}><ul className="m-0 list-none divide-y divide-line p-0">{shownRows.map((row) => <WorkRow key={row.id} row={leasing ? leasingRow(row, openKey, isOwner(user?.role)) : row} pieces={openKey === "arrived_unhanded"} soft={leasing} />)}</ul></Stale>
                 )}
                 <div className="px-4 pb-4"><Pager page={page} pages={shownRows ? pages : 1} onPage={(next) => setPage(String(next))} busy={rowsBusy} /></div>
               </>}
@@ -209,7 +230,7 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
   );
 }
 
-function WorkRow({ row, pieces }: { row: TodayRow; pieces: boolean }) {
+function WorkRow({ row, pieces, soft }: { row: TodayRow; pieces: boolean; soft: boolean }) {
   const at = row.at ?? row.createdAt;
   const title = row.code ?? row.label ?? purposeLabel(row.purpose);
   const detail = [row.code || row.purpose ? row.label : null, row.status ? smsStatusLabel(row.status) : null, at ? recentLabel(at) : null].filter(Boolean).join(", ");
@@ -221,7 +242,7 @@ function WorkRow({ row, pieces }: { row: TodayRow; pieces: boolean }) {
         {row.error && <div className="mt-1 text-[15px] wrap-break-word text-danger">{row.error}</div>}
       </div>
       {row.amount != null && <span className="tnum text-[17px] font-bold">{pieces ? `${row.amount} ширхэг` : money(row.amount)}</span>}
-      {row.href && <Link href={normalizeWorkHref(row.href)} prefetch={false} className={buttonClass({ size: "sm", variant: "outline" })}>Нээх<LinkPending /></Link>}
+      {row.href && <Link href={normalizeWorkHref(row.href)} prefetch={false} className={buttonClass({ size: "sm", variant: soft ? "soft" : "outline" })}>Нээх<LinkPending /></Link>}
     </li>
   );
 }

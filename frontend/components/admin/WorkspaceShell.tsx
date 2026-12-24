@@ -24,7 +24,7 @@ export const useSearchDialog = () => useContext(SearchContext);
 
 /** Эрх бүрийн гол үйлдэл: толгойд, утасны цэсэнд ижил. */
 export function mainAction(portal: WorkspacePortal, role: string): { href: string; label: string; icon: ReactNode } {
-  if (portal === "leasing") return { href: "/workspace/leasing?goods=pay_due_today", label: "Өнөөдрийн төлөлт", icon: <WorkspaceIcon name="money" /> };
+  if (portal === "leasing") return { href: "/workspace/leasing/ready?new=1", label: "Бэлэн бараа гаргах", icon: <Plus className="size-5" aria-hidden /> };
   if (isFullAdmin(role)) return { href: "/workspace/shop/orders/new", label: "Захиалга оруулах", icon: <Plus className="size-5" aria-hidden /> };
   return { href: "/workspace/shop/handover", label: "Хүлээлгэн өгөх", icon: <WorkspaceIcon name="handover" /> };
 }
@@ -65,7 +65,7 @@ function Frame({ portal, children }: { portal: WorkspacePortal; children: ReactN
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-20 hidden min-h-[75px] items-center gap-3 border-b border-line bg-bg px-8 py-3.5 lg:flex">
           <Pressable onClick={() => setSearchOpen(true)} aria-label="Хурдан хайлт" className="flex h-12 w-full max-w-[560px] items-center gap-3 rounded-[12px] border border-[#d6d3d1] px-4 text-left text-[16px] text-ink-2 hover:border-secondary">
-            <Search className="size-5" aria-hidden /><span className="flex-1">{portal === "shop" ? "Захиалгын код, нэр эсвэл утас" : "Код, нэр эсвэл утас"}</span><kbd className="font-sans text-[14px]">⌘ K</kbd>
+            <Search className="size-5" aria-hidden /><span className="flex-1">Захиалгын код, нэр эсвэл утас</span><kbd className="font-sans text-[14px]">⌘ K</kbd>
           </Pressable>
           <a href="/" target="_blank" rel="noopener noreferrer" className="ml-auto flex min-h-11 items-center gap-2 px-3 text-[15px] font-semibold whitespace-nowrap text-ink no-underline"><ArrowUpRight className="size-5" aria-hidden />Дэлгүүр нээх</a>
           <Link href={action.href} prefetch={false} className="press relative flex min-h-12 items-center gap-2 rounded-[12px] bg-secondary px-[18px] text-[15px] font-semibold whitespace-nowrap text-white no-underline hover:bg-[#35356f]">{action.icon}{action.label}<LinkPending /></Link>
@@ -84,7 +84,7 @@ function Tabs({ portal, links, current, pathname }: { portal: WorkspacePortal; l
   const menu = `/workspace/${portal}/menu`;
   const tabs = links.filter((link) => link.tab);
   const today = tabs[0]?.href;
-  // «Шалгах төлбөр» утсанд «Өнөөдөр»-өөс нээгддэг: тоо нь ч тэнд гарна.
+  // «Шалгах төлбөр» утсанд «Өнөөдөр»-өөс нээгддэг: тоо нь ч тэнд гарна. Лизингт өнөөдөр төлөх захиалгын тоо.
   const home = current?.count === "alerts" ? today : current?.href;
   return (
     <BottomNav
@@ -95,8 +95,8 @@ function Tabs({ portal, links, current, pathname }: { portal: WorkspacePortal; l
           label: link.tab!,
           icon: <WorkspaceIcon name={link.icon} className="size-[22px]" />,
           current: link.href === home,
-          count: link.href === today ? counts.alerts : link.count === "newOrders" ? undefined : link.count && counts[link.count],
-          urgent: link.href === today,
+          count: link.href === today ? counts[portal === "shop" ? "alerts" : "dueToday"] : link.count === "newOrders" || link.count === "dueToday" ? undefined : link.count && counts[link.count],
+          urgent: link.href === today && portal === "shop",
         })),
         { href: menu, label: "Цэс", icon: <WorkspaceIcon name="menu" className="size-[22px]" />, current: pathname === menu || !tabs.some((link) => link.href === home) },
       ]}
