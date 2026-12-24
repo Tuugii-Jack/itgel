@@ -52,6 +52,7 @@ const boxes = () => page.eval(() => [...document.querySelectorAll('main input[ty
 const pick = (code) => page.waitFor(`${code} сонгох`, (name) => { const box = document.querySelector(`input[aria-label="${name} сонгох"]`); if (!box || box.disabled) return false; box.click(); return true; }, code);
 const press = (label) => page.waitFor(label, (name) => { const found = document.querySelector(`main [aria-label="${name}"]`); if (!found || found.disabled) return false; found.click(); return true; }, label);
 const openRow = (code) => page.waitFor(code, (name) => { const found = [...document.querySelectorAll("main a")].find((e) => e.innerText.includes(name)); found?.click(); return Boolean(found); }, code);
+const openCard = (label) => page.waitFor(`карт «${label}»`, (name) => { const found = [...document.querySelectorAll("main button[aria-pressed]")].find((e) => e.innerText.includes(name)); found?.click(); return Boolean(found); }, label);
 const refused = (message = "Захиалга өөрчлөгдсөн байна.") => ({ status: 409, body: { error: { code: "CONFLICT", message } } });
 /** Дэлгэц бүрийн өргөнд: хуудас яг өргөнтэй, утсанд хүснэгтгүй, 14px-ээс жижиг бичвэргүй. Нэг ачаалаад өргөнийг нь солино. */
 const fits = async (server, path, text, act, widths = [320, 360, 390, 768, 1024, 1200, 1280, 1440]) => {
@@ -427,6 +428,79 @@ test("захиалга, нэг захиалга, SMS цонх бүх өргөн�
   await fits(leasingServer({ long: true }), "", "5 хүнд илгээх", async () => { await page.press("5 хүнд илгээх"); await page.text("5 дугаарт SMS илгээх үү?"); });
   await fits(leasingServer({ long: true }), "?order=l1", "Төлөлтийн хуваарь", async () => { await page.press("Бэлэн бараанд шилжүүлэх"); await page.text("Дахин борлуулах үнэ"); });
   await fits(leasingServer({ long: true, orders: [resale(9, 1, "CONFIRMED", 12890000, 2890000, { refundedAmount: 90000 })] }), "?order=l9", "Мөнгө буцаасан бол");
+});
+
+/* --- Өнөөдрийн ажил --- */
+test("өнөөдрийн ажил: төлөлтийн үлдсэн дүн, сануулах товч, захиалга руу холбоос; нэмэлт хүсэлтгүй", async () => {
+  const server = leasingServer();
+  server.orders.push(lease(11, 5, "CONFIRMED", 300000, 100000));
+  await open(server, "/today");
+  await page.text("Өнөөдөр төлөгдөх ёстой");
+  await page.text("Өнөөдөр орсон төлбөр 142,000₮");
+  await sleep(200);
+  assert.deepEqual(asked(), ["/leasing/work/today"]);
+  await openCard("Өнөөдөр төлөгдөх ёстой");
+  await page.text("PH-L05GXD");
+  const row = (code) => page.eval((name) => [...document.querySelectorAll("main li")].find((e) => e.innerText.includes(name)).innerText, code);
+  assert.match(await row("PH-L01GXD"), /46,666₮ төлсөн[^]*60,000₮/, "хуваарийн дүн биш, үлдсэн нь");
+  assert.match(await row("PH-L11GXD"), /Өнөөдрийнхөө төлөлтийг төлсөн/);
+  assert.equal(await query("card"), "due_today");
+  await page.press("SMS сануулах");
+  await page.text("5 хүнд илгээх");
+  assert.equal(await query("goods"), "pay_due_today");
+  await page.eval(() => history.back());
+  await page.text("PH-L05GXD");
+  await page.eval(() => [...document.querySelectorAll("main li a")][0].click());
+  await page.text("Төлөлтийн хуваарь");
+  assert.equal(await query("order"), "l1");
+  assert.deepEqual(writes(), []);
+});
+
+test("өнөөдрийн ажил: лизингийн админыг орох эрхгүй хуудас руу заахгүй", async () => {
+  const exceptions = [{ id: "e1", code: "PH-L02GXD", amount: 5000, label: "Зөрүүтэй төлбөр", at: new Date().toISOString(), href: "/workspace/shop/leasing-settlements?tab=exceptions" }];
+  const links = () => page.eval(() => [...document.querySelectorAll('main section[aria-label] a')].map((e) => e.getAttribute("href")));
+  for (const [role, settle] of [["LEASING", []], ["OWNER", Array(2).fill("/workspace/shop/leasing-settlements?tab=exceptions")]]) {
+    const server = leasingServer({ role });
+    server.exceptions = exceptions;
+    await open(server, "/today?card=unpaid_itgel");
+    await page.text("PH-L04GXD");
+    assert.deepEqual([...new Set(await links())], ["/workspace/leasing/itgel"], role);
+    await openCard("Шалгах төлбөр");
+    await page.text("Зөрүүтэй төлбөр");
+    assert.deepEqual(await links(), settle, role);
+    await openCard("Амжилтгүй SMS");
+    await page.text("Дугаар идэвхгүй");
+    assert.deepEqual(await links(), ["/workspace/leasing/sms", "/workspace/leasing?order=l1"], role);
+    await page.close();
+  }
+  page = undefined;
+});
+
+test("өнөөдрийн ажил: хожуу хариу шинэ сонголтыг дарахгүй, алдаанд дахин оролдоно", async () => {
+  const server = leasingServer();
+  server.slow = (path, q) => (q.get("card") === "due_today" ? 900 : 0);
+  await open(server, "/today?card=due_today");
+  await page.text("Өнөөдөр төлөгдөх ёстой");
+  await openCard("Амжилтгүй SMS");
+  await page.text("Дугаар идэвхгүй");
+  await sleep(1_000);
+  assert.ok(!(await body()).includes("PH-L05GXD"), "хуучин картын мөр");
+  await page.close();
+  const { api } = server;
+  let down = true;
+  await open({ api: (entry) => (down && entry.path === "/leasing/work/today" ? { status: 503, body: { error: { code: "DOWN", message: "Сервер завгүй байна." } } } : api(entry)) }, "/today", PHONE);
+  await alerts("Сервер завгүй байна.");
+  down = false;
+  await page.press("Дахин оролдох");
+  await page.text("Итгэлд төлөөгүй тооцоо");
+  await openCard("Итгэлд төлөөгүй тооцоо");
+  await page.press("Өнөөдрийн ажил");
+  await page.text("Амжилтгүй SMS");
+});
+
+test("өнөөдрийн ажил бүх өргөнд багтана", async () => {
+  await fits(leasingServer({ long: true }), "/today", "Өнөөдөр төлөгдөх ёстой");
+  await fits(leasingServer({ long: true }), "/today?card=unpaid_itgel", "PH-L04GXD");
 });
 
 /* --- Эрх --- */
