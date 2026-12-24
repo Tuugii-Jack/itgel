@@ -165,6 +165,18 @@ test("олголт: нэрээр хайхад олон хүнээс сонгон
   assert.ok(text.includes("PH-050ABC") && text.includes("PH-051ABC") && !text.includes("PH-052ABC"));
 });
 
+test("хэсэгчлэн олгоход баримт дээр одоо өгөх тоо гарна, захиалсан бүх тоо биш", async () => {
+  await open(stockServer(), "/handover?code=PH-000ABC");
+  await page.text("Одоо өгөх бараа");
+  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => null; });
+  await click('[role="group"][aria-label*="Цагаан"] [aria-label="Хасах"]');
+  await page.press("Баримт хэвлэх");
+  const html = await page.waitFor("хэвлэсэн", () => window.printed[0]);
+  const rows = [...html.matchAll(/<span class="qty">(\d+) ш<\/span>/g)].map((match) => match[1]);
+  assert.deepEqual(rows, ["1", "2"], "3 захиалснаас 2-ыг өгнө; ирээгүй мөр гарахгүй");
+  assert.match(html, /Нийт: 3 ш/);
+});
+
 test("өгсөн түүх URL-д, түүний хүсэлт нээхэд л явна, баримт дахин хэвлэнэ", async () => {
   await open(stockServer(), "/handover");
   await page.text("Хүлээж байгаа 4 захиалга");

@@ -103,6 +103,15 @@ export function customerTarget(customer: HandoverCustomer): GiveTarget {
   };
 }
 
+/**
+ * Баримтын мөр, тоо. Хэрэглэгч гарын үсэг зурдаг тул зөвхөн авсан, одоо авч байгаа тоо гарна: захиалсан ч ирээгүй нь биш.
+ * `single` — нэг захиалга: өмнө авсан нь ч нэг баримтад. Олон захиалгатай хүнийх зөвхөн чагталсан бол.
+ */
+export function receiptRows(lines: Pick<GiveLine, "id" | "handed" | "pickable" | "delivery">[], { single, giving, ticked }: { single: boolean; giving: ReadonlyMap<string, number>; ticked: ReadonlySet<string> }): { id: string; qty: number }[] {
+  const rows = lines.map((line) => ({ id: line.id, qty: (single || ticked.has(line.id) ? line.handed : 0) + (giving.get(line.id) ?? 0) })).filter((row) => row.qty > 0);
+  return rows.length > 0 ? rows : lines.map((line) => ({ id: line.id, qty: line.handed + (line.delivery ? 0 : line.pickable) })).filter((row) => row.qty > 0);
+}
+
 /** Юуны төлбөр дутууг богино нэрээр: «Карго», «Агуулахын хураамж». */
 export function dueParts(orders: DueOrderLine[]): string {
   const due = orders.filter((order) => shopDueOf(order) > 0);
