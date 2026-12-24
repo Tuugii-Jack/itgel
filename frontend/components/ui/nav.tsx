@@ -20,13 +20,13 @@ export type BottomNavItem = {
   prefetch?: boolean;
 };
 
-/** Утасны доод цэс: дэлгүүр 4, админ 5, лизинг 5 товч. */
-export function BottomNav({ items }: { items: readonly BottomNavItem[] }) {
+/** Утасны доод цэс: дэлгүүр 4, админ 5, лизинг 5 товч. Админд хажуугийн цэс гарах хүртэл (`tablet`) таблетад ч үлдэнэ. */
+export function BottomNav({ items, tablet }: { items: readonly BottomNavItem[]; tablet?: boolean }) {
   return (
     <nav
       data-bottom-bar
       aria-label="Үндсэн цэс"
-      className="bottom-nav fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-bg pb-[env(safe-area-inset-bottom)] md:hidden"
+      className={`bottom-nav fixed inset-x-0 bottom-0 z-30 flex border-t border-line bg-bg pb-[env(safe-area-inset-bottom)] ${tablet ? "lg:hidden" : "md:hidden"}`}
     >
       {items.map((item) => (
         <Link

@@ -38,6 +38,7 @@ export function helperAdminCanAccess(pathname: string): boolean {
     pathname === "/workspace" ||
     pathname === "/workspace/shop" ||
     pathname === "/workspace/shop/today" ||
+    pathname === "/workspace/shop/menu" ||
     pathname === "/workspace/shop/account"
   ) {
     return true;

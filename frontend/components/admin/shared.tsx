@@ -1,17 +1,19 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Badge, Pressable, type Tone } from "@/components/ui";
+import Link from "next/link";
+import { ChevronLeft } from "lucide-react";
+import { Badge, Button, LinkPending, Pressable, type Tone } from "@/components/ui";
 import { leasingGoodsArrived } from "@/lib/leasing";
 import type { BatchStage, DeliveryStatus, OrderStatus, ProductStatus } from "@/types";
 
 export const ORDER_STATUS_TONE: Record<OrderStatus, Tone> = {
-  NEW: "neutral",
+  NEW: "brand",
   CONFIRMED: "info",
   IN_BATCH: "info",
   IN_TRANSIT: "info",
   ARRIVED: "ok",
-  HANDED_OVER: "ok",
+  HANDED_OVER: "neutral",
   CANCELLED: "danger",
 };
 
@@ -102,24 +104,50 @@ export function LeasingPayBadge({
   return null;
 }
 
-export function PageHead({
-  title,
-  hint,
-  actions,
-}: {
-  title: string;
+/** Хуудасны толгой. `back` — эцэг хуудас руу буцах холбоос, эсвэл товч. */
+export function PageHead({ title, hint, actions, back }: {
+  title: ReactNode;
   hint?: ReactNode;
   actions?: ReactNode;
+  /** `phone` — компьютерт хажуугийн цэс нь байгаа тул зөвхөн утас, таблетад. */
+  back?: { label: string; href?: string; onClick?: () => void; phone?: boolean };
 }) {
+  const backLook = `${back?.phone ? "lg:hidden" : ""} press relative inline-flex min-h-11 items-center gap-1.5 text-[15px] font-semibold text-secondary no-underline`;
+  const backText = <><ChevronLeft className="-ml-1.5 size-6 lg:size-5" aria-hidden />{back?.label}</>;
   return (
-    <div className="workspace-pagehead mb-5 flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h1 className="m-0 text-[22px] font-medium tracking-tight">{title}</h1>
-        {hint && (typeof hint === "string" && hint.length > 140
-          ? <details className="mt-1 max-w-[760px] text-[13px] text-ink-2"><summary className="cursor-pointer">Ашиглах заавар</summary><div className="mt-2 leading-relaxed">{hint}</div></details>
-          : <div className="mt-1 text-[13px] text-ink-2">{hint}</div>)}
+    <div className="workspace-pagehead mb-4 lg:mb-6">
+      {back && (back.href ? <Link href={back.href} prefetch={false} className={backLook}>{backText}<LinkPending /></Link> : <Pressable onClick={back.onClick} className={backLook}>{backText}</Pressable>)}
+      <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+        <div className="min-w-0">
+          <h1 className="tnum m-0 text-[27px] leading-[1.15] font-extrabold tracking-[-0.03em] text-secondary lg:text-[32px]">{title}</h1>
+          {hint && (typeof hint === "string" && hint.length > 140
+            ? <details className="mt-1 max-w-[760px] text-[15px] text-ink-2"><summary className="flex min-h-11 cursor-pointer items-center">Ашиглах заавар</summary><div className="mt-1 leading-relaxed">{hint}</div></details>
+            : <div className="mt-1 text-[15px] leading-[1.45] text-ink-2 lg:text-[16px]">{hint}</div>)}
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
       </div>
-      {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
+    </div>
+  );
+}
+
+/** Гарчигтай хэсэг: админы хуудсын үндсэн карт. */
+export function Panel({ title, aside, children, className = "", id }: { title?: ReactNode; aside?: ReactNode; children: ReactNode; className?: string; id?: string }) {
+  return (
+    <section id={id} className={`rounded-[14px] border border-line bg-bg ${className}`}>
+      {title && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3.5 lg:px-6"><h2 className="m-0 text-[19px] leading-tight font-bold text-secondary lg:text-[20px]">{title}</h2>{aside && <span className="tnum text-[15px] text-ink-2">{aside}</span>}</div>}
+      {children}
+    </section>
+  );
+}
+
+/** Хуудаслалт: өмнөх, дараах. */
+export function Pager({ page, pages, onPage, busy }: { page: number; pages: number; onPage: (page: number) => void; busy?: boolean }) {
+  if (pages <= 1) return null;
+  return (
+    <div className="mt-3 flex items-center justify-end gap-3">
+      <span className="tnum text-[15px] text-ink-2">{page} / {pages} хуудас</span>
+      <Button size="sm" variant="outline" disabled={busy || page <= 1} onClick={() => onPage(page - 1)}>Өмнөх</Button>
+      <Button size="sm" variant="outline" disabled={busy || page >= pages} onClick={() => onPage(page + 1)}>Дараах</Button>
     </div>
   );
 }
@@ -176,15 +204,19 @@ export function Select({
   options,
   placeholder,
   className = "",
+  disabled,
 }: {
   value: string;
   onChange: (value: string) => void;
   options: { value: string; label: string }[];
   placeholder?: string;
   className?: string;
+  disabled?: boolean;
 }) {
   return (
     <select
+      disabled={disabled}
+      aria-label={placeholder}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       className={`h-11 max-w-full min-w-0 rounded-[10px] border border-muted bg-bg px-3 text-[15px] ${className}`}
@@ -202,7 +234,7 @@ export function Select({
 export function Table({ children }: { children: ReactNode }) {
   return (
     <div className="workspace-table max-h-[72dvh] overflow-auto rounded-[12px] border border-line bg-bg">
-      <table className="w-full border-collapse text-[14px]">{children}</table>
+      <table className="w-full border-collapse text-[15px]">{children}</table>
     </div>
   );
 }
@@ -216,7 +248,7 @@ export function Th({
 }) {
   return (
     <th
-      className={`whitespace-nowrap border-b border-line bg-surface p-3 text-left text-[13px] font-normal text-ink-2 ${className}`}
+      className={`whitespace-nowrap border-b border-line bg-surface p-3 text-left text-[14px] font-semibold text-ink-2 ${className}`}
     >
       {children}
     </th>

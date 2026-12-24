@@ -12,6 +12,7 @@ import { isProductPaid, shopDueAmount } from '../../services/money.js';
 import { recordPaymentWithTotals } from '../../services/payments.js';
 import { HANDOVER_PAY_NOTE } from '../../services/handoverHistory.js';
 import { promoteOrdersToArrived } from './lifecycle.js';
+import { moneyText } from '../../lib/money.js';
 
 export interface HandOverLine {
   itemId: string;
@@ -171,7 +172,7 @@ export async function handOverItems(opts: {
         ? (opts.collection.collectedAmount ?? totalDue)
         : (opts.collection?.collectedAmount ?? 0);
       if (collected < totalDue) {
-        throw conflict(`Дэлгүүрийн үлдэгдэл ${totalDue}₮ бүрэн төлөгдөөгүй байна.`, {
+        throw conflict(`Дэлгүүрийн үлдэгдэл ${moneyText(totalDue)} бүрэн төлөгдөөгүй байна.`, {
           dueAmount: totalDue,
           collected,
         });
@@ -361,7 +362,7 @@ export async function handOverItems(opts: {
           ? (opts.collection.collectedAmount ?? due)
           : (opts.collection?.collectedAmount ?? 0);
         if (collected < due) {
-          throw conflict(`Дэлгүүрийн үлдэгдэл ${due}₮ бүрэн төлөгдөөгүй байна.`, {
+          throw conflict(`Дэлгүүрийн үлдэгдэл ${moneyText(due)} бүрэн төлөгдөөгүй байна.`, {
             dueAmount: due,
             collected,
           });

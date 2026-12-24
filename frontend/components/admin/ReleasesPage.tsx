@@ -439,7 +439,7 @@ export function ReleasesPage({ kind }: { kind: ReleaseKind }) {
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="text-[15px] leading-[1.4]">{product.name}</div>
+                      <div className="min-w-0 text-[15px] leading-[1.4] wrap-anywhere">{product.name}</div>
                       <ProductStatusBadge
                         status={productClosed(round, now) ? "CLOSED" : round.status}
                       />
