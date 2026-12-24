@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:routes": "node --test --test-force-exit tests/server/*.test.mjs",
-    "test:browser": "node --test --test-force-exit tests/browser/*.test.mjs"
+    "test:browser": "node --test --test-force-exit --test-concurrency=2 tests/browser/*.test.mjs"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
