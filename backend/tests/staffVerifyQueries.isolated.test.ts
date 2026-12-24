@@ -35,6 +35,18 @@ const staff = async (active = true) => {
   if (!active) await client.adminUser.update({ where: { id: admin.id }, data: { isActive: false } });
   return (await client.adminLoginPhone.findFirstOrThrow({ where: { adminUserId: admin.id } })).phone;
 };
+/** Бүртгэл хариунаас хойш ирж болно: дараалалд нь тэмдэг явуулж, түүнээс өмнөх бүгдийг авна. */
+const queriesOf = async (work: () => Promise<void>): Promise<string[]> => {
+  const mark = async (name: string) => {
+    await client.$queryRawUnsafe(`SELECT '${name}'`);
+    await vi.waitFor(() => expect(sql.some((query) => query.includes(name))).toBe(true));
+    return sql.findIndex((query) => query.includes(name));
+  };
+  const id = Math.random().toString(36).slice(2);
+  const from = await mark(`from-${id}`);
+  await work();
+  return sql.slice(from + 1, await mark(`to-${id}`));
+};
 const code = (phone: string, more: object = {}) => client.phoneOtp.create({ data: { phone, code: '111111', purpose: 'STAFF_LOGIN', expiresAt: new Date(Date.now() + 60_000), ...more } });
 
 it('буруу код: ажилтан, ажилтан биш, идэвхгүй, кодгүй, хугацаа дууссан, түгжигдсэн бүгд ижил query', async () => {
@@ -49,13 +61,15 @@ it('буруу код: ажилтан, ажилтан биш, идэвхгүй, 
 
   const shapes: Record<string, string[]> = {};
   for (const [name, phone] of Object.entries(phones)) {
-    sql.length = 0;
-    const reply = await fetch(`${app.url}/api/auth/staff/verify`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': randomIp() }, body: JSON.stringify({ phone, code: '000000' }),
+    const queries = await queriesOf(async () => {
+      const reply = await fetch(`${app.url}/api/auth/staff/verify`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': randomIp() }, body: JSON.stringify({ phone, code: '000000' }),
+      });
+      expect(reply.status, name).toBe(401);
     });
-    expect(reply.status, name).toBe(401);
-    shapes[name] = sql.map((query) => `${query.split(' ')[0]} ${/"public"\."(\w+)"/.exec(query)?.[1] ?? ''}`);
+    shapes[name] = queries.map((query) => `${query.split(' ')[0]} ${/"public"\."(\w+)"/.exec(query)?.[1] ?? ''}`);
   }
+  expect(shapes.waiting!.length).toBeGreaterThan(3);
   for (const [name, shape] of Object.entries(shapes)) expect(shape, name).toEqual(shapes.waiting);
   expect(await client.phoneOtp.findFirstOrThrow({ where: { phone: waiting } })).toMatchObject({ attempts: 1, usedAt: null });
 });

@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, freePort, startNext } from "../helpers/nextServer.mjs";
-import { cartOf, COAT, products, shopApi, store } from "./shop.mjs";
+import { cartOf, COAT, CUP, products, shopApi, store } from "./shop.mjs";
 
 /** Сервер зөвхөн энэ барааг мэднэ: HTML-д нь бэлэн ирнэ. Бусад өгөгдлийг хөтөч өөрөө татна. */
 const READY_HTML = { ...products[1], id: "c000000000000000000000009", name: "Сервер дээр зурсан аяга" };
@@ -136,6 +136,24 @@ test("JS ачаалагдахаас өмнө дарсан товч алдагд�
   await page.text("Сагсанд нэмлээ");
   const cart = await page.eval(() => JSON.parse(localStorage.getItem("itgel.cart.v2")));
   assert.deepEqual(cart.map((line) => [line.name, line.qty]), [[READY_HTML.name, 1]], "гурав дарсан ч нэг удаа");
+});
+
+test("«Сагсанд хийх» хурдан 5 дарахад нэг л удаа нэмнэ, жаахан хүлээгээд дахин дарвал нэмэгдэнэ", async () => {
+  const lines = () => page.eval(() => JSON.parse(localStorage.getItem("itgel.cart.v2") ?? "[]").map((line) => line.qty));
+  await open(`/p/${CUP}`);
+  await page.text("Аяга");
+  await page.press("Сагсанд хийх", 5);
+  await page.text("Сагсанд нэмлээ");
+  assert.deepEqual(await lines(), [1]);
+  assert.equal(await page.eval(() => document.querySelectorAll(".toasts > div").length), 1);
+  await sleep(900);
+  await page.press("Сагсанд хийх");
+  await page.waitFor("хоёр ширхэг", () => JSON.parse(localStorage.getItem("itgel.cart.v2"))[0].qty === 2);
+  await page.close();
+  await open("/", { width: 1280, height: 900 });
+  await page.press("Сагсанд хийх", 5);
+  await page.text("Сагсанд нэмлээ");
+  assert.deepEqual(await lines(), [1], "жагсаалтын карт дээр ч");
 });
 
 const HOUR = 3_600_000;

@@ -118,6 +118,13 @@ export function forgetCheckoutOrder(customerId: string, code: string): boolean {
   return true;
 }
 
+/** Төлөгдсөн захиалга. Төлөх зүйл үлдээгүй бол тэмдэглэл, төлбөрийн хэлбэр нь дараагийн захиалгад үлдэхгүй. */
+export function finishCheckoutOrder(customerId: string, code: string): boolean {
+  if (!forgetCheckoutOrder(customerId, code)) return false;
+  if (!readCheckoutDraft(customerId).pendingOrderCode) patchCheckoutDraft(customerId, { note: "", payMethod: null });
+  return true;
+}
+
 export function clearCheckoutDraft(): void {
   storage()?.removeItem(KEY);
 }

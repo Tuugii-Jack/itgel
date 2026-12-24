@@ -3,6 +3,10 @@
 --   Дараа: ops/backup/read.sh -v since='2026-12-25 03:00' -f backend/scripts/launch-counts.sql   (cron ажиллуулсан цаг, UTC)
 \pset footer off
 \pset null '-'
+-- Дүрэм Setting мөрөөс уншигддаг: мөр алга бол бүх тоо чимээгүй 0 гарна. Тиймээс зогсоно.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM "Setting") THEN RAISE EXCEPTION 'Setting мөр алга: тоог бодох боломжгүй. Зогсоод шалгана уу.'; END IF;
+END $$;
 -- `cancelledAt` багана migration-аас өмнө байхгүй тул to_jsonb-ээр уншина.
 -- Шинэ cron-ы цуцлах дүрэм (lib/unpaidCancel.ts, orders/lifecycle.ts): NEW, мөнгө огт ороогүй.
 WITH moment AS (
