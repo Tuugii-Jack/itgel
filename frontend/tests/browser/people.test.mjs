@@ -50,21 +50,23 @@ const type = (placeholder, value) => page.waitFor(placeholder, ([start, text]) =
 }, [placeholder, value]);
 const tab = (nav, name) => page.waitFor(`таб «${name}»`, ([label, start]) => { const found = [...document.querySelectorAll(`nav[aria-label="${label}"] button`)].find((e) => e.innerText.replace(/\s+/g, " ").trim().startsWith(start)); found?.click(); return Boolean(found); }, [nav, name]);
 const refused = { status: 409, body: { error: { code: "CONFLICT", message: "Энэ утас өөр бүртгэлтэй." } } };
-/** Дэлгэц бүрийн өргөнд: хуудас яг өргөнтэй, утсанд хүснэгтгүй, 14px-ээс жижиг бичвэргүй. */
-const fits = async (server, path, text, widths = [320, 360, 390, 768, 1280, 1440]) => {
+/** Дэлгэц бүрийн өргөнд: хуудас яг өргөнтэй, утсанд хүснэгтгүй, 14px-ээс жижиг бичвэргүй. Нэг ачаалаад өргөнийг нь солино. */
+const fits = async (server, path, text, widths = [320, 360, 390, 768, 1024, 1280, 1440]) => {
+  await open(server, path, { width: widths[0], height: 860 });
+  await page.text(text);
   for (const width of widths) {
-    await open(server, path, { width, height: 860 });
-    await page.text(text);
+    await page.resize(width);
+    await page.waitFor(`${width}px`, (w) => document.documentElement.clientWidth === w && (w >= 1024 || !document.querySelector("main table")), width);
     const found = await page.eval(() => ({
-      width: document.documentElement.scrollWidth, tables: document.querySelectorAll("main table").length,
+      width: document.documentElement.scrollWidth,
       small: [...document.querySelectorAll("main *")].filter((e) => e.children.length === 0 && e.textContent.trim() && e.getClientRects().length && !e.closest(".slant-end") && parseFloat(getComputedStyle(e).fontSize) < 14).map((e) => e.textContent.trim().slice(0, 20)),
       // Гүйдэг мөрнөөс (таб) бусад зүйл дэлгэцээс гарахгүй.
-      out: [...document.querySelectorAll("main li, main section, main article, main td, main form")].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > innerWidth + 0.5).map((e) => e.innerText.slice(0, 30)),
+      out: [...document.querySelectorAll("main li, main section, main article, main td, main form")].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > document.documentElement.clientWidth + 0.5).map((e) => e.innerText.slice(0, 30)),
     }));
-    assert.deepEqual({ at: width, ...found }, { at: width, width, tables: width < 1024 ? 0 : found.tables, small: [], out: [] }, path);
-    assert.deepEqual(page.errors, []);
-    await page.close();
+    assert.deepEqual({ at: width, ...found }, { at: width, width, small: [], out: [] }, path);
   }
+  assert.deepEqual(page.errors, []);
+  await page.close();
   page = undefined;
 };
 
@@ -393,7 +395,7 @@ test("архив: хайлт, нээсэн бараа, хэрэглэгч URL-д
 
 test("архив бүх өргөнд: урт нэртэй ч хуудас өргөсөхгүй", async () => {
   const server = peopleServer({ long: true });
-  for (const [path, text] of [[`/archive?day=${month}-10`, "PH-000ABC10"], ["/archive?tab=product&q=ор", LONG.product], ["/archive?tab=product&item=p0", "Хэдэн хүн авсан"], ["/archive?tab=customer&item=c1", "Хамгийн их авдаг бараа"]]) await fits(server, path, text, [320, 390, 768, 1024, 1280, 1440]);
+  for (const [path, text] of [[`/archive?day=${month}-10`, "PH-000ABC10"], ["/archive?tab=product&q=ор", LONG.product], ["/archive?tab=product&item=p0", "Хэдэн хүн авсан"], ["/archive?tab=customer&item=c1", "Хамгийн их авдаг бараа"]]) await fits(server, path, text);
 });
 
 /* --- Лизингийн тооцоо --- */
@@ -587,6 +589,6 @@ test("тооцоо бүх өргөнд: урт нэртэй ч хуудас өр
     server.missing = missingOf(2).map((order) => ({ ...order, customerName: LONG.name }));
     server.exceptions = [{ id: "e1", kind: "LATE", label: "Хоцорсон төлбөр", orderId: null, settlementPaymentId: null, qpayInvoiceId: "INV-1", reference: LONG.product, amount: 39900, note: LONG.product, createdAt: "" }];
     server.holds = 3;
-    await fits(server, path, text, [320, 390, 768, 1024, 1280, 1440]);
+    await fits(server, path, text);
   }
 });
