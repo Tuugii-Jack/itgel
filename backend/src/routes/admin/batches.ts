@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { BatchStage } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -30,7 +31,7 @@ import { confirmBatchArrivalAdds, previewBatchArrivalAdds, registerBatchArrivals
 import { roundStats } from '../../services/roundStats.js';
 import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { batchSummary } from '../../services/serialize.js';
-import { syncCargoFeesForRounds } from '../../services/cargoFee.js';
+import { syncCargoFeesForRounds, unitCargoFee } from '../../services/cargoFee.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
 
 export const adminBatchesRouter = Router();
@@ -348,11 +349,14 @@ adminBatchesRouter.post(
           z.object({
             roundId: z.string().min(1),
             cargoFee: z.coerce.number().int().min(0).max(10_000_000),
+            /** Хуудас нээхэд харагдаж байсан үнэ. Энэ хооронд өөрчлөгдсөн бол дарж бичихгүй. */
+            seen: z.number().int().min(0).optional(),
             variants: z
               .array(
                 z.object({
                   selections: z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(40)),
                   cargoFee: z.coerce.number().int().min(0).max(10_000_000),
+                  seen: z.number().int().min(0).optional(),
                 }),
               )
               .max(200)
@@ -369,7 +373,8 @@ adminBatchesRouter.post(
       items: {
         roundId: string;
         cargoFee: number;
-        variants?: { selections: Record<string, string>; cargoFee: number }[];
+        seen?: number;
+        variants?: { selections: Record<string, string>; cargoFee: number; seen?: number }[];
       }[];
     };
     const batch = await prisma.batch.findFirst({
@@ -391,7 +396,16 @@ adminBatchesRouter.post(
     }
 
     await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "ProductRound" WHERE id IN (${Prisma.join([...uniqueIds].sort())}) ORDER BY id FOR UPDATE`;
+      const saved = new Map((await tx.productRound.findMany({
+        where: { id: { in: uniqueIds } }, select: { id: true, cargoFee: true, cargoFees: true },
+      })).map((round) => [round.id, round]));
       for (const item of items) {
+        const round = saved.get(item.roundId);
+        const lines = item.variants?.length ? item.variants : [{ selections: {}, seen: item.seen }];
+        if (lines.some((line) => line.seen !== undefined && line.seen !== unitCargoFee(round, line.selections))) {
+          throw conflict('Карго үнийг энэ хооронд өөр хүн өөрчилсөн байна. Шинэ үнийг шалгаад дахин хадгална уу.', { code: 'CARGO_CHANGED' });
+        }
         await tx.productRound.update({
           where: { id: item.roundId },
           data: { cargoFee: item.cargoFee },

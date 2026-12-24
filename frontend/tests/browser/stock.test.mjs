@@ -472,6 +472,27 @@ test("нийт тоог өөр ажилтан түрүүлж зассан бол
   assert.deepEqual(writes().map((r) => r.body.seen[0].arrivedQty), [8, 10]);
 });
 
+test("0 карготой сонголт эхний сонголтын үнээр харагдахгүй; зөвхөн өөрчилсөн барааг илгээнэ; хадгалаагүй үнэтэй багц шилжихгүй", async () => {
+  const server = stockServer();
+  const products = server.batches[0].products;
+  products[0].variants[1].cargoFee = 0;
+  await open(server, "/batches?batch=b1&tab=cargo", PHONE);
+  const field = 'input[aria-label="Модон ор 160 × 200 нэгж карго"]';
+  await page.waitFor("карго маягт", (selector) => document.querySelector(selector), field);
+  assert.deepEqual([await valueOf(field), await valueOf(`input[aria-label="Модон ор ${products[0].variants[1].label} нэгж карго"]`)], ["5000", ""]);
+  await set(field, "7500");
+  await page.press("«Агуулахад» болгох");
+  await page.press("Тийм, шилжүүлэх", 5);
+  await page.text("Карго үнийг бичсэн ч хадгалаагүй байна");
+  assert.deepEqual(writes(), []);
+  await page.press("Карго хадгалах");
+  await page.press("Тийм, хадгалах", 5);
+  await gone("Карго үнийг хадгалах уу?");
+  const items = sent("POST", "/admin/batches/b1/cargo-fees")[0].body.items;
+  assert.deepEqual(items.map((item) => item.roundId), [products[0].roundId]);
+  assert.deepEqual(items[0].variants.slice(0, 2).map((v) => [v.cargoFee, v.seen]), [[7500, 5000], [0, 0]]);
+});
+
 test("карго хадгалах нь мөнгөний өөрчлөлт: асууна, алдаа дэргэд, таб солиход бичсэн нь хэвээр", async () => {
   const server = stockServer();
   await open(server, "/batches?batch=b1&tab=cargo", PHONE);
