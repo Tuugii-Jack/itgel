@@ -271,6 +271,8 @@ async function demoteOrdersMissingArrival(
  */
 export type RegisterArrivalOpts = {
   expected?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
+  /** Засвар: ажилтны дэлгэц дээр харсан нийт тоо. Өөр хүн энэ хооронд өөрчилсөн бол дарж бичихгүй. */
+  seen?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
   reason?: string;
   notes?: ArrivalNoteInput[];
 };
@@ -316,6 +318,18 @@ export async function registerBatchArrivals(
         throw badRequest('Энэ багцад байхгүй бараа байна.', { roundId: line.roundId });
       }
       if (line.arrivedQty < 0) throw badRequest('Ирсэн тоо сөрөг байж болохгүй.');
+    }
+
+    if (opts.seen?.length) {
+      const totals = await summarizeRoundArrivals(tx, [...new Set(opts.seen.map((row) => row.roundId))]);
+      for (const row of opts.seen) {
+        const current = totals.get(row.roundId)?.find((variant) => variant.key === variantKey(row.selections))?.arrivedQty ?? 0;
+        if (current !== row.arrivedQty) {
+          throw conflict(`Өөр ажилтан энэ хооронд тоог өөрчилсөн: одоо ${current} ирсэн байна. Шалгаад дахин хадгална уу.`, {
+            code: 'ARRIVAL_CHANGED', roundId: row.roundId, selections: row.selections, seen: row.arrivedQty, current,
+          });
+        }
+      }
     }
 
     // Хүлээлгэн өгөх/цуцлахтай зэрэгцвэл шинэ төлөвийг нь уншиж тооцно.

@@ -17,9 +17,9 @@ export function addedLines(batch: Pick<AdminBatchDetail, "products">, draft: Dra
 }
 
 /** Нийт ирсэн тоог засах: зөвхөн өөрчлөгдсөн мөр. `less` — ямар нэг мөр багассан, шалтгаан заавал. */
-export function correctedLines(batch: Pick<AdminBatchDetail, "products">, draft: Draft): { lines: (Line & { arrivedQty: number })[]; less: boolean } {
+export function correctedLines(batch: Pick<AdminBatchDetail, "products">, draft: Draft): { lines: (Line & { arrivedQty: number })[]; seen: (Line & { arrivedQty: number })[]; less: boolean } {
   const changed = cells(batch).filter(({ key }) => (draft[key] ?? "").trim() !== "").map(({ product, variant, key }) => ({ variant, line: { roundId: product.roundId, selections: variant.selections, arrivedQty: parseWholeQuantity(draft[key]!) ?? 0 } })).filter(({ variant, line }) => line.arrivedQty !== variant.arrivedQty);
-  return { lines: changed.map(({ line }) => line), less: changed.some(({ variant, line }) => line.arrivedQty < variant.arrivedQty) };
+  return { lines: changed.map(({ line }) => line), seen: changed.map(({ variant, line }) => ({ ...line, arrivedQty: variant.arrivedQty })), less: changed.some(({ variant, line }) => line.arrivedQty < variant.arrivedQty) };
 }
 
 /** Дутуу бүгд ирсэн гэж бөглөнө. */

@@ -221,6 +221,8 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         expected: body.lines.map((line) => ({ roundId: line.roundId, selections: line.selections, arrivedQty: spot(line).arrivedQty })),
       } } }));
       if (rest === "/arrivals") return write(() => {
+        const stale = body.seen?.find((line) => spot(line).arrivedQty !== line.arrivedQty);
+        if (stale) return refuse(409, `Өөр ажилтан энэ хооронд тоог өөрчилсөн: одоо ${spot(stale).arrivedQty} ирсэн байна. Шалгаад дахин хадгална уу.`);
         let allocated = 0, released = 0;
         for (const line of body.lines) { const v = spot(line), next = line.addQty != null ? v.arrivedQty + line.addQty : line.arrivedQty; if (next > v.arrivedQty) allocated += next - v.arrivedQty; else released += v.arrivedQty - next; v.arrivedQty = next; v.remainingQty = v.orderedQty - next; }
         return { body: { data: { allocated, released, unused: 0, ordersArrived: allocated, ordersReverted: released } } };

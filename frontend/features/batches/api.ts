@@ -123,6 +123,8 @@ export const adminBatchesApi = {
         addQty?: number;
       }[];
       expected?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
+      /** Засвар: дэлгэц дээр харсан нийт тоо. Өөрчлөгдсөн бол 409. */
+      seen?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
       reason?: string;
       notes?: {
         roundId: string;

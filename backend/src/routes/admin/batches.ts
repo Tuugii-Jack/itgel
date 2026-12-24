@@ -648,6 +648,17 @@ adminBatchesRouter.post(
         )
         .max(200)
         .optional(),
+      /** Нийт тоог засах: дэлгэц дээр харсан тоо. */
+      seen: z
+        .array(
+          z.object({
+            roundId: z.string().min(1),
+            selections: z.record(z.string(), z.string()).default({}),
+            arrivedQty: z.coerce.number().int().min(0).max(100_000),
+          }),
+        )
+        .max(200)
+        .optional(),
       notes: z
         .array(
           z.object({
@@ -677,6 +688,7 @@ adminBatchesRouter.post(
     const body = req.body as {
       reason?: string;
       expected?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
+      seen?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
       notes?: {
         roundId: string;
         selections: Record<string, string>;
@@ -720,7 +732,7 @@ adminBatchesRouter.post(
             })),
             actorOf(req),
             new Date(),
-            { expected: body.expected, reason: body.reason, notes: body.notes },
+            { expected: body.expected, seen: body.seen, reason: body.reason, notes: body.notes },
           );
     res.json({
       data: {

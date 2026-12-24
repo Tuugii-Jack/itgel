@@ -99,11 +99,13 @@ export function Receive({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: 
     if (change.lines.length === 0) return setError("Өөрчлөгдсөн тоо алга.");
     if (change.less && !reason.trim()) return setError("Ирсэн тоог багасгахдаа шалтгаанаа бичнэ.");
     try {
-      const result = await adminApi.registerBatchArrivals(batch.id, { lines: change.lines, reason: reason.trim() || undefined, notes: notes() });
+      const result = await adminApi.registerBatchArrivals(batch.id, { lines: change.lines, seen: change.seen, reason: reason.trim() || undefined, notes: notes() });
       await done([result.allocated > 0 ? `${result.allocated} ш хуваарилсан` : "", result.released > 0 ? `${result.released} ш буцаасан` : "", result.ordersArrived > 0 ? `${result.ordersArrived} захиалга ирсэн` : "", result.ordersReverted > 0 ? `${result.ordersReverted} захиалга дахин хүлээнэ` : ""]);
       setCorrecting(false);
     } catch (e) {
       fail(e, "Засаж чадсангүй.");
+      // Өөр ажилтан түрүүлж зассан: шинэ тоог мөр бүрд харуулна. Бичсэн тоо, шалтгаан хэвээр.
+      if (e instanceof ApiError && e.status === 409) await onSaved();
     }
   };
 
