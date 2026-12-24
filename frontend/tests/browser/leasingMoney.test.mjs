@@ -57,6 +57,8 @@ const fits = async (server, path, text, prepare, widths = [320, 360, 390, 768, 1
   await open(server, path, { width: widths[0], height: 860 });
   await page.text(text);
   await prepare?.();
+  // QR-ын зураг тусдаа ачаалагдана: түр бичвэрийг нь таслагдсан бичвэр гэж тоолохгүй.
+  await page.waitFor("QR зурагдсан", () => ![...document.querySelectorAll("main *")].some((e) => e.children.length === 0 && e.textContent.trim() === "QR…"));
   for (const width of widths) {
     await page.resize(width);
     await page.waitFor(`${width}px`, (w) => document.documentElement.clientWidth === w && (w >= 1024 || !document.querySelector("main table")), width);

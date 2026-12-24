@@ -428,11 +428,11 @@ test("сагс өөрчлөгдсөн бол хоёр сонголт гарч, �
   await button("PH-NEW1 захиалгаа төлөх, 310,000₮");
   await page.text("Төлөхгүй бол захиалснаас хойш 12 цагийн дараа өөрөө цуцлагдана");
   // Өндөр болсон самбар лизингийн сонголтыг халхлахгүй: доош гүйлгэхэд бүтнээрээ харагдана.
-  assert.equal(await page.eval(() => {
+  await page.waitFor("лизингийн сонголт самбарын дээр", () => {
     window.scrollTo(0, document.body.scrollHeight);
     const choice = [...document.querySelectorAll("button")].find((e) => e.innerText.includes("Лизингээр авах")).getBoundingClientRect();
     return choice.bottom <= document.querySelector(".page-bar").getBoundingClientRect().top;
-  }), true);
+  });
   server.net = "lost";
   await page.press(NEW_CART, 5);
   await page.text("холбогдож чадсангүй");
