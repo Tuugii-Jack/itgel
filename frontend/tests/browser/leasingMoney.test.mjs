@@ -60,6 +60,8 @@ const fits = async (server, path, text, prepare, widths = [320, 360, 390, 768, 1
   for (const width of widths) {
     await page.resize(width);
     await page.waitFor(`${width}px`, (w) => document.documentElement.clientWidth === w && (w >= 1024 || !document.querySelector("main table")), width);
+    // Өргөн солигдсоны дараа зурагдаж дууссан хуудсыг хэмжинэ.
+    await page.eval(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true)))));
     const found = await page.eval(() => {
       const seen = [...document.querySelectorAll("main *")].filter((e) => e.children.length === 0 && e.textContent.trim() && e.getClientRects().length && e.tagName !== "OPTION" && !e.closest(".slant-end"));
       // Гүйдэг мөрнөөс (таб) бусад зүйл дэлгэцээс гарахгүй.
