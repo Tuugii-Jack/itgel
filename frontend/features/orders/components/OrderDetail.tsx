@@ -123,7 +123,7 @@ export function OrderDetail({
         <div className="flex min-w-0 flex-col gap-4 lg:order-2 lg:gap-5">
           <Panel className="flex items-center justify-between gap-3 px-4 py-4 lg:px-6">
             <div className="min-w-0">
-              <Link href={`/workspace/${leasingPortal ? "leasing" : "shop"}/customers?id=${encodeURIComponent(order.customer.id)}`} prefetch={false} className="relative -my-2 inline-flex min-h-11 items-center text-[20px] font-bold text-secondary no-underline hover:underline">{customerNameLabel(order.customer.name)}<LinkPending /></Link>
+              <Link href={`/workspace/${leasingPortal ? "leasing" : "shop"}/customers?id=${encodeURIComponent(order.customer.id)}`} prefetch={false} className="relative -my-2 inline-flex min-h-11 max-w-full items-center text-[20px] wrap-anywhere font-bold text-secondary no-underline hover:underline">{customerNameLabel(order.customer.name)}<LinkPending /></Link>
               <div className="tnum text-[17px] tracking-[0.02em]">{phoneLabel(order.customer.phone)}</div>
               {order.customer.email && <div className="text-[15px] wrap-anywhere text-ink-2">{order.customer.email}</div>}
             </div>

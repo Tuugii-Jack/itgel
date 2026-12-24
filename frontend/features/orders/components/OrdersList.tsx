@@ -5,7 +5,7 @@ import { memo, type MouseEvent, type ReactNode } from "react";
 import { BATCH_STAGE_LABEL, LeasingBadge, OrderBadge } from "@/components/admin/shared";
 import { buttonClass, LinkPending } from "@/components/ui";
 import { PhoneIcon } from "@/components/ui/icons";
-import { customerNameLabel, money, phoneLabel, recentLabel } from "@/lib/format";
+import { customerNameLabel, money, phoneLabel, recentInline, recentLabel } from "@/lib/format";
 import { orderPayLine, PAY_TEXT } from "@/lib/orderPayLine";
 import { useWide } from "@/lib/useWide";
 import type { AdminOrderRow } from "@/types";
@@ -30,7 +30,7 @@ function progressNote(order: AdminOrderRow, deleted: boolean): string {
   return order.status === "CONFIRMED" ? "Багцад ороогүй" : "";
 }
 
-const when = (order: AdminOrderRow, deleted: boolean) => `${deleted && order.deletedAt ? `Устгасан ${recentLabel(order.deletedAt)}` : recentLabel(order.createdAt)}, ${order.itemCount} ш`;
+const when = (order: AdminOrderRow, deleted: boolean) => `${deleted && order.deletedAt ? `Устгасан ${recentInline(order.deletedAt)}` : recentLabel(order.createdAt)}, ${order.itemCount} ш`;
 
 /** Шинэ цонхонд нээж болох жинхэнэ холбоос. Энгийн даралт жагсаалтаа хадгалж нээнэ. */
 function OpenLink({ order, onOpen, className, children, label }: { order: AdminOrderRow; onOpen: (id: string) => void; className: string; children: ReactNode; label?: string }) {
@@ -77,7 +77,7 @@ const OrderCard = memo(function OrderCard({ order, selected, selectable, locked,
       <div className="flex flex-1 items-center gap-3 pr-3.5 pl-3.5">
         {selectable && <label className="-m-2 grid size-11 shrink-0 place-items-center"><input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></label>}
         <OpenLink order={order} onOpen={onOpen} className="press min-w-0 flex-1 rounded-[10px] pt-3.5 pb-3 text-ink no-underline active:bg-primary-soft">
-          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><strong className="text-[17px] font-bold">{customerNameLabel(order.customer.name)}</strong><OrderBadge status={order.status} />{order.isLeasing && <LeasingBadge />}</span>
+          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><strong className="min-w-0 text-[17px] font-bold wrap-anywhere">{customerNameLabel(order.customer.name)}</strong><OrderBadge status={order.status} />{order.isLeasing && <LeasingBadge />}</span>
           <span className="tnum mt-1 block text-[14px] text-ink-2">{order.code}, {when(order, deleted)}</span>
           <span className="block truncate text-[14px] text-ink-2 empty:hidden">{progressNote(order, deleted)}</span>
         </OpenLink>
@@ -102,7 +102,7 @@ export function OrdersList({ orders, selected, picking, onToggleAll, ...shared }
   const wide = useWide();
   if (!wide) {
     return (
-      <ul className="m-0 grid list-none gap-2.5 p-0 md:grid-cols-2">
+      <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">
         {orders.map((order) => <OrderCard key={order.id} {...shared} order={order} selected={selected.has(order.id)} selectable={picking.allowed && picking.onPhone} />)}
       </ul>
     );

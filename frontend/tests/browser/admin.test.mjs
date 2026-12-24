@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { ADMIN, adminServer, many } from "./admin.mjs";
+import { ADMIN, adminServer, LONG, longRow, many } from "./admin.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -305,4 +305,43 @@ test("утасны цэс: 5 товч, тоо нь нэмэлт хүсэлтгү
   await page.text("Дэлгүүр нээх");
   assert.deepEqual(await nav(), ["Өнөөдөр 2", "Захиалга", "Олгох 14", "Хүргэлт", "Цэс"]);
   assert.equal(page.requests.length, 2, "цэс хүсэлт гаргахгүй");
+});
+
+test("360px дээр урт багц, урт нэр карт, хуудсыг өргөсгөхгүй", async () => {
+  const server = adminServer({ orders: ["IN_BATCH", "IN_TRANSIT", "ARRIVED", "NEW"].map((status, i) => longRow(i, status, i === 3 ? "claimed" : "paid")) });
+  server.productName = LONG.product;
+  server.alerts.forEach((alert) => { alert.order.customerName = LONG.name; alert.note = LONG.product; });
+  // `innerWidth`-тэй харьцуулахгүй: утасны хөтөч агуулгаа дагаад түүнийг өөрийг нь томруулдаг.
+  for (const [path, text] of [["", "PH-001ABC"], ["?order=o1", LONG.product], ["/today", "Ирсэн, олгоогүй"], ["/today?card=arrived_unhanded", "PH-001ABC"], ["/payment-alerts", LONG.product], ["/orders/new", "Үүдний өлгүүртэй"], ["/menu", "Дэлгүүр нээх"]]) {
+    await open(server, `/workspace/shop${path}`, { width: 360, height: 800 });
+    await page.text(text);
+    assert.equal(await page.eval(() => document.documentElement.scrollWidth), 360, path || "жагсаалт");
+    const wide = await page.eval(() => [...document.querySelectorAll("main li, main section, main article, main form")].filter((e) => e.getClientRects().length && e.getBoundingClientRect().right > 360.5).map((e) => e.innerText.slice(0, 30)));
+    assert.deepEqual(wide, [], path || "жагсаалт");
+    await page.close();
+  }
+  page = undefined;
+});
+
+test("лизингийн хуваарь 14px-ээс жижиг бичвэргүй, өгүүлбэр дундах өдөр жижиг үсгээр", async () => {
+  const server = adminServer();
+  Object.assign(server.orders[4], { paymentClaimedAt: server.orders[0].paymentClaimedAt, payPlan: { totalDays: 60, overdue: false, dueToday: true, steps: [["FEE", 0, "paid", 0], ["INSTALLMENT", 1, "due_today", 0], ["INSTALLMENT", 2, "upcoming", 30]].map(([kind, index, status, days]) => ({ kind, index, status, daysFromStart: days, dueDay: "2026-12-24", amount: 80000, paidAmount: status === "paid" ? 80000 : 0, remaining: status === "paid" ? 0 : 80000 })) } });
+  await open(server, "/workspace/shop?order=o4", PHONE);
+  await page.text("Төлөлтийн хуваарь");
+  const small = await page.eval(() => [...document.querySelectorAll('[aria-label="Төлбөр"] *')].filter((e) => e.children.length === 0 && e.textContent.trim() && !e.closest(".slant-end") && parseFloat(getComputedStyle(e).fontSize) < 14).map((e) => e.textContent.trim()));
+  assert.deepEqual(small, []);
+  assert.match(await body(), /Хэрэглэгч (өнөөдөр|өчигдөр) \d\d:\d\d шилжүүлсэн/);
+});
+
+test("QPay-ийн мөр хожуу ирэхэд дарах гэж байсан товч хөдлөхгүй", async () => {
+  const server = adminServer();
+  server.qpayRows = { delay: 700, rows: [{ paymentId: "PAY-1", status: "PAID", amount: 285000, wallet: "Khan", date: "2026-12-20" }] };
+  await open(server, "/workspace/shop?order=o1");
+  await page.text("Төлбөрийн холбоос хуулах");
+  const top = () => page.eval(() => Math.round(document.querySelector("details summary").getBoundingClientRect().top));
+  await page.waitFor("нэхэмжлэл", () => Boolean(document.querySelector("details summary")));
+  assert.ok(!(await body()).includes("PAY-1"));
+  const before = await top();
+  await page.text("PAY-1");
+  assert.equal(await top(), before);
 });

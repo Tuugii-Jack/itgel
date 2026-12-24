@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { deferEffect } from "@/lib/deferEffect";
 import { AskButton, Button, Confirm, ErrorNote } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
-import { money, recentLabel } from "@/lib/format";
+import { money, recentInline } from "@/lib/format";
 import type { AdminOrderQpay, QpayPaymentRow } from "@/types";
 
 type OrderQpayApi = {
@@ -105,18 +105,8 @@ export function OrderQpayCard({
         </Button>
       )}
       {problem && <ErrorNote>{problem}</ErrorNote>}
-      {rows.map((row) => (
-        <PaymentRow
-          key={row.paymentId}
-          row={row}
-          readOnly={readOnly}
-          disabled={disabled}
-          onCancel={() => onAction(`qpay-cancel:${row.paymentId}`, async () => { await api.cancelOrderQpayPayment(orderId, row.paymentId); await loadPayments(); }, "QPay төлбөр цуцлагдлаа.")}
-          onRefund={() => onAction(`qpay-refund:${row.paymentId}`, async () => { await api.refundOrderQpayPayment(orderId, row.paymentId); await loadPayments(); }, "QPay буцаалт хийгдлээ.")}
-        />
-      ))}
       <details className="text-[15px] text-ink-2">
-        <summary className="flex min-h-11 cursor-pointer items-center">{name} нэхэмжлэл{qpay.invoiceAt ? `, ${recentLabel(qpay.invoiceAt)}` : ""}</summary>
+        <summary className="flex min-h-11 cursor-pointer items-center">{name} нэхэмжлэл{qpay.invoiceAt ? `, ${recentInline(qpay.invoiceAt)}` : ""}</summary>
         <div className="tnum mb-3 wrap-anywhere">{qpay.invoiceId}</div>
         {!readOnly && (
           <AskButton
@@ -134,6 +124,17 @@ export function OrderQpayCard({
           </AskButton>
         )}
       </details>
+      {/* Хожуу ирдэг тул хамгийн доор: дарах гэж байсан товч хөдлөхгүй. */}
+      {rows.map((row) => (
+        <PaymentRow
+          key={row.paymentId}
+          row={row}
+          readOnly={readOnly}
+          disabled={disabled}
+          onCancel={() => onAction(`qpay-cancel:${row.paymentId}`, async () => { await api.cancelOrderQpayPayment(orderId, row.paymentId); await loadPayments(); }, "QPay төлбөр цуцлагдлаа.")}
+          onRefund={() => onAction(`qpay-refund:${row.paymentId}`, async () => { await api.refundOrderQpayPayment(orderId, row.paymentId); await loadPayments(); }, "QPay буцаалт хийгдлээ.")}
+        />
+      ))}
     </div>
   );
 }

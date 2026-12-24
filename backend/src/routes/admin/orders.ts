@@ -5,7 +5,7 @@ import { prisma } from '../../prisma.js';
 import { normalizePhone, PHONE_RE } from '../../lib/code.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
 import { AppError, conflict, notFound } from '../../lib/errors.js';
-import { profitOf } from '../../lib/money.js';
+import { profitOf, moneyText } from '../../lib/money.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
@@ -456,8 +456,8 @@ adminOrdersRouter.patch(
         const need = confirmThreshold(totals);
         throw conflict(
           totals.leasingFee > 0
-            ? `Лизингийн шимтгэл ороогүй байна. ${need}₮-с ${totals.netPaid}₮ орсон. Төлбөрийг эхлээд бүртгэнэ үү.`
-            : `Төлбөр бүрэн ороогүй байна. ${totals.subtotal}₮-с ${totals.netPaid}₮ орсон. ` +
+            ? `Лизингийн шимтгэл ороогүй байна. ${moneyText(need)}-с ${moneyText(totals.netPaid)} орсон. Төлбөрийг эхлээд бүртгэнэ үү.`
+            : `Төлбөр бүрэн ороогүй байна. ${moneyText(totals.subtotal)}-с ${moneyText(totals.netPaid)} орсон. ` +
               'Төлбөрийг эхлээд бүртгэнэ үү.',
           {
             subtotal: totals.subtotal,
@@ -583,7 +583,7 @@ adminOrdersRouter.post(
         if (status === 'CONFIRMED' && !force) {
           const totals = computeTotals(order);
           if (!fullyPaid(totals)) {
-            throw conflict(`Төлбөр дутуу: ${confirmThreshold(totals) - totals.netPaid}₮ ороогүй байна.`);
+            throw conflict(`Төлбөр дутуу: ${moneyText(confirmThreshold(totals) - totals.netPaid)} ороогүй байна.`);
           }
         }
         await changeOrderStatus(id, status, { actor, reason, requirePayment: !force, cancelRun });
