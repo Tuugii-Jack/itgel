@@ -6,7 +6,8 @@ import { parseWholeQuantity } from "@/lib/adminWorkflow";
 import { useEffect, useRef, useState } from "react";
 import { useOnKeyChange } from "@/lib/syncKey";
 import { PageHead, Select } from "@/components/admin/shared";
-import { SkuStockEditor, seedSkuStockDrafts } from "@/features/catalog/components/SkuStockEditor";
+import { SkuStockEditor } from "@/features/catalog/components/SkuStockEditor";
+import { seedSkuStockDrafts } from "@/features/catalog/roundDraft";
 import {
   Button,
   Card,

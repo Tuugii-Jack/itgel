@@ -1,5 +1,5 @@
 import { adminAuth, request, uploadBinary, type Query } from "@/lib/api/client";
-import type { AdminAd, AdminCategory, AdminProduct, AdminRound, RoundOrders } from "@/types";
+import type { AdminAd, AdminCategory, AdminProduct, AdminRound, RoundOrders, SkuStock } from "@/types";
 
 export const adminCatalogApi = {
   products: (query?: Query) =>
@@ -81,6 +81,8 @@ export const adminCatalogApi = {
         selections: Record<string, string>;
         stock: number;
       }[];
+      /** Маягт нээхэд харсан үлдэгдэл: энэ хооронд зарагдсан тоог сервер буцааж нэмэхгүй. */
+      seen: { stock: number; skuStocks: SkuStock[] };
     }>,
   ) =>
     request<AdminRound>(`/admin/rounds/${roundId}`, {
