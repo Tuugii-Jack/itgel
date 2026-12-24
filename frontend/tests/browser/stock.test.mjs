@@ -482,8 +482,9 @@ test("0 карготой сонголт эхний сонголтын үнээр
   assert.deepEqual([await valueOf(field), await valueOf(`input[aria-label="Модон ор ${products[0].variants[1].label} нэгж карго"]`)], ["5000", ""]);
   await set(field, "7500");
   await page.press("«Агуулахад» болгох");
-  await page.press("Тийм, шилжүүлэх", 5);
+  await page.press("Тийм, шилжүүлэх");
   await page.text("Карго үнийг бичсэн ч хадгалаагүй байна");
+  await gone("шат руу шилжүүлэх үү?");
   assert.deepEqual(writes(), []);
   await page.press("Карго хадгалах");
   await page.press("Тийм, хадгалах", 5);
