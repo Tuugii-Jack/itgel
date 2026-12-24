@@ -26,7 +26,7 @@ export function ProductGallery({ images, alt }: { images: readonly string[]; alt
           className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto bg-surface-2 lg:rounded-[22px]"
         >
           {list.map((src, i) => (
-            <ProductImage key={i} src={src} alt={i === 0 ? alt : `${alt}, ${i + 1}`} eager={i === 0} className="aspect-square w-full shrink-0 snap-center object-cover" />
+            <ProductImage key={i} src={src} alt={i === 0 ? alt : `${alt}, ${i + 1}`} eager={i === 0} sizes="(min-width: 1024px) 560px, 100vw" className="aspect-square w-full shrink-0 snap-center object-cover" />
           ))}
         </div>
         {list.length > 1 && (
@@ -45,7 +45,7 @@ export function ProductGallery({ images, alt }: { images: readonly string[]; alt
               onClick={() => show(i)}
               className={`overflow-hidden rounded-[14px] border-[3px] ${i === active ? "border-secondary" : "border-transparent hover:border-primary-muted"}`}
             >
-              <ProductImage src={src} alt="" className="aspect-square w-full rounded-[10px] object-cover" />
+              <ProductImage src={src} alt="" sizes="110px" className="aspect-square w-full rounded-[10px] object-cover" />
             </Pressable>
           ))}
         </div>

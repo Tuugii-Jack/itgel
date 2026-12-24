@@ -150,6 +150,7 @@ function Slide({ ad, eager }: { ad: Ad; eager: boolean }) {
       src={ad.imageUrl}
       alt={ad.title || "Зар"}
       eager={eager}
+      sizes='(min-width: 1200px) 1152px, 100vw'
       className='aspect-[2/1] w-full shrink-0 snap-center sm:aspect-[2.4/1] lg:aspect-[3/1]'
     />
   );

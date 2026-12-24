@@ -29,7 +29,7 @@ export function CartRow({ line, note, held, mine, onQty, onRemove }: {
   return (
     <li className="relative grid grid-cols-[92px_minmax(0,1fr)] items-start gap-x-3.5 py-4 lg:grid-cols-[100px_minmax(0,1fr)_auto_minmax(108px,auto)_44px] lg:items-center lg:gap-x-4 lg:py-5">
       <Link href={`/p/${line.productId}`} prefetch={false} aria-label={line.name} className="press relative block overflow-hidden rounded-[12px] lg:rounded-[14px]">
-        <ProductImage src={line.image} alt="" className="block aspect-square w-full" />
+        <ProductImage src={line.image} alt="" sizes="100px" className="block aspect-square w-full" />
         <LinkPending />
       </Link>
 
