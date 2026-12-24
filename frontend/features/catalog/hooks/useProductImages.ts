@@ -35,17 +35,18 @@ export function useProductImages(initial: string[], ensureId: () => Promise<stri
   const show = (next: string[]) => { latest.current = next; setImages(next); };
   const line = (next: PendingImage[]) => { queue.current = next; setPending(next); };
 
-  const persist = (): Promise<void> => (saving.current ??= (async () => {
-    try {
-      while (latest.current !== saved.current) {
-        const next = latest.current;
-        await adminApi.saveImages(await ensureId(), next);
-        saved.current = next;
-      }
-    } finally {
-      saving.current = null;
+  const send = async () => {
+    const next = latest.current;
+    await adminApi.saveImages(await ensureId(), next);
+    saved.current = next;
+  };
+  /** Нэг удаад нэг хүсэлт. Явж байх хооронд өөрчлөгдсөн бол дуусмагц сүүлийнхийг нь илгээнэ. */
+  const persist = async () => {
+    while (latest.current !== saved.current) {
+      saving.current ??= send().finally(() => { saving.current = null; });
+      await saving.current;
     }
-  })());
+  };
 
   const upload = async () => {
     if (running.current) return;

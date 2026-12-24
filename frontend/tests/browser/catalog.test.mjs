@@ -329,6 +329,8 @@ test("зураг оруулахын өмнөх үүсгэх хариу таса�
   await click("Дахин оролдох");
   await page.text("2 / 12");
   await until("зураг холбогдсон", () => server.products[0].images.length === 2);
+  await click("1-р зургийг хойш");
+  await until("дараалал хадгалагдсан", () => IMG(server.products[0].images[0]) === "up2");
   await page.press("Хадгалах");
   await page.text("Бараа хадгалагдлаа.");
   assert.equal(server.products.filter((row) => row.name === "Тасарсан зурагтай").length, 1);
