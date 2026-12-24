@@ -133,7 +133,7 @@ function Catalog({ list, fresh, error, load, loadMore, filters: { q, category },
         {categoryError && <div className="mb-3.5 lg:mx-5"><ErrorNote onRetry={loadCategories}>Ангилал: {categoryError}</ErrorNote></div>}
         {error && <div className="mb-3.5 lg:mx-5"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
         {ids.size > 0 && (
-          <div className="mb-3.5 lg:mb-0 lg:border-t lg:border-line lg:px-5 lg:py-3">
+          <div className="sticky top-2 z-10 mb-3.5 lg:top-[77px] lg:mb-0 lg:border-t lg:border-line lg:bg-bg lg:px-5 lg:py-3">
             {asking ? <Confirm question={`${ids.size} бараа устгах уу?`} yes="Тийм, устгах" danger busyText="Устгаж байна…" onNo={() => setAsking(false)} onYes={remove}>{names(rows, ids)}. Гаргалт нь хамт хаагдаж, дэлгүүрээс алга болно. Захиалгын түүх үлдэнэ.</Confirm>
               : <div className="flex flex-wrap items-center gap-2 max-lg:rounded-[14px] max-lg:border max-lg:border-line max-lg:bg-bg max-lg:p-3"><span className="tnum min-w-0 flex-1 basis-40 text-[16px] font-semibold">{ids.size} бараа сонгосон{ids.size > DELETE_MAX && <span className="block text-[15px] font-normal text-danger">Нэг удаад {DELETE_MAX} хүртэл барааг устгана.</span>}</span><Button size="sm" variant="ghost" onClick={clear}>Болих</Button><Button size="sm" variant="danger" disabled={locked || ids.size > DELETE_MAX} onClick={() => setAsking(true)}>Устгах</Button></div>}
             {deleteError && <div className="mt-3"><ErrorNote>{deleteError}</ErrorNote></div>}

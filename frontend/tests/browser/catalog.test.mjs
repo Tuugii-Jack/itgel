@@ -145,8 +145,11 @@ test("бараа: 240 барааг хуудаслаж үзнэ, утсанд ч 
   await page.text("Бараа 001");
   await click("Цааш үзэх, 210 бараа");
   await page.waitFor("60 карт", () => document.querySelectorAll("main li").length === 60);
+  await page.eval(() => document.querySelector('[aria-label="Бараа 031 сонгох"]').scrollIntoView({ block: "center" }));
   await set("Бараа 031 сонгох");
   await page.text("1 бараа сонгосон");
+  const bar = await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Устгах").getBoundingClientRect().top);
+  assert.ok(bar > 0 && bar < 844, "доор байгаа карт чагтлахад «Устгах» дэлгэцэд үлдэнэ");
 });
 
 test("бараа засаад буцахад жагсаалт, шүүлт, байрлал хэвээр; хадгалаагүй бол асууна", async () => {

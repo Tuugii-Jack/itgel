@@ -115,7 +115,7 @@ function Releases({ kind, q, list, rows, now, fresh, complete, error, load, load
               : shown.length === 0 ? <Empty>{q.trim() ? "Хайлтад тохирох гаргалт алга." : copy.empty[tab]}</Empty>
               : wide ? (
                 <table className="w-full table-fixed border-separate border-spacing-0 text-[16px] leading-[1.4]">
-                  <thead><tr><th className={HEAD}>Бараа</th><th className={`${HEAD} ${ready ? "w-[14%]" : "w-[18%]"}`}>{table[0]}</th><th className={`${HEAD} w-[12%] min-[1400px]:w-[11%]`}>{table[1]}</th><th className={`${HEAD} w-[12%] min-[1400px]:w-[11%]`}>{table[2]}</th><th className={`${HEAD} ${ready ? "w-[32%] min-[1400px]:w-[37%]" : "w-[26%] min-[1400px]:w-[31%]"}`}><span className="sr-only">Үйлдэл</span></th></tr></thead>
+                  <thead><tr><th className={HEAD}>Бараа</th><th className={`${HEAD} ${ready ? "w-[14%]" : "w-[17%] min-[1400px]:w-[18%]"}`}>{table[0]}</th><th className={`${HEAD} w-[13.5%] min-[1400px]:w-[11%]`}>{table[1]}</th><th className={`${HEAD} w-[13.5%] min-[1400px]:w-[11%]`}>{table[2]}</th><th className={`${HEAD} ${ready ? "w-[32%] min-[1400px]:w-[37%]" : "w-[24%] min-[1400px]:w-[31%]"}`}><span className="sr-only">Үйлдэл</span></th></tr></thead>
                   <tbody>{shown.map((row) => <Row key={row.round.id} {...row} tab={tab} ready={ready} wide locked={!fresh} archivable={canArchive(row.round, ready, at)} reload={load} />)}</tbody>
                 </table>
               ) : <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2 lg:border-t lg:border-line lg:p-5">{shown.map((row) => <Row key={row.round.id} {...row} tab={tab} ready={ready} wide={false} locked={!fresh} archivable={canArchive(row.round, ready, at)} reload={load} />)}</ul>}
@@ -186,7 +186,7 @@ const Row = memo(function Row({ product, round, tab, ready, wide, locked, archiv
       <tr className="hover:bg-surface">
         <td className={CELL}>{head}</td>
         <td className={CELL}><div className="flex flex-wrap gap-1.5"><State round={round} ready={ready} tab={tab} /></div>{(when || held) && <div className="tnum mt-1 text-[15px] text-ink-2">{when || held}</div>}</td>
-        <td className={`${CELL} tnum font-bold wrap-anywhere`}>{price}</td>
+        <td className={`${CELL} tnum font-bold whitespace-nowrap`}>{price}</td>
         <td className={`${CELL} tnum`}>{ordered}</td>
         <td className={CELL}><div className="flex flex-wrap justify-end gap-1.5">{actions}{archiver}</div></td>
       </tr>
