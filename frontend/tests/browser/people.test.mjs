@@ -249,3 +249,73 @@ test("нэг хэрэглэгч бүх өргөнд: урт нэртэй ч ху
   const server = peopleServer({ long: true });
   await fits(server, "/customers?id=c1", "PH-010ABC");
 });
+
+/* --- Тайлан --- */
+const REPORT = ["/admin/products", "/admin/reports/products", "/admin/reports/revenue"];
+const enabled = (name) => page.eval((n) => { const e = [...document.querySelectorAll("main button")].find((b) => b.innerText.trim() === n); return e ? !e.disabled : null; }, name);
+const choose = (label, value) => page.waitFor(label, ([name, next]) => { const e = document.querySelector(`main select[aria-label="${name}"]`); if (!e) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(e, next); e.dispatchEvent(new Event("change", { bubbles: true })); return true; }, [label, value]);
+
+test("тайлан: хугацаа солигдож байхад хуучин тоог шинэ нэрээр татаж болохгүй, хожуу хариу дарж бичихгүй", async () => {
+  const server = peopleServer();
+  server.slow = (path, query) => ({ "1y": 1_500, "3m": 400 })[query.get("period")] ?? 0;
+  await open(server, "/reports");
+  await page.text("Модон ор");
+  assert.deepEqual(asked(), REPORT, "нээхэд гурван хүсэлт");
+  await page.waitFor("CSV бэлэн", () => [...document.querySelectorAll("main button")].some((e) => e.innerText.trim() === "CSV татах" && !e.disabled));
+  await choose("Хугацаа", "1y");
+  await sleep(100);
+  assert.equal(await enabled("CSV татах"), false);
+  await choose("Хугацаа", "3m");
+  await page.waitFor("3 сарын график", () => document.querySelectorAll('[aria-label="Сарын борлуулалт"] button').length === 3);
+  await sleep(1_600);
+  assert.equal(await page.eval(() => document.querySelectorAll('[aria-label="Сарын борлуулалт"] button').length), 3);
+  assert.equal(await enabled("CSV татах"), true);
+  assert.equal(sent("GET", "/admin/products").length, 1, "барааны жагсаалт хугацаанаас хамаарахгүй");
+  assert.match(await page.eval(() => location.search), /period=3m/);
+});
+
+test("тайлан: барааны шүүлт URL-д, дараалан чагтлахад нийлбэрийг нэг л удаа асууна, дахин нээхэд хэвээр", async () => {
+  const server = peopleServer();
+  await open(server, "/reports");
+  await page.text("Модон ор");
+  await page.press("Бараагаар шүүх");
+  await page.eval(() => { for (const name of ["Модон ор", "Ус буцалгагч", "Итали хос ширээ"]) [...document.querySelectorAll('[aria-label="Бараагаар шүүх"] label')].find((e) => e.innerText.includes(name)).querySelector("input").click(); });
+  await page.text("3 бараа сонгосон");
+  await sleep(700);
+  assert.deepEqual(sent("GET", "/admin/reports/revenue").map((r) => new URLSearchParams(r.query).get("productIds")), [null, "p1,p3,p4"]);
+  const listed = () => page.eval(() => [...document.querySelectorAll("tbody tr td:first-child span.font-semibold")].map((e) => e.innerText));
+  assert.deepEqual((await listed()).sort(), ["Итали хос ширээ", "Модон ор", "Ус буцалгагч"]);
+  const totals = await page.eval(() => document.querySelector('[aria-label="Нийлбэр"]').innerText);
+  await page.eval(() => location.reload());
+  await page.waitFor("сэргэсэн", (t) => document.querySelector('[aria-label="Нийлбэр"]')?.innerText === t, totals);
+  await page.waitFor("мөр", () => document.querySelectorAll("tbody tr").length === 3);
+  await page.press("Шүүлт цэвэрлэх");
+  await page.waitFor("бүх бараа", () => document.querySelectorAll("tbody tr").length === 6 && location.search === "");
+});
+
+test("тайлан: нэг хэсэг нь алдсан ч нөгөөх нь харагдана, дахин оролдоно", async () => {
+  const server = peopleServer();
+  const api = server.api;
+  let down = true;
+  server.api = (request) => (down && request.path === "/admin/reports/revenue" ? { status: 500, body: { error: { code: "INTERNAL", message: "Түр алдаа гарлаа." } } } : api(request));
+  await open(server, "/reports");
+  await nearby("Түр алдаа гарлаа.");
+  await page.text("Модон ор");
+  down = false;
+  await page.press("Дахин оролдох");
+  await page.text("Цэвэр борлуулалт");
+  await gone("Түр алдаа гарлаа.");
+});
+
+test("тайлан: сар дээр дарахад дүн нь бичгээр гарна", async () => {
+  await open(peopleServer(), "/reports?period=1y", PHONE);
+  await page.text("Сарын борлуулалт, сая ₮");
+  const line = () => page.eval(() => document.querySelector('[aria-label="Сарын борлуулалт"] [aria-live]').innerText);
+  assert.match(await line(), /зарсан 43,700,000₮, буцаалт 1,590,000₮/, "эхлээд хамгийн их сар");
+  await page.eval(() => document.querySelectorAll('[aria-label="Сарын борлуулалт"] button')[0].click());
+  await page.waitFor("эхний сар", () => document.querySelector('[aria-label="Сарын борлуулалт"] [aria-live]').innerText.includes("зарсан 18,400,000₮"));
+});
+
+test("тайлан бүх өргөнд: урт нэр, олон бараатай ч хуудас өргөсөхгүй", async () => {
+  await fits(peopleServer({ long: true }), "/reports?period=1y", "Цэвэр борлуулалт");
+});
