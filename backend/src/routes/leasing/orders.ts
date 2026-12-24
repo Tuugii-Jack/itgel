@@ -38,7 +38,7 @@ import { buildTimeline, changeOrderStatus, revertOrderStatus, startCancelRun } f
 import { batchSummary, orderStatusLabel } from '../../services/serialize.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { getSettingsCached, leasingPayGapsOf } from '../../services/settings.js';
-import { dispatchSms } from '../../services/smsDispatch.js';
+import { dispatchSms, EARLIER_SMS_OPEN } from '../../services/smsDispatch.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
 import { env } from '../../env.js';
 import { smsPreviewToken, smsSegmentOf } from '../../lib/smsCompose.js';
@@ -769,7 +769,7 @@ leasingOrdersRouter.post(
     let unknown = 0;
 
     const results = await mapConcurrent(draft.recipients, 4, async (row) => {
-      const { send } = await dispatchSms({
+      const { send, blockedByEarlier } = await dispatchSms({
         channel: 'leasing',
         purpose: 'leasing_schedule',
         phone: row.phone,
@@ -778,7 +778,8 @@ leasingOrdersRouter.post(
         relatedId: row.orderId,
         confirmKey: body.sendKey,
       });
-      return send;
+      // Явуулаагүйг «илгээсэн» гэж тоолохгүй.
+      return blockedByEarlier ? { ...send, accepted: false, error: EARLIER_SMS_OPEN } : send;
     });
     for (const [index, result] of results.entries()) {
       const row = draft.recipients[index]!;
@@ -902,7 +903,7 @@ leasingOrdersRouter.post(
     if (body.previewToken !== expected) {
       throw conflict('Preview-ийн дараа мессеж өөрчлөгдсөн. Дахин шалгана уу.');
     }
-    const { send } = await dispatchSms({
+    const { send, blockedByEarlier } = await dispatchSms({
       channel: 'leasing',
       purpose: 'leasing_pay',
       phone: preview.order.customer.phone!,
@@ -911,6 +912,7 @@ leasingOrdersRouter.post(
       relatedId: preview.order.id,
       confirmKey: body.sendKey,
     });
+    if (blockedByEarlier) throw conflict(EARLIER_SMS_OPEN);
     if (!send.accepted) throw badRequest(send.error ?? 'SMS илгээгдсэнгүй.');
 
     await audit({

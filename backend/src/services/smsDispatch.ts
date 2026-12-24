@@ -67,7 +67,12 @@ export type DispatchSmsResult = {
   dispatch: SmsDispatch;
   send: SmsSendResult;
   skipped?: boolean;
+  /** Энэ удаагийнх биш, өмнөх мессеж саад болсон: `send` нь тэр өмнөхийнх, шинэ SMS яваагүй. */
+  blockedByEarlier?: boolean;
 };
+
+/** Шинэ сануулга яваагүйг ажилтанд хэлэх шалтгаан. */
+export const EARLIER_SMS_OPEN = 'Өмнөх SMS хүргэгдсэн эсэх тодорхойгүй тул дахин илгээсэнгүй. Залгаж сануулна уу.';
 
 export async function findLatestDispatch(relatedType: string, relatedId: string, purpose: SmsPurpose) {
   return prisma.smsDispatch.findFirst({
@@ -123,6 +128,8 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
   const unfinished = await claimUnfinished(input, provider, phone);
   if (unfinished) return unfinished.mine ? sendClaimed(unfinished.row, input, provider) : skipped(unfinished.row);
 
+  const confirmKey = input.confirmKey?.trim() || null;
+  const confirmIdempotencyKey = confirmKey && `confirm:${input.purpose}:${confirmKey}:${input.relatedId ?? phone}`;
   if (input.relatedType && input.relatedId && !input.resend) {
     const existing = await prisma.smsDispatch.findFirst({
       where: {
@@ -134,13 +141,11 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
       orderBy: { createdAt: 'desc' },
     });
     if (existing) {
-      return skipped(existing);
+      return { ...skipped(existing), blockedByEarlier: existing.idempotencyKey !== confirmIdempotencyKey };
     }
   }
 
-  const confirmKey = input.confirmKey?.trim() || null;
-  if (confirmKey) {
-    const confirmIdempotencyKey = `confirm:${input.purpose}:${confirmKey}:${input.relatedId ?? phone}`;
+  if (confirmIdempotencyKey) {
     const existingConfirm = await prisma.smsDispatch.findUnique({
       where: { idempotencyKey: confirmIdempotencyKey },
     });
@@ -168,9 +173,7 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
   }
 
   const attempt = await nextAttempt(input);
-  const idempotencyKey = confirmKey
-    ? `confirm:${input.purpose}:${confirmKey}:${input.relatedId ?? phone}`
-    : dispatchKey(input, attempt);
+  const idempotencyKey = confirmIdempotencyKey || dispatchKey(input, attempt);
 
   let row: SmsDispatch;
   try {
