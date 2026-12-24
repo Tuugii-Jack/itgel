@@ -12,7 +12,7 @@ import { customerNameLabel } from "@/lib/format";
 import type { HandoverReceiptStore } from "@/lib/printing/handoverReceipt";
 import { useOnKeyChange } from "@/lib/syncKey";
 import { useToast } from "@/lib/toast";
-import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
+import { atWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { openTarget, orderCodeOf, useHandover } from "../hooks/useHandover";
 import type { ReceiptSource } from "../target";
 import { printReceipt } from "../utils";
@@ -77,7 +77,8 @@ export function HandoverPage() {
       onPrint={(rows) => print(target.receipt, rows)}
       onGiven={(pieces) => {
         setGiven(`${pieces} ширхэг өгсөн.`);
-        openTarget({}, true);
+        // Хариу иртэл дараагийн хүнээ нээсэн байж болно: түүнийг хаахгүй.
+        if (atWorkspaceQuery({ code: page.code, q: page.q, customer: page.customerId })) openTarget({}, true);
         return page.reloadPending();
       }}
     />

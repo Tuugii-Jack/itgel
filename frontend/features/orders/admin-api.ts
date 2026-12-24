@@ -16,6 +16,7 @@ import type {
   PaymentAlertAction,
   PaymentLedger,
   PaymentMethod,
+  OrderStatus,
 } from "@/types";
 
 export const adminOrdersApi = {
@@ -93,11 +94,11 @@ export const adminOrdersApi = {
     }).then((r) => r.data),
 
   /** Төлвийг нэг алхам буцаана (санамсаргүй урагшлуулсан үед). */
-  revertOrderStatus: (id: string, reason?: string) =>
+  revertOrderStatus: (id: string, from: OrderStatus) =>
     request<AdminOrderDetail>(`/admin/orders/${id}/status/revert`, {
       ...adminAuth,
       method: "POST",
-      body: reason ? { reason } : {},
+      body: { from },
     }).then((r) => r.data),
 
   /** Олон захиалгын төлөв нэг хүсэлтээр. Алдаатайг тусад нь буцаана. */
@@ -143,10 +144,11 @@ export const adminOrdersApi = {
       reference?: string;
       note?: string;
     },
+    idempotencyKey: string,
   ) =>
     request<{ payment: Payment; totals: OrderTotals }>(
       `/admin/orders/${orderId}/payments/refunds`,
-      { ...adminAuth, method: "POST", body },
+      { ...adminAuth, method: "POST", body, headers: { "Idempotency-Key": idempotencyKey } },
     ).then((r) => r.data),
 
   cancelOrderItem: (

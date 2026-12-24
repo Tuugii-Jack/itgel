@@ -33,7 +33,8 @@ export const ShelfCard = memo(function ShelfCard({ round, product, onChanged, on
     setError(null);
     const status = visible ? "HIDDEN" : "ACTIVE";
     try {
-      onChanged(product.id, { ...(await adminApi.updateRound(round.id, { status })), status });
+      // Хариунд захиалгын тоо байдаггүй: дэлгэц дээрхээ үлдээнэ.
+      onChanged(product.id, { ...(await adminApi.updateRound(round.id, { status })), status, customerCount: round.customerCount, orderedQty: round.orderedQty });
       toast.success(visible ? "Дэлгүүрээс нуугдлаа." : "Дэлгүүрт гарлаа.");
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Солиж чадсангүй.");

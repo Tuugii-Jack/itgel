@@ -201,7 +201,7 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         const summary = Object.fromEntries(Object.keys(PROGRESS).map((key) => [key, all.filter((batch) => batch.progress === key).length]));
         return reply(list.slice((page - 1) * size, page * size), { total: list.length, page, pageSize: size, pages: Math.max(1, Math.ceil(list.length / size)), summary });
       }
-      if (path === "/admin/batches") return write(() => { const batch = batchOf("bn", body.name, "IN_TRANSIT", [], { cargoRef: body.cargoRef ?? null }); server.batches.unshift(batch); return { status: 201, body: { data: batchView(batch) } }; });
+      if (path === "/admin/batches") return write(() => { const batch = batchOf("bn", body.name, "IN_TRANSIT", [], { cargoRef: body.cargoRef ?? null, createdAt: new Date().toISOString() }); server.batches.unshift(batch); return { status: 201, body: { data: batchView(batch) } }; });
       if (path === "/admin/batches/eligible-months") return reply([{ year: 2026, month: 12, key: "2026-12", count: 2 }]);
       if (path === "/admin/batches/eligible-rounds") return reply([{ ...goods("n1", "Ханын толь", []), orderedQty: 4, customerCount: 4 }, { ...goods("n2", "Ширээний чийдэн", []), orderedQty: 6, customerCount: 5 }]);
       const at = /^\/admin\/batches\/(\w+)(\/.*)?$/.exec(path), batch = at && server.batches.find((entry) => entry.id === at[1]);
@@ -213,7 +213,7 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
       }
       if (rest === "") return write(() => { Object.assign(batch, body); const view = batchView(batch); return { body: { data: { id: view.id, name: view.name, stage: view.stage, stageLabel: view.stageLabel, deadline: view.deadline, closedAt: null, weightKg: view.weightKg, etaFrom: view.etaFrom, etaTo: view.etaTo, cargoRef: view.cargoRef } } }; });
       if (rest === "/audit") return reply([{ id: "l1", actor: "admin:Т. Админ", action: "BATCH_ARRIVAL", entity: "Batch", entityId: batch.id, before: null, after: { allocated: 3, lines: [{ selections: { Өнгө: "хар" }, addQty: 3, arrivedQty: 8 }], allocations: [{ orderCode: "PH-001ABC", add: 3 }] }, createdAt: noon(ubDay(-1)) }]);
-      if (rest === "/advance") return write(() => { batch.stage = NEXT[batch.stage]; return { body: { data: batchView(batch) } }; });
+      if (rest === "/advance") return write(() => { if (body?.from && body.from !== batch.stage) return refuse(409, "Багц аль хэдийн өөр шатанд байна."); batch.stage = NEXT[batch.stage]; return { body: { data: batchView(batch) } }; });
       if (rest === "/stage/revert") return write(() => { batch.stage = BACK[batch.stage]; return { body: { data: batchView(batch) } }; });
       if (rest === "/arrivals/preview") return write(() => ({ body: { data: {
         fifoNote: "Түрүүлж захиалсан захиалгад эхлээд хуваарилна. Энэ дарааллыг өөрчлөхгүй.",
