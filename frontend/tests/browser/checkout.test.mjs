@@ -200,6 +200,27 @@ test("төлбөр орохыг хуудас өөрөө мэдэж, төлсөн
   assert.equal(server.invoices, 1);
 });
 
+test("төлсний дараах хуудас: бэлэн бараанд авах аргыг, захиалгын бараанд ирэхийг нь хэлнэ", async () => {
+  const item = (id, ready) => ({ id, productId: id, roundId: id, name: `Бараа ${id}`, qty: 1, total: 285000, selections: {}, cancelled: false, arrivedQty: ready ? 1 : 0, itemStatus: ready ? "arrived" : "waiting" });
+  const paid = { ...UNPAID, paymentState: "PAID", paidAmount: 285000, dueAmount: 0 };
+  const seen = async (order) => {
+    const server = payServer({ ...myOrder("PH-PAY111", 0), ...paid, ...order });
+    await open(server, { path: "/success/PH-PAY111" });
+    await page.text("Төлбөр орлоо, баярлалаа");
+    const text = await page.eval(() => document.body.innerText);
+    await page.close(); page = undefined;
+    return text;
+  };
+  const ready = await seen({ status: "ARRIVED", items: [item("a", true)] });
+  assert.match(ready, /Авах аргаа сонгоно/);
+  assert.doesNotMatch(ready, /Ирмэгц мэдэгдэнэ|Ирсний дараа бодогдоно/);
+  const later = await seen({ status: "CONFIRMED", items: [item("a", false)] });
+  assert.match(later, /Ирмэгц мэдэгдэнэ/);
+  assert.match(later, /Ирсний дараа бодогдоно/);
+  const mixed = await seen({ status: "CONFIRMED", items: [item("a", true), item("b", false)] });
+  assert.match(mixed, /Ирмэгц мэдэгдэнэ/);
+});
+
 test("авах аргаа 5 удаа баталгаажуулахад нэг хүсэлт явна, алдаа гарвал сонголт хэвээр", async () => {
   const item = (id, name) => ({ id, productId: id, roundId: id, name, qty: 1, total: 1000, selections: {}, cancelled: false, itemStatus: "arrived", arrivedQty: 1, handedOverQty: 0, pickableQty: 1, waitingQty: 0, cargoFee: 0, fulfilment: null });
   const order = { ...myOrder("PH-ARR111", 3), status: "ARRIVED", statusLabel: "Ирсэн", canChooseFulfilment: true, items: [item("a", "Ширээ"), item("b", "Аяга")] };
