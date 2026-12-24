@@ -120,7 +120,7 @@ export function LeasingOrdersList({ orders, isOn, isCustom, allOn, onToggleAll, 
       <thead>
         <tr>
           {kind && <th className={`${head} w-[52px] pl-5`}><input type="checkbox" aria-label="Бүгдийг сонгох" disabled={locked || !orders.some(canRemind)} checked={allOn} onChange={(event) => onToggleAll(event.target.checked)} className={`${box} block size-5`} /></th>}
-          <th className={`${head} ${kind ? "" : "pl-5"}`}>Хэрэглэгч</th><th className={`${head} w-[27%] min-[1360px]:w-[31%]`}>Төлсөн</th><th className={`${head} w-[150px] text-right!`}>Одоо төлөх</th><th className={`${head} w-[122px] pr-5`}>Бараа</th>
+          <th className={`${head} ${kind ? "" : "pl-5"}`}>Хэрэглэгч</th><th className={`${head} w-[30%]`}>Төлсөн</th><th className={`${head} w-[150px] text-right!`}>Одоо төлөх</th><th className={`${head} w-[122px] pr-5`}>Бараа</th>
         </tr>
       </thead>
       <tbody>{orders.map((order) => <TableRow key={order.id} {...row(order)} />)}</tbody>

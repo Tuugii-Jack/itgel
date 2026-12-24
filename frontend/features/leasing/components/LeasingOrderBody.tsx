@@ -29,21 +29,25 @@ export function LeasingOrderBody({ detail, order, ledger, api, onChanged }: { de
   const due = totals.dueAmount;
   const failureOf = (key: string) => (failure?.key === key ? failure.message : undefined);
   const closed = Boolean(order.debtClosedAt);
+  const cancelled = order.status === "CANCELLED";
+  const kept = totals.paidAmount - totals.refundedAmount;
   const next = nowDue(order);
-  // Сервер бэлэн борлуулалтад хуваарийн сануулга илгээдэггүй.
-  const canSms = order.isLeasing === true && due > 0 && !closed;
+  // Цуцалсан захиалгад төлбөр нэхэхгүй. Сервер бэлэн борлуулалтад хуваарийн сануулга илгээдэггүй.
+  const canSms = order.isLeasing === true && due > 0 && !closed && !cancelled;
   const canTransfer = !canWriteStatus && order.isLeasing === true && !order.isResale;
   const canRefund = canWritePayments && ledger.maxRefundable > 0;
-  const tone = due > 0 ? (leasingGoodsArrived(order.status) ? "danger" : "warn") : due < 0 ? "info" : "ok";
+  const tone = cancelled ? (kept > 0 ? "danger" : "neutral") : due > 0 ? (leasingGoodsArrived(order.status) ? "danger" : "warn") : due < 0 ? "info" : "ok";
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,669fr)_minmax(0,434fr)] lg:items-start lg:gap-5">
       <div className="flex min-w-0 flex-col gap-4 lg:order-2 lg:gap-5">
         <OrderCustomer customer={order.customer} portal="leasing" />
         <section aria-label="Төлбөр" className="rounded-[14px] border border-line bg-bg px-4 py-4 lg:px-6 lg:pt-5 lg:pb-[22px]">
-          <div className={`text-[16px] font-semibold ${PAY_TEXT[tone]}`}>{closed ? "Өр хаасан" : due > 0 ? "Үлдсэн" : due < 0 ? "Илүү төлсөн" : "Бүрэн төлсөн"}</div>
-          <div className={`tnum text-[38px] leading-[1.1] font-extrabold tracking-[-0.03em] lg:text-[42px] ${PAY_TEXT[tone]}`}>{money(due === 0 ? totals.paidAmount - totals.refundedAmount : Math.abs(due))}</div>
-          <PaidBar paid={paidOf(order)} total={order.subtotal} className="mt-4 h-3" />
-          <p className="tnum mt-2 mb-0 text-[16px]">{order.isLeasing ? "Үндсэн " : ""}{money(order.subtotal)}-өөс {money(paidOf(order))} төлсөн</p>
+          <div className={`text-[16px] font-semibold ${PAY_TEXT[tone]}`}>{cancelled ? (kept > 0 ? "Цуцлагдсан, буцаагаагүй мөнгө" : "Цуцлагдсан, мөнгө үлдээгүй") : closed ? "Өр хаасан" : due > 0 ? "Үлдсэн" : due < 0 ? "Илүү төлсөн" : "Бүрэн төлсөн"}</div>
+          <div className={`tnum text-[38px] leading-[1.1] font-extrabold tracking-[-0.03em] lg:text-[42px] ${PAY_TEXT[tone]}`}>{money(cancelled || due === 0 ? kept : Math.abs(due))}</div>
+          {!cancelled && <>
+            <PaidBar paid={paidOf(order)} total={order.subtotal} className="mt-4 h-3" />
+            <p className="tnum mt-2 mb-0 text-[16px]">{order.isLeasing ? "Үндсэн " : ""}{money(order.subtotal)}-өөс {money(paidOf(order))} төлсөн</p>
+          </>}
           {order.isLeasing && next.amount !== null && <p className={`tnum mt-1 mb-0 text-[16px] font-semibold ${PAY_TEXT[next.tone]}`}>Одоо төлөх {money(next.amount)}, {next.label.toLowerCase()}</p>}
           {order.paymentClaimedAt && due > 0 && <p className="tnum mt-1.5 mb-0 text-[15px] font-semibold text-info">Хэрэглэгч {recentInline(order.paymentClaimedAt)} шилжүүлсэн гэж мэдэгдсэн. Энэ нь төлбөр орсны баталгаа биш.</p>}
           {closed && <p className="mt-1.5 mb-0 text-[15px] text-ink-2">Хаасан дүн нь төлсөн мөнгө биш.{order.debtCloseReason ? ` Шалтгаан: ${order.debtCloseReason}` : ""}</p>}
@@ -51,15 +55,15 @@ export function LeasingOrderBody({ detail, order, ledger, api, onChanged }: { de
             {canSms && <Button size="bar" full disabled={busy || !order.customer.phone} busyText="Бэлдэж байна…" onClick={openPaySms}><MessageIcon />SMS сануулах</Button>}
             {canSms && !order.customer.phone && <p className="m-0 text-[15px] text-ink-2">Утасгүй тул SMS илгээх боломжгүй.</p>}
             {failureOf("leasing-sms") && !smsOpen && <ErrorNote>{failureOf("leasing-sms")}</ErrorNote>}
-            {qpayLoading && !qpay ? <Skeleton className="h-[54px]" /> : <OrderQpayCard orderId={order.id} qpay={qpay} disabled={busy || closed} failure={failure} main={due > 0 && !canSms} onAction={run} readOnly={!canWritePayments || closed} api={api} />}
-            {due > 0 && <CopyPayLink code={order.code} />}
+            {qpayLoading && !qpay ? <Skeleton className="h-[54px]" /> : <OrderQpayCard orderId={order.id} qpay={qpay} disabled={busy || closed} failure={failure} main={due > 0 && !canSms && !cancelled} onAction={run} readOnly={!canWritePayments || closed} api={api} />}
+            {due > 0 && !cancelled && <CopyPayLink code={order.code} />}
           </div>
-          {order.isLeasing && <p className="mt-3 mb-0 text-[15px] leading-[1.45] text-ink-2">Хэрэглэгч лизингийн QPay-ээр төлнө. Каргог Итгэлийн QPay-ээр тусад нь төлнө.</p>}
+          {order.isLeasing && !cancelled && <p className="mt-3 mb-0 text-[15px] leading-[1.45] text-ink-2">Хэрэглэгч лизингийн QPay-ээр төлнө. Каргог Итгэлийн QPay-ээр тусад нь төлнө.</p>}
         </section>
       </div>
 
       <div className="flex min-w-0 flex-col gap-4 lg:gap-5">
-        {order.isLeasing && order.payPlan && <LeasingSchedule plan={order.payPlan} fee={order.leasingFee ?? 0} subtotal={order.subtotal} />}
+        {order.isLeasing && order.payPlan && !cancelled && <LeasingSchedule plan={order.payPlan} fee={order.leasingFee ?? 0} subtotal={order.subtotal} />}
         <OrderItems
           order={order}
           canCancelItems={canCancelItems}
@@ -67,7 +71,7 @@ export function LeasingOrderBody({ detail, order, ledger, api, onChanged }: { de
           failure={failure}
           onCancel={(itemId, reason, refund) => run(`item:${itemId}`, () => api.cancelOrderItem(order.id, itemId, { reason, refund }), "Бараа цуцлагдлаа.")}
         />
-        {order.status !== "CANCELLED" && <Panel className="px-4 py-4 lg:px-6 lg:py-5"><ProgressStrip label="Барааны явц" steps={ORDER_FLOW.map((key) => ORDER_STATUS_LABEL[key])} current={ORDER_FLOW.indexOf(order.status)} /></Panel>}
+        {!cancelled && <Panel className="px-4 py-4 lg:px-6 lg:py-5"><ProgressStrip label="Барааны явц" steps={ORDER_FLOW.map((key) => ORDER_STATUS_LABEL[key])} current={ORDER_FLOW.indexOf(order.status)} /></Panel>}
         {(canTransfer || canRefund) && (
           <Section
             title={canTransfer ? "Хэрэглэгч авахгүй болсон бол" : "Мөнгө буцаасан бол"}

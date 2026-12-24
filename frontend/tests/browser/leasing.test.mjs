@@ -421,6 +421,18 @@ test("бэлэн борлуулалт: төлөв солих, цуцлах эр�
   assert.equal(sent("GET", "/leasing/orders").length, 1);
 });
 
+test("цуцалсан захиалга: төлбөр нэхэхгүй, буцаагаагүй мөнгө улаанаар, буцаалт бүртгэх боломжтой", async () => {
+  const server = leasingServer({ orders: [lease(1, 15, "CANCELLED", 300000, 100000)] });
+  // Дэвтрийн нийлбэр цуцалсан захиалгад ч үлдэгдэл гаргадаг.
+  server.orders[0].dueAmount = 200000;
+  await open(server, "?order=l1");
+  await page.text("Цуцлагдсан, буцаагаагүй мөнгө");
+  const text = await body();
+  assert.ok(text.includes("136,000₮"));
+  for (const line of ["SMS сануулах", "Төлөлтийн хуваарь", "Төлбөрийн холбоос хуулах", "Үлдсэн"]) assert.ok(!text.includes(line), line);
+  assert.ok(text.includes("Буцаалт бүртгэх"));
+});
+
 test("захиалга, нэг захиалга, SMS цонх бүх өргөнд багтана", async () => {
   for (const path of ["", "?goods=pay_overdue", "?goods=all"]) await fits(leasingServer({ long: true }), path, "PH-L07GXD".slice(0, path === "" ? 3 : 9));
   // Хамгийн урт үгтэй мөр: «Цуцлагдсан», шимтгэл дутуу, олон оронтой дүн.
