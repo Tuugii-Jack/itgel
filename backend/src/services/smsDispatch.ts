@@ -1,4 +1,5 @@
 import type { SmsDispatch } from '@prisma/client';
+import { sqlTime } from '../lib/sqlTime.js';
 import { prisma } from '../prisma.js';
 import {
   OPEN_SMS_STATUSES,
@@ -151,7 +152,7 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
         UPDATE "SmsDispatch"
         SET status = 'pending',
             attempt = attempt + 1,
-            "updatedAt" = NOW()
+            "updatedAt" = ${sqlTime(new Date())}
         WHERE id = ${existingConfirm.id}
           AND status = 'failed'
         RETURNING *
