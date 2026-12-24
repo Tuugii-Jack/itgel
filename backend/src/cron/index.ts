@@ -11,6 +11,7 @@ import {
   retryDeferredRoundCancels,
   startCancelRun,
 } from '../services/orders.js';
+import { confirmPaidOrders } from '../modules/orders/autoConfirm.js';
 import { closeCancelledOrderInvoices } from '../modules/orders/cancel.js';
 import { getSettings } from '../services/settings.js';
 import { syncAllStorageFees } from '../services/storageFee.js';
@@ -18,7 +19,7 @@ import { DELETED_RETENTION_MS, MONEY_TRAIL_WHERE } from '../lib/orderRetention.j
 import { unpaidAutoDeleteWhere } from '../lib/unpaidCancel.js';
 import { pollSmsDeliveries } from '../services/smsDeliveryJob.js';
 
-export { closeCancelledOrderInvoices };
+export { closeCancelledOrderInvoices, confirmPaidOrders };
 
 const tasks: ScheduledTask[] = [];
 
@@ -308,11 +309,11 @@ export function startCron(): void {
   // Өдөрт нэг — 09:00
   tasks.push(cron.schedule('0 9 * * *', () => void reportStaleOrders().catch(console.error), options));
 
-  // Цаг тутам — төлөгдөөгүй захиалгыг цуцлах (тохиргоо асаалттай үед л), хаагдаагүй QR-ыг дахин хаах.
+  // Цаг тутам — төлөгдөөгүй захиалгыг цуцлах (тохиргоо асаалттай үед л), төлснийг баталгаажуулах, хаагдаагүй QR-ыг дахин хаах.
   tasks.push(
     cron.schedule(
       '15 * * * *',
-      () => void cancelUnpaidOrders().then(() => closeCancelledOrderInvoices()).catch(console.error),
+      () => void cancelUnpaidOrders().then(() => confirmPaidOrders()).then(() => closeCancelledOrderInvoices()).catch(console.error),
       options,
     ),
   );

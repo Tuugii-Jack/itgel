@@ -190,9 +190,13 @@ test("төлбөр орохыг хуудас өөрөө мэдэж, төлсөн
   await page.text("Төлбөр хараахан ирээгүй байна");
   // Банкны апп руу гараад төлж, буцаж ирэв: товч дарахгүй.
   server.pay();
+  const before = page.requests.length;
   await page.eval(() => window.dispatchEvent(new Event("focus")));
   await page.text("Төлбөр орлоо, баярлалаа");
   await page.waitFor("сагс хоосрох", () => localStorage.getItem("itgel.cart.v2") === "[]");
+  // Захиалга серверт аль хэдийн баталгаажсан: шалгасан, захиалгаа уншсан хоёроос өөр хүсэлт хэрэггүй.
+  await sleep(500);
+  assert.deepEqual(page.requests.slice(before).map((r) => `${r.method} ${r.path}`), ["POST /orders/PH-PAY111/qpay/verify", "GET /orders/PH-PAY111"]);
   assert.equal(server.invoices, 1);
 });
 

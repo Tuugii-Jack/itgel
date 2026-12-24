@@ -8,6 +8,7 @@ import {
   cancelUnpaidOrders,
   closeCancelledOrderInvoices,
   closeExpiredProducts,
+  confirmPaidOrders,
   reportStaleOrders,
   runPurge,
 } from '../cron/index.js';
@@ -57,15 +58,17 @@ const resultOf = (report: JobsReport, name: string) => report.jobs.find((job) =>
 
 /**
  * GET/POST /api/cron/unpaid-cancel — цаг тутам (`vercel.json`-д өдөрт нэг удаагийн 24 бүртгэл).
- * Хугацаа дууссан тойрог хаах → төлөөгүй захиалга цуцлах → нээлттэй үлдсэн QR хаах.
+ * Хугацаа дууссан тойрог хаах → төлөөгүй захиалга цуцлах → төлсөн ч баталгаажаагүйг гүйцээх → нээлттэй үлдсэн QR хаах.
  * Мөнгө, үлдэгдэлтэй тул зочны хүсэлтийн араас биш, зөвхөн эндээс ажиллана.
  */
 const unpaidCancel = asyncHandler((req, res) => respond(req, res, [
   { name: 'close-rounds', run: () => closeExpiredProducts() },
   { name: 'unpaid-cancel', run: () => cancelUnpaidOrders() },
+  { name: 'confirm-paid', run: () => confirmPaidOrders() },
   { name: 'close-invoices', run: () => closeCancelledOrderInvoices() },
 ], (report) => ({
   cancelled: resultOf(report, 'unpaid-cancel'),
+  confirmed: resultOf(report, 'confirm-paid'),
   invoicesClosed: resultOf(report, 'close-invoices'),
 })));
 

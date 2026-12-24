@@ -4,23 +4,26 @@ const mocks = vi.hoisted(() => ({
   changeOrderStatus: vi.fn(),
   createItgelSettlementsForOrder: vi.fn(),
   findFirst: vi.fn(),
+  recentPayments: vi.fn(async () => 1),
 }));
 
 vi.mock('../src/prisma.js', () => ({
   prisma: {
     order: { findFirst: mocks.findFirst },
+    payment: { count: mocks.recentPayments },
   },
 }));
 vi.mock('../src/modules/orders/lifecycle.js', () => ({
   changeOrderStatus: (...args: unknown[]) => mocks.changeOrderStatus(...args),
+  advanceOrderInTx: vi.fn(),
 }));
 vi.mock('../src/services/itgelSettlement.js', () => ({
   createItgelSettlementsForOrder: (...args: unknown[]) => mocks.createItgelSettlementsForOrder(...args),
 }));
 
-import { confirmLeasingIfFeePaid } from '../src/services/payments.js';
+import { confirmPaidOrder } from '../src/modules/orders/autoConfirm.js';
 
-describe('confirmLeasingIfFeePaid retry', () => {
+describe('confirmPaidOrder: лизингийн давталт', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.findFirst.mockResolvedValue({
@@ -42,7 +45,7 @@ describe('confirmLeasingIfFeePaid retry', () => {
 
   it('батлах алдааг залгиад NEW дээр өр үүсгэхгүй', async () => {
     mocks.changeOrderStatus.mockRejectedValueOnce(new Error('status locked'));
-    await expect(confirmLeasingIfFeePaid('o1', 'system:qpay')).rejects.toThrow('status locked');
+    await expect(confirmPaidOrder('o1', 'system:qpay', { fresh: false })).rejects.toThrow('status locked');
     expect(mocks.createItgelSettlementsForOrder).not.toHaveBeenCalled();
   });
 
@@ -61,9 +64,8 @@ describe('confirmLeasingIfFeePaid retry', () => {
         isLeasing: true,
         deletedAt: null,
         debtClosedAt: null,
-      })
-      .mockResolvedValueOnce({ id: 'o1', status: 'CONFIRMED' });
-    await confirmLeasingIfFeePaid('o1', 'system:qpay');
+      });
+    await confirmPaidOrder('o1', 'system:qpay', { fresh: false });
     expect(mocks.changeOrderStatus).not.toHaveBeenCalled();
     expect(mocks.createItgelSettlementsForOrder).toHaveBeenCalledWith('o1');
   });
