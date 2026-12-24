@@ -57,7 +57,8 @@ export function useBatches(visible: boolean) {
     const typing = last.current !== null && JSON.parse(last.current)[0] !== JSON.parse(key)[0];
     last.current = key;
     const timer = setTimeout(load, typing ? SEARCH_WAIT_MS : 0);
-    return () => { clearTimeout(timer); current.current++; };
+    // Хаясан хүсэлт «ачаалж байна»-г арилгахгүй: буцаж ирэхэд жагсаалт түгжээтэй үлдэнэ.
+    return () => { clearTimeout(timer); current.current++; setLoading(false); };
   }, [key, load, visible]);
 
   const markChanged = useDeferredReload(load, visible);

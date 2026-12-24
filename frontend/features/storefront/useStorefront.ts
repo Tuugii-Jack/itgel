@@ -57,7 +57,8 @@ export function useStorefront(visible: boolean) {
     const typing = last.current !== null && last.current !== q;
     last.current = q;
     const timer = setTimeout(load, typing ? SEARCH_WAIT_MS : 0);
-    return () => { clearTimeout(timer); current.current++; };
+    // Хаясан хүсэлт «ачаалж байна»-г арилгахгүй: хайлтаа буцаахад картууд түгжээтэй үлдэнэ.
+    return () => { clearTimeout(timer); current.current++; setLoading(false); };
   }, [q, load, visible]);
 
   /** Нэг гаргалтыг серверийн хариугаар солино: чагт бүрд 100 барааг дахин татахгүй. */

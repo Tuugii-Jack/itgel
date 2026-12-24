@@ -75,7 +75,8 @@ export function ByProductPage() {
     const typing = last.current !== null && JSON.parse(last.current)[4] !== JSON.parse(scope)[4];
     last.current = scope;
     const timer = setTimeout(load, typing ? SEARCH_WAIT_MS : 0);
-    return () => { clearTimeout(timer); current.current++; };
+    // Хаясан хүсэлт «ачаалж байна»-г арилгахгүй: буцаж ирэхэд жагсаалт түгжээтэй үлдэнэ.
+    return () => { clearTimeout(timer); current.current++; setLoading(false); };
   }, [load, scope, visible]);
 
   /** Захиалга өөрчлөгдвөл татсан худалдан авагчид хуучирна. */

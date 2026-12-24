@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { RoundBuyers } from "@/components/admin/RoundBuyers";
@@ -26,6 +27,7 @@ const LINKS = [["/workspace/shop/preorders", "Урьдчилсан захиал�
 
 /** Дэлгүүрийн нүүр: хэрэглэгч юу харж байгааг харуулж, эндээс шууд гаргаж, нууна. */
 export function StorefrontPage() {
+  const router = useRouter();
   const [opened, setOpened] = useState<Opened | null>(null);
   const page = useStorefront(!opened);
   const reload = page.load;
@@ -44,7 +46,11 @@ export function StorefrontPage() {
   const saved = () => { markChanged(); close(); };
   if (opened?.action === "order") return <OrderDetail orderId={opened.id} workspace="shop" onClose={close} onChanged={markChanged} />;
   if (opened?.action === "buyers") return <RoundBuyers roundId={opened.item.round.id} onClose={close} onOpenOrder={(id) => setOpened({ action: "order", id })} />;
-  if (opened?.action === "product") return <ProductForm product={opened.item.product} categories={page.categories} onClose={close} onSaved={saved} />;
+  if (opened?.action === "product") return <ProductForm product={opened.item.product} categories={page.categories} backLabel="Буцах" onClose={(changed) => { if (changed) markChanged(); close(); }} onSaved={(result) => {
+    // «Хадгалаад захиалга авч эхлэх», «Хадгалаад бэлэн гаргах»: гаргалтын маягт «Бараа» хэсэгт.
+    if (result?.release) return router.push(`/workspace/shop/products?release=${encodeURIComponent(result.productId)}${result.release === "ready" ? "&kind=ready" : ""}`);
+    saved();
+  }} />;
   if (opened) return <RoundForm product={opened.item.product} round={opened.item.round} onClose={close} onSaved={saved} />;
   return <Shop page={page} onOpen={open} />;
 }

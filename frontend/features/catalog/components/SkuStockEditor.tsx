@@ -1,84 +1,27 @@
 "use client";
 
-import { ComboMatrix } from "./ComboMatrix";
 import { useState } from "react";
 import { Button, Input } from "@/components/ui";
 import { parseWholeQuantity } from "@/lib/adminWorkflow";
-import { optionCombinations, skuKeyOf } from "@/lib/options";
-import type { ProductOption, SkuStock } from "@/types";
+import type { ProductOption } from "@/types";
+import type { StockRow } from "../roundDraft";
+import { ComboInputs } from "./ComboInputs";
 
-export type SkuStockDraft = {
-  key: string;
-  selections: Record<string, string>;
-  stock: string;
-};
-
-export function seedSkuStockDrafts(
-  options: ProductOption[] | undefined,
-  existing: SkuStock[] | undefined,
-  copyStock = false,
-): SkuStockDraft[] {
-  const byKey = new Map(
-    (existing ?? []).map((s) => [skuKeyOf(s.selections), s]),
-  );
-  return optionCombinations(options).map((selections) => {
-    const prev = byKey.get(skuKeyOf(selections));
-    return {
-      key: skuKeyOf(selections),
-      selections,
-      stock: copyStock && prev ? String(prev.stock) : "",
-    };
-  });
-}
-
-export function SkuStockEditor({
-  options,
-  rows,
-  onChange,
-}: {
-  options: ProductOption[];
-  rows: SkuStockDraft[];
-  onChange: (rows: SkuStockDraft[]) => void;
-}) {
+/** Бэлэн барааны үлдэгдэл: хослол бүрд нэг тоо. Дэлгүүр, лизинг хоёр хамт хэрэглэнэ. */
+export function SkuStockEditor({ options, rows, onChange }: { options: ProductOption[]; rows: StockRow[]; onChange: (rows: StockRow[]) => void }) {
   const [fill, setFill] = useState("");
   if (rows.length === 0) return null;
-
-  const patch = (key: string, next: string) => {
-    onChange(
-      rows.map((r) =>
-        r.key === key ? { ...r, stock: next } : r,
-      ),
-    );
-  };
-
   return (
-    <div className="flex flex-col gap-2">
-      <div className="mb-2 flex flex-wrap items-center gap-2 rounded-lg bg-surface p-3">
-        <div className="w-28 shrink-0"><Input value={fill} onChange={setFill} inputMode="numeric" aria-label="Бүх сонголтын үлдэгдэл" placeholder="Ширхэг" /></div>
-        <Button size="sm" variant="outline" disabled={parseWholeQuantity(fill) === null} onClick={() => onChange(rows.map((row) => ({ ...row, stock: fill.trim() })))}>Бүх сонголтод бөглөх</Button>
-        <span className="text-[12px] text-muted">{rows.length} сонголт</span>
-      </div>
-      <div className="text-[15px] font-medium">Үлдэгдэл — хослол бүр</div>
-      <p className="m-0 text-[13px] text-ink-2">
-        Өнгө, хэмжээ, материал зэрэг нь нийлээд нэг бараа. Үлдэгдлийг тэр хослол
-        дээр тавина. 0 бол хэрэглэгчид «Дууссан».
-      </p>
-
-      <ComboMatrix
-        options={options}
-        listHeader="Үлдэгдэл"
-        renderCell={(key) => {
-          const draft = rows.find((r) => r.key === key);
-          return (
-            <Input
-              value={draft?.stock ?? ""}
-              onChange={(v) => patch(key, v)}
-              inputMode="numeric"
-              placeholder="0"
-            />
-          );
-        }}
-      />
+    <div className="flex flex-col gap-4">
+      {rows.length > 1 && (
+        <div className="flex flex-wrap items-end gap-2">
+          <label className="flex min-w-0 flex-col gap-1.5"><span className="text-[15px] text-ink-2">Бүгдэд ижил тоо</span><Input value={fill} onChange={setFill} inputMode="numeric" aria-label="Бүх сонголтын үлдэгдэл" placeholder="0" className="w-28!" /></label>
+          <Button variant="outline" className="min-h-[52px]!" disabled={parseWholeQuantity(fill) === null} onClick={() => onChange(rows.map((row) => ({ ...row, stock: fill.trim() })))}>Бүгдэд бөглөх</Button>
+        </div>
+      )}
+      <ComboInputs options={options} rows={rows} render={(row) => (
+        <Input value={rows.find((entry) => entry.key === row.key)?.stock ?? ""} onChange={(stock) => onChange(rows.map((entry) => (entry.key === row.key ? { ...entry, stock } : entry)))} inputMode="numeric" placeholder="0" className="tnum text-[18px]! font-bold" />
+      )} />
     </div>
   );
 }

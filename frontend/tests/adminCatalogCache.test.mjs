@@ -30,6 +30,7 @@ test("admin memo keys include the token so a later user cannot reuse the first u
 test("stock/price writes hit catalog paths; product detail is not the list TTL", () => {
   assert.equal(isAdminCatalogWritePath("/leasing/products/rounds/r1"), true);
   assert.equal(isAdminCatalogWritePath("/leasing/products/p1"), true);
+  assert.equal(isAdminCatalogWritePath("/admin/rounds/r1"), true, "гаргалт засмагц барааны жагсаалт хуучирна");
   assert.equal(isAdminCatalogWritePath("/leasing/finance/itgel/pay"), false);
   assert.notEqual(
     adminMemoGetKey("t", "/leasing/products"),

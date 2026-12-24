@@ -1,19 +1,18 @@
 "use client";
-import { parseMoneyInput } from "@/lib/moneyInput";
-import { parseWholeQuantity } from "@/lib/adminWorkflow";
 
-import { useEffect, useMemo, useState } from "react";
-import { PageHead, Select } from "@/components/admin/shared";
-import { Calendar } from "@/components/shadcn/calendar";
-import { OptionPriceEditor, seedOptionPriceDrafts } from "./OptionPriceEditor";
-import { SkuStockEditor, seedSkuStockDrafts } from "./SkuStockEditor";
-import { Button, Card, ErrorNote, Field, Input, Textarea } from "@/components/ui";
+import { useEffect, useRef, useState } from "react";
+import { Section } from "@/components/admin/Section";
+import { Select } from "@/components/admin/shared";
+import { AskButton, Button, Confirm, ErrorNote, LinkButton } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
-import { dayTimeLabel, datetimeLocalKey, fromDatetimeLocal } from "@/lib/format";
-import { skuStockSum } from "@/lib/options";
+import { datetimeLocalKey, fromDatetimeLocal } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import type { AdminBatch, AdminProduct, AdminRound, ProductStatus } from "@/types";
-import { joinCloseAt, splitCloseAt } from "../closeAt";
+import { createRoundOnce, REPLY_LOST, replyLost } from "../createOnce";
+import { countedBySku, draftProblem, rebaseStock, roundAmounts, seedDraft, seenStock, shownPrice, type SeenStock } from "../roundDraft";
+import { FormHead, KindSwitch } from "./FormParts";
+import { NOTE_MAX, NoteField } from "./ReleaseForm";
+import { CLOSE_TIME, CloseSection, closeText, joinClose, PriceSection, ProductSummary, ShopPreview, StockSection, stockTotal, type CloseAt } from "./RoundFields";
 
 const STATUSES: { value: ProductStatus; label: string }[] = [
   { value: "DRAFT", label: "Ноорог" },
@@ -24,387 +23,150 @@ const STATUSES: { value: ProductStatus; label: string }[] = [
   { value: "ARCHIVED", label: "Архивласан" },
 ];
 
-const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, "0"));
-const MINUTES = ["00", "15", "30", "45"];
-
-/**
- * Барааны нэг гаргалт — үнэ, хаах огноо, үлдэгдэл, төлөв, багц.
- * Desktop: зүүн форм, баруун том календарь.
- */
-export function RoundForm({
-  product,
-  round,
-  onClose,
-  onSaved,
-}: {
+/** Барааны нэг гаргалтыг засна: үнэ, хаах өдөр, үлдэгдэл, төлөв, багц. `round` байхгүй бол дахин гаргана. */
+export function RoundForm({ product, round, backLabel = "Буцах", onClose, onSaved }: {
   product: AdminProduct;
   round: AdminRound | null;
+  backLabel?: string;
   onClose: () => void;
   onSaved: () => void | Promise<void>;
 }) {
+  const toast = useToast();
   const base = round ?? product.currentRound;
-
-  const [sellPrice, setSellPrice] = useState(String(base?.sellPrice ?? ""));
-  const [optionRows, setOptionRows] = useState(() =>
-    seedOptionPriceDrafts(product.options, (round ?? product.currentRound)?.optionPrices, {
-      sell: String(base?.sellPrice ?? ""),
-    }),
-  );
-  const [skuRows, setSkuRows] = useState(() =>
-    seedSkuStockDrafts(
-      product.options,
-      (round ?? product.currentRound)?.skuStocks,
-      true,
-    ),
-  );
-  const [stock, setStock] = useState(String(round?.stock ?? 0));
-  const [isOrder, setIsOrder] = useState(base ? base.type === "order" : true);
-  const [closeAt, setCloseAt] = useState(
-    round?.closeAt ? datetimeLocalKey(round.closeAt) : "",
-  );
+  const [draft, setDraft] = useState(() => ({ ...seedDraft(product.options, base, true), stock: String(round?.stock ?? 0) }));
+  /** Дэлгэц дээр харсан үлдэгдэл. Энэ хооронд зарагдсаныг сервер үүгээр мэднэ. */
+  const [seen, setSeen] = useState<SeenStock | null>(() => (round?.closeAt === null ? seenStock(round) : null));
+  const [ready, setReady] = useState(base ? base.type !== "order" : false);
+  const savedClose = round?.closeAt ? datetimeLocalKey(round.closeAt) : "";
+  const [close, setClose] = useState<CloseAt>(() => {
+    const [day = "", time = CLOSE_TIME] = savedClose ? savedClose.split("T") : [];
+    return { day, time };
+  });
   const [status, setStatus] = useState<ProductStatus>(round?.status ?? "ACTIVE");
   const [note, setNote] = useState(round?.note ?? "");
   const [batchId, setBatchId] = useState(round?.batchId ?? "");
-  const [batches, setBatches] = useState<AdminBatch[]>([]);
-  const toast = useToast();
-  const [busy, setBusy] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [batches, setBatches] = useState<AdminBatch[] | null>(null);
+  const [touched, setTouched] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const locked = useRef(false);
+  const uncertain = useRef(false);
 
   useEffect(() => {
-    void adminApi
-      .batches({ stage: "IN_TRANSIT", pageSize: 50 })
-      .then((list) => setBatches(list.data))
-      .catch(() => undefined);
+    let live = true;
+    adminApi.batches({ stage: "IN_TRANSIT", pageSize: 50 }).then((list) => { if (live) setBatches(list.data); }).catch(() => undefined);
+    return () => { live = false; };
   }, []);
 
-  const sell = parseMoneyInput(sellPrice) ?? 0;
-  const hasOptions = (product.options?.length ?? 0) > 0;
-  const optionPrices = optionRows
-    .filter((r) => (parseMoneyInput(r.sell) ?? 0) > 0)
-    .map((r) => ({
-      selections: r.selections,
-      sellPrice: parseMoneyInput(r.sell) ?? sell,
-      costPrice: 0,
-    }));
-  const skuStocks = skuRows.map((r) => ({
-    selections: r.selections,
-    stock: Number(r.stock) || 0,
-  }));
-  const canSave = sell > 0 || optionPrices.length > 0;
+  const edit = <T,>(set: (value: T) => void) => (value: T) => { setTouched(true); setError(null); setAsking(false); set(value); };
+  const hasOptions = product.options.length > 0;
+  const [bySku, setBySku] = useState(() => countedBySku(product.options, round));
+  const amounts = roundAmounts(draft, ready, hasOptions, bySku);
+  const closeLocal = ready ? "" : joinClose(close);
+  const closeAt = closeLocal ? fromDatetimeLocal(closeLocal) : null;
+  const total = stockTotal(draft, bySku);
+  const missing = amounts.sellPrice <= 0 ? "Зарах үнээ бичнэ үү." : !ready && !closeAt ? "Захиалга хаах өдрөө сонгоно уу." : null;
+  /** Багц нь замаас гарсан бол сервер холбоосыг дахин хүлээж авахгүй: хөндөөгүй бол илгээхгүй, эс тэгвэл юу ч хадгалагдахгүй. */
+  const batchGone = Boolean(round?.batch && round.batch.stage !== "IN_TRANSIT");
+  const closing = round !== null && status === "CLOSED" && round.status !== "CLOSED" && !ready;
 
-  const { date: selectedDay, hour, minute } = useMemo(() => splitCloseAt(closeAt), [closeAt]);
-
-  const setDay = (day: Date | undefined) => {
-    if (!day) {
-      setCloseAt("");
-      return;
-    }
-    const parts = splitCloseAt(closeAt);
-    setCloseAt(joinCloseAt(day, parts.hour, parts.minute));
-  };
-
-  const setTime = (nextHour: string, nextMinute: string) => {
-    const parts = splitCloseAt(closeAt);
-    if (!parts.date) {
-      const tomorrow = new Date();
-      tomorrow.setDate(tomorrow.getDate() + 1);
-      setCloseAt(joinCloseAt(tomorrow, nextHour, nextMinute));
-      return;
-    }
-    setCloseAt(joinCloseAt(parts.date, nextHour, nextMinute));
-  };
-
+  const unlock = () => { locked.current = false; setSaving(false); };
   const save = async () => {
-    if (busy) return;
-    if ((sellPrice.trim() && parseMoneyInput(sellPrice) === null) || optionRows.some((r) => r.sell.trim() && parseMoneyInput(r.sell) === null) || skuRows.some((r) => parseWholeQuantity(r.stock || "0") === null) || parseWholeQuantity(stock || "0") === null) {
-      setError("Үнэ болон үлдэгдлийг бүхэл тоогоор зөв оруулна уу."); return;
-    }
-    setBusy(true);
+    if (locked.current || missing) return;
+    const problem = draftProblem(draft, ready, hasOptions, bySku) ?? (note.trim().length > NOTE_MAX ? `Тэмдэглэл ${NOTE_MAX} тэмдэгтээс урт байна.` : null);
+    if (problem) return setError(problem);
+    locked.current = true;
+    setSaving(true);
     setError(null);
     try {
-      const derivedSell =
-        sell > 0
-          ? sell
-          : optionPrices.length
-            ? Math.min(...optionPrices.map((p) => p.sellPrice))
-            : 0;
-      const body = {
-        costPrice: 0,
-        sellPrice: derivedSell,
-        stock: isOrder ? 0 : hasOptions ? skuStockSum(skuStocks) ?? 0 : Number(stock) || 0,
-        closeAt: isOrder && closeAt ? fromDatetimeLocal(closeAt) : null,
-        status,
-        note: note.trim() || null,
-        optionPrices: hasOptions ? optionPrices : [],
-        skuStocks: !isOrder && hasOptions ? skuStocks : [],
-        ...(isOrder ? { batchId: batchId.trim() ? batchId : null } : {}),
-      };
-
-      if (round) await adminApi.updateRound(round.id, body);
-      else
-        await adminApi.createRound(product.id, {
-          ...body,
-          note: body.note ?? undefined,
-          batchId: isOrder ? body.batchId : undefined,
-        });
-
+      const link = !ready && !(batchGone && batchId === round?.batchId) ? { batchId: batchId || null } : {};
+      if (round) await adminApi.updateRound(round.id, { ...amounts, closeAt, status, note: note.trim() || null, ...link, ...(ready && seen && { seen }) });
+      else {
+        const result = await createRoundOnce(product, { ...amounts, closeAt, status, note: note.trim() || undefined, ...link }, uncertain.current);
+        if (typeof result === "object") {
+          setError(`Өмнөх даралтаар ${result.other}-р гаргалт аль хэдийн үүссэн байна. Жагсаалтаас шалгана уу.`);
+          return unlock();
+        }
+      }
       toast.success(round ? "Гаргалт хадгалагдлаа." : "Гаргалт үүслээ.");
+      // Амжилттай бол түгжээг тайлахгүй: маягт хаагдах хооронд дахин дарсан нь дахин илгээнэ.
       await onSaved();
+      return;
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Хадгалж чадсангүй.";
-      setError(message);
-      toast.error(message);
-      setBusy(false);
+      const now = e instanceof ApiError && (e.details as ({ code?: string } & SeenStock) | undefined);
+      if (seen && now && now.code === "STOCK_CHANGED") {
+        setDraft((old) => rebaseStock(old, seen, now));
+        setSeen(seenStock(now));
+      }
+      if (replyLost(e)) uncertain.current = true;
+      setError(replyLost(e) ? round ? "Хариу ирсэнгүй. Бичсэн зүйл хэвээр байна, дахин хадгална уу." : REPLY_LOST : e instanceof ApiError ? e.message : "Хадгалж чадсангүй.");
     }
+    setAsking(false);
+    unlock();
   };
 
   const remove = async () => {
-    if (!round) return;
-    setDeleting(true);
+    if (!round || locked.current) return;
+    locked.current = true;
+    setSaving(true);
     setError(null);
     try {
       await adminApi.deleteRound(round.id);
       toast.success("Гаргалт устлаа.");
       await onSaved();
+      return;
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Устгаж чадсангүй.";
-      setError(message);
-      toast.error(message);
-      setDeleting(false);
+      setError(e instanceof ApiError ? e.message : "Устгаж чадсангүй.");
     }
+    unlock();
   };
 
-  const nextNo = (product.rounds[0]?.roundNo ?? 0) + 1;
-
   const batchOptions = [
-    ...batches.map((b) => ({ value: b.id, label: b.name })),
-    ...(round?.batchId &&
-    round.batch &&
-    !batches.some((b) => b.id === round.batchId)
-      ? [{ value: round.batch.id, label: `${round.batch.name} (хаагдсан)` }]
-      : []),
+    ...(batches ?? []).map((batch) => ({ value: batch.id, label: batch.name })),
+    ...(round?.batch && !batches?.some((batch) => batch.id === round.batchId) ? [{ value: round.batch.id, label: `${round.batch.name}${batchGone ? " (хаагдсан)" : ""}` }] : []),
   ];
+  const revive = status === "SOLD_OUT" && ready && total > 0 ? "Төлөв нь «Дууссан» хэвээр байна. Дахин зарах бол «Идэвхтэй» болгоно."
+    : status === "CLOSED" && round?.status === "CLOSED" && !ready && closeLocal !== "" && closeLocal !== savedClose ? "Төлөв нь «Хаагдсан» хэвээр байна. Дахин нээх бол «Идэвхтэй» болгоно." : null;
 
   return (
-    <div className="w-full max-w-[1100px]">
-      <PageHead
-        title={
-          round
-            ? `${product.name} — #${round.roundNo} гаргалт`
-            : `${product.name} — дахин гаргах`
-        }
-        hint={
-          round
-            ? "Үнэ, огноо, багц. Багцад холбоход захиалгууд дагана."
-            : `#${nextNo} гаргалт үүснэ. Өмнөх гаргалт болон түүний захиалгууд хэвээрээ үлдэнэ.`
-        }
-        actions={
-          <>
-            <Button variant="ghost" onClick={onClose}>
-              Болих
-            </Button>
-            <Button onClick={save} loading={busy} disabled={deleting || !canSave}>
-              {round ? "Хадгалах" : "Гаргах"}
-            </Button>
-          </>
-        }
+    <div>
+      <FormHead
+        title={round ? "Гаргалт засах" : "Дахин гаргах"}
+        hint={<span className="wrap-anywhere">{product.name}, {round ? `${round.roundNo}-р гаргалт` : `${(product.rounds[0]?.roundNo ?? 0) + 1}-р гаргалт болно. Өмнөх гаргалт, захиалга нь хэвээр үлдэнэ.`}</span>}
+        back={backLabel} dirty={touched} busy={saving} onClose={onClose}
+        actions={<KindSwitch ready={ready} onChange={edit(setReady)} disabled={saving} />}
       />
-
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(320px,420px)]">
-        <div className="flex flex-col gap-4">
-          {error && <ErrorNote>{error}</ErrorNote>}
-
-          <Card className="flex flex-col gap-3 p-4">
-            <div className="text-[15px] font-medium">Үнэ</div>
-            <p className="m-0 text-[13px] text-ink-2">
-              {hasOptions
-                ? "Доорх хүснэгтэд хослол бүрийн зарах үнийг тавина. Хоосон бол дээрх үндсэн үнэ."
-                : "Энэ гаргалтын зарах үнэ."}
-            </p>
-            <Field label="Зарах үнэ">
-              <Input
-                value={sellPrice}
-                onChange={(v) => setSellPrice(v)}
-                inputMode="numeric"
-              />
-            </Field>
-            {hasOptions && (
-              <OptionPriceEditor
-                options={product.options}
-                rows={optionRows}
-                onChange={setOptionRows}
-                onFillAll={() =>
-                  setOptionRows((prev) =>
-                    prev.map((r) => ({ ...r, sell: sellPrice, cost: "0" })),
-                  )
-                }
-              />
-            )}
-          </Card>
-
-          <Card className="flex flex-col gap-3 p-4">
-            <div className="text-[15px] font-medium">Төрөл</div>
-            <div className="flex gap-2">
-              <Button variant={isOrder ? "primary" : "outline"} onClick={() => setIsOrder(true)}>
-                Захиалгын бараа
-              </Button>
-              <Button variant={!isOrder ? "primary" : "outline"} onClick={() => setIsOrder(false)}>
-                Бэлэн бараа
-              </Button>
-            </div>
-
-            {isOrder ? (
-              <>
-                <div className="rounded-[10px] border border-line bg-surface px-3 py-2.5 lg:hidden">
-                  <div className="text-[12px] text-muted">Хаагдах хугацаа</div>
-                  <div className="tnum text-[15px] font-medium">
-                    {closeAt
-                      ? dayTimeLabel(fromDatetimeLocal(closeAt))
-                      : "Календараас сонгоно уу"}
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-3">
-                  <Field label="Цаг">
-                    <select
-                      className="h-11 w-full rounded-[8px] border border-line bg-bg px-3 text-[15px]"
-                      value={hour}
-                      onChange={(e) => setTime(e.target.value, minute)}
-                    >
-                      {HOURS.map((h) => (
-                        <option key={h} value={h}>
-                          {h}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                  <Field label="Минут">
-                    <select
-                      className="h-11 w-full rounded-[8px] border border-line bg-bg px-3 text-[15px]"
-                      value={minute}
-                      onChange={(e) => setTime(hour, e.target.value)}
-                    >
-                      {MINUTES.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  </Field>
-                </div>
-                <Field
-                  label="Ачааны багц"
-                  hint="Холбоход энэ гаргалтын захиалгууд багцад орно."
-                >
-                  <Select
-                    value={batchId}
-                    onChange={setBatchId}
-                    options={batchOptions}
-                    placeholder="Багцгүй"
-                    className="w-full"
-                  />
-                </Field>
-              </>
-            ) : hasOptions ? (
-              <SkuStockEditor
-                options={product.options}
-                rows={skuRows}
-                onChange={setSkuRows}
-              />
-            ) : (
-              <Field label="Үлдэгдэл">
-                <Input
-                  value={stock}
-                  onChange={(v) => setStock(v)}
-                  inputMode="numeric"
-                />
-              </Field>
-            )}
-          </Card>
-
-          <Card className="flex flex-col gap-3 p-4">
-            <Field label="Статус">
-              <Select
-                value={status}
-                onChange={(v) => setStatus(v as ProductStatus)}
-                options={STATUSES}
-                className="w-full"
-              />
-            </Field>
-            <Field label="Дотоод тэмдэглэл" hint="Зөвхөн админд харагдана (нийлүүлэгч гэх мэт)">
-              <Textarea
-                value={note}
-                onChange={setNote}
-                rows={4}
-                resize="y"
-                className="min-h-[120px] max-h-[70vh]"
-              />
-            </Field>
-          </Card>
-
-          {round && (
-            <Card className="flex flex-wrap items-center justify-between gap-3 p-4">
-              <div className="text-[13px] text-ink-2">
-                Захиалгагүй гаргалтыг л устгана. Захиалгатай бол статусыг «Архивласан» болгоно уу.
-              </div>
-              <Button variant="danger" size="sm" onClick={remove} disabled={busy} loading={deleting}>
-                Гаргалт устгах
-              </Button>
-            </Card>
+      <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.55fr)_minmax(300px,1fr)] lg:gap-5">
+        <fieldset disabled={saving} className="m-0 flex min-w-0 flex-col gap-3.5 border-0 p-0 lg:gap-5">
+          <Section title="Бараа"><ProductSummary product={product} /></Section>
+          {ready && <StockSection product={product} draft={draft} onChange={edit(setDraft)} reserved={round?.reserved} bySku={bySku} onBySku={() => edit(setBySku)(true)} />}
+          <PriceSection product={product} draft={draft} onChange={edit(setDraft)} />
+          {!ready && (
+            <CloseSection value={close} onChange={edit(setClose)} closeAt={closeAt}>
+              <label className="mt-4 flex max-w-[460px] flex-col gap-1.5"><span className="text-[16px] font-semibold">Ачааны багц</span><Select value={batchId} onChange={edit(setBatchId)} options={batchOptions} placeholder="Багцгүй" className="h-[52px]! w-full text-[16px]!" /><span className="text-[15px] text-ink-2">Холбоход энэ гаргалтын захиалгууд багцад орно.</span></label>
+            </CloseSection>
           )}
-        </div>
-
-        {/* Баруун — том календарь */}
-        {isOrder && (
-          <aside className="lg:sticky lg:top-4">
-            <Card className="overflow-hidden border-line p-0 shadow-sm">
-              <div className="border-b border-line bg-gradient-to-br from-primary-soft via-bg to-surface px-5 py-4">
-                <div className="text-[13px] font-medium tracking-wide text-ink-2 uppercase">
-                  Захиалга хаагдах
-                </div>
-                <div className="tnum mt-1 text-[22px] font-medium leading-tight text-ink">
-                  {closeAt ? dayTimeLabel(fromDatetimeLocal(closeAt)) : "Өдөр сонгоно уу"}
-                </div>
-                <p className="mt-1 mb-0 text-[13px] text-muted">UB цаг · календарь дээр дарж өдөр сонгоно</p>
-              </div>
-              <div className="flex justify-center bg-bg px-3 py-4 sm:px-5 sm:py-5">
-                <Calendar
-                  mode="single"
-                  selected={selectedDay}
-                  onSelect={setDay}
-                  disabled={{ before: new Date(new Date().setHours(0, 0, 0, 0)) }}
-                  className="w-full max-w-[360px]"
-                />
-              </div>
-              <div className="flex gap-2 border-t border-line bg-surface px-4 py-3">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="flex-1"
-                  onClick={() => {
-                    const d = new Date();
-                    d.setDate(d.getDate() + 1);
-                    setCloseAt(joinCloseAt(d, "18", "00"));
-                  }}
-                >
-                  Маргааш 18:00
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="flex-1"
-                  onClick={() => {
-                    const d = new Date();
-                    d.setDate(d.getDate() + 7);
-                    setCloseAt(joinCloseAt(d, "18", "00"));
-                  }}
-                >
-                  +7 хоног
-                </Button>
-              </div>
-            </Card>
-          </aside>
-        )}
+          <Section title="Төлөв">
+            <label className="flex max-w-[320px] flex-col gap-1.5"><span className="sr-only">Гаргалтын төлөв</span><Select value={status} onChange={(value) => edit(setStatus)(value as ProductStatus)} options={STATUSES} className="h-[52px]! w-full text-[16px]!" /></label>
+            {revive && <p className="mt-3 mb-0 text-[15px] text-warn">{revive} <LinkButton className="text-[15px]" onClick={() => edit(setStatus)("ACTIVE")}>Идэвхтэй болгох</LinkButton></p>}
+          </Section>
+          <NoteField value={note} onChange={edit(setNote)} />
+        </fieldset>
+        <Section title="Дэлгүүрт ингэж харагдана" className="lg:sticky lg:top-[95px]">
+          <ShopPreview product={product} price={shownPrice(amounts)} closeAt={closeAt} stock={ready ? total : null} />
+          <p className="mt-4 mb-4 text-[16px] leading-[1.5] text-ink-2">{status !== "ACTIVE" ? `Төлөв нь «${STATUSES.find((row) => row.value === status)?.label}» тул дэлгүүрээс захиалж болохгүй.` : closeAt ? <>Захиалга <strong className="text-ink">{closeText(close)}</strong> цагт өөрөө хаагдана.</> : "Үлдэгдэл дуусахад өөрөө зогсоно."}</p>
+          {error && <div className="mb-3"><ErrorNote>{error}</ErrorNote></div>}
+          {asking ? (
+            <Confirm question="Захиалга авахаа зогсоох уу?" yes="Тийм, хаах" busyText="Хааж байна…" onNo={() => setAsking(false)} onYes={save}>Төлөөгүй захиалга цуцлагдаж, төлсөн нь «Зам дээр» болно.</Confirm>
+          ) : (
+            <Button size="bar" full disabled={Boolean(missing) || saving} busyText="Хадгалж байна…" onClick={() => (closing ? setAsking(true) : save())}>{round ? "Хадгалах" : "Гаргах"}</Button>
+          )}
+          {missing && <p className="mt-2 mb-0 text-center text-[15px] text-ink-2">{missing}</p>}
+          {round && !asking && (
+            <div className="mt-2 flex justify-center"><AskButton size="sm" variant="ghost" className="text-danger!" disabled={saving} question="Энэ гаргалтыг устгах уу?" detail="Захиалгагүй гаргалтыг л устгана. Захиалгатай бол төлвийг нь «Архивласан» болгоно." yes="Тийм, устгах" danger busyText="Устгаж байна…" onYes={remove}>Гаргалт устгах</AskButton></div>
+          )}
+        </Section>
       </div>
     </div>
   );
