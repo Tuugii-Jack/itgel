@@ -1,34 +1,28 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
-import { ArrowLeft, CalendarDays, ClipboardList, CreditCard, Package, UserRound } from 'lucide-react';
-import { ORDER_STATUS_LABEL, OrderBadge, PageHead, LeasingBadge, LeasingGoodsBadge } from "@/components/admin/shared";
+import { Download, Printer } from "lucide-react";
+import { LeasingBadge, LeasingGoodsBadge, ORDER_STATUS_LABEL, PageHead, Panel } from "@/components/admin/shared";
 import { OrderQpayCard } from "@/components/admin/OrderQpay";
 import { OrderExportPanel } from "@/components/admin/OrderExportPanel";
 import { LeasingReadyTransfer } from "@/components/leasing/LeasingReadyTransfer";
 import { SmsPreviewDialog } from "@/components/leasing/SmsPreviewDialog";
-import { Badge, Button, Card, ErrorNote, Pressable, Spinner, Tabs } from "@/components/ui";
+import { Badge, Button, buttonClass, ErrorNote, LinkPending, Notice, ProgressStrip, Skeleton } from "@/components/ui";
+import { PhoneIcon } from "@/components/ui/icons";
 import { adminApi } from "@/lib/api";
 import { useAdminSession } from "@/lib/admin-session";
 import { useToast } from "@/lib/toast";
-import { customerNameLabel, dayTimeLabel, money, phoneLabel } from "@/lib/format";
-import { PAYMENT_TONE } from "@/lib/payment";
-import { leasingGoodsArrived } from "@/lib/leasing";
+import { customerNameLabel, phoneLabel, recentLabel } from "@/lib/format";
 import { hasCustomizedSms } from "@/lib/smsEditOnce";
-import { useOnKeyChange } from '@/lib/syncKey';
 import { useOrderDetail, type OrderWorkspaceApi } from "../hooks/useOrderDetail";
+import { OrderHistory } from "./OrderHistory";
 import { OrderItems } from "./OrderItems";
-import { PaymentLedger } from "./PaymentLedger";
 import { PaymentSummary } from "./PaymentSummary";
 import { RecordPayment } from "./RecordPayment";
 import { RecordRefund } from "./RecordRefund";
-import { StatusActions } from "./StatusActions";
+import { ORDER_FLOW, useStatusActions } from "./StatusActions";
 
-/**
- * Захиалгын дэлгэрэнгүй — төлбөрийн дэвтэр энд байна.
- * Захиалгыг баталгаажуулахын өмнө мөнгө орсныг эндээс бүртгэнэ.
- */
+/** Захиалгын дэлгэрэнгүй: үндсэн админ, лизингийн портал хоёулаа. Мөнгө, бараа, түүх нэг хуудсанд. */
 export function OrderDetail({
   orderId,
   onClose,
@@ -36,7 +30,7 @@ export function OrderDetail({
   api = adminApi,
   canWrite: canWriteProp,
   workspace: workspaceProp,
-  backLabel = 'Захиалгын жагсаалт руу',
+  backLabel = "Захиалга",
 }: {
   orderId: string;
   onClose: () => void;
@@ -46,319 +40,155 @@ export function OrderDetail({
   workspace?: "shop" | "leasing";
   backLabel?: string;
 }) {
-  const [section, setSection] = useState("auto");
-  useOnKeyChange(orderId, () => setSection('auto'));
   const { user } = useAdminSession();
-  const userRoleAllowsBank = user?.role === "ADMIN" && workspaceProp !== 'leasing';
+  const roleAllowsBank = user?.role === "ADMIN" && workspaceProp !== "leasing";
   const toast = useToast();
+  const detail = useOrderDetail({ orderId, onChanged, api, canWrite: canWriteProp, workspace: workspaceProp });
   const {
-    order,
-    ledger,
-    qpay,
-    qpayLoading,
-    loading,
+    order, ledger, qpay, qpayLoading, loading, busyKey, busy, error, failure, leasingPortal, lockShopPayments, canWritePayments, canWriteStatus,
+    canCancelItems, shortfall, setShortfall, exportOpen, setExportOpen, exportBusy, smsOpen, setSmsOpen, smsDefault, smsTick,
+    load, run, openPaySms, sendPaySms, changeStatus, revertStatus, runLocalExport,
+  } = detail;
+  const failureOf = (key: string) => (failure?.key === key ? failure.message : undefined);
+  const handover = `/workspace/shop/handover?code=${encodeURIComponent(order?.code ?? "")}`;
+  const status = useStatusActions({
+    code: order?.code ?? "",
+    status: order?.status ?? "NEW",
+    hasHandedOverItems: Boolean(order?.items.some((item) => !item.cancelled && item.handedOverAt)),
+    disabled: busy,
     busyKey,
-    busy,
-    error,
-    leasingPortal,
-    lockShopPayments,
-    canWritePayments,
-    canWriteStatus,
-    canCancelItems,
+    onChange: changeStatus,
+    onRevert: revertStatus,
+    handoverHref: leasingPortal ? undefined : handover,
+    allowHandover: !leasingPortal,
+    error: failureOf("status"),
     shortfall,
-    setShortfall,
-    exportOpen,
-    setExportOpen,
-    exportBusy,
-    smsOpen,
-    setSmsOpen,
-    smsDefault,
-    smsTick,
-    load,
-    run,
-    openPaySms,
-    sendPaySms,
-    changeStatus,
-    revertStatus,
-    runLocalExport,
-  } = useOrderDetail({
-    orderId,
-    onChanged,
-    api,
-    canWrite: canWriteProp,
-    workspace: workspaceProp,
+    unpaid: (order?.dueAmount ?? 0) > 0 && order?.status === "NEW",
+    onShortfallClose: () => setShortfall(null),
   });
+  const back = { label: backLabel, onClick: onClose };
 
   if (!loading && error && (!order || !ledger || order.id !== orderId)) {
-    return <Card className="max-w-[860px] p-5"><ErrorNote>{error}</ErrorNote><div className="mt-4 flex gap-2"><Button variant="outline" onClick={load}>Дахин оролдох</Button><Button variant="ghost" onClick={onClose}>Буцах</Button></div></Card>;
+    return <><PageHead title="Захиалга" back={back} /><ErrorNote onRetry={load}>{error}</ErrorNote></>;
   }
-  if (loading || !order || !ledger || order.id !== orderId) {
-    return (
-      <div className="flex justify-center py-16">
-        <Spinner className="text-muted" />
-      </div>
-    );
-  }
+  if (loading || !order || !ledger || order.id !== orderId) return <OrderDetailSkeleton back={back} />;
 
   const { totals } = ledger;
-  const canRecordBank = userRoleAllowsBank && ledger.manualPayment?.allowed === true && !order.debtClosedAt;
-  const view = section === "auto" ? (totals.dueAmount > 0 && (!lockShopPayments || canRecordBank) ? "payment" : "goods") : section;
+  const canRecordBank = roleAllowsBank && ledger.manualPayment?.allowed === true && !order.debtClosedAt && totals.dueAmount > 0;
+  const step = ORDER_FLOW.indexOf(order.status);
+  const kind = order.isLeasing ? "лизингийн захиалга" : order.isResale ? "лизингийн бэлэн борлуулалт" : null;
 
   return (
-    <div className="mx-auto max-w-[1180px]">
-      <Pressable onClick={onClose} className="mb-4 inline-flex min-h-9 items-center gap-2 text-[13px] text-ink-2 hover:text-ink"><ArrowLeft className="h-4 w-4" aria-hidden="true" />{backLabel}</Pressable>
-      <Card className="mb-5 p-5 sm:p-6 [&_.workspace-pagehead]:mb-4">
+    <div>
       <PageHead
         title={order.code}
-        hint={order.isLeasing ? 'Лизингийн захиалга' : order.isResale ? 'Лизингийн бэлэн борлуулалт' : 'Дэлгүүрийн захиалга'}
+        back={back}
+        hint={
+          <span className="tnum flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span>
+              {recentLabel(order.createdAt)} захиалсан{kind ? `, ${kind}` : ""},{" "}
+              {order.batch
+                ? canWriteStatus && !leasingPortal
+                  ? <Link href={`/workspace/shop/batches?batch=${encodeURIComponent(order.batch.id)}`} prefetch={false} className="relative font-semibold">{order.batch.name}<LinkPending /></Link>
+                  : order.batch.name
+                : "багцад ороогүй"}
+            </span>
+            {order.isLeasing && <LeasingBadge />}
+            {order.isResale && <Badge tone="info">Бэлэн борлуулалт</Badge>}
+            {order.debtClosedAt && <Badge tone="neutral">Өр хаасан</Badge>}
+            {leasingPortal && <LeasingGoodsBadge status={order.status} dueAmount={order.dueAmount} />}
+          </span>
+        }
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              variant={exportOpen === "print" ? "primary" : "outline"}
-              onClick={() => setExportOpen((v) => (v === "print" ? null : "print"))}
-            >
-              Хэвлэх
-            </Button>
-            <Button
-              size="sm"
-              variant={exportOpen === "excel" ? "primary" : "outline"}
-              onClick={() => setExportOpen((v) => (v === "excel" ? null : "excel"))}
-            >
-              Excel
-            </Button>
-          </div>
+          <>
+            <Button size="sm" variant={exportOpen === "print" ? "primary" : "outline"} aria-expanded={exportOpen === "print"} onClick={() => setExportOpen(exportOpen === "print" ? null : "print")}><Printer className="size-[18px]" aria-hidden />Хэвлэх</Button>
+            <Button size="sm" variant={exportOpen === "excel" ? "primary" : "outline"} aria-expanded={exportOpen === "excel"} onClick={() => setExportOpen(exportOpen === "excel" ? null : "excel")}><Download className="size-[18px]" aria-hidden />Excel</Button>
+            {leasingPortal && <Link href="/workspace/leasing/itgel" prefetch={false} className={buttonClass({ size: "sm", variant: "outline" })}>Итгэлд төлөх<LinkPending /></Link>}
+            {canWriteStatus ? status.buttons : !leasingPortal && order.status === "ARRIVED" && <Link href={handover} prefetch={false} className={buttonClass({ size: "sm" })}>Хүлээлгэн өгөх<LinkPending /></Link>}
+          </>
         }
       />
-      <div className="grid gap-4 border-t border-line pt-4 sm:grid-cols-3">
-        <div className="flex gap-3"><UserRound className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><div><div className="mb-1 text-[11px] text-muted">Хэрэглэгч</div><Link href={`/workspace/${leasingPortal ? 'leasing' : 'shop'}/customers?id=${encodeURIComponent(order.customer.id)}`} className="text-[14px] font-medium text-ink no-underline hover:text-secondary">{customerNameLabel(order.customer.name)}</Link><div className="mt-1"><a href={`tel:${order.customer.phone}`} className="tnum text-[13px] text-ink-2 no-underline">{phoneLabel(order.customer.phone)}</a></div></div></div>
-        <div className="flex gap-3"><CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><div><div className="mb-1 text-[11px] text-muted">Захиалсан огноо</div><div className="text-[13px] text-ink">{dayTimeLabel(order.createdAt)}</div></div></div>
-        <div className="flex gap-3"><Package className="mt-0.5 h-4 w-4 shrink-0 text-muted" aria-hidden="true" /><div><div className="mb-1 text-[11px] text-muted">Барааны явц</div><OrderBadge status={order.status} /><div className="mt-1 text-[12px] text-ink-2">{order.items.filter((item) => !item.cancelled).reduce((sum, item) => sum + item.qty, 0)} ш · {order.batch?.name ?? 'Багцад ороогүй'}</div></div></div>
-      </div>
-      </Card>
+      {canWriteStatus && status.questions}
+      {exportOpen && <OrderExportPanel busy={exportBusy} confirmLabel={exportOpen === "excel" ? "Excel татах" : "Хэвлэх"} onConfirm={(columns) => runLocalExport(exportOpen, columns)} />}
 
-      {exportOpen && (
-        <OrderExportPanel
-          busy={exportBusy}
-          confirmLabel={exportOpen === "excel" ? "Excel татах" : "Хэвлэх"}
-          onConfirm={(columns) => runLocalExport(exportOpen, columns)}
-        />
-      )}
-
-      <div className="mb-4 flex flex-wrap items-center gap-2">
-        {leasingPortal ? (
-          <LeasingGoodsBadge status={order.status} dueAmount={order.dueAmount} />
-        ) : (
-          <OrderBadge status={order.status} />
-        )}
-        {order.isLeasing && <LeasingBadge />}
-        {order.isResale && <Badge tone="info">Бэлэн борлуулалт</Badge>}
-        {order.debtClosedAt && <Badge tone="neutral">Өр хаасан</Badge>}
-        {!leasingPortal && (
-          <Badge tone={PAYMENT_TONE[order.paymentState]}>{order.paymentStateLabel}</Badge>
-        )}
-        {order.batch &&
-          (canWriteStatus && !leasingPortal ? (
-          <Link
-            href={`/workspace/shop/batches?batch=${encodeURIComponent(order.batch.id)}`}
-            className="no-underline"
-          >
-            <Badge tone="info">{order.batch.name}</Badge>
-          </Link>
-          ) : (
-            <Badge tone="info">{order.batch.name}</Badge>
-          ))}
+      <div className="mb-4 flex flex-col gap-3 lg:mb-5">
+        {order.status === "CANCELLED"
+          ? <Notice tone="danger" title="Захиалга цуцлагдсан">{canWriteStatus ? "Андуурсан бол «Бусад үйлдэл» дотроос цуцлалтыг буцаана." : ""}</Notice>
+          : <Panel className="px-4 py-4 lg:px-6 lg:py-5"><ProgressStrip label="Захиалгын явц" steps={ORDER_FLOW.map((key) => ORDER_STATUS_LABEL[key])} current={step} /></Panel>}
+        {lockShopPayments && <Notice tone="info">Лизингийн QPay, буцаалтыг лизингийн админ хариуцна. Дансаар орсон мөнгийг зөвхөн үндсэн ADMIN энд бүртгэнэ.</Notice>}
+        {order.mixedOwnership && !canWritePayments && <Notice tone="warn">Холимог эзэмшлийн хуучин захиалга. Төлөв, цуцлалт, төлбөр, нөөцийг эзэмшигч удирдана. Хуваарилсан дүн нь баталгаажсан эзний орлого биш, хуваарилаагүй үлдэгдэл тусдаа харагдана.</Notice>}
       </div>
 
-      {lockShopPayments && (
-        <Card className="mb-4 border-line p-4">
-          <div className="text-[14px] leading-[1.5] text-ink-2">
-            Лизингийн QPay болон буцаалт тусдаа хэсэгт байна. Дансаар орсон мөнгийг зөвхөн үндсэн ADMIN энд бүртгэнэ.
-          </div>
-        </Card>
-      )}
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,626fr)_minmax(0,477fr)] lg:items-start lg:gap-5">
+        <div className="flex min-w-0 flex-col gap-4 lg:order-2 lg:gap-5">
+          <Panel className="flex items-center justify-between gap-3 px-4 py-4 lg:px-6">
+            <div className="min-w-0">
+              <Link href={`/workspace/${leasingPortal ? "leasing" : "shop"}/customers?id=${encodeURIComponent(order.customer.id)}`} prefetch={false} className="relative -my-2 inline-flex min-h-11 items-center text-[20px] font-bold text-secondary no-underline hover:underline">{customerNameLabel(order.customer.name)}<LinkPending /></Link>
+              <div className="tnum text-[17px] tracking-[0.02em]">{phoneLabel(order.customer.phone)}</div>
+              {order.customer.email && <div className="text-[15px] wrap-anywhere text-ink-2">{order.customer.email}</div>}
+            </div>
+            {order.customer.phone && <a href={`tel:${order.customer.phone}`} className="press flex min-h-12 shrink-0 items-center gap-2 rounded-[12px] border border-primary-muted bg-primary-soft px-4 text-[15px] font-semibold text-secondary no-underline active:bg-primary-muted"><PhoneIcon />Залгах</a>}
+          </Panel>
 
-      {order.paymentClaimedAt && order.dueAmount > 0 && (
-        <Card className="mb-4 border-info bg-info-bg p-4">
-          <div className="text-[14px] leading-[1.5] text-info">
-            Хэрэглэгч <span className="tnum">{dayTimeLabel(order.paymentClaimedAt)}</span>-нд
-            мөнгө шилжүүлсэн гэж мэдэгдсэн.
-            {lockShopPayments
-              ? " Бодитоор орсон мөнгийг үндсэн админ тулгаж шалгана."
-              : canWritePayments
-              ? " QPay төлбөрийг шалгана уу — энэ мэдэгдэл нь төлбөр орсны баталгаа биш."
-              : " Мэдэгдэл нь төлбөр орсны баталгаа биш."}
-          </div>
-        </Card>
-      )}
-
-      {error && (
-        <div className="mb-4">
-          <ErrorNote>{error}</ErrorNote>
+          <section aria-label="Төлбөр" className="overflow-hidden rounded-[14px] border border-line bg-bg">
+            <PaymentSummary
+              order={order}
+              totals={totals}
+              stateLabel={ledger.paymentStateLabel}
+              leasingPortal={leasingPortal}
+              canSms={leasingPortal && (order.isLeasing || (canWritePayments && order.dueAmount > 0))}
+              busy={busy}
+              busyKey={busyKey}
+              smsOpen={smsOpen}
+              smsError={failureOf("leasing-sms")}
+              onOpenPaySms={openPaySms}
+            />
+            <div className="flex flex-col gap-3 px-4 pb-5 lg:px-6">
+              {qpayLoading && !qpay ? <Skeleton className="h-[54px]" /> : (
+                <OrderQpayCard orderId={order.id} qpay={qpay} disabled={busy || Boolean(order.debtClosedAt)} failure={failure} main={totals.dueAmount > 0} onAction={run} readOnly={!canWritePayments || Boolean(order.debtClosedAt)} api={api} />
+              )}
+              {totals.dueAmount > 0 && (
+                <Button
+                  variant="outline"
+                  onClick={() => navigator.clipboard.writeText(`${window.location.origin}/t/${encodeURIComponent(order.code)}`).then(() => toast.success("Төлбөрийн холбоос хууллаа."), () => toast.error("Холбоос хуулж чадсангүй."))}
+                >
+                  Төлбөрийн холбоос хуулах
+                </Button>
+              )}
+              {canWritePayments && ledger.maxRefundable > 0 && (
+                <RecordRefund
+                  key={`refund-${order.id}`}
+                  max={ledger.maxRefundable}
+                  disabled={busy}
+                  error={failureOf("refund")}
+                  onSubmit={(body) => run("refund", () => api.recordRefund(order.id, body), "Буцаалт бүртгэгдлээ.")}
+                />
+              )}
+            </div>
+            {canRecordBank && (
+              <RecordPayment
+                key={`payment-${order.id}-${totals.paidAmount}-${totals.refundedAmount}-${totals.dueAmount}`}
+                orderCode={order.code}
+                recipients={ledger.manualPayment?.recipients ?? []}
+                disabled={busy}
+                error={failureOf("payment")}
+                onSubmit={(body) => run("payment", () => api.recordPayment(order.id, body), "Төлбөр бүртгэгдлээ.")}
+              />
+            )}
+          </section>
         </div>
-      )}
 
-      {order.mixedOwnership && !canWritePayments && (
-        <div className="mb-4">
-          <ErrorNote>
-            Холимог эзэмшлийн хуучин захиалга. Төлөв, цуцлалт, төлбөр, нөөцийг эзэмшигч удирдана. Хуваарилсан
-            дүн нь баталгаажсан эзний орлого биш — хуваарилаагүй үлдэгдлийг тусад харуулна.
-          </ErrorNote>
-        </div>
-      )}
-
-      {canWriteStatus && shortfall && (
-        <Card className="mb-4 border-warn bg-warn-bg p-4">
-          <div className="text-[14px] leading-[1.5] text-warn">
-            <span className="tnum font-medium">{money(shortfall.missing)}</span> ороогүй
-            байна. QPay төлбөрийг шалгана уу.
-            Төлөгдөөгүй үед үргэлжлүүлбэл захиалга дутуу төлбөртэй хэвээр үлдэнэ.
-          </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              loading={busyKey === `status:${shortfall.status}`}
-              onClick={() => changeStatus(shortfall.status, true)}
-            >
-              Дутуу ч гэсэн {ORDER_STATUS_LABEL[shortfall.status]} болгох
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setShortfall(null)}>
-              Болих
-            </Button>
-          </div>
-        </Card>
-      )}
-
-      <div className="mb-5 grid gap-3 sm:grid-cols-3">
-        <Card className={`p-5 ${totals.dueAmount > 0 ? 'border-warn bg-warn-bg' : 'border-ok bg-ok-bg'}`}><div className="mb-2 text-[12px] text-ink-2">{totals.dueAmount < 0 ? 'Илүү төлсөн дүн' : 'Төлөх үлдэгдэл'}</div><div className={`tnum text-[26px] font-medium tracking-tight ${totals.dueAmount > 0 ? 'text-warn' : 'text-ok'}`}>{money(Math.abs(totals.dueAmount))}</div><div className="mt-2 text-[12px] text-ink-2">{order.debtClosedAt ? 'Өр хаасан · төлсөн мөнгөнөөс тусдаа' : ledger.paymentStateLabel}</div></Card>
-        <Card className="p-5"><div className="mb-2 flex items-center gap-2 text-[12px] text-muted"><CreditCard className="h-4 w-4" aria-hidden="true" />Орсон төлбөр</div><div className="tnum text-[24px] font-medium tracking-tight">{money(totals.paidAmount)}</div><div className="mt-2 text-[12px] text-ink-2">{totals.refundedAmount > 0 ? `Буцаасан ${money(totals.refundedAmount)}` : 'Төлбөрийн дэвтрийн дүн'}</div></Card>
-        <Card className="p-5"><div className="mb-2 flex items-center gap-2 text-[12px] text-muted"><ClipboardList className="h-4 w-4" aria-hidden="true" />Захиалгын нийт дүн</div><div className="tnum text-[24px] font-medium tracking-tight">{money(totals.total)}</div><div className="mt-2 text-[12px] text-ink-2">Бараа болон хамаарах хураамжууд</div></Card>
-      </div>
-      <Tabs className="mb-5" label="Ажлын хэсэг" value={view} onChange={setSection} items={[
-        { id: "payment", label: "Төлбөр" },
-        { id: "goods", label: "Бараа ба олголт", count: order.items.filter((item) => !item.cancelled).length },
-        { id: "history", label: "Түүх", count: ledger.payments.length },
-      ]} />
-      {leasingPortal && <div className="mb-4 flex flex-wrap gap-2">
-        <Button size="sm" variant="outline" onClick={() => setSection("payment")}>Төлбөр, буцаалт</Button>
-        {order.isLeasing && !order.isResale && <Button size="sm" variant="outline" onClick={() => setSection("goods")}>Бэлэн бараанд шилжүүлэх</Button>}
-        {canWritePayments && order.dueAmount > 0 && <Button size="sm" variant="outline" loading={busyKey === "leasing-sms"} disabled={busy} onClick={openPaySms}>SMS сануулах</Button>}
-        <Link href="/workspace/leasing/itgel" className="inline-flex min-h-9 items-center rounded-lg border border-line px-3 text-[13px] text-ink no-underline">Итгэлд төлөх</Link>
-      </div>}
-      {view === "payment" && totals.dueAmount > 0 && <Card className="mb-4 flex flex-wrap items-center justify-between gap-3 p-4"><p className="m-0 text-[13px] text-ink-2">Хэрэглэгч барааны төлбөрөө {order.isLeasing || order.payeeKind === "LEASING" ? "лизингийн" : "Итгэлийн"} QPay-ээр төлнө. Карго Итгэлийн QPay-д орно.</p><Button size="sm" variant="outline" onClick={() => navigator.clipboard.writeText(`${window.location.origin}/t/${encodeURIComponent(order.code)}`).then(() => toast.success("Төлбөрийн холбоос хууллаа.")).catch(() => toast.error("Холбоос хуулж чадсангүй."))}>Төлбөрийн холбоос хуулах</Button></Card>}
-      <div className={view === "history" ? "" : "grid gap-4 lg:grid-cols-[1fr_360px] lg:items-start"}>
-        <div className="flex flex-col gap-4">
-          <div hidden={view !== "goods"}>
+        <div className="flex min-w-0 flex-col gap-4 lg:gap-5">
           <OrderItems
             order={order}
             canCancelItems={canCancelItems}
             busy={busy}
-            busyKey={busyKey}
-            onCancel={(itemId, reason, refund) =>
-              run(
-                `item:${itemId}`,
-                () => api.cancelOrderItem(order.id, itemId, { reason, refund }),
-                "Мөр цуцлагдлаа.",
-              )
-            }
+            failure={failure}
+            onCancel={(itemId, reason, refund) => run(`item:${itemId}`, () => api.cancelOrderItem(order.id, itemId, { reason, refund }), "Бараа цуцлагдлаа.")}
           />
-          </div>
-          <div hidden={view !== "history"} className={view === 'history' ? 'grid gap-4 lg:grid-cols-[1fr_320px]' : ''}>
-          <PaymentLedger payments={ledger.payments} />
-          <Card className="h-fit p-5"><div className="mb-4 text-[15px] font-medium">Захиалгын явц</div><ol className="m-0 list-none space-y-4 p-0">{order.timeline.map((step) => <li key={step.key} className="flex gap-3"><span className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${step.status === 'done' ? 'bg-ok' : step.status === 'current' ? 'bg-secondary' : 'bg-line'}`} /><div><div className={`text-[13px] ${step.status === 'pending' ? 'text-muted' : 'font-medium text-ink'}`}>{step.label}</div><div className="mt-1 text-[11px] text-muted">{step.at ? dayTimeLabel(step.at) : step.status === 'current' ? 'Одоогийн алхам' : step.status === 'done' ? 'Огноо бүртгэгдээгүй' : 'Хүлээгдэж байна'}</div></div></li>)}</ol></Card>
-          </div>
-          <div hidden={view !== "payment"}>
-          {qpayLoading && <Card className="p-4 text-[13px] text-muted">QPay мэдээллийг ачаалж байна…</Card>}
-          <OrderQpayCard
-            orderId={order.id}
-            qpay={qpay}
-            disabled={busy || Boolean(order.debtClosedAt)}
-            busyKey={busyKey}
-            onAction={run}
-            readOnly={!canWritePayments || Boolean(order.debtClosedAt)}
-            api={api}
-          />
-          </div>
-          {view === "payment" && <PaymentSummary order={order} totals={totals} leasingPortal={leasingPortal} busy={busy} busyKey={busyKey} smsOpen={smsOpen} onOpenPaySms={openPaySms} />}
-
-        </div>
-
-        <div className={view === 'history' ? 'hidden' : 'flex flex-col gap-4'}>
-          <div hidden={view !== "goods"}>
-          {order.note && <Card className="mb-4 p-5"><div className="mb-2 text-[14px] font-medium">Захиалгын тэмдэглэл</div><p className="m-0 whitespace-pre-wrap text-[13px] leading-relaxed text-ink-2">{order.note}</p></Card>}
-          {canWriteStatus ? (
-          <StatusActions
-            status={order.status}
-            hasHandedOverItems={order.items.some((item) => !item.cancelled && !!item.handedOverAt)}
-            disabled={busy}
-            busyKey={busyKey}
-            onChange={changeStatus}
-            onRevert={revertStatus}
-            handoverHref={leasingPortal ? undefined : "/workspace/shop/handover?code=" + encodeURIComponent(order.code)}
-            allowHandover={!leasingPortal}
-          />
-          ) : leasingPortal ? (
-            <>
-            <Card className="flex flex-col gap-3 p-4">
-              <div className="text-[15px] font-medium">Бараа</div>
-              <div className="flex flex-wrap items-center gap-2">
-                <LeasingGoodsBadge status={order.status} dueAmount={order.dueAmount} />
-              </div>
-              <div className="text-[13px] text-ink-2">
-                {leasingGoodsArrived(order.status)
-                  ? order.dueAmount > 0
-                    ? "Бараа ирсэн. Хэрэглэгч үлдэгдлээ төлбөрийн холбоосоор QPay төлнө."
-                    : "Бараа ирсэн. Төлбөр гүйцэд орсон."
-                  : "Бараа хараахан ирээгүй байна."}
-              </div>
-            </Card>
-            <LeasingReadyTransfer order={order} onDone={() => { void load(); onChanged(); }} />
-            </>
-          ) : (
-            <Card className="flex flex-col gap-3 p-4">
-              <div className="text-[15px] font-medium">Төлөв</div>
-              <div className="text-[13px] text-ink-2">
-                Одоо: {ORDER_STATUS_LABEL[order.status]}
-              </div>
-              {order.status === "ARRIVED" && (
-                <Link
-                  href={`/workspace/shop/handover?code=${encodeURIComponent(order.code)}`}
-                  className="inline-flex h-9 items-center justify-center rounded-[8px] bg-ink px-3 text-[13px] text-white no-underline"
-                >
-                  Хүлээлгэн өгөх
-                </Link>
-              )}
-            </Card>
-          )}
-          </div>
-
-          {view === "payment" && canRecordBank && totals.dueAmount > 0 && (
-            <RecordPayment
-              key={`payment-${order.id}-${totals.paidAmount}-${totals.refundedAmount}-${totals.dueAmount}`}
-              orderCode={order.code}
-              recipients={ledger.manualPayment?.recipients ?? []}
-              disabled={busy}
-              loading={busyKey === "payment"}
-              onSubmit={(body) =>
-                run("payment", () => api.recordPayment(order.id, body), "Төлбөр бүртгэгдлээ.")
-              }
-            />
-          )}
-
-          {view === "payment" && canWritePayments && ledger.maxRefundable > 0 && (
-            <RecordRefund
-              key={`refund-${order.id}`}
-              max={ledger.maxRefundable}
-              disabled={busy}
-              loading={busyKey === "refund"}
-              onSubmit={(body) =>
-                run("refund", () => api.recordRefund(order.id, body), "Буцаалт бүртгэгдлээ.")
-              }
-            />
-          )}
-          {view === "payment" && totals.dueAmount <= 0 && <Card className="border-ok bg-ok-bg p-4 text-[14px] text-ok">{order.debtClosedAt ? "Үлдэгдэл өр хаагдсан. Хаасан дүн нь төлсөн мөнгө биш." : "Төлбөр бүрэн орсон."}<Button full variant="outline" className="mt-3" onClick={() => setSection("goods")}>Бараа ба олголт харах</Button></Card>}
+          {leasingPortal && !canWriteStatus && <LeasingReadyTransfer order={order} onDone={() => { void load(true); onChanged(); }} />}
+          {order.note && <Panel title="Тэмдэглэл"><p className="m-0 px-4 py-4 text-[16px] leading-[1.5] wrap-break-word whitespace-pre-wrap lg:px-6">{order.note}</p></Panel>}
+          <OrderHistory order={order} ledger={ledger} qpay={qpay} />
         </div>
       </div>
 
@@ -372,12 +202,23 @@ export function OrderDetail({
           canEdit={!hasCustomizedSms(order.customer.id)}
           busy={busyKey === "leasing-sms"}
           confirmLabel="Илгээх"
-          onClose={() => {
-            if (busyKey !== "leasing-sms") setSmsOpen(false);
-          }}
+          onClose={() => { if (busyKey !== "leasing-sms") setSmsOpen(false); }}
           onConfirm={(text) => void sendPaySms(text)}
         />
       )}
+    </div>
+  );
+}
+
+function OrderDetailSkeleton({ back }: { back: { label: string; onClick: () => void } }) {
+  return (
+    <div role="status" aria-label="Ачаалж байна">
+      <PageHead title={<Skeleton className="h-9 w-44" />} hint={<Skeleton className="mt-1 h-5 w-64" />} back={back} />
+      <Skeleton className="mb-4 h-[86px] rounded-[14px] lg:mb-5" />
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,626fr)_minmax(0,477fr)] lg:gap-5">
+        <div className="flex flex-col gap-4 lg:order-2 lg:gap-5"><Skeleton className="h-[111px] rounded-[14px]" /><Skeleton className="h-[420px] rounded-[14px]" /></div>
+        <div className="flex flex-col gap-4 lg:gap-5"><Skeleton className="h-[260px] rounded-[14px]" /><Skeleton className="h-[240px] rounded-[14px]" /></div>
+      </div>
     </div>
   );
 }

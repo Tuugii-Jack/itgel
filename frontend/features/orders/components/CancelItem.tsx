@@ -1,49 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Input, LinkButton } from "@/components/ui";
+import { Confirm, ErrorNote, Input } from "@/components/ui";
 
-export function CancelItem({
-  disabled,
-  loading,
-  onCancel,
-}: {
-  disabled: boolean;
-  loading: boolean;
-  onCancel: (reason: string | undefined, refund: boolean) => Promise<void>;
+/** Нэг барааг цуцлах асуулт: шалтгаантай. Амжилтгүй бол бичсэн шалтгаан хэвээр. */
+export function CancelItem({ name, error, onCancel, onClose }: {
+  name: string;
+  error?: string;
+  onCancel: (reason: string | undefined, refund: boolean) => Promise<boolean>;
+  onClose: () => void;
 }) {
-  const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
-
-  if (!open) {
-    return (
-      <LinkButton tone="danger"
-        disabled={disabled}
-        onClick={() => setOpen(true)}
-        className="text-[13px]"
-      >
-        Цуцлах
-      </LinkButton>
-    );
-  }
-
   return (
-    <div className="flex w-[220px] flex-col gap-2 rounded-[8px] border border-line p-2">
-      <Input value={reason} onChange={setReason} placeholder="Шалтгаан" />
-      <div className="flex gap-2">
-        <Button
-          size="sm"
-          variant="danger"
-          disabled={disabled}
-          loading={loading}
-          onClick={() => onCancel(reason.trim() || undefined, true)}
-        >
-          Цуцлаад буцаах
-        </Button>
-        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
-          Болих
-        </Button>
-      </div>
-    </div>
+    <Confirm question={`«${name}» барааг цуцлах уу?`} yes="Цуцлаад буцаах" busyText="Цуцалж байна…" danger onNo={onClose} onYes={async () => { if (await onCancel(reason.trim() || undefined, true)) onClose(); }}>
+      Барааны мөнгө төлөгдсөн бол буцаалтаар бүртгэгдэнэ. Систем мөнгө шилжүүлэхгүй.
+      <div className="mt-3"><Input value={reason} onChange={setReason} maxLength={200} placeholder="Шалтгаан (заавал биш)" aria-label="Цуцлах шалтгаан" /></div>
+      {error && <div className="mt-3"><ErrorNote>{error}</ErrorNote></div>}
+    </Confirm>
   );
 }

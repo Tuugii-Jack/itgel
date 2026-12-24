@@ -39,6 +39,8 @@ function paidWhileCancelling(error: unknown): boolean {
   return error instanceof ApiError && (error.details as { code?: string } | undefined)?.code === "CANCEL_ORDER_PAID";
 }
 
+const messageOf = (error: unknown, fallback = "Гүйцэтгэж чадсангүй."): string => (error instanceof ApiError ? error.message : fallback);
+
 export function useOrderDetail({
   orderId,
   onChanged,
@@ -60,7 +62,10 @@ export function useOrderDetail({
   const [loading, setLoading] = useState(true);
   /** Аль үйлдэл явж байгааг заана — зөвхөн тухайн товч spinner-тэй харагдана. */
   const [busyKey, setBusyKey] = useState<string | null>(null);
+  /** Захиалга ачаалсангүй. */
   const [error, setError] = useState<string | null>(null);
+  /** Аль үйлдэл яагаад болоогүй: шалтгаан нь дарсан товчныхоо дэргэд гарна. */
+  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
   const toast = useToast();
   const { user } = useAdminSession();
   const workspace = workspaceProp ?? "shop";
@@ -89,7 +94,8 @@ export function useOrderDetail({
     const gen = ++loadGen.current;
     if (!background) setLoading(true);
     setError(null);
-    setQpay(null);
+    // Дахин ачаалахад дэлгэц дээрх нь үлдэнэ: анивчихгүй, бичиж байсан маягт арилахгүй.
+    if (!background) setQpay(null);
     setQpayLoading(true);
     // Invoice metadata must not block the order and its authoritative ledger.
     void api.orderQpay(orderId).then((value) => {
@@ -125,20 +131,20 @@ export function useOrderDetail({
     setSmsToken(null);
   });
 
-  const run = async (key: string, action: () => Promise<unknown>, okMessage: string) => {
+  const run = async (key: string, action: () => Promise<unknown>, okMessage: string): Promise<boolean> => {
     setBusyKey(key);
-    setError(null);
+    setFailure(null);
     setShortfall(null);
     try {
       await action();
       toast.success(okMessage);
       await load(true);
       onChanged();
+      return true;
     } catch (e) {
       if (paidWhileCancelling(e)) await load(true);
-      const message = e instanceof ApiError ? e.message : "Гүйцэтгэж чадсангүй.";
-      setError(message);
-      toast.error(message);
+      setFailure({ key, message: messageOf(e) });
+      return false;
     } finally {
       setBusyKey(null);
     }
@@ -146,7 +152,7 @@ export function useOrderDetail({
 
   const openPaySms = async () => {
     if (!order) return;
-    setError(null);
+    setFailure(null);
     setBusyKey("leasing-sms");
     try {
       const preview = await leasingApi.previewOrderSms(order.id);
@@ -154,9 +160,7 @@ export function useOrderDetail({
       setSmsToken(preview.previewToken);
       setSmsOpen(true);
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Урьдчилан харах боломжгүй.";
-      setError(message);
-      toast.error(message);
+      setFailure({ key: "leasing-sms", message: messageOf(e, "Урьдчилан харах боломжгүй.") });
     } finally {
       setBusyKey(null);
     }
@@ -167,7 +171,7 @@ export function useOrderDetail({
     const canEdit = !hasCustomizedSms(order.customer.id);
     const custom = canEdit && !smsTextsEqual(text, smsDefault);
     setBusyKey("leasing-sms");
-    setError(null);
+    setFailure(null);
     try {
       const preview = custom
         ? await leasingApi.previewOrderSms(order.id, text)
@@ -189,8 +193,9 @@ export function useOrderDetail({
       void load(true);
       onChanged();
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "SMS илгээгдсэнгүй.";
-      setError(message);
+      const message = messageOf(e, "SMS илгээгдсэнгүй.");
+      setFailure({ key: "leasing-sms", message });
+      // Урьдчилан харах цонх нээлттэй: доорх хуудас дахь тайлбар харагдахгүй.
       toast.error(message);
     } finally {
       setBusyKey(null);
@@ -199,27 +204,18 @@ export function useOrderDetail({
 
   const changeStatus = async (status: OrderStatus, force?: boolean) => {
     setBusyKey(`status:${status}`);
-    setError(null);
+    setFailure(null);
     setShortfall(null);
     try {
       await api.setOrderStatus(orderId, status, undefined, force);
       toast.success(`Төлөв «${ORDER_STATUS_LABEL[status]}» боллоо.`);
-      await load();
+      await load(true);
       onChanged();
     } catch (e) {
-      if (e instanceof ApiError) {
-        if (paidWhileCancelling(e)) await load(true);
-        setError(e.message);
-        toast.error(e.message);
-        const missing = (e.details as { missing?: number } | undefined)?.missing;
-        if (e.status === 409 && typeof missing === "number" && missing > 0) {
-          setShortfall({ status, missing });
-        }
-      } else {
-        const message = "Гүйцэтгэж чадсангүй.";
-        setError(message);
-        toast.error(message);
-      }
+      if (paidWhileCancelling(e)) await load(true);
+      const missing = e instanceof ApiError ? (e.details as { missing?: number } | undefined)?.missing : undefined;
+      if (e instanceof ApiError && e.status === 409 && typeof missing === "number" && missing > 0) setShortfall({ status, missing });
+      else setFailure({ key: "status", message: messageOf(e) });
     } finally {
       setBusyKey(null);
     }
@@ -227,17 +223,15 @@ export function useOrderDetail({
 
   const revertStatus = async () => {
     setBusyKey("status:revert");
-    setError(null);
+    setFailure(null);
     setShortfall(null);
     try {
       await api.revertOrderStatus(orderId);
       toast.success("Төлөв нэг алхам буцаагдлаа.");
-      await load();
+      await load(true);
       onChanged();
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Гүйцэтгэж чадсангүй.";
-      setError(message);
-      toast.error(message);
+      setFailure({ key: "status", message: messageOf(e) });
     } finally {
       setBusyKey(null);
     }
@@ -269,6 +263,7 @@ export function useOrderDetail({
     busyKey,
     busy,
     error,
+    failure,
     workspace,
     canWrite,
     leasingPortal,

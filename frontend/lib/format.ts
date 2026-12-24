@@ -12,19 +12,21 @@ export function num(amount: number): string {
   return amount.toLocaleString("en-US");
 }
 
+/** Үүсгэхэд удаан тул нэг удаа: жагсаалтын мөр бүрд дуудагдана. */
+const PARTS = new Intl.DateTimeFormat("en-CA", {
+  timeZone: TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
 function parts(iso: string | Date) {
   const date = typeof iso === "string" ? new Date(iso) : iso;
-  const fmt = new Intl.DateTimeFormat("en-CA", {
-    timeZone: TZ,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
   const map: Record<string, string> = {};
-  for (const p of fmt.formatToParts(date)) map[p.type] = p.value;
+  for (const p of PARTS.formatToParts(date)) map[p.type] = p.value;
   return {
     year: Number(map.year),
     month: Number(map.month),
@@ -44,6 +46,16 @@ export function dayLabel(iso: string | Date): string {
 export function dayTimeLabel(iso: string | Date): string {
   const p = parts(iso);
   return `${p.month}-р сарын ${p.day}, ${p.hour}:${p.minute}`;
+}
+
+/** «Өнөөдөр 10:12», «Өчигдөр 19:20», түүнээс хуучин бол «12-р сарын 9». Улаанбаатарын цагаар. */
+export function recentLabel(iso: string | Date, now: Date = new Date()): string {
+  const p = parts(iso);
+  const at = `${p.hour}:${p.minute}`;
+  if (dayLabel(iso) === dayLabel(now) && Math.abs(now.getTime() - new Date(iso).getTime()) < 2 * 86_400_000) return `Өнөөдөр ${at}`;
+  const yesterday = new Date(now.getTime() - 86_400_000);
+  if (dayLabel(iso) === dayLabel(yesterday) && now.getTime() - new Date(iso).getTime() < 2 * 86_400_000) return `Өчигдөр ${at}`;
+  return dayLabel(iso);
 }
 
 /** "9-р сарын 12-16" — нэг сард бол өдрийг л давтана. */

@@ -2,9 +2,9 @@
 
 import { useEffect, useState } from "react";
 import { deferEffect } from "@/lib/deferEffect";
-import { AskButton, Button, Card, Confirm } from "@/components/ui";
+import { AskButton, Button, Confirm, ErrorNote } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
-import { dayTimeLabel, money } from "@/lib/format";
+import { money, recentLabel } from "@/lib/format";
 import type { AdminOrderQpay, QpayPaymentRow } from "@/types";
 
 type OrderQpayApi = {
@@ -33,11 +33,13 @@ async function fetchQpayPaymentRows(
   }
 }
 
+/** Захиалгын QPay: шалгах нь гол товч, нэхэмжлэлийн дугаар, цуцлах нь нээгдэх хэсэгт. */
 export function OrderQpayCard({
   orderId,
   qpay,
   disabled,
-  busyKey,
+  failure,
+  main,
   onAction,
   readOnly,
   api = adminApi,
@@ -45,12 +47,14 @@ export function OrderQpayCard({
   orderId: string;
   qpay: AdminOrderQpay | null;
   disabled: boolean;
-  busyKey: string | null;
+  failure: { key: string; message: string } | null;
+  /** Төлбөр дутуу: шалгах нь гол үйлдэл. */
+  main: boolean;
   onAction: (
     key: string,
     action: () => Promise<unknown>,
     okMessage: string,
-  ) => Promise<void>;
+  ) => Promise<unknown>;
   readOnly?: boolean;
   api?: OrderQpayApi;
 }) {
@@ -75,114 +79,62 @@ export function OrderQpayCard({
   );
 
   if (!qpay) return null;
+  const name = qpay.account === "leasing" ? "Лизингийн QPay" : "QPay";
+  const failed = (key: string) => failure?.key.startsWith(key) && failure.message;
 
+  if (!qpay.ready || !qpay.invoiceId) {
+    return (
+      <p className="m-0 text-[15px] leading-[1.45] text-ink-2">
+        {!qpay.ready ? (qpay.enabled ? `${name} тохиргоо дутуу, нэхэмжлэл шалгаж чадахгүй.` : `${name} идэвхгүй.`) : `${name} нэхэмжлэл алга. Хэрэглэгч QR авсны дараа энд шалгана.`}
+      </p>
+    );
+  }
+  const problem = failed("qpay-") || listError;
   return (
-    <Card className="p-4">
-      <div className="mb-3 text-[15px] font-medium">
-        {qpay.account === "leasing" ? "Лизингийн QPay" : "QPay"}
-      </div>
-      {!qpay.ready ? (
-        <p className="m-0 text-[13px] text-muted">
-          {qpay.enabled
-            ? "QPay тохиргоо дутуу — нэхэмжлэл шалгаж чадахгүй."
-            : "QPay идэвхгүй."}
-        </p>
-      ) : !qpay.invoiceId ? (
-        <p className="m-0 text-[13px] text-muted">
-          Энэ захиалгад QPay нэхэмжлэл алга. Хэрэглэгч QR авсны дараа энд харагдана.
-        </p>
-      ) : (
-        <>
-          <div className="text-[13px] text-ink-2">
-            Нэхэмжлэл{" "}
-            <span className="tnum break-all text-ink">{qpay.invoiceId}</span>
-            {qpay.invoiceAt ? (
-              <span className="text-muted"> · {dayTimeLabel(qpay.invoiceAt)}</span>
-            ) : null}
-          </div>
-          {!readOnly && (
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Button
-              size="sm"
-              disabled={disabled}
-              loading={busyKey === "qpay-check"}
-              onClick={() =>
-                onAction(
-                  "qpay-check",
-                  async () => {
-                    const result = await api.checkOrderQpay(orderId);
-                    await loadPayments();
-                    return result;
-                  },
-                  "QPay шалгалаа.",
-                )
-              }
-            >
-              Төлбөр шалгах
-            </Button>
-            <AskButton
-              size="sm"
-              variant="outline"
-              disabled={disabled}
-              question="QPay нэхэмжлэлийг цуцлах уу?"
-              detail="Хэрэглэгч дахин QR авах боломжтой."
-              yes="Тийм, цуцлах"
-              busyText="Цуцалж байна…"
-              danger
-              onYes={() =>
-                onAction(
-                  "qpay-cancel-invoice",
-                  () => api.cancelOrderQpayInvoice(orderId),
-                  "Нэхэмжлэл цуцлагдлаа.",
-                )
-              }
-            >
-              Нэхэмжлэл цуцлах
-            </AskButton>
-          </div>
-          )}
-
-          {listError && (
-            <p className="mt-3 mb-0 text-[13px] text-danger">{listError}</p>
-          )}
-
-          {rows.length > 0 && (
-            <div className="mt-3 flex flex-col gap-2">
-              {rows.map((row) => (
-                <PaymentRow
-                  key={row.paymentId}
-                  row={row}
-                  readOnly={readOnly}
-                  disabled={disabled}
-                  onCancel={() =>
-                    onAction(
-                      `qpay-cancel:${row.paymentId}`,
-                      async () => {
-                        const result = await api.cancelOrderQpayPayment(orderId, row.paymentId);
-                        await loadPayments();
-                        return result;
-                      },
-                      "QPay төлбөр цуцлагдлаа.",
-                    )
-                  }
-                  onRefund={() =>
-                    onAction(
-                      `qpay-refund:${row.paymentId}`,
-                      async () => {
-                        const result = await api.refundOrderQpayPayment(orderId, row.paymentId);
-                        await loadPayments();
-                        return result;
-                      },
-                      "QPay буцаалт хийгдлээ.",
-                    )
-                  }
-                />
-              ))}
-            </div>
-          )}
-        </>
+    <div className="flex flex-col gap-3">
+      {!readOnly && (
+        <Button
+          size="bar"
+          variant={main ? "primary" : "outline"}
+          full
+          disabled={disabled}
+          busyText="Шалгаж байна…"
+          onClick={() => onAction("qpay-check", async () => { await api.checkOrderQpay(orderId); await loadPayments(); }, "QPay шалгалаа.")}
+        >
+          {name} төлбөр шалгах
+        </Button>
       )}
-    </Card>
+      {problem && <ErrorNote>{problem}</ErrorNote>}
+      {rows.map((row) => (
+        <PaymentRow
+          key={row.paymentId}
+          row={row}
+          readOnly={readOnly}
+          disabled={disabled}
+          onCancel={() => onAction(`qpay-cancel:${row.paymentId}`, async () => { await api.cancelOrderQpayPayment(orderId, row.paymentId); await loadPayments(); }, "QPay төлбөр цуцлагдлаа.")}
+          onRefund={() => onAction(`qpay-refund:${row.paymentId}`, async () => { await api.refundOrderQpayPayment(orderId, row.paymentId); await loadPayments(); }, "QPay буцаалт хийгдлээ.")}
+        />
+      ))}
+      <details className="text-[15px] text-ink-2">
+        <summary className="flex min-h-11 cursor-pointer items-center">{name} нэхэмжлэл{qpay.invoiceAt ? `, ${recentLabel(qpay.invoiceAt)}` : ""}</summary>
+        <div className="tnum mb-3 wrap-anywhere">{qpay.invoiceId}</div>
+        {!readOnly && (
+          <AskButton
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            question="QPay нэхэмжлэлийг цуцлах уу?"
+            detail="Хэрэглэгч дахин QR авах боломжтой."
+            yes="Тийм, цуцлах"
+            busyText="Цуцалж байна…"
+            danger
+            onYes={() => onAction("qpay-cancel-invoice", () => api.cancelOrderQpayInvoice(orderId), "Нэхэмжлэл цуцлагдлаа.")}
+          >
+            Нэхэмжлэл цуцлах
+          </AskButton>
+        )}
+      </details>
+    </div>
   );
 }
 

@@ -1,76 +1,38 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Button, Card, Field, Input, LinkButton } from "@/components/ui";
+import { useState } from "react";
+import { Button, Confirm, ErrorNote, Field, Input, LinkButton } from "@/components/ui";
 import { money } from "@/lib/format";
-import type { PaymentMethod } from "@/types";
 import { parseMoneyInput } from "@/lib/moneyInput";
+import type { PaymentMethod } from "@/types";
 
-export function RecordRefund({
-  max,
-  disabled,
-  loading,
-  onSubmit,
-}: {
+/** Дэвтэрт буцаалт бүртгэнэ. Систем мөнгө шилжүүлэхгүй. */
+export function RecordRefund({ max, disabled, error, onSubmit }: {
   max: number;
   disabled: boolean;
-  loading: boolean;
-  onSubmit: (body: { amount: number; method: PaymentMethod; note?: string }) => Promise<void>;
+  error?: string;
+  onSubmit: (body: { amount: number; method: PaymentMethod; note?: string }) => Promise<boolean>;
 }) {
-  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<"closed" | "form" | "ask">("closed");
   const [amount, setAmount] = useState(String(max));
   const [note, setNote] = useState("");
-  const submitting = useRef(false);
   const parsed = parseMoneyInput(amount, max);
-  const submit = async () => {
-    if (submitting.current || disabled || loading || parsed === null) return;
-    submitting.current = true;
-    try { await onSubmit({ amount: parsed, method: "BANK_TRANSFER", note: note.trim() || undefined }); }
-    finally { submitting.current = false; }
-  };
 
-  if (!open) {
-    return (
-      <Button variant="outline" onClick={() => setOpen(true)}>
-        Буцаалт хийх
-      </Button>
-    );
-  }
-
+  if (step === "closed") return <Button variant="outline" disabled={disabled} onClick={() => { setAmount(String(max)); setStep("form"); }}>Буцаалт бүртгэх</Button>;
   return (
-    <form onSubmit={(event) => { event.preventDefault(); void submit(); }}><Card className="flex flex-col gap-3 p-4">
-      <div className="text-[15px] font-medium">Буцаалт</div>
-      <p className="m-0 text-[13px] text-ink-2">
-        Хамгийн ихдээ <span className="tnum">{money(max)}</span> буцаана.
-      </p>
-      <Field label="Дүн">
-        <Input
-          value={amount}
-          onChange={setAmount}
-          inputMode="numeric"
-          aria-invalid={parsed === null && amount.length > 0}
-        />
-      </Field>
-      <div className="flex items-center justify-between gap-2 text-[12px]">
-        <span className={parsed === null && amount ? "text-danger" : "text-ink-2"}>{parsed !== null ? money(parsed) : "Бүхэл төгрөгөөр, боломжит дүнгээс хэтрүүлэхгүй оруулна уу."}</span>
-        <LinkButton disabled={disabled || loading} onClick={() => setAmount(String(max))} className="shrink-0">Дээд дүн</LinkButton>
-      </div>
-      <Field label="Шалтгаан" hint="Заавал биш">
-        <Input value={note} onChange={setNote} />
-      </Field>
-      <div className="flex gap-2">
-        <Button
-          variant="danger"
-          type="submit"
-          disabled={disabled || parsed === null}
-          loading={loading}
-        >
-          {parsed !== null ? `${money(parsed)} буцаах` : "Буцаах"}
-        </Button>
-        <Button variant="ghost" onClick={() => setOpen(false)}>
-          Болих
-        </Button>
-      </div>
-    </Card></form>
+    <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); if (step === "form" && parsed !== null) setStep("ask"); }}>
+      <h3 className="m-0 text-[18px] font-bold text-secondary">Буцаалт бүртгэх</h3>
+      <Field label="Буцаасан дүн" hint={`Ихдээ ${money(max)}`}><Input value={amount} onChange={setAmount} inputMode="numeric" disabled={step === "ask"} aria-invalid={parsed === null && amount.length > 0} /></Field>
+      {parsed === null && amount.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2 text-[15px] text-danger">Бүхэл төгрөгөөр, {money(max)}-өөс ихгүй бичнэ.<LinkButton onClick={() => setAmount(String(max))} className="min-h-11">Дээд дүн</LinkButton></div>}
+      <Field label="Шалтгаан (заавал биш)"><Input value={note} onChange={setNote} disabled={step === "ask"} /></Field>
+      {step === "ask" && parsed !== null ? (
+        <Confirm question={`${money(parsed)} буцаасныг бүртгэх үү?`} yes="Тийм, бүртгэх" busyText="Бүртгэж байна…" danger onNo={() => setStep("form")} onYes={async () => { if (await onSubmit({ amount: parsed, method: "BANK_TRANSFER", note: note.trim() || undefined })) { setStep("closed"); setNote(""); } }}>
+          Систем мөнгө шилжүүлэхгүй. Банкнаасаа өөрөө буцаасны дараа бүртгэнэ.
+        </Confirm>
+      ) : (
+        <div className="flex flex-wrap gap-2"><Button variant="danger" type="submit" disabled={disabled || parsed === null}>Үргэлжлүүлэх</Button><Button variant="ghost" onClick={() => setStep("closed")}>Болих</Button></div>
+      )}
+      {error && <ErrorNote>{error}</ErrorNote>}
+    </form>
   );
 }
