@@ -84,7 +84,7 @@ function Editor({ id, page, onClose, onSaved }: { id: string; page: Page; onClos
 
 function Catalog({ list, fresh, error, load, loadMore, filters: { q, category }, categories, categoryError, loadCategories }: Page) {
   const toast = useToast();
-  const wide = useWide();
+  const wide = useWide(true);
   const [ids, setIds] = useState<ReadonlySet<string>>(new Set());
   const [asking, setAsking] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -150,7 +150,7 @@ function Catalog({ list, fresh, error, load, loadMore, filters: { q, category },
                 </tr></thead>
                 <tbody>{rows.map((row) => <Row key={row.id} row={row} wide checked={ids.has(row.id)} locked={locked} onToggle={toggle} />)}</tbody>
               </table>
-            ) : <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">{rows.map((row) => <Row key={row.id} row={row} wide={false} checked={ids.has(row.id)} locked={locked} onToggle={toggle} />)}</ul>}
+            ) : <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2 lg:border-t lg:border-line lg:p-5">{rows.map((row) => <Row key={row.id} row={row} wide={false} checked={ids.has(row.id)} locked={locked} onToggle={toggle} />)}</ul>}
           {list && list.page < list.pages && <div className="flex justify-center p-3.5 lg:border-t lg:border-line"><Button size="sm" variant="outline" disabled={locked} busyText="Ачаалж байна…" onClick={loadMore}>Цааш үзэх, {list.total - rows.length} бараа</Button></div>}
         </Stale>
       </div>

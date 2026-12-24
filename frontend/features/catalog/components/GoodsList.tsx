@@ -44,5 +44,5 @@ export function GoodsCard({ head, badges, rows, price, extra, actions, children,
 }
 
 export function GoodsSkeleton() {
-  return <div aria-hidden className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:block lg:border-t lg:border-line">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-[242px] rounded-[14px] lg:mx-5 lg:my-3 lg:h-[52px]" />)}</div>;
+  return <div aria-hidden className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:border-t lg:border-line lg:p-5 min-[1200px]:block min-[1200px]:p-0">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-[242px] rounded-[14px] min-[1200px]:mx-5 min-[1200px]:my-3 min-[1200px]:h-[52px]" />)}</div>;
 }

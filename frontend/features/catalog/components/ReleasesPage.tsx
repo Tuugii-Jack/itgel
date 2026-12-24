@@ -91,7 +91,7 @@ export function ReleasesPage({ kind }: { kind: Kind }) {
 
 function Releases({ kind, q, list, rows, now, fresh, complete, error, load, loadMore }: ReturnType<typeof useReleases> & { kind: Kind }) {
   const copy = COPY[kind], ready = kind === "ready";
-  const wide = useWide();
+  const wide = useWide(true);
   const [tabRaw] = useWorkspaceQuery("tab");
   const tab: ReleaseTab = tabRaw === "closed" || tabRaw === "archived" ? tabRaw : "open";
   const at = new Date(now);
@@ -118,7 +118,7 @@ function Releases({ kind, q, list, rows, now, fresh, complete, error, load, load
                   <thead><tr><th className={HEAD}>Бараа</th><th className={`${HEAD} ${ready ? "w-[14%]" : "w-[18%]"}`}>{table[0]}</th><th className={`${HEAD} w-[12%] min-[1400px]:w-[11%]`}>{table[1]}</th><th className={`${HEAD} w-[12%] min-[1400px]:w-[11%]`}>{table[2]}</th><th className={`${HEAD} ${ready ? "w-[32%] min-[1400px]:w-[37%]" : "w-[26%] min-[1400px]:w-[31%]"}`}><span className="sr-only">Үйлдэл</span></th></tr></thead>
                   <tbody>{shown.map((row) => <Row key={row.round.id} {...row} tab={tab} ready={ready} wide locked={!fresh} archivable={canArchive(row.round, ready, at)} reload={load} />)}</tbody>
                 </table>
-              ) : <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">{shown.map((row) => <Row key={row.round.id} {...row} tab={tab} ready={ready} wide={false} locked={!fresh} archivable={canArchive(row.round, ready, at)} reload={load} />)}</ul>}
+              ) : <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2 lg:border-t lg:border-line lg:p-5">{shown.map((row) => <Row key={row.round.id} {...row} tab={tab} ready={ready} wide={false} locked={!fresh} archivable={canArchive(row.round, ready, at)} reload={load} />)}</ul>}
             {list && !complete && <div className="flex flex-wrap items-center justify-center gap-3 p-3.5 text-[15px] text-ink-2 lg:border-t lg:border-line"><span>Эхний {list.products.length} барааны гаргалт харагдаж байна.</span><Button size="sm" variant="outline" disabled={!fresh} busyText="Ачаалж байна…" onClick={loadMore}>Үлдсэн {list.total - list.products.length} барааг үзэх</Button></div>}
           </Stale>
         </div>

@@ -16,7 +16,7 @@ export function SkuStockEditor({ options, rows, onChange }: { options: ProductOp
       {rows.length > 1 && (
         <div className="flex flex-wrap items-end gap-2">
           <label className="flex min-w-0 flex-col gap-1.5"><span className="text-[15px] text-ink-2">Бүгдэд ижил тоо</span><Input value={fill} onChange={setFill} inputMode="numeric" aria-label="Бүх сонголтын үлдэгдэл" placeholder="0" className="w-28!" /></label>
-          <Button variant="outline" className="min-h-[52px]!" disabled={parseWholeQuantity(fill) === null} onClick={() => onChange(rows.map((row) => ({ ...row, stock: fill.trim() })))}>Бүх сонголтод бөглөх</Button>
+          <Button variant="outline" className="min-h-[52px]!" disabled={parseWholeQuantity(fill) === null} onClick={() => onChange(rows.map((row) => ({ ...row, stock: fill.trim() })))}>Бүгдэд бөглөх</Button>
         </div>
       )}
       <ComboInputs options={options} rows={rows} render={(row) => (
