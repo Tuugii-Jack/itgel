@@ -21,6 +21,7 @@ afterEach(async () => { await page?.close(); page = undefined; });
 const PHONE = { width: 390, height: 844 };
 const SHOP = "/workspace/shop";
 const open = async (server, path, size = { width: 1280, height: 900 }) => {
+  screen = size.width;
   page = await chrome.newPage({ origin: web.origin, api: server.api, ...ADMIN, ...size });
   await page.goto(SHOP + path);
 };
@@ -43,7 +44,13 @@ const set = (selector, value) => page.waitFor(selector, ([s, text]) => {
 /** Таб: «Бараа 3» гэж тоотой нь эсвэл эхний үгээр нь. */
 const tab = (nav, name) => page.waitFor(`таб «${name}»`, ([label, start]) => { const found = [...document.querySelectorAll(`nav[aria-label="${label}"] button`)].find((e) => e.innerText.replace(/\s+/g, " ").trim().startsWith(start)); found?.click(); return Boolean(found); }, [nav, name]);
 const valueOf = (selector) => page.eval((s) => document.querySelector(s)?.value, selector);
-const flat = () => page.eval(() => document.documentElement.scrollWidth <= innerWidth && document.querySelectorAll("main table").length === 0);
+/** Утсан дээр хүснэгтгүй, хуудас яг дэлгэцийн өргөнтэй. `innerWidth`-тэй харьцуулахгүй: агуулга дагаж томордог. */
+let screen = 0;
+const flat = async () => {
+  const [width, tables] = await page.eval(() => [document.documentElement.scrollWidth, document.querySelectorAll("main table").length]);
+  if (width !== screen || tables > 0) console.log(`# өргөн ${width} / ${screen}, хүснэгт ${tables}`);
+  return width === screen && tables === 0;
+};
 /** Хуудсан дотроо: товч гарч ирмэгц хагас секунд тасралтгүй дарна. Удаан машин дээр ч давхар даралтыг яг дуурайна. */
 const hammer = (name) => page.eval((n) => new Promise((done) => {
   let seen = 0;
@@ -559,4 +566,25 @@ test("360px: бүх жагсаалт карт, хажуу тийш гүйхгү�
     await page.text(text);
     assert.ok(await flat(), path);
   }
+});
+
+test("360px: хуваагдах зайгүй урт нэр, багц, бараа, хаягтай ч хуудас яг дэлгэцийн өргөнтэй", async () => {
+  const server = stockServer({ long: true });
+  const wide = [];
+  const check = async (name) => { await sleep(120); if (!(await flat())) wide.push(name); };
+  await open(server, "/handover", { width: 360, height: 780 });
+  for (const [path, text, act] of [
+    ["/handover", "Хүлээж байгаа"], ["/handover?code=PH-001ABC", "Одоо өгөх бараа"], ["/handover?q=9910", "хэрэглэгч олдлоо"], ["/handover?tab=done", "О. Сувд"],
+    ["/deliveries", "PH-000DEL", async () => { await page.press("Хүргэсэн"); await page.text("хүргэсэн үү?"); }], ["/deliveries?tab=history", "PH-000DEL"],
+    [`/returns?month=${month}&days=${month}-20`, "148,500₮", async () => { await click('li input[type="checkbox"]'); await page.press("Шилжүүлсэн гэж тэмдэглэх"); }], [`/returns?month=${month}&days=${month}-20&tab=goods`, "297,000₮"],
+    ["/batches", "23 ш дутуу"], ["/batches?batch=b2", "Энэ удаа ирсэн", async () => { await page.press("Бүгдийг бөглөх"); await page.press("Хэнд оногдохыг харах"); await page.text("PH-001ABC"); }],
+    ["/batches?batch=b1&tab=cargo", "Карго хадгалах"], ["/batches?batch=b1&tab=products", "Бараа нэмэх", async () => { await page.press("Хасах"); }], ["/batches?batch=b2&tab=orders", "PH-001ABC", async () => { await page.press("Бүгдэд илгээх, 12 хүн"); }], ["/batches?batch=b2&tab=history", "Ирэлт бүртгэсэн"],
+    ["/orders/by-product", "46 ш", async () => { await page.press("Хэн авсныг харах"); await page.text("Бүх 38 хүн"); }], ["/orders/by-product?round=k0", "Үлдэгдэлтэй"],
+  ]) {
+    await page.goto(SHOP + path);
+    await page.text(text);
+    await check(path);
+    if (act) { await act(); await check(`${path}: үйлдлийн дараа`); }
+  }
+  assert.deepEqual(wide, []);
 });

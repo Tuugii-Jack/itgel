@@ -58,16 +58,16 @@ const TableRow = memo(function TableRow(props: RowProps) {
     <>
       <tr className={asking ? "" : "hover:bg-surface"}>
         <td className={`${cell} pl-5`}>
-          <span className="block text-[16px] leading-[1.3] font-bold">{customerNameLabel(row.order.customer.name)}</span>
+          <span className="block text-[16px] leading-[1.3] font-bold wrap-anywhere">{customerNameLabel(row.order.customer.name)}</span>
           <a href={`tel:${row.order.customer.phone ?? ""}`} className="tnum text-ink-2 no-underline hover:underline">{phoneLabel(row.order.customer.phone)}</a>
           <span className="tnum block text-[14px] text-ink-2">{row.order.code}</span>
         </td>
-        <td className={cell}>
+        <td className={`${cell} wrap-anywhere`}>
           {showDay && <span className="tnum block text-[14px] font-semibold text-secondary">{weekdayShort(row.scheduledDay)}, {dayLabel(row.scheduledDay)}</span>}
           <span className="font-semibold">{formatPlaceLine(row.district, row.khoroo)}.</span> {row.addressText}
           <Extra row={row} />
         </td>
-        <td className={cell}>{goodsOf(row).map((text, i) => <div key={i}>{text}</div>)}</td>
+        <td className={`${cell} wrap-anywhere`}>{goodsOf(row).map((text, i) => <div key={i}>{text}</div>)}</td>
         <td className={cell}>{canWrite && !done ? <div className="flex items-center gap-2">{courier.field}{courier.button}</div> : row.courierName || <span className="text-ink-2">Сонгоогүй</span>}</td>
         <td className={`${cell} pr-5 text-right`}>
           {done ? <span className="font-semibold text-ok">Хүргэсэн</span> : canWrite ? <Button size="sm" variant="soft" disabled={locked || asking} onClick={() => setAsking(true)}>Хүргэсэн</Button> : <span className="text-ink-2">Хүргээгүй</span>}
@@ -100,20 +100,20 @@ const Card = memo(function Card(props: RowProps) {
       <div className="flex-1 p-3.5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-[18px] leading-tight font-bold">{customerNameLabel(row.order.customer.name)}</div>
+            <div className="text-[18px] leading-tight font-bold wrap-anywhere">{customerNameLabel(row.order.customer.name)}</div>
             {showDay && <div className="tnum mt-1 text-[14px] font-semibold text-secondary">{weekdayShort(row.scheduledDay)}, {dayLabel(row.scheduledDay)}</div>}
-            <div className="mt-1 text-[16px] leading-[1.4]"><strong className="block">{formatPlaceLine(row.district, row.khoroo)}</strong><span className="wrap-anywhere">{row.addressText}</span></div>
+            <div className="mt-1 text-[16px] leading-[1.4] wrap-anywhere"><strong className="block">{formatPlaceLine(row.district, row.khoroo)}</strong>{row.addressText}</div>
           </div>
           <CallButton name={row.order.customer.name} phone={row.order.customer.phone} className="size-[52px]" />
         </div>
-        <div className="tnum mt-2 text-[15px] leading-[1.45] text-ink-2">{goodsOf(row).map((text, i) => <div key={i}>{text}</div>)}<div>{row.order.code}</div></div>
-        <div className="text-[15px]"><Extra row={row} /></div>
+        <div className="tnum mt-2 text-[15px] leading-[1.45] wrap-anywhere text-ink-2">{goodsOf(row).map((text, i) => <div key={i}>{text}</div>)}<div>{row.order.code}</div></div>
+        <div className="text-[15px] wrap-anywhere"><Extra row={row} /></div>
         {canWrite && !done ? (
           <details className="group mt-1.5" open={courier.button ? true : undefined}>
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-[15px]"><span className="text-ink-2">Хүргэх хүн</span><span className="font-semibold">{row.courierName || "Сонгоогүй"}</span><span className="ml-auto font-semibold text-secondary underline underline-offset-3 group-open:hidden">Солих</span></summary>
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-[15px]"><span className="shrink-0 text-ink-2">Хүргэх хүн</span><span className="min-w-0 font-semibold wrap-anywhere">{row.courierName || "Сонгоогүй"}</span><span className="ml-auto font-semibold text-secondary underline underline-offset-3 group-open:hidden">Солих</span></summary>
             <div className="flex items-center gap-2 pb-1">{courier.field}{courier.button}</div>
           </details>
-        ) : row.courierName && <div className="mt-1.5 text-[15px]"><span className="text-ink-2">Хүргэх хүн</span> <span className="font-semibold">{row.courierName}</span></div>}
+        ) : row.courierName && <div className="mt-1.5 text-[15px] wrap-anywhere"><span className="text-ink-2">Хүргэх хүн</span> <span className="font-semibold">{row.courierName}</span></div>}
       </div>
       {failure && !done && <div className="px-3.5 pb-3.5"><ErrorNote>{failure}</ErrorNote></div>}
       {done ? <div className="flex min-h-12 items-center justify-center gap-2 border-t border-line bg-ok-bg text-[16px] font-bold text-ok"><CheckIcon />Хүргэсэн</div>
@@ -136,7 +136,7 @@ export function DeliveryRows({ rows, listKey, drafts, failures, ...shared }: Sha
     );
   }
   const open = rows.filter((row) => row.status !== "DELIVERED"), done = rows.filter((row) => row.status === "DELIVERED");
-  const cards = (list: AdminDelivery[]) => <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">{list.map((row) => <Card key={`${listKey}/${row.id}`} {...props(row)} />)}</ul>;
+  const cards = (list: AdminDelivery[]) => <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 md:grid-cols-2">{list.map((row) => <Card key={`${listKey}/${row.id}`} {...props(row)} />)}</ul>;
   return (
     <>
       {cards(open.length > 0 ? open : done)}

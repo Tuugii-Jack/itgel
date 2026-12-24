@@ -70,7 +70,7 @@ export function Cargo({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: ()
         <Panel key={product.roundId} className="overflow-clip">
           <div className="flex flex-wrap items-center gap-3 px-4 py-3.5 lg:px-6">
             <ProductImage src={product.image} alt="" className="size-12 shrink-0 rounded-[9px]" />
-            <div className="min-w-0 flex-1 basis-40"><h3 className="m-0 text-[17px] leading-tight font-bold">{product.name}</h3><div className="tnum mt-0.5 text-[15px] text-ink-2">{ordered(product)} ш, {money(totalOf(product))}</div></div>
+            <div className="min-w-0 flex-1 basis-40"><h3 className="m-0 text-[17px] leading-tight font-bold wrap-anywhere">{product.name}</h3><div className="tnum mt-0.5 text-[15px] text-ink-2">{ordered(product)} ш, {money(totalOf(product))}</div></div>
             {canEdit && (product.variants?.length ?? 0) > 1 && <label className="flex items-center gap-2 text-[15px] text-ink-2">Бүгдэд<span className="w-[130px]"><Input aria-label={`${product.name} бүх сонголтод нэгж карго`} value={fill[product.roundId] ?? ""} onChange={(value) => { setFill({ ...fill, [product.roundId]: value }); change(Object.fromEntries(product.variants!.map((variant) => [keyOf(product, variant), value]))); }} inputMode="numeric" placeholder="Нэг үнэ" className="h-11! text-right" /></span></label>}
           </div>
           {product.variants?.length ? product.variants.map((variant) => row(product, variant)) : row(product)}

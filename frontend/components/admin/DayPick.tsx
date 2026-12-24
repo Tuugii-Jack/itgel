@@ -34,7 +34,7 @@ export function DayCards({ days, selected, onPick, disabled, className = "", ali
         const on = selected.includes(day.date);
         return (
           <Pressable key={day.date} data-day={day.date} aria-label={day.label} aria-pressed={on} disabled={disabled} onClick={() => onPick(day.date)}
-            className={`min-h-[68px] min-w-0 rounded-[12px] border-2 py-2 text-[15px] leading-[1.35] ${align === "left" ? "px-2.5 text-left lg:px-4" : "px-1.5 text-center"} ${on ? "border-secondary bg-primary-soft" : "border-line bg-bg hover:border-[#d6d3d1] active:bg-primary-soft"}`}>
+            className={`min-h-[68px] min-w-0 rounded-[12px] border-2 py-2 text-[15px] leading-[1.35] ${align === "left" ? "px-2 text-left lg:px-4" : "px-1.5 text-center"} ${on ? "border-secondary bg-primary-soft" : "border-line bg-bg hover:border-[#d6d3d1] active:bg-primary-soft"}`}>
             <span className="block font-semibold">{day.title}</span>
             {day.note && <span className="block text-ink-2">{day.note}</span>}
           </Pressable>

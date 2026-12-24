@@ -164,7 +164,7 @@ function Plan({ plan, batch }: { plan: ArrivalPreview; batch: AdminBatchDetail }
         <ul key={`${line.roundId}/${line.label}`} className="m-0 list-none p-0">
           {line.allocations.map((row) => (
             <li key={row.orderId} className="flex items-center justify-between gap-3 border-t border-line py-2.5 first:border-t-0">
-              <span className="min-w-0"><span className="tnum block text-[16px] font-semibold">{[nameOf(row.orderId), row.code].filter(Boolean).join(", ")}</span><span className="block text-[14px] text-ink-2">{goods(line.roundId, line.label)}</span></span>
+              <span className="min-w-0"><span className="tnum block text-[16px] font-semibold wrap-anywhere">{[nameOf(row.orderId), row.code].filter(Boolean).join(", ")}</span><span className="block text-[14px] wrap-anywhere text-ink-2">{goods(line.roundId, line.label)}</span></span>
               <span className="tnum shrink-0 text-right"><strong className="block text-[16px]">+{row.add} ш</strong><span className={`text-[14px] font-semibold ${row.fullyArrived ? "text-ok" : "text-warn"}`}>{row.fullyArrived ? "Бүрэн" : `${row.remainingAfter} ш дутуу`}</span></span>
             </li>
           ))}
@@ -201,7 +201,7 @@ function ProductRows({ product, wide, mode, draft, onlyMissing, onChange }: { pr
     return { left, complete, field };
   };
   const given = (variant: BatchArrivalVariant) => (variant.handedOverQty ?? 0) > 0 && <span className="tnum block text-[14px] text-ink-2">{variant.handedOverQty} ш өгсөн</span>;
-  const head = <div className="flex items-center gap-3"><ProductImage src={product.image} alt="" className="size-12 shrink-0 rounded-[9px]" /><h3 className="m-0 text-[17px] leading-tight font-bold">{product.name}</h3></div>;
+  const head = <div className="flex items-center gap-3"><ProductImage src={product.image} alt="" className="size-12 shrink-0 rounded-[9px]" /><h3 className="m-0 min-w-0 text-[17px] leading-tight font-bold wrap-anywhere">{product.name}</h3></div>;
   if (!wide) {
     return (
       <section className="overflow-clip rounded-[14px] border border-line bg-bg">
@@ -226,7 +226,7 @@ function ProductRows({ product, wide, mode, draft, onlyMissing, onChange }: { pr
         <thead><tr className="bg-surface"><th className={`${th} w-[34%] pl-5 text-left`}>Сонголт</th><th className={`${th} w-[14%] text-right`}>Захиалсан</th><th className={`${th} w-[14%] text-right`}>Өмнө ирсэн</th><th className={`${th} text-center`}>{total ? "Нийт ирсэн" : "Энэ удаа ирсэн"}</th><th className={`${th} w-[12%] pr-5 text-right`}>Дутуу</th></tr></thead>
         <tbody>{variants.map((variant) => {
           const { left, complete, field } = state(variant);
-          return <tr key={variant.key}><td className={`${cell} pl-5`}>{variantName(variant)}{given(variant)}</td><td className={`${cell} text-right`}>{variant.orderedQty}</td><td className={`${cell} text-right`}>{variant.arrivedQty}</td><td className={`${cell} text-center`}>{field ?? <span className="text-[15px] font-semibold text-ok">Бүрэн ирсэн</span>}</td><td className={`${cell} pr-5 text-right font-bold ${complete || left === 0 ? "text-ok" : "text-warn"}`}>{left}</td></tr>;
+          return <tr key={variant.key}><td className={`${cell} pl-5 wrap-anywhere`}>{variantName(variant)}{given(variant)}</td><td className={`${cell} text-right`}>{variant.orderedQty}</td><td className={`${cell} text-right`}>{variant.arrivedQty}</td><td className={`${cell} text-center`}>{field ?? <span className="text-[15px] font-semibold text-ok">Бүрэн ирсэн</span>}</td><td className={`${cell} pr-5 text-right font-bold ${complete || left === 0 ? "text-ok" : "text-warn"}`}>{left}</td></tr>;
         })}</tbody>
       </table>
     </section>

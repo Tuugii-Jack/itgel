@@ -50,7 +50,7 @@ const TableRow = memo(function TableRow(props: RowProps) {
     <>
       <tr className="hover:bg-surface">
         <td className={`${cell} pl-5`}><OpenLink order={order} batchId={batchId} onOpen={onOpen} className="tnum text-[16px] font-bold text-secondary no-underline hover:underline">{order.code}</OpenLink></td>
-        <td className={cell}><span className="block text-[16px] font-semibold">{customerNameLabel(order.customer.name)}</span><a href={`tel:${order.customer.phone ?? ""}`} className="tnum text-ink-2 no-underline hover:underline">{phoneLabel(order.customer.phone)}</a></td>
+        <td className={cell}><span className="block text-[16px] font-semibold wrap-anywhere">{customerNameLabel(order.customer.name)}</span><a href={`tel:${order.customer.phone ?? ""}`} className="tnum text-ink-2 no-underline hover:underline">{phoneLabel(order.customer.phone)}</a></td>
         <td className={cell}><span className="tnum block text-[16px] font-bold">{money(order.subtotal)}</span><span className={`tnum font-semibold ${PAY_TEXT[line.tone]}`}>{line.text}</span></td>
         <td className={`${cell} tnum`}>{money(order.cargoFee ?? 0)}</td>
         <td className={cell}><OrderBadge status={order.status} /><span className="tnum mt-1 block text-[14px] text-ink-2">{goods(order)}{order.warehouseArrived && !order.handedOver ? (order.notified ? ", SMS явсан" : ", SMS яваагүй") : ""}</span></td>
@@ -69,7 +69,7 @@ const Card = memo(function Card(props: RowProps) {
     <li className="flex flex-col rounded-[14px] border border-line bg-bg">
       <div className="flex flex-1 items-center gap-3 px-3.5">
         <OpenLink order={order} batchId={batchId} onOpen={onOpen} className="press min-w-0 flex-1 rounded-[10px] pt-3.5 pb-3 text-ink no-underline active:bg-primary-soft">
-          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><strong className="text-[17px]">{customerNameLabel(order.customer.name)}</strong><OrderBadge status={order.status} /></span>
+          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><strong className="min-w-0 text-[17px] wrap-anywhere">{customerNameLabel(order.customer.name)}</strong><OrderBadge status={order.status} /></span>
           <span className="tnum mt-1 block text-[15px] text-ink-2">{order.code}, {goods(order)}{order.warehouseArrived && !order.handedOver ? (order.notified ? ", SMS явсан" : ", SMS яваагүй") : ""}</span>
           {(order.cargoFee ?? 0) > 0 && <span className="tnum block text-[15px] text-ink-2">Карго {money(order.cargoFee ?? 0)}</span>}
         </OpenLink>
@@ -84,7 +84,7 @@ const Card = memo(function Card(props: RowProps) {
 function Rows({ orders, ...shared }: Omit<RowProps, "order" | "failure"> & { orders: BatchOrderRow[]; failureOf: (key: string) => string | undefined }) {
   const wide = useWide();
   const { failureOf, ...props } = shared;
-  if (!wide) return <ul className="m-0 grid list-none gap-2.5 p-0 md:grid-cols-2">{orders.map((order) => <Card key={order.id} {...props} order={order} failure={failureOf(`order:${order.id}`)} />)}</ul>;
+  if (!wide) return <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">{orders.map((order) => <Card key={order.id} {...props} order={order} failure={failureOf(`order:${order.id}`)} />)}</ul>;
   return (
     <Panel className="overflow-clip">
       <table className="w-full border-separate border-spacing-0 text-[15px] leading-[1.4]">

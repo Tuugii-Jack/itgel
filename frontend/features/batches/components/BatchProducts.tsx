@@ -34,7 +34,7 @@ export function BatchProducts({ batch, picking, setPicking, failureOf, onRemove,
                 const left = sum(product, "remainingQty");
                 return (
                   <tr key={product.roundId}>
-                    <td className={`${cell} pl-5`}><span className="flex items-center gap-3"><ProductImage src={product.image} alt="" className="size-12 shrink-0 rounded-[9px]" /><span><strong className="block text-[16px]">{product.name}</strong><span className="tnum text-ink-2">{product.roundNo}-р гаргалт</span></span></span></td>
+                    <td className={`${cell} pl-5`}><span className="flex items-center gap-3"><ProductImage src={product.image} alt="" className="size-12 shrink-0 rounded-[9px]" /><span><strong className="block text-[16px] wrap-anywhere">{product.name}</strong><span className="tnum text-ink-2">{product.roundNo}-р гаргалт</span></span></span></td>
                     <td className={`${cell} tnum text-right`}>{sum(product, "orderedQty")} ш</td><td className={`${cell} tnum text-right`}>{sum(product, "arrivedQty")} ш</td><td className={`${cell} tnum text-right font-bold ${left > 0 ? "text-warn" : "text-ok"}`}>{left} ш</td>
                     <td className={cell}><ProductStatusBadge status={product.status} /></td>
                     <td className={`${cell} max-w-[420px] pr-5 text-right`}>{remove(product)}{failure(product) && <div className="mt-2 text-left"><ErrorNote>{failure(product)}</ErrorNote></div>}</td>
@@ -44,11 +44,11 @@ export function BatchProducts({ batch, picking, setPicking, failureOf, onRemove,
             </table>
           </Panel>
         ) : (
-          <ul className="m-0 grid list-none gap-3 p-0 md:grid-cols-2">{batch.products.map((product) => {
+          <ul className="m-0 grid list-none grid-cols-1 gap-3 p-0 md:grid-cols-2">{batch.products.map((product) => {
             const left = sum(product, "remainingQty");
             return (
               <li key={product.roundId} className="rounded-[14px] border border-line bg-bg p-3.5">
-                <div className="flex items-start gap-3"><ProductImage src={product.image} alt="" className="size-14 shrink-0 rounded-[10px]" /><div className="min-w-0"><div className="text-[17px] leading-tight font-bold">{product.name}</div><div className="tnum mt-1 mb-1.5 text-[15px] text-ink-2">{product.roundNo}-р гаргалт</div><ProductStatusBadge status={product.status} /></div></div>
+                <div className="flex items-start gap-3"><ProductImage src={product.image} alt="" className="size-14 shrink-0 rounded-[10px]" /><div className="min-w-0"><div className="text-[17px] leading-tight font-bold wrap-anywhere">{product.name}</div><div className="tnum mt-1 mb-1.5 text-[15px] text-ink-2">{product.roundNo}-р гаргалт</div><ProductStatusBadge status={product.status} /></div></div>
                 <div className="tnum mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[15px]"><span>{sum(product, "orderedQty")} захиалсан, {sum(product, "arrivedQty")} ирсэн, <strong className={left > 0 ? "text-warn" : "text-ok"}>{left} дутуу</strong></span>{remove(product)}</div>
                 {failure(product) && <div className="mt-3"><ErrorNote>{failure(product)}</ErrorNote></div>}
               </li>
@@ -119,7 +119,7 @@ function RoundPicker({ batch, onAdded }: { batch: AdminBatchDetail; onAdded: (co
                     <li key={row.roundId}><label className={`flex items-center gap-3 py-2.5 ${inBatch || !fresh ? "" : "cursor-pointer"}`}>
                       <input type="checkbox" aria-label={row.name} disabled={inBatch || !fresh} checked={inBatch || ids.has(row.roundId)} onChange={() => toggle(row.roundId)} className="size-5 shrink-0 accent-secondary" />
                       <ProductImage src={row.image} alt="" className="size-12 shrink-0 rounded-[9px]" />
-                      <span className="min-w-0"><strong className="block text-[16px] leading-tight">{row.name}</strong><span className="tnum text-[15px] text-ink-2">{[`${row.roundNo}-р гаргалт`, row.closeAt && `${dayLabel(row.closeAt)}-нд хаагдсан`, money(row.sellPrice), row.orderedQty > 0 && `${row.orderedQty} ш, ${row.customerCount} хүн`, inBatch && "багцад байгаа"].filter(Boolean).join(", ")}</span></span>
+                      <span className="min-w-0"><strong className="block text-[16px] leading-tight wrap-anywhere">{row.name}</strong><span className="tnum text-[15px] text-ink-2">{[`${row.roundNo}-р гаргалт`, row.closeAt && `${dayLabel(row.closeAt)}-нд хаагдсан`, money(row.sellPrice), row.orderedQty > 0 && `${row.orderedQty} ш, ${row.customerCount} хүн`, inBatch && "багцад байгаа"].filter(Boolean).join(", ")}</span></span>
                     </label></li>
                   );
                 })}</ul>

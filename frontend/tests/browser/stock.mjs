@@ -78,14 +78,28 @@ const roundOf = (i) => {
 };
 const buyersOf = (round) => Array.from({ length: round.customerCount }, (_, i) => {
   const { customer, code, status, statusLabel, paymentState, dueAmount, paymentClaimedAt, createdAt, id } = row(i, round.closed ? "CONFIRMED" : "NEW", ["paid", "claimed", "unpaid"][i % 3]);
-  return { orderId: id, code, status, statusLabel, paymentState, dueAmount, paymentClaimedAt, createdAt, customer, selections: round.byVariant[i % round.byVariant.length].selections, size: null, color: null, qty: 1 + (i % 2), unitPrice: 285000, total: 285000, cancelled: i === 7, cancelReason: null };
+  return { orderId: id, code, status, statusLabel, paymentState, dueAmount, paymentClaimedAt, createdAt, customer: round.name === LONG_WORD ? { ...customer, name: LONG_WORD } : customer, selections: round.byVariant[i % round.byVariant.length].selections, size: null, color: null, qty: 1 + (i % 2), unitPrice: 285000, total: 285000, cancelled: i === 7, cancelReason: null };
 });
 
-export function stockServer({ role = "ADMIN", arrivedCount = 4, deliveries = 6, payouts = 4, batches = 0, riders = 12, rounds = 9, orders = arrived(arrivedCount) } = {}) {
+/** Хуваагдах зайгүй урт үг: бодит нэр, багцын нэр ийм байж болно. */
+const LONG_WORD = "Баянмөнхцэцэгбилгүүнтөгөлдөрмаральмаахүү";
+/** Хүн, бараа, багц, сонголт, хаяг, банк бүрийг урт болгоно. */
+function stretch(server) {
+  const customer = (order) => { order.customer = { ...order.customer, name: LONG_WORD, email: `${"a".repeat(48)}@example.test` }; };
+  server.orders.forEach(customer);
+  server.deliveries.forEach((entry) => { customer(entry.order); Object.assign(entry, { addressText: LONG_WORD, khoroo: LONG_WORD, courierName: entry.courierName && LONG_WORD }); entry.order.items[0].name = LONG_WORD; entry.order.note &&= LONG_WORD; });
+  server.payouts.forEach((entry) => Object.assign(entry, { name: LONG_WORD, bankName: entry.bankName && LONG_WORD, bankAccountName: entry.bankName && LONG_WORD, orderCodes: ["PH-000RET", "PH-001RET", "PH-002RET", "PH-003RET"] }));
+  server.batches.forEach((batch) => { batch.name = LONG_WORD; batch.cargoRef = LONG_WORD; batch.products.forEach((product) => { product.name = LONG_WORD; product.variants.forEach((v) => { v.label = LONG_WORD; }); }); });
+  server.rounds.forEach((round) => { round.name = LONG_WORD; round.byVariant.forEach((v) => { v.selections = { Хэмжээ: LONG_WORD }; }); });
+  server.long = LONG_WORD;
+}
+
+export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, deliveries = 6, payouts = 4, batches = 0, riders = 12, rounds = 9, orders = arrived(arrivedCount) } = {}) {
   return adminServer({ role, orders, more: (server, { full, refuse, write }) => {
     Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), sms: new Set(), smsExtra: 0, slow: {} });
+    if (long) stretch(server);
     const reply = (data, meta) => ({ delay: server.delay, body: { data, ...(meta && { meta }) } });
-    const goodsFor = (order) => { if (!server.goods.has(order.id)) server.goods.set(order.id, goodsOf(order)); return server.goods.get(order.id); };
+    const goodsFor = (order) => { if (!server.goods.has(order.id)) server.goods.set(order.id, goodsOf(order).map((entry) => (long ? { ...entry, name: LONG_WORD, selections: { Өнгө: LONG_WORD } } : entry))); return server.goods.get(order.id); };
     const found = (order) => {
       const items = goodsFor(order).map(goodsView), pickable = items.filter((entry) => entry.pickableQty > 0);
       const shopDueAmount = order.shopDueAmount ?? 0, held = (order.leasingPrincipalDue ?? 0) > 0;
@@ -106,7 +120,7 @@ export function stockServer({ role = "ADMIN", arrivedCount = 4, deliveries = 6, 
       return { days, products: rows.length ? [{ productId: "p1", name: "Гутлын шүүгээ", selections: {}, size: null, color: null, qty: 2, amount: 297000, orderCount: 2, customerCount: 2 }, { productId: "p2", name: "Охидын ягаан куртик", selections: { Хэмжээ: "110" }, size: "110", color: null, qty: 3, amount: 119700, orderCount: 3, customerCount: 3 }] : [], payouts: rows, summary: { qty: 5, amount: sum(rows, (e) => e.amount), productCount: 2, customerCount: rows.length, unpaidCustomerCount: rows.filter((e) => !e.paid).length } };
     };
     const ridersOf = (batch) => {
-      if (!server.riders.has(batch.id)) server.riders.set(batch.id, Array.from({ length: riders }, (_, i) => passenger(i, batch.stage)));
+      if (!server.riders.has(batch.id)) server.riders.set(batch.id, Array.from({ length: riders }, (_, i) => { const order = passenger(i, batch.stage); if (long) order.customer.name = LONG_WORD; return order; }));
       return server.riders.get(batch.id);
     };
     const smsRows = (batch, text) => [...ridersOf(batch).filter((order) => !order.batchOmittedAt), ...Array.from({ length: server.smsExtra }, (_, i) => passenger(500 + i, batch.stage))].filter((order) => !server.sms.has(order.id))

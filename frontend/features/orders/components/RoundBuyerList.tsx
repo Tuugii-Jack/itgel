@@ -41,16 +41,16 @@ export function RoundBuyerList({ orders, onOpenOrder }: { orders: RoundBuyer[]; 
             <thead><tr className="bg-surface text-left text-[14px] text-ink-2">{["Хэрэглэгч", "Сонголт", "Дүн", "Захиалгын төлбөр", "Барааны явц"].map((name, i) => <th key={name} className={`p-3 font-semibold ${i === 0 ? "pl-5" : ""}`}>{name}</th>)}{onOpenOrder && <th className="pr-5"><span className="sr-only">Үйлдэл</span></th>}</tr></thead>
             <tbody>{shown.map(({ buyer, key }) => (
               <tr key={key} className="hover:bg-surface">
-                <td className={`${cell} pl-5`}><span className="block text-[16px] font-semibold">{customerNameLabel(buyer.customer.name)}</span><span className="tnum text-ink-2">{phoneLabel(buyer.customer.phone)}, {buyer.code}, {dayLabel(buyer.createdAt)}</span></td>
-                <td className={cell}>{choice(buyer)}<span className="tnum block text-ink-2"><strong className="text-ink">{buyer.qty} ш</strong> × {money(buyer.unitPrice)}</span></td><td className={`${cell} tnum font-bold`}>{money(buyer.total)}</td><td className={cell}>{pay(buyer)}</td><td className={cell}>{status(buyer)}</td>
+                <td className={`${cell} pl-5`}><span className="block text-[16px] font-semibold wrap-anywhere">{customerNameLabel(buyer.customer.name)}</span><span className="tnum text-ink-2">{phoneLabel(buyer.customer.phone)}, {buyer.code}, {dayLabel(buyer.createdAt)}</span></td>
+                <td className={`${cell} wrap-anywhere`}>{choice(buyer)}<span className="tnum block text-ink-2"><strong className="text-ink">{buyer.qty} ш</strong> × {money(buyer.unitPrice)}</span></td><td className={`${cell} tnum font-bold`}>{money(buyer.total)}</td><td className={cell}>{pay(buyer)}</td><td className={cell}>{status(buyer)}</td>
                 {onOpenOrder && <td className={`${cell} pr-5 text-right`}>{open(buyer)}</td>}
               </tr>
             ))}</tbody>
           </table>
         ) : (
-          <ul className="m-0 grid list-none gap-2.5 p-0 md:grid-cols-2">{shown.map(({ buyer, key }) => (
+          <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">{shown.map(({ buyer, key }) => (
             <li key={key} className="flex flex-col rounded-[14px] border border-line bg-bg">
-              <div className="flex flex-1 items-start justify-between gap-3 p-3.5"><div className="min-w-0"><div className="text-[17px] leading-tight font-bold">{customerNameLabel(buyer.customer.name)}</div><div className="tnum mt-1 text-[15px] leading-[1.45] text-ink-2">{phoneLabel(buyer.customer.phone)}, {buyer.code}</div><div className="mt-1 mb-2 text-[15px]">{choice(buyer)}, <span className="whitespace-nowrap"><strong>{buyer.qty} ш</strong> × {money(buyer.unitPrice)}</span></div>{status(buyer)}</div><CallButton name={buyer.customer.name} phone={buyer.customer.phone} /></div>
+              <div className="flex flex-1 items-start justify-between gap-3 p-3.5"><div className="min-w-0 wrap-anywhere"><div className="text-[17px] leading-tight font-bold">{customerNameLabel(buyer.customer.name)}</div><div className="tnum mt-1 text-[15px] leading-[1.45] text-ink-2">{phoneLabel(buyer.customer.phone)}, {buyer.code}</div><div className="mt-1 mb-2 text-[15px]">{choice(buyer)}, <span className="whitespace-nowrap"><strong>{buyer.qty} ш</strong> × {money(buyer.unitPrice)}</span></div>{status(buyer)}</div><CallButton name={buyer.customer.name} phone={buyer.customer.phone} /></div>
               <div className="flex min-h-14 items-center justify-between gap-3 border-t border-line px-3.5 py-1.5"><span className="min-w-0 text-[15px]"><strong className="tnum text-[17px]">{money(buyer.total)}</strong> <span className="block">{pay(buyer)}</span></span>{open(buyer)}</div>
             </li>
           ))}</ul>

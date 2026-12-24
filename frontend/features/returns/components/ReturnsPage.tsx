@@ -136,7 +136,7 @@ function Account({ row }: { row: ReturnPayout }) {
   };
   return (
     <span className="inline-flex max-w-full items-center gap-2">
-      <Pressable aria-label={`${nameOf(row)}, дансыг ${full ? "товчлох" : "бүтнээр харах"}`} onClick={() => setFull(!full)} className="min-h-11 min-w-0 text-left">
+      <Pressable aria-label={`${nameOf(row)}, дансыг ${full ? "товчлох" : "бүтнээр харах"}`} onClick={() => setFull(!full)} className="min-h-11 min-w-0 text-left wrap-anywhere">
         <span className="tnum block">{row.bankName?.trim() && `${row.bankName.trim()}, `}<span className="whitespace-nowrap">{full ? number : maskAccount(number)}</span></span>
         {row.bankAccountName?.trim() && <span className="block text-[14px] font-normal text-ink-2">{row.bankAccountName.trim()}</span>}
       </Pressable>
@@ -157,18 +157,18 @@ function Payouts({ rows, wide, showBank, canCheck, locked, checked, onCheck }: {
   const orders = (row: ReturnPayout) => `${row.orderCodes.join(", ")}${row.qty > 0 ? `, ${row.qty} ш` : ""}`;
   if (!wide) {
     return (
-      <ul className="m-0 grid list-none gap-2.5 p-0 md:grid-cols-2">{list.map((row) => (
+      <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">{list.map((row) => (
         <li key={row.customerId} className={`flex flex-col rounded-[14px] border bg-bg ${checked.has(row.customerId) ? "border-secondary" : "border-line"}`}>
           <div className="flex flex-1 items-start gap-3 p-3.5">
             {box(row, "size-[26px]")}
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0"><div className="text-[17px] leading-[1.3] font-bold">{nameOf(row)}</div><div className="tnum mt-0.5 text-[15px] text-ink-2">{phoneLabel(row.phone)}</div></div>
+                <div className="min-w-0"><div className="text-[17px] leading-[1.3] font-bold wrap-anywhere">{nameOf(row)}</div><div className="tnum mt-0.5 text-[15px] text-ink-2">{phoneLabel(row.phone)}</div></div>
                 {!showBank && <CallButton name={row.name} phone={row.phone} />}
               </div>
               <dl className="mt-2.5 mb-0 flex flex-col gap-1.5 text-[15px]">
-                {showBank && <div className="flex items-center justify-between gap-3"><dt className="text-ink-2">Данс</dt><dd className="m-0 min-w-0 font-semibold">{<Account row={row} />}</dd></div>}
-                <div className="flex justify-between gap-3"><dt className="text-ink-2">Захиалга</dt><dd className="tnum m-0 text-right font-semibold wrap-anywhere">{orders(row)}</dd></div>
+                {showBank && <div className="flex items-center justify-between gap-3"><dt className="shrink-0 text-ink-2">Данс</dt><dd className="m-0 min-w-0 font-semibold">{<Account row={row} />}</dd></div>}
+                <div className="flex justify-between gap-3"><dt className="shrink-0 text-ink-2">Захиалга</dt><dd className="tnum m-0 text-right font-semibold wrap-anywhere">{orders(row)}</dd></div>
               </dl>
             </div>
           </div>
@@ -188,9 +188,9 @@ function Payouts({ rows, wide, showBank, canCheck, locked, checked, onCheck }: {
       <tbody>{list.map((row) => (
         <tr key={row.customerId} className={checked.has(row.customerId) ? "bg-primary-soft" : "hover:bg-surface"}>
           {canCheck && <td className={`${cell} pl-5`}>{box(row, "size-5")}</td>}
-          <td className={`${cell} ${canCheck ? "" : "pl-5"}`}><span className="block text-[16px] font-bold">{nameOf(row)}</span><a href={`tel:${row.phone ?? ""}`} className="tnum text-ink-2 no-underline hover:underline">{phoneLabel(row.phone)}</a></td>
+          <td className={`${cell} ${canCheck ? "" : "pl-5"}`}><span className="block text-[16px] font-bold wrap-anywhere">{nameOf(row)}</span><a href={`tel:${row.phone ?? ""}`} className="tnum text-ink-2 no-underline hover:underline">{phoneLabel(row.phone)}</a></td>
           {showBank && <td className={cell}><Account row={row} /></td>}
-          <td className={`${cell} tnum text-ink-2`}>{orders(row)}</td>
+          <td className={`${cell} tnum text-ink-2 wrap-anywhere`}>{orders(row)}</td>
           <td className={`${cell} tnum pr-5 text-right text-[16px] font-bold`}>{money(row.amount)}{row.paid && <span className="ml-3 inline-block align-middle"><Badge tone="ok">Орсон</Badge></span>}</td>
         </tr>
       ))}</tbody>
@@ -202,7 +202,7 @@ function Goods({ data, wide }: { data: ReturnsList; wide: boolean }) {
   const groups = groupReturns(data.products);
   if (groups.length === 0) return <Empty>Энэ өдөр буцсан бараа алга.</Empty>;
   const variants = (group: (typeof groups)[number]) => group.variants.map((row) => `${selectionValues(row.selections, row.size, row.color) || "Сонголтгүй"}: ${row.qty} ш`).join(", ");
-  if (!wide) return <ul className="m-0 grid list-none gap-2.5 p-0 md:grid-cols-2">{groups.map((group) => <li key={group.id} className="rounded-[14px] border border-line bg-bg"><div className="p-3.5"><div className="text-[17px] font-bold">{group.name}</div><div className="tnum mt-0.5 text-[15px] text-ink-2">{variants(group)}</div></div><div className="tnum flex items-center justify-between border-t border-line px-3.5 py-2.5"><strong className="text-[18px]">{group.qty} ш</strong><span className="text-[16px] font-semibold">{money(group.amount)}</span></div></li>)}</ul>;
+  if (!wide) return <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">{groups.map((group) => <li key={group.id} className="rounded-[14px] border border-line bg-bg"><div className="p-3.5"><div className="text-[17px] font-bold wrap-anywhere">{group.name}</div><div className="tnum mt-0.5 text-[15px] text-ink-2">{variants(group)}</div></div><div className="tnum flex items-center justify-between border-t border-line px-3.5 py-2.5"><strong className="text-[18px]">{group.qty} ш</strong><span className="text-[16px] font-semibold">{money(group.amount)}</span></div></li>)}</ul>;
   const cell = "border-t border-line p-3 align-middle";
   return (
     <table className="w-full border-separate border-spacing-0 text-[15px] leading-[1.4]">

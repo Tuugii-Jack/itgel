@@ -74,8 +74,8 @@ function BatchCard({ batch }: { batch: AdminBatch }) {
   return (
     <li className="flex flex-wrap items-center gap-x-7 gap-y-3.5 rounded-[14px] border border-line bg-bg p-4 lg:px-6">
       <div className="min-w-0 flex-[1.3] basis-64">
-        <h2 className="m-0 text-[19px] leading-tight font-bold"><a href={href} onClick={open} className="text-secondary no-underline hover:underline">{batch.name}</a></h2>
-        <div className="mt-0.5 text-[15px] text-ink-2">{etaText(batch) || `${dayLabel(batch.createdAt)}-нд үүссэн`}, {batch.orderCount} захиалга{batch.cargoRef && <>, <span className="whitespace-nowrap">{batch.cargoRef}</span></>}</div>
+        <h2 className="m-0 text-[19px] leading-tight font-bold"><a href={href} onClick={open} className="wrap-anywhere text-secondary no-underline hover:underline">{batch.name}</a></h2>
+        <div className="mt-0.5 text-[15px] text-ink-2">{etaText(batch) || `${dayLabel(batch.createdAt)}-нд үүссэн`}, {batch.orderCount} захиалга{batch.cargoRef && <>, <span className="inline-block max-w-full wrap-anywhere">{batch.cargoRef}</span></>}</div>
       </div>
       <div className="min-w-0 flex-1 basis-56">
         <div aria-hidden className="flex">{STAGES.map((stage, i) => <span key={stage} className={`-ml-[3px] h-3 flex-1 [clip-path:polygon(6px_0,100%_0,calc(100%-6px)_100%,0_100%)] first:ml-0 ${i < step ? "bg-primary" : i === step ? "bg-secondary" : "bg-line"}`} />)}</div>

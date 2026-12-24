@@ -29,7 +29,7 @@ const PendingRow = memo(function PendingRow({ order, current, onOpen }: { order:
     <li>
       <a href={`/workspace/shop/handover?code=${encodeURIComponent(order.code)}`} aria-current={current || undefined} onClick={open} className={`${rowLook} ${current ? "bg-primary-soft" : "hover:bg-surface"}`}>
         <span className="min-w-0">
-          <span className="block text-[17px] font-bold">{customerNameLabel(order.customer.name)}</span>
+          <span className="block text-[17px] font-bold wrap-anywhere">{customerNameLabel(order.customer.name)}</span>
           <span className="tnum block text-[15px] text-ink-2">{phoneLabel(order.customer.phone)}, {order.code}, {order.itemCount} ш</span>
         </span>
         <Due shop={shopDueOf(order)} leasing={leasingAccountDue(order)} note={order.fulfilment ? FULFILMENT[order.fulfilment] : "Авах арга сонгоогүй"} />
@@ -59,7 +59,7 @@ export function PeopleList({ people, onOpen, onBack }: { people: HandoverCustome
           <li key={person.id}>
             <Pressable data-customer={person.id} onClick={() => onOpen(person.id)} className={`${rowLook} hover:bg-surface`}>
               <span className="min-w-0">
-                <span className="block text-[17px] font-bold">{customerNameLabel(person.name)}</span>
+                <span className="block text-[17px] font-bold wrap-anywhere">{customerNameLabel(person.name)}</span>
                 <span className="tnum block text-[15px] wrap-anywhere text-ink-2">{[person.phone && phoneLabel(person.phone), person.email].filter(Boolean).join(", ")}</span>
               </span>
               <Due shop={person.totals.shopDueAmount ?? person.totals.dueAmount} leasing={person.totals.leasingDueAmount ?? 0} note={`${person.totals.arrived} ирсэн, ${person.totals.handedOver} авсан`} />

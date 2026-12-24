@@ -166,7 +166,7 @@ function History({ history, historyLoading, historyError, loadHistory, monthDays
       {open && fresh && byCourier.size > 0 && (
         <Panel title={`${dayLabel(noonOf(day))}, хүргэх хүнээр`} aside={`${fromCount(open.total)} ${open.delivered} хүргэсэн`}>
           <ul className="m-0 list-none divide-y divide-line p-0">{[...byCourier.entries()].sort((a, b) => a[0].localeCompare(b[0], "mn")).map(([name, own]) => (
-            <li key={name} className="flex items-center justify-between gap-3 px-4 py-2 lg:px-6"><span className="tnum min-w-0 text-[15px]"><strong className="text-[16px]">{name}</strong> <span className="text-ink-2">{fromCount(own.length)} {own.filter((row) => row.status === "DELIVERED").length} хүргэсэн</span></span><Button size="sm" variant="outline" onClick={() => print(own, name === NONE ? undefined : name)}><Printer className="size-[18px]" aria-hidden />Хэвлэх</Button></li>
+            <li key={name} className="flex items-center justify-between gap-3 px-4 py-2 lg:px-6"><span className="tnum min-w-0 text-[15px] wrap-anywhere"><strong className="text-[16px]">{name}</strong> <span className="text-ink-2">{fromCount(own.length)} {own.filter((row) => row.status === "DELIVERED").length} хүргэсэн</span></span><Button size="sm" variant="outline" onClick={() => print(own, name === NONE ? undefined : name)}><Printer className="size-[18px]" aria-hidden />Хэвлэх</Button></li>
           ))}</ul>
         </Panel>
       )}

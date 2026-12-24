@@ -36,7 +36,7 @@ export const ProductOrderCard = memo(function ProductOrderCard({ row, buyers, on
         <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
           <ProductImage src={row.image} alt="" className="size-[68px] shrink-0 rounded-[11px]" />
           <div className="min-w-0">
-            <h2 className="m-0 text-[18px] leading-[1.3] font-bold"><Pressable onClick={() => onOpen(row.roundId)} className="min-h-0! text-left font-bold hover:underline">{row.name}</Pressable></h2>
+            <h2 className="m-0 text-[18px] leading-[1.3] font-bold"><Pressable onClick={() => onOpen(row.roundId)} className="min-h-0! text-left font-bold wrap-anywhere hover:underline">{row.name}</Pressable></h2>
             <div className="text-[15px] text-ink-2">{closingText(row, dayLabel)}, {row.roundNo}-р гаргалт, нэгж {money(row.sellPrice)}</div>
           </div>
         </div>
@@ -49,7 +49,7 @@ export const ProductOrderCard = memo(function ProductOrderCard({ row, buyers, on
           {row.byKind.length > 0 && <div className="tnum pb-2 text-[15px] text-ink-2">{row.byKind.map((kind) => <div key={kind.kind}>{kind.kind}: {kind.rows.map((value) => `${value.value} ${value.qty} ш`).join(", ")}</div>)}</div>}
           {error ? <ErrorNote onRetry={load}>{error}</ErrorNote> : !buyers ? <Skeleton className="h-[122px]" /> : (
             <>
-              <ul className="m-0 list-none p-0">{active.slice(0, SHOWN).map((buyer, i) => <li key={`${buyer.orderId}:${i}`} className="tnum flex justify-between gap-3 border-t border-line py-2 text-[15px] leading-[1.45]"><span className="min-w-0"><strong className="font-semibold">{customerNameLabel(buyer.customer.name)}</strong> <span className="text-ink-2">{phoneLabel(buyer.customer.phone)}</span></span><span className="text-right">{[selectionValues(buyer.selections, buyer.size, buyer.color), `${buyer.qty} ш`].filter(Boolean).join(", ")}</span></li>)}</ul>
+              <ul className="m-0 list-none p-0">{active.slice(0, SHOWN).map((buyer, i) => <li key={`${buyer.orderId}:${i}`} className="tnum flex justify-between gap-3 border-t border-line py-2 text-[15px] leading-[1.45]"><span className="min-w-0 wrap-anywhere"><strong className="font-semibold">{customerNameLabel(buyer.customer.name)}</strong> <span className="text-ink-2">{phoneLabel(buyer.customer.phone)}</span></span><span className="min-w-0 text-right wrap-anywhere">{[selectionValues(buyer.selections, buyer.size, buyer.color), `${buyer.qty} ш`].filter(Boolean).join(", ")}</span></li>)}</ul>
               <Button size="sm" variant="outline" className="mt-2.5" onClick={() => onOpen(row.roundId)}>{`Бүх ${row.customerCount} хүн`}</Button>
             </>
           )}
