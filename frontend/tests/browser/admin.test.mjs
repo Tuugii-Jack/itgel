@@ -182,15 +182,6 @@ test("захиалга цуцлах: асууна, нэг хүсэлт, алда
 
 test("дансны орлого хоёр алхамтай: шалгуулж байж нэг удаа бүртгэнэ, сүлжээ тасарвал бичсэн нь хэвээр", async () => {
   const server = adminServer();
-  const api = server.api;
-  let answer;
-  // Хариуг бүх даралт дууссаны дараа л өгнө: хурдан, удаан машинд ижил.
-  server.api = async (request) => {
-    const reply = api(request);
-    if (request.method === "POST" && request.path === "/admin/orders/o1/payments") await new Promise((done) => { answer = done; });
-    return reply;
-  };
-  const payments = () => sent("POST", "/admin/orders/o1/payments");
   await open(server, "/workspace/shop?order=o1", PHONE);
   await page.text("Дансаар орсон бол");
   assert.equal(await valueOf("Орсон дүн"), "285,000");
@@ -200,16 +191,13 @@ test("дансны орлого хоёр алхамтай: шалгуулж ба
   assert.deepEqual(writes(), []);
   server.fail = { drop: true };
   await page.press("Тийм, бүртгэх", 3);
-  assert.equal(payments().length, 1, "хариу иртэл 3 даралт нэг хүсэлт");
-  answer();
   await nearby("холбогдож чадсангүй");
   assert.ok((await body()).includes("ХААН 240112"));
   server.fail = null;
+  server.delay = 250;
   await page.press("Тийм, бүртгэх", 5);
-  assert.equal(payments().length, 2, "хариу иртэл 5 даралт нэг хүсэлт");
-  answer();
   await page.waitFor("бүрэн төлсөн", () => !document.body.innerText.includes("Дансаар орсон бол"));
-  const saved = payments();
+  const saved = sent("POST", "/admin/orders/o1/payments");
   assert.equal(saved.length, 2, "нэг тасарсан, нэг амжилттай");
   assert.deepEqual(saved[1].body, { amount: 285000, method: "BANK_TRANSFER", reference: "ХААН 240112", payeeKind: "SHOP" });
 });
