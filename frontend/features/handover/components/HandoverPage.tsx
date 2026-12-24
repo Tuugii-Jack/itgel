@@ -1,326 +1,136 @@
 "use client";
 
-import { deferEffect } from "@/lib/deferEffect";
-import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
+import { useEffect, useRef, useState } from "react";
+import { QrCode } from "lucide-react";
 import { SearchField } from "@/components/admin/SearchField";
+import { CallButton, PageHead, Panel } from "@/components/admin/shared";
+import { Button, Empty, ErrorNote, Notice, Skeleton, Stale, Tabs } from "@/components/ui";
 import { handoverSearchKind } from "@/lib/adminWorkflow";
-import { Metric, OrderBadge, PageHead } from "@/components/admin/shared";
-import { QrScanner } from "@/components/QrScanner";
-import { Button, Card, Divider, Empty, ErrorNote, Spinner, Tabs } from "@/components/ui";
 import { api } from "@/lib/api";
-import { money, phoneLabel } from "@/lib/format";
+import { customerNameLabel } from "@/lib/format";
 import type { HandoverReceiptStore } from "@/lib/printing/handoverReceipt";
-import { leasingAccountDue, shopDueOf } from "@/lib/leasing";
+import { useOnKeyChange } from "@/lib/syncKey";
 import { useToast } from "@/lib/toast";
-import type { HandoverPayMethod } from "@/types";
-import { useHandoverHistory } from "../hooks/useHandoverHistory";
-import { useHandoverMutation } from "../hooks/useHandoverMutation";
-import { useHandoverSearch } from "../hooks/useHandoverSearch";
-import {
-  isReceiptItem,
-  printCustomerReceipt,
-  printFoundOrderReceipt,
-  readPayMethod,
-  writePayMethod,
-} from "../utils";
-import { CustomerItemsPanel } from "./CustomerItemsPanel";
-import { CustomerResultsList } from "./CustomerResultsList";
-import { FoundOrderPanel } from "./FoundOrderPanel";
+import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
+import { openTarget, orderCodeOf, useHandover } from "../hooks/useHandover";
+import type { ReceiptSource } from "../target";
+import { isReceiptItem, printReceipt } from "../utils";
+import { HandoverDetail, HandoverDetailSkeleton, TargetFacts } from "./HandoverDetail";
 import { HistoryPanel } from "./HistoryPanel";
+import { PendingList, PeopleList } from "./PendingList";
 
-type Tab = "give" | "done";
+const QrScanner = dynamic(() => import("@/components/QrScanner").then((module) => module.QrScanner), { ssr: false, loading: () => <Skeleton className="mx-auto aspect-square w-full max-w-[220px]" /> });
 
-/** Ажилтан нөгөө гартаа хайрцаг барьж байгаа — товч доод талд, том. */
+/** Баримт дээрх дэлгүүрийн мэдээлэл. Хэвлэж болох дэлгэц нээгдэхэд л татна: цонх нээх нь даралттайгаа зэрэг байх ёстой. */
+function useReceiptStore(needed: boolean) {
+  const [store, setStore] = useState<HandoverReceiptStore | undefined>();
+  const asked = useRef(false);
+  useEffect(() => {
+    if (!needed || asked.current) return;
+    asked.current = true;
+    api.store().then((value) => setStore({ name: value.storeName, phone: value.phone, address: value.address }), () => { asked.current = false; });
+  }, [needed]);
+  return store;
+}
+
+/** Ажилтан нөгөө гартаа хайрцаг барьж байгаа: товч доод талд, том. */
 export function HandoverPage() {
   const toast = useToast();
+  const [tab, setTab] = useWorkspaceQuery("tab");
+  const history = tab === "done";
+  const page = useHandover(!history);
+  const { target, people, wide, wanted, looking, lookError, pending } = page;
+  const [text, setText] = useState(page.q || page.code);
+  const [scanning, setScanning] = useState(false);
+  const [given, setGiven] = useState<string | null>(null);
+  const store = useReceiptStore(history || target !== null);
+  useOnKeyChange(wanted, () => { setText(page.q || page.code); setScanning(false); });
 
-  const [tab, setTab] = useState<Tab>("give");
-  const [lookupValue, setLookupValue] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
-  const [payMethod, setPayMethod] = useState<HandoverPayMethod | null>(null);
-
-  useEffect(
-    () =>
-      deferEffect(() => {
-        setPayMethod(readPayMethod());
-      }),
-    [],
-  );
-
-  const choosePayMethod = (value: HandoverPayMethod) => {
-    setPayMethod(value);
-    writePayMethod(value);
-  };
-  const [store, setStore] = useState<HandoverReceiptStore | undefined>();
-
-  useEffect(() => {
-    void api
-      .store()
-      .then((s) =>
-        setStore({
-          name: s.storeName,
-          phone: s.phone,
-          address: s.address,
-        }),
-      )
-      .catch(() => undefined);
-  }, []);
-
-  const history = useHandoverHistory();
-  const search = useHandoverSearch({ setBusy, setError, setDone });
-
-  const { markReceived, complete } = useHandoverMutation({
-    found: search.found,
-    setFound: search.setFound,
-    activeCustomer: search.activeCustomer,
-    setActiveCustomer: search.setActiveCustomer,
-    setCustomers: search.setCustomers,
-    setCode: search.setCode,
-    setCustomerQ: search.setCustomerQ,
-    pickableSelected: search.pickableSelected,
-    dueForSelected: search.dueForSelected,
-    payMethod,
-    loadPending: search.loadPending,
-    goToDone: () => { setTab("give"); setLookupValue(""); },
-    resetSelection: search.resetSelection,
-    setBusy,
-    setError,
-    setDone,
-  });
-
-  const printSlip = () => {
-    if (!search.activeCustomer) return;
-    const items =
-      search.printItems.length > 0
-        ? search.printItems
-        : search.activeCustomer.items.filter(isReceiptItem);
-    if (items.length === 0) {
-      toast.error("Хэвлэх бараа байхгүй.");
-      return;
-    }
+  const print = (source: ReceiptSource, ids: string[]) => {
+    const all = source.items.filter(isReceiptItem);
+    // Олон захиалгатай хүний зөвхөн сонгосон мөр. Нэг захиалга бүтнээрээ нэг баримттай.
+    const picked = target?.code ? [] : all.filter((item) => ids.includes(item.id));
     try {
-      printCustomerReceipt(
-        search.activeCustomer,
-        items,
-        search.dueForSelected,
-        payMethod,
-        store,
-      );
+      printReceipt(source, picked.length > 0 ? picked : all, target?.code ? target.shopDue : 0, store);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Хэвлэж чадсангүй.");
     }
   };
-
-  const printFoundSlip = () => {
-    if (!search.found) return;
-    const items = search.found.items.filter(isReceiptItem);
-    if (items.length === 0) {
-      toast.error("Хэвлэх бараа байхгүй.");
-      return;
-    }
-    try {
-      printFoundOrderReceipt(search.found, items, payMethod, store);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Хэвлэж чадсангүй.");
-    }
+  const open = (values: Parameters<typeof openTarget>[0]) => {
+    setGiven(null);
+    openTarget(values);
+  };
+  const search = () => {
+    const value = text.trim();
+    if (value.length < 2) return;
+    // Яг ижил хайлт: URL өөрчлөгдөхгүй тул шууд дахин асууна.
+    if (value === (page.q || page.code)) return page.look();
+    open(handoverSearchKind(value) === "code" ? { code: orderCodeOf(value) } : { q: value });
   };
 
-  const tabBar = <Tabs className="mb-5" label="Олголтын хэсэг" items={[{ id: "give", label: "Өгөх" }, { id: "done", label: "Өгсөн" }]} value={tab} onChange={setTab} />;
-
-  // Байдал: хэрэглэгчийн мөрүүд
-  if (search.activeCustomer) {
+  const detail = target ? (
+    <HandoverDetail
+      key={target.key}
+      target={target}
+      checking={looking}
+      checkError={lookError}
+      onCheck={page.look}
+      onPrint={(ids) => print(target.receipt, ids)}
+      onGiven={(pieces) => {
+        setGiven(`${pieces} ширхэг өгсөн.`);
+        openTarget({}, true);
+        return page.reloadPending();
+      }}
+    />
+  ) : null;
+  // Утсанд хүний бараа бүтэн дэлгэцээр. Кодоор нээж байхад ч жагсаалт анивчихгүй.
+  if (!wide && !history && (target || (page.code && looking))) {
     return (
-      <CustomerItemsPanel
-        customer={search.activeCustomer}
-        selected={search.selected}
-        dueForSelected={search.dueForSelected}
-        pickableSelected={search.pickableSelected}
-        printItems={search.printItems}
-        payMethod={payMethod}
-        error={error}
-        busy={busy}
-        onToggleItem={search.toggleItem}
-        onPayMethod={choosePayMethod}
-        onBack={() => {
-          search.setActiveCustomer(null);
-          search.resetSelection();
-          if (search.customers && search.customers.length <= 1) search.setCustomers(null);
-        }}
-        onPrint={printSlip}
-        onMarkReceived={markReceived}
-      />
+      <>
+        <PageHead title={target ? customerNameLabel(target.name) : orderCodeOf(page.code)} hint={target && <TargetFacts target={target} />} back={{ label: "Хүлээлгэн өгөх", onClick: () => openTarget({}) }} actions={target && <CallButton name={target.name} phone={target.phone} className="size-[52px]" />} />
+        {detail ?? <HandoverDetailSkeleton />}
+      </>
     );
   }
 
-  // Олон хэрэглэгч олдсон
-  if (search.customers && search.customers.length > 1) {
-    return (
-      <CustomerResultsList
-        customers={search.customers}
-        onBack={() => search.setCustomers(null)}
-        onOpen={search.openCustomer}
-      />
-    );
-  }
-
-  // Байдал 2 — захиалга олдсон (код/QR)
-  if (search.found) {
-    return (
-      <FoundOrderPanel
-        found={search.found}
-        payMethod={payMethod}
-        error={error}
-        busy={busy}
-        onPayMethod={choosePayMethod}
-        onCancel={() => {
-          search.setFound(null);
-        }}
-        onPrint={printFoundSlip}
-        onComplete={complete}
-      />
-    );
-  }
-
-  // Байдал 1 — хайлт / өгсөн түүх
   return (
-    <div className="mx-auto max-w-[560px]">
-      <PageHead
-        title="Хүлээлгэн өгөх"
-        hint={
-          tab === "done"
-            ? "Өмнө өгсөн хүмүүс, тухайн өдрийн бэлэн орлого"
-            : search.loading
-              ? "Ачаалж байна…"
-              : `Өнөөдөр авах ёстой: ${search.pending.length}`
-        }
-      />
-
-      {tabBar}
-
-      {tab === "done" ? (
-        <HistoryPanel
-          year={history.year}
-          month={history.month}
-          years={history.years}
-          onYear={history.setYear}
-          onMonth={history.setMonth}
-          history={history.history}
-          loading={history.historyLoading}
-          error={history.historyError}
-          openDate={history.openDate}
-          onOpenDate={history.setOpenDate}
-          store={store}
-        />
-      ) : (
-        <>
-          {history.todayTake && (
-            <div className="mb-4 grid grid-cols-3 gap-3">
-              <Metric
-                label="Өнөөдөр бэлэн"
-                value={money(history.todayTake.cash)}
-                tone="ok"
-                sub="дэлгүүрт орсон"
-              />
-              <Metric label="Карт" value={money(history.todayTake.card)} sub="өнөөдөр" />
-              <Metric label="Данс" value={money(history.todayTake.bank)} sub="өнөөдөр" />
-            </div>
-          )}
-
-          {done && (
-            <Card className="mb-4 border-ok bg-ok-bg p-4">
-              <span className="tnum text-[14px] text-ok">{done} — хүлээлгэн өгсөн.</span>
-            </Card>
-          )}
-
-          {search.scanning ? (
-            <div className="mb-4">
-              <p className="mt-0 mb-3 text-[13px] leading-[1.4] text-muted">
-                Камер ажиллахгүй бол доор захиалгын кодыг гараар оруулна.
-              </p>
-              <QrScanner onResult={search.lookup} />
-              <Button full variant="outline" className="mt-3" onClick={() => search.setScanning(false)}>
-                Скан хаах
-              </Button>
-            </div>
-          ) : (
-            <Button full variant="outline" className="mb-4 h-14" onClick={() => search.setScanning(true)}>
-              QR уншуулах
-            </Button>
-          )}
-
-          <form onSubmit={(event) => {
-            event.preventDefault();
-            if (busy || lookupValue.trim().length < 2) return;
-            if (handoverSearchKind(lookupValue) === "code") { search.setCode(lookupValue); void search.lookup(lookupValue); }
-            else { search.setCustomerQ(lookupValue); void search.searchCustomer(lookupValue); }
-          }}><Card className="mb-5 space-y-3 p-5">
-            <h2 className="m-0 text-[16px] font-medium">Хэний барааг олгох вэ?</h2>
-            <SearchField value={lookupValue} onChange={setLookupValue} maxLength={80} autoFocus placeholder="Утас, нэр, захиалгын код эсвэл QR холбоос" />
-            <p className="m-0 text-[12px] text-muted">Утас, нэрээр бүх бэлэн барааг; PH- кодоор тухайн захиалгыг олно. Enter дарж хайна.</p>
-            <Button full type="submit" loading={busy} disabled={lookupValue.trim().length < 2}>Бараа хайх</Button>
-            {error && <ErrorNote>{error}</ErrorNote>}
-          </Card></form>
-
-          <Divider className="mb-4" />
-
-          <div className="mb-2 text-[15px] font-medium">Хүлээгдэж буй</div>
-          {search.loading ? (
-            <div className="flex justify-center py-10">
-              <Spinner className="text-muted" />
-            </div>
-          ) : search.pending.length === 0 ? (
-            <Empty>Хүлээгдэж буй захиалга алга.</Empty>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {search.pending.map((order) => (
-                <Card key={order.id} className="p-4">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="tnum text-[15px] font-medium">{order.code}</div>
-                      <div className="text-[13px] text-muted">
-                        {order.customer.name ?? "Нэргүй"} ·{" "}
-                        <span className="tnum">{phoneLabel(order.customer.phone)}</span>
-                      </div>
-                    </div>
-                    <OrderBadge status={order.status} />
+    <div>
+      <PageHead title="Хүлээлгэн өгөх" back={{ label: "Өнөөдрийн ажил", href: "/workspace/shop/today", phone: true }} />
+      <Tabs className="mb-3.5 lg:mb-5 lg:rounded-[14px] lg:border lg:bg-bg lg:px-3" label="Олголтын хэсэг" items={[{ id: "", label: "Олгох", count: pending?.total }, { id: "done", label: "Өгсөн түүх" }]} value={history ? "done" : ""} onChange={(next) => { setGiven(null); setTab(next); }} />
+      {history ? <HistoryPanel store={store} /> : (
+        <div className="lg:grid lg:grid-cols-[minmax(340px,466fr)_minmax(0,636fr)] lg:items-start lg:gap-5">
+          <div>
+            {given && <div role="status" className="mb-3.5"><Notice tone="ok" title={given}>Жагсаалт шинэчлэгдсэн.</Notice></div>}
+            <Panel className="overflow-clip">
+              <form className="flex flex-col gap-2.5 p-3.5 lg:p-5" onSubmit={(event) => { event.preventDefault(); void search(); }}>
+                <div className="flex gap-2">
+                  <SearchField value={text} onChange={(value) => { setText(value); if (!value && page.q) openTarget({}); }} maxLength={80} placeholder="Утас, нэр, код" className="flex-1" />
+                  {text.trim().length > 1 && text !== (page.q || page.code) && <Button type="submit" variant="outline" className="min-h-[52px]!">Хайх</Button>}
+                </div>
+                {scanning ? (
+                  <div>
+                    <QrScanner onResult={(value) => { if (value.trim()) open({ code: orderCodeOf(value) }); }} />
+                    <p className="mt-2 mb-2.5 text-center text-[15px] text-ink-2">Камер ажиллахгүй бол кодыг дээр бичнэ.</p>
+                    <Button full variant="outline" onClick={() => setScanning(false)}>Скан хаах</Button>
                   </div>
-                  <div className="mt-2 flex items-baseline justify-between gap-2 text-[13px]">
-                    <span className="text-muted">
-                      {order.itemCount} бараа ·{" "}
-                      {order.fulfilment === "DELIVERY"
-                        ? "Хүргэлт"
-                        : order.fulfilment === "PICKUP"
-                          ? "Өөрөө авна"
-                          : "Сонгоогүй"}
-                      {(order.storageFee ?? 0) > 0 ? ` · Агуулах ${money(order.storageFee)}` : ""}
-                      {(order.cargoFee ?? 0) > 0 ? ` · Карго ${money(order.cargoFee)}` : ""}
-                    </span>
-                    <span
-                      className={`tnum font-medium ${
-                        shopDueOf(order) > 0
-                          ? "text-warn"
-                          : leasingAccountDue(order) > 0
-                            ? "text-ink-2"
-                            : "text-ok"
-                      }`}
-                    >
-                      {shopDueOf(order) > 0
-                        ? `Авах ${money(shopDueOf(order))}`
-                        : leasingAccountDue(order) > 0
-                          ? `Лизинг ${money(leasingAccountDue(order))}`
-                          : "Төлөгдсөн"}
-                    </span>
-                  </div>
-                  <Button full variant="outline" className="mt-3" onClick={() => search.lookup(order.code)}>
-                    Нээх
-                  </Button>
-                </Card>
-              ))}
-            </div>
-          )}
-        </>
+                ) : <Button full className="min-h-[50px]!" onClick={() => setScanning(true)}><QrCode className="size-5" aria-hidden />QR уншуулах</Button>}
+                {lookError && !target && <ErrorNote onRetry={page.look}>{lookError}</ErrorNote>}
+              </form>
+              {people ? <PeopleList people={people} onOpen={(customer) => open({ q: page.q, customer })} onBack={() => open({})} /> : (
+                <>
+                  {page.listError && <div className="p-3.5 lg:px-5"><ErrorNote onRetry={page.loadPending}>{page.listError}</ErrorNote></div>}
+                  <Stale busy={pending !== null && (page.listLoading || (looking && !target && !wide))}>
+                    {pending === null ? !page.listError && <div aria-hidden className="flex flex-col gap-3 p-3.5 lg:px-5">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[60px]" />)}</div>
+                      : pending.rows.length === 0 ? <Empty>Олгохоор хүлээж байгаа захиалга алга.</Empty>
+                      : <PendingList rows={pending.rows} total={pending.total} currentCode={target?.code ?? null} onOpen={(code) => open({ code })} onMore={page.loadMore} />}
+                  </Stale>
+                </>
+              )}
+            </Panel>
+          </div>
+          {wide && (detail ?? (looking && !people ? <HandoverDetailSkeleton /> : <Panel><Empty>Зүүн талаас хүнээ сонгох, эсвэл QR уншуулна уу.</Empty></Panel>))}
+        </div>
       )}
     </div>
   );

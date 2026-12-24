@@ -1,37 +1,60 @@
 "use client";
 
-import { ChevronRight, Package, Users } from 'lucide-react';
-import { ProductStatusBadge } from '@/components/admin/shared';
-import { ProductImage } from '@/components/ProductImage';
-import { Button, Card, Pressable } from "@/components/ui";
-import { money } from '@/lib/format';
-import { formatSelections } from '@/lib/options';
-import { closeHint } from '@/lib/printing/roundPrint';
-import type { OrdersByProductRow } from '@/types';
+import { memo, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { ProductImage } from "@/components/ProductImage";
+import { Button, ErrorNote, Pressable, Skeleton } from "@/components/ui";
+import { ApiError } from "@/lib/api";
+import { customerNameLabel, dayLabel, money, phoneLabel } from "@/lib/format";
+import { selectionValues } from "@/lib/options";
+import type { OrdersByProductRow, RoundOrders } from "@/types";
+import { closingText } from "../productOrderView";
 
-export function ProductOrderCard({ row, onOpen }: { row: OrdersByProductRow; onOpen: () => void }) {
-  return <Card className="overflow-hidden p-0">
-    <div className="flex items-start gap-3 p-4 sm:gap-4 sm:p-5">
-      <ProductImage src={row.image} alt={row.name} className="h-16 w-16 shrink-0 rounded-xl sm:h-20 sm:w-20" />
-      <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted"><span>#{row.roundNo} гаргалт</span><ProductStatusBadge status={row.status} /></div>
-        <Pressable onClick={onOpen} className="mt-2 text-left text-[16px] font-medium leading-snug text-ink hover:text-primary">{row.name}</Pressable>
-        <div className="mt-2 text-[12px] leading-relaxed text-ink-2">{closeHint(row)}</div>
+const SHOWN = 3;
+const chip = "tnum inline-flex max-w-full gap-2.5 rounded-[8px] bg-surface-2 px-3 py-1.5 text-[15px]";
+
+/** Нэг бараа: нийт тоо, өнгө хэмжээ. Хэн авсныг дарахад л татна (`onBuyers`). */
+export const ProductOrderCard = memo(function ProductOrderCard({ row, buyers, onBuyers, onOpen }: { row: OrdersByProductRow; buyers: RoundOrders | undefined; onBuyers: (roundId: string) => Promise<unknown>; onOpen: (roundId: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const load = async () => {
+    setError(null);
+    try {
+      await onBuyers(row.roundId);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
+    }
+  };
+  const toggle = () => {
+    setOpen(!open);
+    if (!open && !buyers) return load();
+  };
+  const active = buyers?.orders.filter((buyer) => !buyer.cancelled) ?? [];
+  return (
+    <li className="rounded-[14px] border border-line bg-bg p-4 lg:px-6 lg:py-5">
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
+          <ProductImage src={row.image} alt="" className="size-[68px] shrink-0 rounded-[11px]" />
+          <div className="min-w-0">
+            <h2 className="m-0 text-[18px] leading-[1.3] font-bold"><Pressable onClick={() => onOpen(row.roundId)} className="min-h-0! text-left font-bold hover:underline">{row.name}</Pressable></h2>
+            <div className="text-[15px] text-ink-2">{closingText(row, dayLabel)}, {row.roundNo}-р гаргалт, нэгж {money(row.sellPrice)}</div>
+          </div>
+        </div>
+        <div className="tnum flex items-baseline gap-6"><span className="text-[30px] leading-none font-extrabold tracking-[-0.02em] text-secondary">{row.qty} ш</span><span className="text-[16px] leading-[1.45]">{row.customerCount} хүн<br /><span className="text-ink-2">{money(row.revenue)}</span></span></div>
       </div>
-      <div className="shrink-0 rounded-xl bg-secondary-soft px-3 py-2 text-center text-secondary"><div className="tnum text-[22px] font-medium">{row.qty}</div><div className="text-[11px]">ширхэг</div></div>
-    </div>
-    <div className="grid gap-3 border-t border-line px-4 py-3 sm:grid-cols-3 sm:px-5">
-      <div className="flex items-center gap-2 text-[13px] text-ink-2"><Users className="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />{row.customerCount} хүн · {row.orderCount} захиалга</div>
-      <div className="text-[13px]"><span className="text-muted">Үндсэн үнэ </span><span className="tnum">{money(row.sellPrice)}</span></div>
-      <div className="text-[13px]"><span className="text-muted">Барааны дүн </span><span className="tnum font-medium">{money(row.revenue)}</span></div>
-    </div>
-    {(row.byVariant.length > 0 || row.byKind.length > 0) && <details className="group border-t border-line">
-      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 bg-surface px-4 text-[13px] sm:px-5"><span className="flex items-center gap-2"><Package className="h-4 w-4 text-muted" aria-hidden="true" />Өнгө, хэмжээний задаргаа{row.byVariant.length > 0 ? ` · ${row.byVariant.length} сонголт` : ''}</span><ChevronRight className="h-4 w-4 shrink-0 transition-transform group-open:rotate-90" aria-hidden="true" /></summary>
-      <div className="p-4 sm:p-5">
-        {row.byVariant.length > 0 && <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">{row.byVariant.map((variant, index) => <div key={index} className="flex items-center justify-between gap-3 rounded-lg border border-line px-3 py-2 text-[13px]"><span className="min-w-0 text-ink-2">{formatSelections(variant.selections, variant.size, variant.color) || 'Сонголтгүй'}</span><strong className="tnum shrink-0 font-medium">{variant.qty} ш</strong></div>)}</div>}
-        {row.byKind.length > 0 && <div className="mt-4 space-y-3">{row.byKind.map((kind) => <div key={kind.kind}><div className="mb-2 text-[12px] text-muted">{kind.kind} — нийлбэр</div><div className="flex flex-wrap gap-2">{kind.rows.map((value) => <span key={value.value} className="rounded-lg bg-surface px-3 py-1.5 text-[12px]">{value.value} <strong className="tnum ml-1 font-medium">{value.qty} ш</strong></span>)}</div></div>)}</div>}
-      </div>
-    </details>}
-    <div className="flex justify-end border-t border-line px-4 py-3 sm:px-5"><Button size="sm" variant="outline" onClick={onOpen}>Дэлгэрэнгүй <ChevronRight className="h-4 w-4" aria-hidden="true" /></Button></div>
-  </Card>;
-}
+      {row.byVariant.length > 0 && <div className="mt-3.5 flex flex-wrap gap-2">{row.byVariant.map((variant, i) => <span key={i} className={chip}><span className="wrap-anywhere">{selectionValues(variant.selections, variant.size, variant.color) || "Сонголтгүй"}</span><strong>{variant.qty}</strong></span>)}</div>}
+      <Pressable aria-expanded={open} onClick={toggle} className="mt-2.5 flex min-h-11 items-center gap-1.5 text-[16px] font-semibold text-secondary">Хэн авсныг харах<ChevronDown className={`size-5 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden /></Pressable>
+      {open && (
+        <div>
+          {row.byKind.length > 0 && <div className="tnum pb-2 text-[15px] text-ink-2">{row.byKind.map((kind) => <div key={kind.kind}>{kind.kind}: {kind.rows.map((value) => `${value.value} ${value.qty} ш`).join(", ")}</div>)}</div>}
+          {error ? <ErrorNote onRetry={load}>{error}</ErrorNote> : !buyers ? <Skeleton className="h-[122px]" /> : (
+            <>
+              <ul className="m-0 list-none p-0">{active.slice(0, SHOWN).map((buyer, i) => <li key={`${buyer.orderId}:${i}`} className="tnum flex justify-between gap-3 border-t border-line py-2 text-[15px] leading-[1.45]"><span className="min-w-0"><strong className="font-semibold">{customerNameLabel(buyer.customer.name)}</strong> <span className="text-ink-2">{phoneLabel(buyer.customer.phone)}</span></span><span className="text-right">{[selectionValues(buyer.selections, buyer.size, buyer.color), `${buyer.qty} ш`].filter(Boolean).join(", ")}</span></li>)}</ul>
+              <Button size="sm" variant="outline" className="mt-2.5" onClick={() => onOpen(row.roundId)}>{`Бүх ${row.customerCount} хүн`}</Button>
+            </>
+          )}
+        </div>
+      )}
+    </li>
+  );
+});

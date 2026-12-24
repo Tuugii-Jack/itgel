@@ -1,10 +1,10 @@
 /** Үндсэн админы хуурамч сервер. Эрх, шүүлт, хуудаслалт нь жинхэнэ API-тай ижил хэлбэртэй (backend/src/routes/admin). */
 import { ADMIN, shopApi } from "./shop.mjs";
 
-const NAMES = ["Б. Болор", "Э. Анужин", "Д. Номин", "С. Ганзориг", "Ч. Мишээл", "Н. Билгүүн", "О. Сувд", "Б. Саруул", "Х. Энэрэл"];
+export const NAMES = ["Б. Болор", "Э. Анужин", "Д. Номин", "С. Ганзориг", "Ч. Мишээл", "Н. Билгүүн", "О. Сувд", "Б. Саруул", "Х. Энэрэл"];
 const LABEL = { NEW: "Шинэ", CONFIRMED: "Баталгаажсан", IN_BATCH: "Багцад орсон", IN_TRANSIT: "Зам дээр", ARRIVED: "Агуулахад ирсэн", HANDED_OVER: "Хүлээлгэн өгсөн", CANCELLED: "Цуцлагдсан" };
 const batch = { id: "b1", name: "12-р сарын 3-р ачаа", stage: "IN_TRANSIT", stageLabel: "Зам дээр" };
-const day = (back, hour = 4) => new Date(Date.now() - back * 86_400_000 - hour * 60_000).toISOString();
+export const day = (back, hour = 4) => new Date(Date.now() - back * 86_400_000 - hour * 60_000).toISOString();
 
 /** Төлбөрийн гурван байдал: төлөөгүй, шилжүүлсэн гэсэн, бүрэн төлсөн. */
 export const row = (i, status, pay = "paid", extra = {}) => {
@@ -23,10 +23,11 @@ const FEW = [
 /** `n` захиалга: төлөв бүр тэнцүү тархсан. */
 export const many = (n) => Array.from({ length: n }, (_, i) => row(i, Object.keys(LABEL)[i % 7], ["paid", "claimed", "unpaid"][i % 3]));
 
-const picture = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="#d6cdc0"/><rect x="2" y="2" width="5" height="5" fill="#8c6f55"/></svg>')}`;
-const item = (id, name, total, extra = {}) => ({ id, productId: id, roundId: id, name, image: picture, qty: 1, unitPrice: total, total, size: null, color: null, selections: {}, cancelled: false, cancelledAt: null, cancelReason: null, arrivedAt: null, handedOverAt: null, itemStatus: "waiting", costPriceSnapshot: 0, profit: 0, ...extra });
+export const picture = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><rect width="9" height="9" fill="#d6cdc0"/><rect x="2" y="2" width="5" height="5" fill="#8c6f55"/></svg>')}`;
+export const item = (id, name, total, extra = {}) => ({ id, productId: id, roundId: id, name, image: picture, qty: 1, unitPrice: total, total, size: null, color: null, selections: {}, cancelled: false, cancelledAt: null, cancelReason: null, arrivedAt: null, handedOverAt: null, itemStatus: "waiting", costPriceSnapshot: 0, profit: 0, ...extra });
 
-export function adminServer({ role = "ADMIN", orders = FEW } = {}) {
+/** `more(server, { full, refuse, write })` — бусад хуудасны зам: `stock.mjs`. */
+export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
   const server = { role, orders: orders.map((order) => ({ ...order })), delay: 0, fail: null, alerts: [
     { id: "a1", label: "Цуцлагдсан захиалгад орсон төлбөр", amount: 265000, note: "Захиалга цуцлагдсаны дараа мөнгө орсон.", reference: null, createdAt: day(0), settlement: false, actions: ["RESTORE", "REFUND", "CLOSE"], order: { id: "o7", code: "PH-007ABC", statusLabel: "Цуцлагдсан", deleted: false, customerName: "Б. Саруул" } },
     { id: "a2", label: "Төлбөр орсон, үлдэгдэл хүрэлцээгүй", amount: 39900, note: "Итали хос ширээ: үлдэгдэл хүрэлцэхгүй. Төлбөр бүртгэгдсэн.", reference: null, createdAt: day(1), settlement: false, actions: ["CLOSE"], order: { id: "o1", code: "PH-001ABC", statusLabel: "Шинэ", deleted: false, customerName: "Э. Анужин" } },
@@ -50,9 +51,12 @@ export function adminServer({ role = "ADMIN", orders = FEW } = {}) {
   });
   const count = (status) => server.orders.filter((order) => order.status === status && !order.deletedAt).length;
   const card = (key, label, n, amount = null, href = "/workspace/shop") => ({ key, label, count: n, amount, href });
+  const extra = more?.(server, { full, refuse, write });
   const dynamic = ({ method, path, query, body }) => {
     if (path === "/admin/auth/me") return { body: { data: user } };
     if (!full && /^\/admin\/(payment-alerts|reports|settings|products|leasing-settlements)/.test(path)) return { status: 403, body: { error: { code: "FORBIDDEN", message: "Хандах эрхгүй." } } };
+    const own = extra?.({ method, path, query, body });
+    if (own) return own;
     if (path === "/admin/work/today" && !query.includes("card=")) return { delay: server.delay, body: { data: { day: new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10), cards: [
       card("collected_today", "Өнөөдөр орсон төлбөр", 9, 1284000), card("arrived_unhanded", "Ирсэн, олгоогүй", 14, 19, "/workspace/shop/handover"),
       ...(full ? [card("money_exception", "Шалгах төлбөр", server.alerts.length, null, "/workspace/shop/payment-alerts"), card("short_cargo", "Дутуу ачаа", 1, null, "/workspace/shop/batches?progress=mismatch"), card("unlinked_batch", "Холбоос дутуу багц", 0), card("unpaid_itgel", "Итгэлд төлөөгүй тооцоо", 0, 0)] : []),

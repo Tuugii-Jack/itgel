@@ -1,0 +1,234 @@
+/** Олголт, хүргэлт, буцаалт, багц, бараагаар: `admin.mjs`-ийн хуурамч серверт нэмэгдэх замууд. Дүрэм нь backend/src/routes/admin-тай ижил. */
+import { createHash } from "node:crypto";
+import { adminServer, item, NAMES, picture, row } from "./admin.mjs";
+
+const HOUR = 3_600_000;
+/** Улаанбаатарын өдөр: «2026-12-23». `ahead` хоногоор. */
+export const ubDay = (ahead = 0) => new Date(Date.now() + 8 * HOUR + ahead * 24 * HOUR).toISOString().slice(0, 10);
+const noon = (day) => new Date(`${day}T12:00:00+08:00`).toISOString();
+const monthOf = (query) => `${query.get("year")}-${query.get("month").padStart(2, "0")}`;
+const sum = (rows, of) => rows.reduce((total, entry) => total + of(entry), 0);
+
+/* --- Олголт --- */
+const KETTLE = "Ус буцалгагч";
+/** Нэг захиалгын бараа: нэг нь 1 ш, нэг нь 3 ш ирсэн, гурав дахь нь зам дээр. */
+const goodsOf = (order) => [
+  item(`${order.id}-a`, KETTLE, 89000, { selections: { Өнгө: "Цэнхэр" }, qty: 1, arrivedQty: 1, handedOverQty: 0 }),
+  item(`${order.id}-b`, KETTLE, 267000, { selections: { Өнгө: "Цагаан" }, qty: 3, unitPrice: 89000, arrivedQty: 3, handedOverQty: 0 }),
+  item(`${order.id}-c`, "Модон ор", 266000, { qty: 1, arrivedQty: 0, handedOverQty: 0 }),
+];
+const goodsView = (goods) => ({
+  ...goods, pickableQty: goods.arrivedQty - goods.handedOverQty, waitingQty: goods.qty - goods.arrivedQty,
+  itemStatus: goods.handedOverQty >= goods.qty ? "handed_over" : goods.arrivedQty > goods.handedOverQty ? "arrived" : "waiting",
+});
+/** `n` ирсэн захиалга. 0 — төлсөн, 1 — карго дутуу, 2 — төлсөн, 3 — лизинг дутуу. */
+export const arrived = (n) => Array.from({ length: n }, (_, i) => row(i, "ARRIVED", "paid", [
+  { fulfilment: "PICKUP" }, { cargoFee: 18000, dueAmount: 18000, shopDueAmount: 18000, paymentState: "PARTIAL", fulfilment: "PICKUP" }, {},
+  { isLeasing: true, leasingFeePaid: true, leasingFee: 30000, leasingPrincipalDue: 60000, leasingDueAmount: 60000, shopDueAmount: 0, dueAmount: 60000, paymentState: "PARTIAL" },
+][i % 4]));
+
+/* --- Хүргэлт --- */
+const PLACES = [["Баянзүрх", "26-р хороо", "Хүннү хотхон, 312-р байр, 5 давхар, 41 тоот"], ["Баянзүрх", "14-р хороо", "Нарны зам, 22-р байр, 8 тоот"], ["Сүхбаатар", "8-р хороо", "5-р байр, 2 орц, 17 тоот"], ["Хан-Уул", "11-р хороо", "Ривер гарден, 204-р байр, 63 тоот"], ["Баянзүрх", "3-р хороо", "41-р байр, 9 тоот"], ["Архангай аймаг", "1-р сум", null]];
+export const drop = (i, ahead = 0, extra = {}) => ({
+  id: `d${i}`, scheduledDay: noon(ubDay(ahead)), district: PLACES[i % 6][0], khoroo: PLACES[i % 6][1], addressText: PLACES[i % 6][2], courierName: i % 6 < 2 ? "Б. Жолооч" : null, status: i % 6 > 3 ? "DELIVERED" : i % 6 < 2 ? "ASSIGNED" : "PENDING",
+  order: { id: `o${i}`, code: `PH-${String(i).padStart(3, "0")}DEL`, status: "ARRIVED", dueAmount: 0, cargoFee: 0, note: i % 6 === 0 ? "Орой 18 цагаас хойш" : null, customer: { name: NAMES[(i + 3) % NAMES.length], phone: `88${String(110000 + i)}` }, items: [{ name: ["Модон ор", "Хувцасны өлгүүр тавиур", "Гутлын шүүгээ"][i % 3], qty: 1, selections: {}, size: null, color: null }] }, ...extra,
+});
+const deliveriesOf = (n) => [...Array.from({ length: n }, (_, i) => drop(i)), drop(1002, 1), drop(1003, 1), drop(1004, -1, { status: "DELIVERED", courierName: "Б. Жолооч" })];
+
+/* --- Буцаалт --- */
+const BANKS = [["Хаан банк", "5012344417"], ["Голомт банк", "1100220926"], ["ХХБ", "4500117731"], ["", ""]];
+const payout = (i, day, extra = {}) => ({ day, customerId: `r${i}`, name: NAMES[i % NAMES.length], phone: `95${String(200000 + i)}`, email: null, bankName: BANKS[i % 4][0], bankAccountNumber: BANKS[i % 4][1], bankAccountName: BANKS[i % 4][1] ? NAMES[i % NAMES.length] : "", amount: [148500, 299000, 39900, 265000][i % 4], qty: 1, orderCodes: [`PH-${String(i).padStart(3, "0")}RET`], paid: false, paidAt: null, ...extra });
+/** Энэ сарын 10-нд бүгд буцаасан, 20-нд `n` хүн, 30-нд 2 хүн. */
+const payoutsOf = (n) => [payout(900, "10", { paid: true }), ...Array.from({ length: n }, (_, i) => payout(i, "20")), payout(901, "30"), payout(902, "30")];
+
+/* --- Багц --- */
+const variant = (label, orderedQty, arrivedQty, cargoFee = 5000) => ({ key: label, label, selections: label === "Үндсэн" ? {} : { Сонголт: label }, orderedQty, arrivedQty, remainingQty: orderedQty - arrivedQty, waitingCustomers: orderedQty - arrivedQty, handedOverQty: 0, cargoFee });
+const goods = (id, name, variants) => ({ roundId: id, roundNo: 1, productId: id, name, image: picture, sellPrice: 285000, costPrice: 0, cargoFee: 5000, status: "CLOSED", closeAt: noon(ubDay(-4)), orderedQty: 0, customerCount: 0, variants });
+const PROGRESS = { in_transit: "Замд яваа", partial: "Хэсэгчлэн ирсэн", complete: "Бүрэн ирсэн", mismatch: "Зөрүүтэй" };
+const NEXT = { IN_TRANSIT: "AT_WAREHOUSE", AT_WAREHOUSE: "DONE", DONE: null }, BACK = { IN_TRANSIT: null, AT_WAREHOUSE: "IN_TRANSIT", DONE: "AT_WAREHOUSE" };
+const STAGE = { IN_TRANSIT: "Зам дээр", AT_WAREHOUSE: "Агуулахад", DONE: "Дууссан" };
+const batchOf = (id, name, stage, products, extra = {}) => ({ id, name, stage, cargoRef: "MN-2412", deadline: null, closedAt: null, weightKg: 412, etaFrom: noon(ubDay(9)), etaTo: noon(ubDay(14)), createdAt: noon(ubDay(-4)), products, unlinked: 0, notes: [], ...extra });
+const batchesOf = (n) => [
+  batchOf("b2", "12-р сарын 2-р ачаа", "AT_WAREHOUSE", [goods("g1", "Хувцасны өлгүүр тавиур", [variant("160 см, хар", 12, 8), variant("200 см, хар", 6, 3), variant("120 см, цагаан", 5, 5)]), goods("g2", "Үүдний өлгүүртэй гутлын шүүгээ", [variant("Үндсэн", 18, 10)]), goods("g3", KETTLE, [variant("Цэнхэр", 15, 9), variant("Цагаан", 8, 6)])]),
+  batchOf("b1", "12-р сарын 3-р ачаа", "IN_TRANSIT", [goods("g4", "Модон ор", [variant("160 × 200", 40, 0), variant("180 × 200", 32, 0)])]),
+  batchOf("b4", "12-р сарын 4-р ачаа", "IN_TRANSIT", [goods("g5", "Итали хос ширээ", [variant("Үндсэн", 27, 0)])], { unlinked: 3 }),
+  batchOf("b0", "12-р сарын 1-р ачаа", "DONE", [goods("g6", "Охидын ягаан куртик", [variant("110", 66, 66)])]),
+  ...Array.from({ length: n }, (_, i) => batchOf(`x${i}`, `${11 - (i % 11)}-р сарын ${i}-р ачаа`, "DONE", [goods(`gx${i}`, "Модон ор", [variant("Үндсэн", 4, 4)])])),
+];
+const batchView = (batch) => {
+  const all = batch.products.flatMap((product) => product.variants);
+  const linkedQty = sum(all, (v) => v.orderedQty), arrivedQty = sum(all, (v) => v.arrivedQty);
+  const progress = batch.unlinked ? "mismatch" : arrivedQty === 0 ? "in_transit" : arrivedQty < linkedQty ? "partial" : "complete";
+  const head = { ...batch, products: undefined, unlinked: undefined, notes: undefined };
+  return { ...head, stageLabel: STAGE[batch.stage], nextStage: NEXT[batch.stage], previousStage: BACK[batch.stage], orderedQty: linkedQty + batch.unlinked, linkedQty, unlinkedQty: batch.unlinked, arrivedQty, remainingQty: linkedQty - arrivedQty, progress, progressLabel: PROGRESS[progress], totalValue: 0 };
+};
+const passenger = (i, stage) => ({
+  ...row(i, stage === "IN_TRANSIT" ? "IN_TRANSIT" : "ARRIVED", i % 5 === 1 ? "unpaid" : "paid"), paymentStateLabel: "", batchOmittedAt: null, arrivedPieces: stage === "IN_TRANSIT" ? 0 : 1, handedOverPieces: 0, warehouseArrived: stage !== "IN_TRANSIT", notified: false, handedOver: false, handedOverPartial: false,
+});
+/** backend/src/lib/smsPreview: илгээх хүмүүс, бичвэрийн хээ. */
+export const smsToken = (rows) => createHash("sha256").update(["shop", "order", ...rows.map((entry) => `${entry.orderId}\n${entry.text}`).sort()].join("\n--\n")).digest("hex");
+
+/* --- Бараагаар --- */
+const PRODUCTS = ["Хувцасны өлгүүр тавиур", "Үүдний өлгүүртэй гутлын шүүгээ", "Модон ор", "Охидын ягаан куртик"];
+const roundOf = (i) => {
+  const closed = i % 4 < 2, closeAt = noon(ubDay(closed ? -3 - (i % 40) : 5 + (i % 9)));
+  const byVariant = i % 4 === 1 ? [{ selections: {}, size: null, color: null, qty: 18 }] : [["160 см", 21], ["200 см", 12], ["120 см", 13]].map(([size, qty]) => ({ selections: { Хэмжээ: size, Өнгө: "хар" }, size, color: "хар", qty }));
+  const qty = sum(byVariant, (entry) => entry.qty);
+  return { roundId: `k${i}`, roundNo: 1 + (i % 7), productId: `k${i}`, name: i < 4 ? PRODUCTS[i] : `${PRODUCTS[i % 4]} ${i}`, image: picture, status: closed ? "CLOSED" : "ACTIVE", closed, closeAt, createdAt: noon(ubDay(-20)), daysOpen: 12, daysSinceClose: closed ? 3 : null, sellPrice: 285000, customerCount: 38, orderCount: 39, qty, revenue: qty * 285000, byKind: [{ kind: "Хэмжээ", rows: [{ value: "160 см", qty: 21 }] }], byVariant };
+};
+const buyersOf = (round) => Array.from({ length: round.customerCount }, (_, i) => {
+  const { customer, code, status, statusLabel, paymentState, dueAmount, paymentClaimedAt, createdAt, id } = row(i, round.closed ? "CONFIRMED" : "NEW", ["paid", "claimed", "unpaid"][i % 3]);
+  return { orderId: id, code, status, statusLabel, paymentState, dueAmount, paymentClaimedAt, createdAt, customer, selections: round.byVariant[i % round.byVariant.length].selections, size: null, color: null, qty: 1 + (i % 2), unitPrice: 285000, total: 285000, cancelled: i === 7, cancelReason: null };
+});
+
+export function stockServer({ role = "ADMIN", arrivedCount = 4, deliveries = 6, payouts = 4, batches = 0, riders = 12, rounds = 9, orders = arrived(arrivedCount) } = {}) {
+  return adminServer({ role, orders, more: (server, { full, refuse, write }) => {
+    Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), sms: new Set(), smsExtra: 0, slow: {} });
+    const reply = (data, meta) => ({ delay: server.delay, body: { data, ...(meta && { meta }) } });
+    const goodsFor = (order) => { if (!server.goods.has(order.id)) server.goods.set(order.id, goodsOf(order)); return server.goods.get(order.id); };
+    const found = (order) => {
+      const items = goodsFor(order).map(goodsView), pickable = items.filter((entry) => entry.pickableQty > 0);
+      const shopDueAmount = order.shopDueAmount ?? 0, held = (order.leasingPrincipalDue ?? 0) > 0;
+      const blockReason = order.status === "HANDED_OVER" ? "Энэ захиалгыг аль хэдийн хүлээлгэн өгсөн байна." : held ? "Лизингийн үндсэн төлбөр дутуу. Лизингийн дансанд төлнө, дэлгүүрийн кассанд бүү ав." : shopDueAmount > 0 ? "Итгэлийн QPay-ээр үлдэгдлээ төлсний дараа бараагаа авна." : pickable.length === 0 ? "Авах боломжтой (ирсэн) бараа алга." : null;
+      return { ...order, shopDueAmount, items, canHandOver: !blockReason, blockReason, pickableItemIds: pickable.map((entry) => entry.id) };
+    };
+    const person = (own) => {
+      const views = own.map(found);
+      const items = views.flatMap((order) => order.items.map((entry) => ({ ...entry, orderId: order.id, orderCode: order.code, orderStatus: order.status, orderStatusLabel: order.statusLabel, dueAmount: order.dueAmount, shopDueAmount: order.shopDueAmount, leasingDueAmount: order.leasingDueAmount ?? 0, isLeasing: order.isLeasing, storageFee: 0, deliveryFee: 0, paidAmount: order.paidAmount, subtotal: order.subtotal, canPick: entry.pickableQty > 0 && order.canHandOver })));
+      const due = views.map((order) => ({ orderId: order.id, code: order.code, status: order.status, statusLabel: order.statusLabel, subtotal: order.subtotal, deliveryFee: 0, storageFee: 0, cargoFee: order.cargoFee, paidAmount: order.paidAmount, dueAmount: order.dueAmount, isLeasing: order.isLeasing, shopDueAmount: order.shopDueAmount, leasingDueAmount: order.leasingDueAmount ?? 0 }));
+      const { id, name, phone, email } = own[0].customer;
+      return { id, name, phone, email, totals: { items: items.length, waiting: items.filter((e) => e.itemStatus === "waiting").length, arrived: items.filter((e) => e.itemStatus === "arrived").length, handedOver: items.filter((e) => e.itemStatus === "handed_over").length, dueAmount: sum(due, (e) => e.shopDueAmount), shopDueAmount: sum(due, (e) => e.shopDueAmount), leasingDueAmount: sum(due, (e) => e.leasingDueAmount) }, orders: due, items };
+    };
+    const deliveryDay = (entry) => new Date(new Date(entry.scheduledDay).getTime() + 8 * HOUR).toISOString().slice(0, 10);
+    const returnsFor = (days) => {
+      const own = server.payouts.filter((entry) => days.some((day) => day.endsWith(`-${entry.day}`)));
+      const rows = own.map((entry) => ({ ...entry, day: undefined, ...(!full && { bankName: undefined, bankAccountNumber: undefined, bankAccountName: undefined }) }));
+      return { days, products: rows.length ? [{ productId: "p1", name: "Гутлын шүүгээ", selections: {}, size: null, color: null, qty: 2, amount: 297000, orderCount: 2, customerCount: 2 }, { productId: "p2", name: "Охидын ягаан куртик", selections: { Хэмжээ: "110" }, size: "110", color: null, qty: 3, amount: 119700, orderCount: 3, customerCount: 3 }] : [], payouts: rows, summary: { qty: 5, amount: sum(rows, (e) => e.amount), productCount: 2, customerCount: rows.length, unpaidCustomerCount: rows.filter((e) => !e.paid).length } };
+    };
+    const ridersOf = (batch) => {
+      if (!server.riders.has(batch.id)) server.riders.set(batch.id, Array.from({ length: riders }, (_, i) => passenger(i, batch.stage)));
+      return server.riders.get(batch.id);
+    };
+    const smsRows = (batch, text) => [...ridersOf(batch).filter((order) => !order.batchOmittedAt), ...Array.from({ length: server.smsExtra }, (_, i) => passenger(500 + i, batch.stage))].filter((order) => !server.sms.has(order.id))
+      .map((order) => ({ orderId: order.id, code: order.code, name: order.customer.name, phone: order.customer.phone, text: (text || "itgel {code} бараа ирлээ.").replaceAll("{code}", order.code), chars: 30, segments: 1 }));
+    const smsPreview = (batch, text) => {
+      const recipients = smsRows(batch, text);
+      return { sender: "144773", channel: "shop", template: false, priceEach: 55, recipients, skipped: [...server.sms].map((id) => ({ orderId: id, code: id, reason: "Аль хэдийн илгээсэн", status: "sent" })), previewToken: smsToken(recipients) };
+    };
+
+    return ({ method, path, query: raw, body }) => {
+      const query = new URLSearchParams(raw), wait = server.slow[query.get("code") ?? query.get("days") ?? ""] ?? 0;
+      /* Олголт */
+      if (path === "/admin/handover/lookup") {
+        const order = server.orders.find((entry) => entry.code === query.get("code"));
+        return order ? { delay: wait || server.delay, body: { data: found(order) } } : { delay: server.delay, ...refuse(404, "Ийм кодтой захиалга олдсонгүй.") };
+      }
+      if (path === "/admin/handover/customer") {
+        const q = query.get("q").toLowerCase(), own = new Map();
+        for (const order of server.orders) if (`${order.customer.name} ${order.customer.phone}`.toLowerCase().includes(q)) own.set(order.customer.id, [...(own.get(order.customer.id) ?? []), order]);
+        return own.size ? reply([...own.values()].slice(0, 10).map(person)) : { delay: server.delay, ...refuse(404, "Хэрэглэгч олдсонгүй.") };
+      }
+      if (path === "/admin/handover/partial") return write(() => {
+        const lines = body.items.map((line) => ({ line, goods: [...server.goods.values()].flat().find((entry) => entry.id === line.itemId) }));
+        if (lines.some(({ line, goods: entry }) => entry.handedOverQty !== line.expectedHandedQty)) return refuse(409, "Энэ барааг өөр ажилтан саяхан олгосон байна.");
+        for (const { line, goods: entry } of lines) entry.handedOverQty += line.qty;
+        for (const order of server.orders) if (server.goods.has(order.id) && goodsFor(order).every((entry) => entry.handedOverQty >= entry.arrivedQty)) order.status = "HANDED_OVER";
+        return { body: { data: { itemCount: lines.length, pieceCount: sum(body.items, (line) => line.qty), orderIds: [], completedOrderIds: [] } } };
+      });
+      if (path === "/admin/handover/history") {
+        const month = monthOf(query), today = ubDay(), at = noon(today);
+        const rows = [{ customerId: "c1", name: "О. Сувд", phone: "88005566", at, orderCodes: ["PH-3C8NRE"], items: [{ name: KETTLE, selections: { Өнгө: "Цэнхэр" }, size: null, color: "Цэнхэр", qty: 1 }], cash: 18000, card: 0, bank: 0 }];
+        const days = today.startsWith(month) ? [{ date: today, itemCount: 1, customerCount: 1, cash: 18000, card: 0, bank: 0, rows, unknownRecords: [] }] : [];
+        return reply({ year: Number(query.get("year")), month: Number(query.get("month")), days, summary: { itemCount: days.length, customerCount: days.length, cash: 18000 * days.length, card: 0, bank: 0 } });
+      }
+      /* Хүргэлт */
+      if (path === "/admin/deliveries") {
+        const days = (query.get("days") ?? query.get("day") ?? "").split(",");
+        return { delay: wait || server.delay, body: { data: server.deliveries.filter((entry) => days.includes(deliveryDay(entry)) && (!query.get("status") || entry.status === query.get("status"))) } };
+      }
+      if (path === "/admin/deliveries/history") {
+        const days = new Map();
+        for (const entry of server.deliveries) {
+          const date = deliveryDay(entry);
+          if (!date.startsWith(monthOf(query))) continue;
+          const at = days.get(date) ?? { date, total: 0, pending: 0, assigned: 0, delivered: 0, districts: [], couriers: [] };
+          at.total += 1; at[entry.status.toLowerCase()] += 1;
+          if (!at.districts.some((e) => e.name === entry.district)) at.districts.push({ name: entry.district, count: 1, delivered: 0 });
+          if (entry.courierName && !at.couriers.some((e) => e.name === entry.courierName)) at.couriers.push({ name: entry.courierName, count: 1, delivered: 0 });
+          days.set(date, at);
+        }
+        const list = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
+        const total = (key) => sum(list, (entry) => entry[key]);
+        return reply({ year: Number(query.get("year")), month: Number(query.get("month")), days: list, summary: { total: total("total"), pending: total("pending"), assigned: total("assigned"), delivered: total("delivered") } });
+      }
+      const delivery = /^\/admin\/deliveries\/(\w+)$/.exec(path);
+      if (delivery) return write(() => (full ? { body: { data: Object.assign(server.deliveries.find((entry) => entry.id === delivery[1]), body) } } : { status: 403, body: { error: { code: "FORBIDDEN", message: "Хандах эрхгүй." } } }));
+      /* Буцаалт */
+      if (path === "/admin/returns/calendar") return reply({ year: Number(query.get("year")), month: Number(query.get("month")), days: ["10", "20", "30"].map((day) => ({ date: `${monthOf(query)}-${day}`, qty: 1, itemCount: 1, customerCount: server.payouts.filter((entry) => entry.day === day).length })) });
+      if (path === "/admin/returns") return { delay: wait || server.delay, body: { data: returnsFor(query.get("days").split(",")) } };
+      if (path === "/admin/returns/payouts") return write(() => {
+        for (const entry of server.payouts) if (body.customerIds.includes(entry.customerId) && body.days.some((day) => day.endsWith(`-${entry.day}`))) entry.paid = true;
+        return { body: { data: returnsFor(body.days) } };
+      });
+      /* Бараагаар */
+      if (path === "/admin/orders/by-product/dates") return reply(server.rounds.map((round) => { const [year, month, date] = round.closeAt.slice(0, 10).split("-").map(Number); return { date: round.closeAt.slice(0, 10), year, month, day: date, count: 1 }; }));
+      if (path === "/admin/orders/by-product") {
+        const closed = query.get("closed"), text = (query.get("q") ?? "").toLowerCase(), size = Number(query.get("pageSize")), page = Number(query.get("page"));
+        const list = server.rounds.filter((round) => (closed === "all" || round.closed === (closed === "closed")) && round.name.toLowerCase().includes(text) && (!query.get("month") || Number(round.closeAt.slice(5, 7)) === Number(query.get("month"))));
+        return reply(list.slice((page - 1) * size, page * size), { total: list.length, page, pages: Math.ceil(list.length / size) });
+      }
+      const round = /^\/admin\/rounds\/(k\w+)\/orders$/.exec(path);
+      if (round) {
+        const own = server.rounds.find((entry) => entry.roundId === round[1]), list = buyersOf(own);
+        return reply({ round: { id: own.roundId, roundNo: own.roundNo, productId: own.productId, name: own.name, sellPrice: own.sellPrice, costPrice: 0, status: own.status, closeAt: own.closeAt, closed: own.closed, daysOpen: 12, daysSinceClose: own.daysSinceClose }, summary: { customerCount: own.customerCount, orderCount: own.orderCount, qty: own.qty, revenue: own.revenue, profit: 0, unpaidCount: 20, cancelledCount: 1, byStatus: {}, byVariant: own.byVariant, byKind: own.byKind }, orders: list });
+      }
+      /* Багц */
+      if (path === "/admin/batches" && method === "GET") {
+        const text = (query.get("q") ?? "").toLowerCase(), size = Number(query.get("pageSize") ?? 20), page = Number(query.get("page") ?? 1);
+        const all = server.batches.filter((batch) => batch.name.toLowerCase().includes(text)).map((batch) => ({ ...batchView(batch), orderCount: ridersOf(batch).length }));
+        const list = all.filter((batch) => !query.get("progress") || batch.progress === query.get("progress"));
+        const summary = Object.fromEntries(Object.keys(PROGRESS).map((key) => [key, all.filter((batch) => batch.progress === key).length]));
+        return reply(list.slice((page - 1) * size, page * size), { total: list.length, page, pageSize: size, pages: Math.max(1, Math.ceil(list.length / size)), summary });
+      }
+      if (path === "/admin/batches") return write(() => { const batch = batchOf("bn", body.name, "IN_TRANSIT", [], { cargoRef: body.cargoRef ?? null }); server.batches.unshift(batch); return { status: 201, body: { data: batchView(batch) } }; });
+      if (path === "/admin/batches/eligible-months") return reply([{ year: 2026, month: 12, key: "2026-12", count: 2 }]);
+      if (path === "/admin/batches/eligible-rounds") return reply([{ ...goods("n1", "Ханын толь", []), orderedQty: 4, customerCount: 4 }, { ...goods("n2", "Ширээний чийдэн", []), orderedQty: 6, customerCount: 5 }]);
+      const at = /^\/admin\/batches\/(\w+)(\/.*)?$/.exec(path), batch = at && server.batches.find((entry) => entry.id === at[1]);
+      if (!batch) return null;
+      const rest = at[2] ?? "", spot = (line) => batch.products.find((product) => product.roundId === line.roundId)?.variants.find((v) => JSON.stringify(v.selections) === JSON.stringify(line.selections));
+      if (rest === "" && method === "GET") {
+        const own = query.get("slim") ? [] : ridersOf(batch);
+        return reply({ ...batchView(batch), products: batch.products, arrivalNotes: batch.notes, orders: own.filter((order) => !order.batchOmittedAt), omittedOrders: own.filter((order) => order.batchOmittedAt), totalCargo: 0, totalDue: 0 });
+      }
+      if (rest === "") return write(() => { Object.assign(batch, body); const view = batchView(batch); return { body: { data: { id: view.id, name: view.name, stage: view.stage, stageLabel: view.stageLabel, deadline: view.deadline, closedAt: null, weightKg: view.weightKg, etaFrom: view.etaFrom, etaTo: view.etaTo, cargoRef: view.cargoRef } } }; });
+      if (rest === "/audit") return reply([{ id: "l1", actor: "admin:Т. Админ", action: "BATCH_ARRIVAL", entity: "Batch", entityId: batch.id, before: null, after: { allocated: 3, lines: [{ selections: { Өнгө: "хар" }, addQty: 3, arrivedQty: 8 }], allocations: [{ orderCode: "PH-001ABC", add: 3 }] }, createdAt: noon(ubDay(-1)) }]);
+      if (rest === "/advance") return write(() => { batch.stage = NEXT[batch.stage]; return { body: { data: batchView(batch) } }; });
+      if (rest === "/stage/revert") return write(() => { batch.stage = BACK[batch.stage]; return { body: { data: batchView(batch) } }; });
+      if (rest === "/arrivals/preview") return write(() => ({ body: { data: {
+        fifoNote: "Түрүүлж захиалсан захиалгад эхлээд хуваарилна. Энэ дарааллыг өөрчлөхгүй.",
+        lines: body.lines.map((line) => { const v = spot(line); return { ...line, label: v.label === "Үндсэн" ? "" : v.label, currentArrived: v.arrivedQty, orderedQty: v.orderedQty, allocations: Array.from({ length: line.addQty }, (_, i) => ({ orderId: `o${i}`, code: `PH-${String(i).padStart(3, "0")}ABC`, add: 1, remainingAfter: i === line.addQty - 1 && i % 2 ? 1 : 0, fullyArrived: !(i === line.addQty - 1 && i % 2) })), stillWaiting: line.addQty < v.remainingQty ? [{ orderId: "o9", code: "PH-009ABC", remaining: v.remainingQty - line.addQty }] : [] }; }),
+        expected: body.lines.map((line) => ({ roundId: line.roundId, selections: line.selections, arrivedQty: spot(line).arrivedQty })),
+      } } }));
+      if (rest === "/arrivals") return write(() => {
+        let allocated = 0, released = 0;
+        for (const line of body.lines) { const v = spot(line), next = line.addQty != null ? v.arrivedQty + line.addQty : line.arrivedQty; if (next > v.arrivedQty) allocated += next - v.arrivedQty; else released += v.arrivedQty - next; v.arrivedQty = next; v.remainingQty = v.orderedQty - next; }
+        return { body: { data: { allocated, released, unused: 0, ordersArrived: allocated, ordersReverted: released } } };
+      });
+      if (rest === "/cargo-fees") return write(() => { for (const own of body.items) { const product = batch.products.find((entry) => entry.roundId === own.roundId); product.cargoFee = own.cargoFee; for (const line of own.variants ?? []) spot({ roundId: own.roundId, ...line }).cargoFee = line.cargoFee; } return { body: { data: { saved: body.items.length, ordersUpdated: 7 } } }; });
+      const product = /^\/products\/(\w+)$/.exec(rest);
+      if (product) return write(() => { batch.products = batch.products.filter((entry) => entry.roundId !== product[1]); return { body: { data: { removed: true, unlinked: true } } }; });
+      if (rest === "/products") return write(() => { const added = body.roundIds.map((id) => goods(id, id === "n1" ? "Ханын толь" : "Ширээний чийдэн", [variant("Үндсэн", 4, 0)])); batch.products.push(...added); return { status: 201, body: { data: added } }; });
+      const rider = /^\/orders\/(\w+)\/(omit|reinstate)$/.exec(rest);
+      if (rider) return write(() => { ridersOf(batch).find((order) => order.id === rider[1]).batchOmittedAt = rider[2] === "omit" ? noon(ubDay()) : null; return { body: { data: { omitted: rider[2] === "omit" } } }; });
+      if (rest === "/arrival-sms/preview") return reply(smsPreview(batch, body?.commonText));
+      if (rest === "/arrival-sms") return write(() => {
+        const now = smsRows(batch, body.commonText), own = body.orderIds ? now.filter((entry) => body.orderIds.includes(entry.orderId)) : now;
+        if (body.previewToken !== smsToken(own)) return refuse(409, "Хүлээн авагч эсвэл бичвэр өөрчлөгдсөн. Дахин шалгана уу.");
+        const go = body.orderId ? own.filter((entry) => entry.orderId === body.orderId) : own;
+        for (const entry of go) server.sms.add(entry.orderId);
+        return { body: { data: { sent: go.length, skipped: 0, pending: go.length, failed: [] } } };
+      });
+      return null;
+    };
+  } });
+}
