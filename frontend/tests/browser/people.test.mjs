@@ -4,7 +4,7 @@ import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { ADMIN, LONG } from "./admin.mjs";
-import { peopleServer, personOf } from "./people.mjs";
+import { monthKeys, peopleServer, personOf, ubDay } from "./people.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -318,4 +318,80 @@ test("тайлан: сар дээр дарахад дүн нь бичгээр г
 
 test("тайлан бүх өргөнд: урт нэр, олон бараатай ч хуудас өргөсөхгүй", async () => {
   await fits(peopleServer({ long: true }), "/reports?period=1y", "Цэвэр борлуулалт");
+});
+
+/* --- Архив --- */
+const month = ubDay().slice(0, 7);
+const pickDay = (date) => page.waitFor(`өдөр ${date}`, (d) => { const e = document.querySelector(`[data-day="${d}"]`); if (!e || e.disabled) return false; e.click(); return true; }, date);
+
+test("архив: өдөр хурдан сольсон үед хожуу ирсэн өмнөх өдөр шинийг дарж бичихгүй", async () => {
+  const server = peopleServer();
+  server.slow = (path, query) => (path === "/admin/archive/day" && query.get("date").endsWith("-09") ? 1_200 : 0);
+  await open(server, "/archive");
+  await page.text("4 захиалга");
+  assert.deepEqual(asked(), ["/admin/archive/calendar"], "нээхэд нэг хүсэлт");
+  await pickDay(`${month}-09`);
+  await page.waitFor("удаан өдөр явсан", () => location.search.includes("-09"));
+  await sleep(150);
+  await pickDay(`${month}-10`);
+  await page.text("PH-000ABC10");
+  await sleep(1_400);
+  assert.ok((await body()).includes("PH-000ABC10") && !(await body()).includes("PH-000ABC09"));
+  // Цуцалсан, устгасан нь нуугдахгүй. Энд юу ч өөрчлөх товчгүй.
+  assert.ok((await body()).includes("Цуцлагдсан") && (await body()).includes("Устгасан"));
+  assert.ok((await body()).includes("Өнгө: Цэнхэр"));
+  assert.deepEqual(writes(), []);
+});
+
+test("архив: сар, өдөр URL-д; сар солигдож байхад өмнөх сарын өдрийг сонгож болохгүй", async () => {
+  const server = peopleServer(), before = monthKeys(2)[0];
+  await open(server, `/archive?day=${month}-10`);
+  await page.text("PH-000ABC10");
+  assert.deepEqual(asked(), ["/admin/archive/calendar", "/admin/archive/day"]);
+  server.slow = (path) => (path.endsWith("calendar") ? 700 : 0);
+  await choose("Сар", before);
+  await page.waitFor("сар солигдсон", () => location.search.includes("month=") && !location.search.includes("day="));
+  await sleep(100);
+  assert.ok(await page.eval(() => [...document.querySelectorAll("[data-day]")].every((e) => e.disabled)));
+  assert.ok(!(await body()).includes("PH-000ABC10"));
+  await page.waitFor("шинэ сар", (m) => Boolean(document.querySelector(`[data-day="${m}-10"]:not(:disabled)`)), before);
+  await page.eval(() => history.back());
+  await page.text("PH-000ABC10");
+});
+
+test("архив: хайлт, нээсэн бараа, хэрэглэгч URL-д; алдаа гарвал хэлж, дахин оролдоно", async () => {
+  const server = peopleServer();
+  const api = server.api;
+  let down = false;
+  server.api = (request) => (down && request.path.startsWith("/admin/archive/") ? { status: 500, body: { error: { code: "INTERNAL", message: "Түр алдаа гарлаа." } } } : api(request));
+  await open(server, "/archive?tab=product");
+  await page.text("Барааны нэрээ бичнэ үү.");
+  assert.deepEqual(asked(), [], "бичээгүй бол хүсэлтгүй");
+  down = true;
+  await type("нэрээр хайх", "ор");
+  await nearby("Түр алдаа гарлаа.");
+  down = false;
+  await page.press("Дахин оролдох");
+  await page.text("2 гаргалт");
+  down = true;
+  await page.eval(() => [...document.querySelectorAll("main li a")][0].click());
+  await nearby("Түр алдаа гарлаа.");
+  down = false;
+  await page.press("Дахин оролдох");
+  await page.text("Хэдэн хүн авсан");
+  await page.text("Өнгө: Цэнхэр");
+  assert.match(await page.eval(() => location.search), /tab=product&q=.*item=p\d/);
+  await page.press("Архив");
+  await page.waitFor("жагсаалт хайлттайгаа", () => document.querySelector('main input[placeholder*="нэрээр"]')?.value === "ор");
+  await tab("Архив харах арга", "Хэрэглэгчээр");
+  await type("утсаар хайх", "Болор");
+  await page.waitFor("нэг хүн", () => document.querySelectorAll("main li a").length === 1);
+  await page.eval(() => document.querySelector("main li a").click());
+  await page.text("Хамгийн их авдаг бараа");
+  await page.text("PH-000ABC");
+});
+
+test("архив бүх өргөнд: урт нэртэй ч хуудас өргөсөхгүй", async () => {
+  const server = peopleServer({ long: true });
+  for (const [path, text] of [[`/archive?day=${month}-10`, "PH-000ABC10"], ["/archive?tab=product&q=ор", LONG.product], ["/archive?tab=product&item=p0", "Хэдэн хүн авсан"], ["/archive?tab=customer&item=c1", "Хамгийн их авдаг бараа"]]) await fits(server, path, text, [320, 390, 768, 1024, 1280, 1440]);
 });

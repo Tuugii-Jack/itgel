@@ -74,7 +74,7 @@ export function ReportsPage() {
         ) : !revenueError && <><Skeleton className="h-[188px] rounded-[14px] lg:h-[116px]" /><Skeleton className="h-[430px] rounded-[14px] lg:h-[410px]" /></>}
 
         {rowsError && <ErrorNote onRetry={retryRows}>{rowsError}</ErrorNote>}
-        {catalog ? <Stale busy={!rowsFresh && !rowsError}><Products title={view === "returned" ? "Буцаалттай бараа" : "Их зарагдсан бараа"} rows={rows} /></Stale>
+        {catalog ? <Stale busy={!rowsFresh && !rowsError}><Products title={view === "returned" ? "Буцаалттай бараа" : "Их зарагдсан бараа"} rows={rows} empty={filters ? "Шүүлтэд тохирох бараа алга." : "Энэ хугацаанд зарсан, буцаасан бараа алга."} /></Stale>
           : !rowsError && <Skeleton className="h-[480px] rounded-[14px]" />}
       </div>
     </div>
@@ -132,14 +132,14 @@ function ProductFilter({ catalog, selected, view, q, matches }: { catalog: Repor
 
 const about = (row: ReportRow) => [row.category, row.sellPrice > 0 && money(row.sellPrice)].filter(Boolean).join(", ");
 
-function Products({ title, rows }: { title: string; rows: ReportRow[] }) {
+function Products({ title, rows, empty }: { title: string; rows: ReportRow[]; empty: string }) {
   const wide = useWide();
   const heading = <h2 className="m-0 text-[19px] leading-tight font-bold text-secondary max-lg:mb-3 lg:px-6 lg:py-[18px] lg:text-[20px]">{title}</h2>;
   if (!wide) {
     return (
       <section aria-label={title}>
         {heading}
-        {rows.length === 0 ? <Empty>Шүүлтэд тохирох бараа алга.</Empty> : (
+        {rows.length === 0 ? <Empty>{empty}</Empty> : (
           <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">{rows.map((row) => (
             <li key={row.productId} className="flex min-w-0 flex-col rounded-[14px] border border-line bg-bg">
               <div className="flex-1 p-3.5">
@@ -165,7 +165,7 @@ function Products({ title, rows }: { title: string; rows: ReportRow[] }) {
   return (
     <section aria-label={title} className="overflow-clip rounded-[14px] border border-line bg-bg">
       {heading}
-      {rows.length === 0 ? <Empty>Шүүлтэд тохирох бараа алга.</Empty> : (
+      {rows.length === 0 ? <Empty>{empty}</Empty> : (
         <table className="tnum w-full table-fixed border-separate border-spacing-0 text-[16px] leading-[1.4]">
           <thead><tr><th className={`${head} pl-5 text-left`}>Бараа</th><th className={`${head} w-[10%] text-right`}>Зарсан, ш</th><th className={`${head} w-[29%] text-left`}>Зарсан дүн</th><th className={`${head} w-[14%] text-right`}>Буцаалт</th><th className={`${head} w-[15%] pr-5 text-right`}>Цэвэр</th></tr></thead>
           <tbody>{rows.map((row) => (
