@@ -329,3 +329,102 @@ test("зар: зураггүй үлдсэн ноорогийг дэлгүүрт 
 
 test("зар: дэлгэцийн өргөн бүрт", () => everyWidth(() => settingsServer({ long: true }), "/ads", "Шинэ зар"));
 test("зар: STAFF-д нээгдэхгүй", () => deny("/ads"));
+
+/* ---------- Дэлгүүрийн нүүр ---------- */
+
+const shelf = (id) => `[data-round="${id}"]`;
+
+test("дэлгүүрийн нүүр: чагт нэг хүсэлт, сервер баталсны дараа солигдоно, алдаа картандаа", async () => {
+  const server = settingsServer();
+  await open(server, "/storefront", PHONE);
+  await page.text("1 бараа нуусан байна");
+  assert.deepEqual(page.requests.map((r) => r.path).filter((path) => /products|categories|ads/.test(path)).sort(), ["/admin/ads", "/admin/categories", "/admin/products"]);
+  server.fail = REFUSED;
+  await pressIn(shelf("r0"), "Харагдаж байна");
+  await page.waitFor("картын алдаа", (s) => document.querySelector(`${s} [role="alert"]`)?.innerText.includes("Төлөв өөрчлөгдсөн"), shelf("r0"));
+  server.fail = null;
+  server.delay = 300;
+  await sleep(500);
+  await pressIn(shelf("r0"), "Харагдаж байна", 5);
+  await sleep(80);
+  assert.ok(await page.eval((s) => document.querySelector(s).innerText.includes("Харагдаж байна"), shelf("r0")), "хариу иртэл солигдохгүй");
+  await page.waitFor("нуугдсан", (s) => document.querySelector(s).innerText.includes("Нуусан"), shelf("r0"));
+  assert.deepEqual(writes().slice(1).map((r) => [r.path, r.body]), [["/admin/rounds/r0", { status: "HIDDEN" }]]);
+  await page.text("2 бараа нуусан байна");
+  assert.equal(asked("/admin/products"), 1, "чагт жагсаалтыг дахин татахгүй");
+});
+
+test("дэлгүүрийн нүүр: хугацаа нь дууссан бараанд чагт биш, дахин гаргах холбоос", async () => {
+  await open(settingsServer(), "/storefront");
+  await page.waitFor("карт", (s) => !!document.querySelector(s), shelf("r5"));
+  const [text, box, link] = await page.eval((s) => { const e = document.querySelector(s); return [e.innerText, Boolean(e.querySelector("[role=checkbox]")), e.querySelector('a[href="/workspace/shop/batches"]')?.innerText.trim()]; }, shelf("r5"));
+  assert.ok(text.includes("Хаагдсан"));
+  assert.deepEqual([box, link], [false, "Багцад дахин гаргах"]);
+});
+
+test("дэлгүүрийн нүүр: хайлт URL-д, хоцорсон хариу дарахгүй, хуучин мөрийг дарж болохгүй", async () => {
+  const server = settingsServer();
+  await open(server, "/storefront");
+  await page.waitFor("карт", (s) => !!document.querySelector(s), shelf("r0"));
+  server.slow = { тавиур: 900, "модон ор": 100 };
+  await set('main input[placeholder="Барааны нэрээр хайх"]', "тавиур");
+  await page.waitFor("эхний хайлт", () => new URLSearchParams(location.search).get("q") === "тавиур");
+  await sleep(450);
+  assert.ok(await page.eval(() => [...document.querySelectorAll("[data-round] [role=checkbox]")].every((e) => e.disabled || e.closest("[inert]"))), "шүүж байхад хуучин мөр түгжээтэй");
+  await set('main input[placeholder="Барааны нэрээр хайх"]', "модон ор");
+  await page.waitFor("ганц бараа", () => document.querySelectorAll("[data-round]").length === 1 && document.querySelector("[data-round]").innerText.includes("Модон ор"));
+  await sleep(900);
+  assert.equal(await page.eval(() => document.querySelector("[data-round]").innerText.includes("Модон ор")), true);
+  assert.equal(await query("q"), "модон ор");
+  assert.equal(asked("/admin/categories") + asked("/admin/ads"), 2, "хайлт зөвхөн барааг татна");
+});
+
+test("дэлгүүрийн нүүр: ангилал, «Хэрэглэгчийн нүдээр» URL-д, сэргээхэд хэвээр", async () => {
+  const server = settingsServer();
+  await open(server, "/storefront");
+  await page.waitFor("карт", (s) => !!document.querySelector(s), shelf("r0"));
+  await section("Ор");
+  await page.waitFor("ангилал", () => document.querySelectorAll("[data-round]").length === 3);
+  await click('[role="switch"][aria-label="Хэрэглэгчийн нүдээр"]');
+  // r3 нуусан, r5 хаагдсан: хэрэглэгчид r1 л харагдана.
+  await page.waitFor("хэрэглэгчийн нүдээр", () => document.querySelectorAll("[data-round]").length === 1);
+  const search = await page.eval(() => location.search);
+  await page.goto(`${SHOP}/storefront${search}`);
+  await page.waitFor("сэргээсэн", () => document.querySelectorAll("[data-round]").length === 1);
+});
+
+test("дэлгүүрийн нүүр: үнэ огноо, нэр зураг, хэн авсан, зарын чагт бүгд ажиллана", async () => {
+  const server = settingsServer({ products: 30 });
+  await open(server, "/storefront");
+  await page.waitFor("карт", (s) => !!document.querySelector(s), shelf("r20"));
+  for (const [name, seen] of [["Хэн авсан", "Нийлүүлэгч рүү захиалах тоо"], ["Үнэ, огноо", "Хадгалах"], ["Нэр, зураг", "Хадгалах"]]) {
+    await page.eval((s) => document.querySelector(s).scrollIntoView({ block: "center" }), shelf("r20"));
+    const before = await page.eval(() => scrollY);
+    assert.ok(before > 200);
+    await pressIn(shelf("r20"), "Засах, харах");
+    await pressIn(shelf("r20"), name);
+    await page.text(seen);
+    await page.eval(() => [...document.querySelectorAll("main button")].find((e) => ["Буцах", "Болих"].includes(e.innerText.trim()) || /буцах/i.test(e.innerText)).click());
+    await page.waitFor("буцсан", (s) => !!document.querySelector(s), shelf("r20"));
+    await sleep(100);
+    assert.ok(Math.abs((await page.eval(() => scrollY)) - before) < 260, `${name}: байрлал хэвээр`);
+  }
+  assert.deepEqual(writes(), []);
+  await page.waitFor("зарын чагт", () => { const box = document.querySelector('[data-ad="Өвлийн хямдрал"] [role=checkbox]'); box?.click(); return Boolean(box); });
+  await page.waitFor("нуугдсан", () => document.querySelector('[data-ad="Өвлийн хямдрал"] [role=checkbox]').getAttribute("aria-checked") === "false");
+  assert.deepEqual(writes().map((r) => [r.path, r.body]), [["/admin/ads/ad0", { isActive: false }]]);
+  for (const href of ["/workspace/shop/preorders", "/workspace/shop/products", "/workspace/shop/batches", "/workspace/shop/ads"]) assert.ok(await page.eval((h) => Boolean(document.querySelector(`main a[href="${h}"]`)), href), href);
+});
+
+test("дэлгүүрийн нүүр: 300 карттай ч хурдан, 100-аас олон бараатай бол хэлнэ", async () => {
+  const server = settingsServer();
+  server.products = Array.from({ length: 120 }, (_, i) => { const product = goods(i * 6); product.rounds = [0, 1, 2].map((n) => ({ ...product.rounds[0], id: `r${i}x${n}`, roundNo: n + 1 })); return product; });
+  await open(server, "/storefront", PHONE);
+  await page.waitFor("300 карт", () => document.querySelectorAll("[data-round]").length === 300);
+  assert.match(await main(), /120 барааны эхний 100/);
+  const spent = await page.eval(async () => { const start = performance.now(); document.querySelector("[data-round] [role=checkbox]").click(); await new Promise((done) => requestAnimationFrame(() => setTimeout(done))); return performance.now() - start; });
+  assert.ok(spent < 250, `${Math.round(spent)} мс`);
+});
+
+test("дэлгүүрийн нүүр: дэлгэцийн өргөн бүрт", () => everyWidth(() => settingsServer({ long: true }), "/storefront", "Харагдаж байна", async () => { await pressIn(shelf("r0"), "Засах, харах"); }));
+test("дэлгүүрийн нүүр: STAFF-д нээгдэхгүй", () => deny("/storefront"));
