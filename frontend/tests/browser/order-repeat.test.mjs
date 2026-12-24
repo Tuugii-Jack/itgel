@@ -1,7 +1,7 @@
 // Ажилтан «Захиалга үүсгэх»-ийг дахин дарах: хариу тасарсан, 5 удаа дарсан, хоёр tab-тай.
 import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
-import { launchChrome } from "../helpers/chrome.mjs";
+import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { products, settings } from "./shop.mjs";
 
@@ -91,4 +91,18 @@ test("5 даралт нэг хүсэлт; хоёр tab тус тусын зах�
   await opened(two, "o2");
   assert.deepEqual([keys(one).length, keys(two).length], [1, 1]);
   assert.notEqual(keys(one)[0], keys(two)[0]);
+});
+
+test("«Нэмэх»-ийг 5 удаа хурдан дарахад нэг ширхэг; дараа нь дарахад тоо нь нэмэгдэнэ, давхар мөр үүсэхгүй", async () => {
+  const page = await open(shop());
+  const press = () => page.eval(() => { document.querySelector('[aria-label="Хувцасны өлгүүр нэмэх"]').click(); });
+  const rows = () => page.eval(() => document.querySelectorAll('section[aria-label="Шалгаад үүсгэх"] li').length);
+  await sleep(800);
+  for (let i = 0; i < 5; i++) await press();
+  await page.text("2 ширхэг");
+  assert.equal(await rows(), 1);
+  await sleep(800);
+  await press();
+  await page.text("3 ширхэг");
+  assert.equal(await rows(), 1);
 });

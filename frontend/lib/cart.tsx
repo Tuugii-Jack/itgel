@@ -20,6 +20,7 @@ import {
   type CartQuote,
   type OrderedGoods,
 } from "./cartParse";
+import { doublePress } from "./doublePress";
 
 export type { CartLine };
 
@@ -99,9 +100,7 @@ function getServerCartSnapshot() {
   return serverSnapshot;
 }
 
-/** Удаан утсан дээр хариу хараагүй хүн товчийг дахин дардаг: тэр нь дахиад нэг ширхэг авах гэсэн үг биш. */
-const DOUBLE_PRESS_MS = 700;
-let lastAdd = { same: "", at: 0 };
+const repeated = doublePress();
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const { lines, ready } = useSyncExternalStore(
@@ -115,10 +114,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const add = useCallback((line: CartLine) => {
-    const same = `${line.productId} ${JSON.stringify(line.selections)} ${line.qty}`;
-    const now = Date.now();
-    if (same === lastAdd.same && now - lastAdd.at < DOUBLE_PRESS_MS) return false;
-    lastAdd = { same, at: now };
+    if (repeated(`${line.productId} ${JSON.stringify(line.selections)} ${line.qty}`)) return false;
     setCartLines(mergeCartLine(snapshot.lines, line));
     return true;
   }, []);
