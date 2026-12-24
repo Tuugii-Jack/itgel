@@ -57,7 +57,7 @@ adminHandoverRouter.get(
       where: { code: code.toUpperCase(), deletedAt: null },
       include: {
         customer: true,
-        items: { include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: true } },
         batch: true,
         delivery: true,
       },
@@ -144,7 +144,7 @@ adminHandoverRouter.get(
           where: { deletedAt: null, status: { not: 'CANCELLED' }, ...SHOP_STAFF_ORDER_WHERE },
           orderBy: { createdAt: 'desc' },
           include: {
-            items: { include: { product: true } },
+            items: { orderBy: { id: 'asc' }, include: { product: true } },
           },
         },
       },
@@ -169,7 +169,7 @@ adminHandoverRouter.get(
           },
           orderBy: { createdAt: 'desc' },
           include: {
-            items: { include: { product: true } },
+            items: { orderBy: { id: 'asc' }, include: { product: true } },
           },
         },
       },
@@ -386,7 +386,7 @@ adminHandoverRouter.post(
       where: { id: order.id },
       include: {
         customer: true,
-        items: { include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: true } },
         batch: true,
         delivery: true,
       },

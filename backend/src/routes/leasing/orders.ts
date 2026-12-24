@@ -141,7 +141,7 @@ function filterLeasingDetailItems<T extends { id: string }>(
 
 const leasingOrderDetailInclude = {
   customer: true,
-  items: { include: { product: true, round: true } },
+  items: { orderBy: { id: 'asc' }, include: { product: true, round: true } },
   payments: { select: { kind: true, payeeKind: true, amount: true } },
   batch: true,
   delivery: true,
