@@ -46,6 +46,9 @@ export interface AdminCustomer {
   };
   orderCount: number;
   totalSpent: number;
+  /** Лизингийн порталд л ирдэг: лизингийн захиалгуудынх нь үлдэгдэл. */
+  dueAmount?: number;
+  /** Лизингийн порталын жагсаалтад ирдэггүй. */
   lastOrderAt: string | null;
   createdAt: string;
 }

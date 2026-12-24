@@ -7,6 +7,7 @@ import { ORDER_STATUS_LABEL } from "@/components/admin/shared";
 import { adminApi, ApiError, leasingApi } from "@/lib/api";
 import { isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
+import { orderAttempts, orderReplyLost } from "@/lib/orderAttempt";
 import { downloadOrdersExcel, printOrders, type OrderExportSelection } from "@/lib/printing/orderExport";
 import { hasCustomizedSms, markCustomizedSms, smsTextsEqual } from "@/lib/smsEditOnce";
 import { smsStatusLabel } from "@/lib/smsStatus";
@@ -89,6 +90,10 @@ export function useOrderDetail({
   const [smsDefault, setSmsDefault] = useState("");
   const [smsToken, setSmsToken] = useState<string | null>(null);
   const [smsTick, setSmsTick] = useState(0);
+  /** Нэг нээлтийн ижил бичвэрт нэг түлхүүр: хариу нь тасарсны дараа дахин дарахад хоёр SMS явахгүй. */
+  const [smsAttempts, setSmsAttempts] = useState(() => orderAttempts());
+  /** Буцаалтын хүсэлтэд давхардлын түлхүүр байхгүй: хариу нь тасарсан бол тэр үеийн буцаасан дүнг санаж, дахин явуулахаас өмнө тулгана. */
+  const lostRefund = useRef<number | null>(null);
 
   const load = useCallback(async (background = false) => {
     const gen = ++loadGen.current;
@@ -130,20 +135,25 @@ export function useOrderDetail({
     setSmsDefault("");
     setSmsToken(null);
   });
+  useEffect(() => { lostRefund.current = null; }, [orderId]);
 
   const run = async (key: string, action: () => Promise<unknown>, okMessage: string): Promise<boolean> => {
     setBusyKey(key);
     setFailure(null);
     setShortfall(null);
     try {
-      await action();
-      toast.success(okMessage);
+      const landed = key === "refund" && lostRefund.current !== null && (await api.ledger(orderId)).totals.refundedAmount !== lostRefund.current;
+      if (!landed) await action();
+      if (key === "refund") lostRefund.current = null;
+      toast.success(landed ? "Өмнөх буцаалт бүртгэгдсэн байсан. Дахин бүртгээгүй." : okMessage);
       await load(true);
       onChanged();
       return true;
     } catch (e) {
+      const lost = key === "refund" && orderReplyLost(e);
+      if (lost) lostRefund.current ??= ledger?.totals.refundedAmount ?? 0;
       if (paidWhileCancelling(e)) await load(true);
-      setFailure({ key, message: messageOf(e) });
+      setFailure({ key, message: lost ? `${messageOf(e)} Дахин дарахад давхар бүртгэхгүй.` : messageOf(e) });
       return false;
     } finally {
       setBusyKey(null);
@@ -158,6 +168,7 @@ export function useOrderDetail({
       const preview = await leasingApi.previewOrderSms(order.id);
       setSmsDefault(preview.text);
       setSmsToken(preview.previewToken);
+      setSmsAttempts(orderAttempts());
       setSmsOpen(true);
     } catch (e) {
       setFailure({ key: "leasing-sms", message: messageOf(e, "Урьдчилан харах боломжгүй.") });
@@ -182,7 +193,7 @@ export function useOrderDetail({
         "pay_reminder",
         custom ? preview.text : undefined,
         preview.previewToken,
-        crypto.randomUUID(),
+        smsAttempts.keyFor([order.id, preview.text]),
       );
       if (custom) {
         markCustomizedSms(order.customer.id);
@@ -193,10 +204,7 @@ export function useOrderDetail({
       void load(true);
       onChanged();
     } catch (e) {
-      const message = messageOf(e, "SMS илгээгдсэнгүй.");
-      setFailure({ key: "leasing-sms", message });
-      // Урьдчилан харах цонх нээлттэй: доорх хуудас дахь тайлбар харагдахгүй.
-      toast.error(message);
+      setFailure({ key: "leasing-sms", message: messageOf(e, "SMS илгээгдсэнгүй.") });
     } finally {
       setBusyKey(null);
     }
