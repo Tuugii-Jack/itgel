@@ -4,6 +4,8 @@ import type { ReactNode } from "react";
 import Link from "next/link";
 import { ChevronLeft } from "lucide-react";
 import { Badge, Button, LinkPending, Pressable, type Tone } from "@/components/ui";
+import { PhoneIcon } from "@/components/ui/icons";
+import { customerNameLabel } from "@/lib/format";
 import { leasingGoodsArrived } from "@/lib/leasing";
 import type { BatchStage, DeliveryStatus, OrderStatus, ProductStatus } from "@/types";
 
@@ -119,7 +121,7 @@ export function PageHead({ title, hint, actions, back }: {
       {back && (back.href ? <Link href={back.href} prefetch={false} className={backLook}>{backText}<LinkPending /></Link> : <Pressable onClick={back.onClick} className={backLook}>{backText}</Pressable>)}
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
         <div className="min-w-0">
-          <h1 className="tnum m-0 text-[27px] leading-[1.15] font-extrabold tracking-[-0.03em] text-secondary lg:text-[32px]">{title}</h1>
+          <h1 className="m-0 text-[27px] leading-[1.15] font-extrabold tracking-[-0.03em] text-secondary lg:text-[32px]">{title}</h1>
           {hint && (typeof hint === "string" && hint.length > 140
             ? <details className="mt-1 max-w-[760px] text-[15px] text-ink-2"><summary className="flex min-h-11 cursor-pointer items-center">Ашиглах заавар</summary><div className="mt-1 leading-relaxed">{hint}</div></details>
             : <div className="mt-1 text-[15px] leading-[1.45] text-ink-2 lg:text-[16px]">{hint}</div>)}
@@ -137,6 +139,16 @@ export function Panel({ title, aside, children, className = "", id }: { title?: 
       {title && <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3.5 lg:px-6"><h2 className="m-0 text-[19px] leading-tight font-bold text-secondary lg:text-[20px]">{title}</h2>{aside && <span className="tnum text-[15px] text-ink-2">{aside}</span>}</div>}
       {children}
     </section>
+  );
+}
+
+/** Хэрэглэгч рүү залгах. Утасгүй бол гарахгүй. `text` — нэртэй том товч. */
+export function CallButton({ name, phone, text, className = "" }: { name: string | null; phone: string | null; text?: boolean; className?: string }) {
+  if (!phone) return null;
+  return (
+    <a href={`tel:${phone}`} aria-label={`${customerNameLabel(name)} руу залгах`} className={`press flex min-h-12 min-w-12 shrink-0 items-center justify-center gap-2 rounded-[12px] border border-primary-muted bg-primary-soft text-[15px] font-semibold text-secondary no-underline active:bg-primary-muted ${text ? "px-4" : ""} ${className}`}>
+      <PhoneIcon />{text && "Залгах"}
+    </a>
   );
 }
 

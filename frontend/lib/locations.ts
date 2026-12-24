@@ -55,6 +55,8 @@ export function aimagDisplayName(stored: string): string {
 
 export function isAimagPlace(stored: string | null | undefined): boolean {
   if (!stored) return false;
+  // «Сүхбаатар» гэдэг дүүрэг ч, аймаг ч бий. Аймаг нь «Сүхбаатар аймаг» гэж хадгалагддаг.
+  if ((UB_DISTRICTS as readonly string[]).includes(stored.trim())) return false;
   const display = aimagDisplayName(stored);
   return (AIMAGS as readonly string[]).includes(display);
 }

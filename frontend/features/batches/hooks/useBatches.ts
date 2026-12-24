@@ -1,137 +1,65 @@
 "use client";
 
-import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
-import { deferEffect } from "@/lib/deferEffect";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { adminApi, ApiError } from "@/lib/api";
+import { useDeferredReload } from "@/lib/useDeferredReload";
+import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import type { AdminBatch, BatchListSummary, BatchProgress } from "@/types";
 
 const PAGE_SIZE = 20;
-const EMPTY_SUMMARY: BatchListSummary = {
-  in_transit: 0,
-  partial: 0,
-  complete: 0,
-  mismatch: 0,
-};
+const SEARCH_WAIT_MS = 350;
+const PROGRESS: readonly string[] = ["in_transit", "partial", "complete", "mismatch"];
+type List = { key: string; rows: AdminBatch[]; page: number; pages: number; total: number; summary: BatchListSummary | null };
 
-export function useBatches() {
-  const [batches, setBatches] = useState<AdminBatch[]>([]);
-  const [summary, setSummary] = useState<BatchListSummary>(EMPTY_SUMMARY);
-  const [pageMeta, setPageMeta] = useState({ page: 1, pages: 1, total: 0, pageSize: PAGE_SIZE });
+/** Багцын жагсаалт. Шүүлт, хуудас URL-д. `visible` биш (багц нээлттэй) үед татахгүй. */
+export function useBatches(visible: boolean) {
+  const [q] = useWorkspaceQuery("q", "", true);
+  const [progressRaw] = useWorkspaceQuery("progress");
+  const [from] = useWorkspaceQuery("from");
+  const [to] = useWorkspaceQuery("to");
+  const [pageRaw] = useWorkspaceQuery("page");
+  const progress = (PROGRESS.includes(progressRaw) ? progressRaw : "") as BatchProgress | "";
+  const page = /^[1-9]\d{0,3}$/.test(pageRaw) ? Number(pageRaw) : 1;
+  const key = JSON.stringify([q.trim(), progress, from, to, page]);
+
+  const [list, setList] = useState<List | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requests = useRef(0);
+  const last = useRef<string | null>(null);
+  const loaded = useRef<string | null>(null);
 
-  const [search, setSearch] = useWorkspaceQuery("q", "", true);
-  const loadGen = useRef(0);
-  const [query, setQuery] = useState("");
-  const [progressRaw, setProgress] = useWorkspaceQuery("progress");
-  const progress: BatchProgress | "" = ["in_transit", "partial", "complete", "mismatch"].includes(progressRaw) ? progressRaw as BatchProgress : "";
-  const [from, setFrom] = useWorkspaceQuery("from");
-  const [to, setTo] = useWorkspaceQuery("to");
+  const load = useCallback(async () => {
+    const request = ++requests.current;
+    const [text, wanted, since, until, number] = JSON.parse(key) as [string, string, string, string, number];
+    setLoading(true);
+    setError(null);
+    try {
+      const { data, meta } = await adminApi.batches({ q: text || undefined, progress: wanted || undefined, from: since || undefined, to: until || undefined, page: number, pageSize: PAGE_SIZE });
+      if (request !== requests.current) return;
+      loaded.current = key;
+      setList({ key, rows: data, page: number, pages: meta?.pages ?? 1, total: meta?.total ?? data.length, summary: (meta?.summary as BatchListSummary | undefined) ?? null });
+    } catch (e) {
+      if (request === requests.current) setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
+    } finally {
+      if (request === requests.current) setLoading(false);
+    }
+  }, [key]);
 
-  /** Нээлттэй багц — жагсаалтын оронд дэлгэрэнгүй харагдана. */
-  const [openBatchId, setOpenBatchId] = useWorkspaceQuery("batch");
-  /** Багцын дотроос нээсэн захиалга. */
-  const [openOrderId, setOpenOrderId] = useState<string | null>(null);
-
-  const [creating, setCreating] = useState(false);
-
+  // Хайж бичих бүрд хүсэлт явуулахгүй. Таб, хуудас солиход хүлээхгүй.
   useEffect(() => {
-    const timer = setTimeout(() => setQuery(search.trim()), 350);
-    return () => clearTimeout(timer);
-  }, [search]);
+    if (!visible) return;
+    if (loaded.current === key) {
+      last.current = key;
+      return;
+    }
+    const current = requests;
+    const typing = last.current !== null && JSON.parse(last.current)[0] !== JSON.parse(key)[0];
+    last.current = key;
+    const timer = setTimeout(load, typing ? SEARCH_WAIT_MS : 0);
+    return () => { clearTimeout(timer); current.current++; };
+  }, [key, load, visible]);
 
-  const fetchList = useCallback(
-    async (pageNum: number, background = false) => {
-      const gen = ++loadGen.current;
-      if (!background) setLoading(true);
-      try {
-        const list = await adminApi.batches({
-          q: query || undefined,
-          progress: progress || undefined,
-          from: from || undefined,
-          to: to || undefined,
-          page: pageNum,
-          pageSize: PAGE_SIZE,
-        });
-        if (gen !== loadGen.current) return;
-        const metaSummary = list.meta?.summary as BatchListSummary | undefined;
-        setBatches(list.data);
-        setSummary(metaSummary ?? EMPTY_SUMMARY);
-        setPageMeta({
-          page: list.meta?.page ?? pageNum,
-          pages: list.meta?.pages ?? 1,
-          total: list.meta?.total ?? list.data.length,
-          pageSize: list.meta?.pageSize ?? PAGE_SIZE,
-        });
-        setError(null);
-      } catch (e) {
-        if (gen !== loadGen.current) return;
-        setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
-      } finally {
-        if (gen === loadGen.current) setLoading(false);
-      }
-    },
-    [query, progress, from, to],
-  );
-
-  const load = useCallback(
-    async (background = false) => {
-      await fetchList(1, background);
-    },
-    [fetchList],
-  );
-
-  useEffect(() => deferEffect(() => { void fetchList(1); }), [fetchList]);
-
-  // OrderDetail-аас холбоосоор ирсэн багцыг нээнэ.
-  useEffect(
-    () =>
-      deferEffect(() => {
-        try {
-          const id = sessionStorage.getItem("itgel.admin.openBatch");
-          if (id) {
-            sessionStorage.removeItem("itgel.admin.openBatch");
-            setOpenBatchId(id);
-          }
-        } catch {
-          /* ignore */
-        }
-      }),
-    [setOpenBatchId],
-  );
-
-  const toggleProgress = (value: BatchProgress) => {
-    updateWorkspaceQuery({ progress: progress === value ? null : value });
-  };
-
-  return {
-    batches,
-    setBatches,
-    summary,
-    pageMeta,
-    loading,
-    error,
-    search,
-    setSearch,
-    progress,
-    setProgress,
-    toggleProgress,
-    from,
-    setFrom,
-    to,
-    setTo,
-    page: pageMeta.page,
-    setPage: (next: number | ((current: number) => number)) => {
-      const pageNum = typeof next === "function" ? next(pageMeta.page) : next;
-      void fetchList(pageNum, true);
-    },
-    openBatchId,
-    setOpenBatchId,
-    openOrderId,
-    setOpenOrderId,
-    creating,
-    setCreating,
-    load,
-  };
+  const markChanged = useDeferredReload(load, visible);
+  return { list, loading, fresh: list?.key === key && !loading, error, load, markChanged, filters: { q, progress, from, to, page } };
 }

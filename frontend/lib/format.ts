@@ -12,6 +12,13 @@ export function num(amount: number): string {
   return amount.toLocaleString("en-US");
 }
 
+/** Тооны «-аас» нөхцөл: «6-аас», «2-оос», «4-өөс», «20-иос». Сүүлчийн хэлэгдэх үгийнх нь эгшгээр. */
+export function fromCount(n: number): string {
+  const ones = ["", "ээс", "оос", "аас", "өөс", "аас", "аас", "оос", "аас", "өөс"][n % 10];
+  const tens = ["", "аас", "иос", "аас", "өөс", "иас", "аас", "аас", "аас", "ээс"][Math.floor(n / 10) % 10];
+  return `${n}-${ones || tens || (n === 0 ? "ээс" : "аас")}`;
+}
+
 /** Үүсгэхэд удаан тул нэг удаа: жагсаалтын мөр бүрд дуудагдана. */
 const PARTS = new Intl.DateTimeFormat("en-CA", {
   timeZone: TZ,

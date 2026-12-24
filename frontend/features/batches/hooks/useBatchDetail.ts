@@ -1,146 +1,60 @@
 "use client";
 
-import { deferEffect } from "@/lib/deferEffect";
-import { useCallback, useEffect, useState } from "react";
-import { BATCH_STAGE_LABEL } from "@/components/admin/shared";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { adminApi, ApiError } from "@/lib/api";
-import { useToast } from "@/lib/toast";
-import type { AdminBatchDetail, BatchOrderRow } from "@/types";
+import { deferEffect } from "@/lib/deferEffect";
+import type { AdminBatchDetail } from "@/types";
 
-export function useBatchDetail(batchId: string, onListChanged: () => void) {
-  const toast = useToast();
+/**
+ * Нэг багц. Захиалгын жагсаалт хүнд тул «Захиалга» хэсэг нээгдэхэд л (`withOrders`) татна. Дэлгэрэнгүй захиалга нээлттэй
+ * үед (`visible` биш) багц дэлгэцэнд хэвээр хадгалагдана: оруулж байсан тоо арилахгүй.
+ */
+export function useBatchDetail(batchId: string, { withOrders, visible, onListChanged }: { withOrders: boolean; visible: boolean; onListChanged: () => void }) {
   const [batch, setBatch] = useState<AdminBatchDetail | null>(null);
+  const [hasOrders, setHasOrders] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [ordersLoaded, setOrdersLoaded] = useState(false);
+  const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
+  const requests = useRef(0);
+  const got = useRef<"slim" | "full" | null>(null);
 
-  const load = useCallback(
-    async (background = false, opts: { withOrders?: boolean } = {}) => {
-      if (!background) setLoading(true);
-      try {
-        const withOrders = opts.withOrders === true;
-        const next = await adminApi.batch(batchId, withOrders ? undefined : { slim: "1" });
-        setBatch((prev) => {
-          if (!withOrders && prev && prev.orders.length > 0) {
-            return { ...next, orders: prev.orders, omittedOrders: prev.omittedOrders };
-          }
-          return next;
-        });
-        if (withOrders) setOrdersLoaded(true);
-        setError(null);
-      } catch (e) {
-        setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
-      } finally {
-        setLoading(false);
-      }
-    },
-    [batchId],
-  );
-
-  useEffect(() => deferEffect(() => { void load(); }), [load]);
-
-  const loadOrders = useCallback(async () => {
-    if (ordersLoaded && (batch?.orders.length ?? 0) > 0) return;
+  const load = useCallback(async (orders = got.current === "full") => {
+    const request = ++requests.current;
+    setLoading(true);
+    setError(null);
     try {
-      const next = await adminApi.batch(batchId);
+      const next = await adminApi.batch(batchId, orders ? undefined : { slim: "1" });
+      if (request !== requests.current) return;
+      got.current = orders ? "full" : "slim";
       setBatch(next);
-      setOrdersLoaded(true);
+      setHasOrders(orders);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "Захиалга ачаалж чадсангүй.");
-    }
-  }, [batchId, batch?.orders.length, ordersLoaded]);
-
-  const advance = async () => {
-    if (!batch?.nextStage) return;
-    setBusyKey("advance");
-    try {
-      await adminApi.advanceBatch(batch.id);
-      await load(true, { withOrders: ordersLoaded });
-      onListChanged();
-      toast.success(
-        batch.nextStage === "AT_WAREHOUSE"
-          ? "Багц агуулахад орлоо. Ирсэн тоо цаашид засагдахгүй."
-          : `Багц «${BATCH_STAGE_LABEL[batch.nextStage]}» шатанд орлоо.`,
-      );
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Шат ахиулж чадсангүй.");
+      if (request === requests.current) setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
     } finally {
-      setBusyKey(null);
+      if (request === requests.current) setLoading(false);
     }
-  };
+  }, [batchId]);
 
-  const revert = async () => {
-    if (!batch?.previousStage) return;
-    setBusyKey("revert");
+  useEffect(() => {
+    if (!visible || got.current === "full" || (got.current === "slim" && !withOrders)) return;
+    const current = requests;
+    const cancel = deferEffect(() => { void load(withOrders); });
+    return () => { cancel(); current.current++; };
+  }, [load, visible, withOrders]);
+
+  /** Үйлдэл: алдаа нь `failure`-т тухайн товчны түлхүүрээр. Амжилттай бол багц, дараа нь жагсаалт шинэчлэгдэнэ. */
+  const run = useCallback(async (key: string, action: () => Promise<unknown>): Promise<boolean> => {
+    setFailure(null);
     try {
-      await adminApi.revertBatchStage(batch.id);
-      await load(true, { withOrders: ordersLoaded });
-      onListChanged();
-      toast.success(`Багц «${BATCH_STAGE_LABEL[batch.previousStage]}» шат руу буцлаа.`);
+      await action();
     } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Шат буцааж чадсангүй.");
-    } finally {
-      setBusyKey(null);
+      setFailure({ key, message: e instanceof ApiError ? e.message : "Гүйцэтгэж чадсангүй." });
+      return false;
     }
-  };
+    onListChanged();
+    await load();
+    return true;
+  }, [load, onListChanged]);
 
-  const removeProduct = async (roundId: string, name: string) => {
-    setBusyKey(`remove:${roundId}`);
-    try {
-      await adminApi.removeBatchProduct(batchId, roundId);
-      setBatch((prev) =>
-        prev ? { ...prev, products: prev.products.filter((p) => p.roundId !== roundId) } : prev,
-      );
-      toast.success(`«${name}» багцаас салгалаа.`);
-      await load(true, { withOrders: ordersLoaded });
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Хасаж чадсангүй.");
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const omitOrder = async (order: BatchOrderRow) => {
-    setBusyKey(`omit:${order.id}`);
-    try {
-      await adminApi.omitBatchOrder(batchId, order.id);
-      toast.success(`${order.code} багцаас хаслаа.`);
-      await load(true, { withOrders: true });
-      onListChanged();
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Хасаж чадсангүй.");
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const reinstateOrder = async (order: BatchOrderRow) => {
-    setBusyKey(`reinstate:${order.id}`);
-    try {
-      await adminApi.reinstateBatchOrder(batchId, order.id);
-      toast.success(`${order.code} дахин орлоо — хүлээж авахад бэлэн.`);
-      await load(true, { withOrders: true });
-      onListChanged();
-    } catch (e) {
-      toast.error(e instanceof ApiError ? e.message : "Оруулж чадсангүй.");
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  return {
-    batch,
-    setBatch,
-    loading,
-    error,
-    busyKey,
-    load,
-    loadOrders,
-    advance,
-    revert,
-    removeProduct,
-    omitOrder,
-    reinstateOrder,
-  };
+  return { batch, setBatch, hasOrders, loading, error, load, run, failureOf: (key: string) => (failure?.key === key ? failure.message : undefined) };
 }
