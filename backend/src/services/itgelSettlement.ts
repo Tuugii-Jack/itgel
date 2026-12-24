@@ -6,6 +6,7 @@ import { endOfUbDay, startOfUbDay, ubDateString } from '../lib/date.js';
 import { leasingView } from '../lib/leasing.js';
 import { lockOrder, lockOrders } from '../lib/orderLock.js';
 import { decodeTimeIdCursor, encodeTimeIdCursor } from '../lib/settlementMoney.js';
+import { sqlTime } from '../lib/sqlTime.js';
 import { resolveAutoSettlementOwner } from '../lib/settlementOwner.js';
 import {
   SETTLEMENT_LIVE_INCLUDE,
@@ -376,8 +377,9 @@ export async function daySummary(input: {
   ownerAdminId?: string;
   day: Date;
 }) {
-  const from = startOfUbDay(input.day);
-  const to = endOfUbDay(input.day);
+  const day = startOfUbDay(input.day);
+  const from = sqlTime(day);
+  const to = sqlTime(endOfUbDay(input.day));
   const ownerSql = input.ownerAdminId
     ? Prisma.sql`AND "ownerAdminId" = ${input.ownerAdminId}`
     : Prisma.sql``;
@@ -425,7 +427,7 @@ export async function daySummary(input: {
   const paidOnDayAmount = metricNum(payments.paidOnDayAmount);
 
   return {
-    day: ubDateString(from),
+    day: ubDateString(day),
     totalUnpaidRemaining: metricNum(settlements.totalUnpaidRemaining),
     totalUnpaidCount: metricNum(settlements.totalUnpaidCount),
     createdOnDayAmount,
