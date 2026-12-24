@@ -5,6 +5,7 @@ import { Panel } from "@/components/admin/shared";
 import { Button, Confirm, ErrorNote, Field, Notice, Skeleton, Textarea } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { customerNameLabel, money, phoneLabel } from "@/lib/format";
+import { createReadGuard } from "@/lib/readGuard";
 import { sendSmsChunks, SmsBatchError, smsSubsetToken } from "@/lib/smsBatch";
 import { sameRecipients } from "@/lib/smsConfirm";
 import { smsStatusLabel, smsToastForSend } from "@/lib/smsStatus";
@@ -26,6 +27,8 @@ export function ArrivalSms({ batch, onSent }: { batch: AdminBatchDetail; onSent:
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [all, setAll] = useState(false);
+  // Жагсаалт солигдсоны дараа давхар даралтын хоёр дахь нь хараагүй хүмүүст илгээхгүй.
+  const [guard] = useState(() => createReadGuard(1_000));
   const message = (e: unknown, fallback: string) => (e instanceof ApiError || e instanceof SmsBatchError ? e.message : fallback);
 
   const refresh = async (commonText = text.trim()) => {
@@ -45,13 +48,16 @@ export function ArrivalSms({ batch, onSent }: { batch: AdminBatchDetail; onSent:
   const count = ask?.resend ? 1 : chosen.length;
 
   const send = async () => {
-    if (!ask) return;
+    if (!ask || !guard.ready()) return;
     setError(null);
     setNotice(null);
     try {
       const live = await refresh();
       const target = pick(live.recipients, ask);
-      if (!ask.resend && !sameRecipients(chosen, target)) return setError(target.length === 0 ? "Энэ хүмүүст SMS явсан, эсвэл илгээх хүн алга болсон байна." : "Жагсаалт өөрчлөгдсөн байна. Илгээгээгүй. Доорх хүмүүс, бичвэрийг шалгаад дахин батална уу.");
+      if (!ask.resend && !sameRecipients(chosen, target)) {
+        guard.arm();
+        return setError(target.length === 0 ? "Энэ хүмүүст SMS явсан, эсвэл илгээх хүн алга болсон байна." : "Жагсаалт өөрчлөгдсөн байна. Илгээгээгүй. Доорх хүмүүс, бичвэрийг шалгаад дахин батална уу.");
+      }
       if (!live.previewToken) return setError("Серверээс баталгаа ирсэнгүй. Дахин оролдоно уу.");
       const common = text.trim() || undefined, sendKey = crypto.randomUUID();
       const results = ask.orderId

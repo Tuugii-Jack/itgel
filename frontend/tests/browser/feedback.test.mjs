@@ -149,6 +149,8 @@ test("үйлдэл явж байхад асуулт хаагдахгүй", async
     routes: { "DELETE /admin/orders/order1/qpay/invoice": () => ({ delay: 1_200, body: { data: { ok: true } } }) },
   });
   await page.waitFor("нэхэмжлэлийн хэсэг", () => { const found = document.querySelector("details summary"); found?.click(); return Boolean(found); });
+  // Төлбөрийн мөр хожуу ирж доорх товчийг доош түлхэнэ: байрлал тогтсоны дараа дарна.
+  await page.text("PAY-1");
   await page.press("Нэхэмжлэл цуцлах");
   await page.press("Тийм, цуцлах");
   await page.text("Цуцалж байна…");

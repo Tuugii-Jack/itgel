@@ -44,6 +44,15 @@ const set = (selector, value) => page.waitFor(selector, ([s, text]) => {
 const tab = (nav, name) => page.waitFor(`таб «${name}»`, ([label, start]) => { const found = [...document.querySelectorAll(`nav[aria-label="${label}"] button`)].find((e) => e.innerText.replace(/\s+/g, " ").trim().startsWith(start)); found?.click(); return Boolean(found); }, [nav, name]);
 const valueOf = (selector) => page.eval((s) => document.querySelector(s)?.value, selector);
 const flat = () => page.eval(() => document.documentElement.scrollWidth <= innerWidth && document.querySelectorAll("main table").length === 0);
+/** Хуудсан дотроо: товч гарч ирмэгц хагас секунд тасралтгүй дарна. Удаан машин дээр ч давхар даралтыг яг дуурайна. */
+const hammer = (name) => page.eval((n) => new Promise((done) => {
+  let seen = 0;
+  const timer = setInterval(() => {
+    const found = [...document.querySelectorAll("button")].find((e) => e.getClientRects().length && e.innerText.trim() === n);
+    if (found) { seen ||= Date.now(); found.click(); }
+    if (seen && Date.now() - seen > 500) { clearInterval(timer); done(true); }
+  }, 15);
+}), name);
 const refused = { status: 409, body: { error: { code: "CONFLICT", message: "Төлөв өөрчлөгдсөн байна." } } };
 const HIDDEN = ["Шалгах төлбөр", "Тайлан", "Данс руу", "5012344417", "Хаан банк", "Захиалга оруулах", "Ачааны багц", "Тохиргоо"];
 const hidesOffice = async (where) => { const text = await body(); for (const word of HIDDEN) assert.ok(!text.includes(word), `${where}: ${word}`); };
@@ -96,6 +105,7 @@ test("олголт: үлдэгдэлтэй бол өгөхгүй. «Төлсөн
   assert.ok((await body()).includes("18,000₮"));
   assert.equal(await button("Төлбөр орохыг хүлээж байна"), "off");
   await click('input[type="checkbox"][aria-label*="Цэнхэр"]');
+  server.delay = 250;
   await page.press("Төлсөн эсэхийг шалгах", 5);
   await page.text("Төлбөр хараахан ороогүй");
   Object.assign(server.orders[1], { dueAmount: 0, shopDueAmount: 0 });
@@ -351,8 +361,12 @@ test("ачаа хүлээн авах: хуваарилалтыг харсны д
   assert.equal(sent("POST", "/admin/batches/b2/arrivals/preview").length, 1);
   await click('[role="group"][aria-label="Хувцасны өлгүүр тавиур 160 см, хар"] [aria-label="Нэмэх"]');
   assert.notEqual(await button("Хүлээн авах, "), "on", "тоо солигдсон: хуучин хуваарилалтаар бүртгэхгүй");
+  // Давхар даралтын хоёр дахь нь: товч яг тэр байрлалдаа солигдсон, хуваарилалтыг хараахан уншаагүй.
+  const twice = hammer("Хүлээн авах, 4 ш");
   await page.press("Хэнд оногдохыг харах");
-  await page.text("Хүлээн авах, 4 ш");
+  await twice;
+  await sleep(500);
+  assert.deepEqual(sent("POST", "/admin/batches/b2/arrivals"), []);
   server.fail = { status: 500, body: { error: { code: "INTERNAL", message: "Сервер завгүй байна." } } };
   server.delay = 250;
   await page.press("Хүлээн авах, 4 ш", 5);
@@ -443,12 +457,12 @@ test("бөөн SMS: асуухад харсан хүмүүст л явна. Жа
   await page.text("12 хүнд SMS илгээх үү?");
   assert.ok((await body()).includes("660₮"));
   server.smsExtra = 3;
-  await page.press("Тийм, илгээх", 5);
+  await hammer("Тийм, илгээх");
   await nearby("Жагсаалт өөрчлөгдсөн");
   assert.deepEqual(sent("POST", "/admin/batches/b2/arrival-sms"), [], "асуугаагүй 3 хүнд явах байсан");
   await page.text("15 хүнд SMS илгээх үү?");
+  await sleep(1_100);
   server.delay = 150;
-  await sleep(700);
   await page.press("Тийм, илгээх", 5);
   await gone("SMS илгээх үү?");
   const sends = sent("POST", "/admin/batches/b2/arrival-sms");

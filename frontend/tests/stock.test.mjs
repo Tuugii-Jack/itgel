@@ -9,6 +9,7 @@ const { sameRecipients } = await import("../lib/smsConfirm.ts");
 const { currentPayoutDay, groupReturns, maskAccount } = await import("../features/returns/utils.ts");
 const { courierNames, filterDeliveries, printable } = await import("../features/deliveries/utils.ts");
 const { addedLines, correctedLines, draftKey, draftValid, fullDraft } = await import("../features/batches/arrivals.ts");
+const { createReadGuard } = await import("../lib/readGuard.ts");
 const { progressLine, smsStage } = await import("../features/batches/stage.ts");
 const { closingText } = await import("../features/orders/productOrderView.ts");
 const { customerTarget, dueParts, orderTarget } = await import("../features/handover/target.ts");
@@ -117,4 +118,15 @@ test("олголт: юуны төлбөр дутууг нэрлэнэ", () => {
   assert.equal(due({ cargoFee: 10, storageFee: 8 }), "Карго, Агуулахын хураамж");
   assert.equal(due({ paidAmount: 40, dueAmount: 60, shopDueAmount: 60 }), "Барааны үлдэгдэл");
   assert.equal(due({ shopDueAmount: 0, cargoFee: 18 }), "Үлдэгдэл");
+});
+
+test("шинэ агуулга гармагц дарагдсан давхар даралт батлахгүй", () => {
+  let now = 1_000;
+  const guard = createReadGuard(800, () => now);
+  assert.ok(guard.ready(), "анх нээлттэй");
+  guard.arm();
+  now += 799;
+  assert.ok(!guard.ready());
+  now += 1;
+  assert.ok(guard.ready());
 });

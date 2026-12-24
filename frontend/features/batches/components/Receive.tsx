@@ -6,6 +6,7 @@ import { Panel, Select } from "@/components/admin/shared";
 import { Button, ErrorNote, Field, Input, LinkButton, Pressable } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { fromCount } from "@/lib/format";
+import { createReadGuard } from "@/lib/readGuard";
 import { useToast } from "@/lib/toast";
 import { useWide } from "@/lib/useWide";
 import { updateWorkspaceQuery } from "@/lib/useWorkspaceQuery";
@@ -31,6 +32,8 @@ export function Receive({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: 
   const [preview, setPreview] = useState<{ key: string; data: ArrivalPreview } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [received, setReceived] = useState(false);
+  // Хуваарилалт гармагц «Хүлээн авах» яг дарсан байрлалд гарна.
+  const [guard] = useState(() => createReadGuard(800));
 
   const products = batch.products.filter((product) => (product.variants?.length ?? 0) > 0);
   const missing = (product: BatchProduct) => (product.variants ?? []).reduce((sum, variant) => sum + variant.remainingQty, 0);
@@ -58,7 +61,9 @@ export function Receive({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: 
     setError(null);
     if (!draftValid(draft)) return setError("Ирсэн тоог бүхэл ширхгээр бичнэ үү.");
     try {
-      setPreview({ key, data: await adminApi.previewBatchArrivals(batch.id, lines) });
+      const data = await adminApi.previewBatchArrivals(batch.id, lines);
+      guard.arm();
+      setPreview({ key, data });
     } catch (e) {
       fail(e, "Хуваарилалтыг харуулж чадсангүй.");
     }
@@ -72,7 +77,7 @@ export function Receive({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: 
     await onSaved();
   };
   const receive = async () => {
-    if (!plan) return;
+    if (!plan || !guard.ready()) return;
     setError(null);
     try {
       const result = await adminApi.registerBatchArrivals(batch.id, { lines: plan.lines.map(({ roundId, selections, addQty }) => ({ roundId, selections, addQty })), expected: plan.expected, notes: notes() });
