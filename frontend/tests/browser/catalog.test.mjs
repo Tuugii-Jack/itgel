@@ -170,6 +170,8 @@ test("бараа засаад буцахад жагсаалт, шүүлт, ба�
   assert.equal(sent("GET", "/admin/products").length, 1, "буцахад дахин татахгүй");
   assert.ok(await page.eval(() => window.scrollY) > 400);
   await click("Бараа 025 засах");
+  // Маягт нээгдэхээс өмнө бичвэл жагсаалтын ижил нэртэй хайлтад орно.
+  await page.text("Бараа засах");
   await set("Барааны нэр", "Шинэ нэр");
   await click("Бараа");
   await page.text("Хадгалахгүй гарах уу?");
