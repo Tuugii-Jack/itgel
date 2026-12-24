@@ -153,6 +153,8 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
     throw new Error(`Хүлээгээд гарсангүй: ${what}\n--- хуудас ---\n${text}\n${page.errors.join("\n")}`);
   };
   page.text = (text) => page.waitFor(`«${text}»`, (t) => document.body.innerText.includes(t), text);
+  /** Хуудсыг дахин ачаалахгүйгээр дэлгэцийн өргөнийг солино. */
+  page.resize = (next, tall = height) => call("Emulation.setDeviceMetricsOverride", { width: next, height: tall, deviceScaleFactor: 1, mobile: next < 768 });
   page.goto = (path) => call("Page.navigate", { url: origin + path });
   /** Нэрээр нь олсон товчны төв дээр жинхэнэ хулганаар дарна: дээр нь юм давхарлавал тэр нь дарагдана. */
   page.press = async (name, times = 1) => {

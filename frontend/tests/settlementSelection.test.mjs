@@ -119,4 +119,5 @@ test("history hides unproven dates and marks audit backfill", () => {
     historyDateLabel({ confirmedAt: "2026-09-18T04:00:00.000Z", confirmedAtSource: "EVENT" }),
     "2026-09-18",
   );
+  assert.equal(historyDateLabel({ confirmedAt: "2026-09-17T20:30:00.000Z", confirmedAtSource: "EVENT" }), "2026-09-18", "04:30 in Ulaanbaatar is already the next day");
 });
