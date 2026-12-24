@@ -224,6 +224,26 @@ test("хүргэлт: «Хүргэсэн» асууна, 5 даралт нэг �
   assert.deepEqual(writes().slice(2).map((r) => [r.path, r.body]), [["/admin/deliveries/d2", { courierName: "Т. Жолооч", status: "ASSIGNED" }]]);
 });
 
+test("хүргэлт: хадгалаагүй бичсэн хүргэх хүний нэр «Хүргэсэн»-тэй хамт хадгалагдана", async () => {
+  const server = stockServer();
+  await open(server, "/deliveries");
+  await page.text("Хүннү хотхон");
+  const name = 'tbody input[aria-label$="хүргэх хүн"]';
+  const first = await page.eval((selector) => document.querySelector(selector).getAttribute("aria-label"), name);
+  await set(`input[aria-label="${first}"]`, "Т. Жолооч");
+  await page.eval((selector) => [...document.querySelector(selector).closest("tr").querySelectorAll("button")].find((e) => e.innerText.trim() === "Хүргэсэн").click(), name);
+  await page.text("Хүргэх хүн: Т. Жолооч");
+  server.fail = { status: 409, body: { error: { code: "CONFLICT", message: "Төлбөр дутуу." } } };
+  await page.press("Тийм, хүргэсэн");
+  await nearby("Төлбөр дутуу.");
+  assert.equal(await page.eval((label) => document.querySelector(`input[aria-label="${label}"]`).value, first), "Т. Жолооч", "алдааны дараа бичсэн нэр хэвээр");
+  server.fail = null;
+  await page.press("Тийм, хүргэсэн", 5);
+  await page.text("6 хүргэлтээс 3 нь хүргэгдсэн");
+  assert.deepEqual(writes().map((r) => r.body), Array(2).fill({ status: "DELIVERED", courierName: "Т. Жолооч" }));
+  assert.ok((await body()).includes("Т. Жолооч"));
+});
+
 test("хүргэлт: өдөр, дүүрэг, төлөв, хайлт URL-д; дахин нээхэд хэвээр, хүсэлтийн тоо өмнөх шигээ", async () => {
   await open(stockServer(), "/deliveries");
   await page.text("Хүннү хотхон");
@@ -401,7 +421,24 @@ test("дутууг бүгдийг бөглөх, цэвэрлэх, нийт то�
   await set('input[aria-label="Засварлах шалтгаан"]', "Буруу тоолсон");
   await page.press("Засвар хадгалах", 5);
   await page.waitFor("засагдсан", () => /Ирсэн\s*40 ш/.test(document.body.innerText));
-  assert.deepEqual(writes().map((r) => r.body), [{ lines: [{ roundId: "g1", selections: { Сонголт: "160 см, хар" }, arrivedQty: 7 }], reason: "Буруу тоолсон", notes: [] }]);
+  assert.deepEqual(writes().map((r) => r.body), [{ lines: [{ roundId: "g1", selections: { Сонголт: "160 см, хар" }, arrivedQty: 7 }], seen: [{ roundId: "g1", selections: { Сонголт: "160 см, хар" }, arrivedQty: 8 }], reason: "Буруу тоолсон", notes: [] }]);
+});
+
+test("нийт тоог өөр ажилтан түрүүлж зассан бол шинэ тоог харуулна, бичсэн нь хэвээр", async () => {
+  const server = stockServer();
+  await open(server, "/batches?batch=b2");
+  await page.press("Нийт тоог засах");
+  const field = 'input[aria-label="Хувцасны өлгүүр тавиур 160 см, хар нийт ирсэн"]';
+  await set(field, "7");
+  await set('input[aria-label="Засварлах шалтгаан"]', "Буруу тоолсон");
+  server.batches.find((batch) => batch.id === "b2").products[0].variants[0].arrivedQty = 10;
+  await page.press("Засвар хадгалах");
+  await nearby("одоо 10");
+  assert.equal(await page.eval((selector) => document.querySelector(selector).value, field), "7");
+  await page.waitFor("шинэ тоо мөрөндөө", () => [...document.querySelectorAll("tbody tr")].some((e) => /160 см, хар/.test(e.innerText) && e.cells[2]?.innerText === "10"));
+  await page.press("Засвар хадгалах");
+  await page.waitFor("засагдсан", () => !document.body.innerText.includes("Нийт ирсэн тоог засах"));
+  assert.deepEqual(writes().map((r) => r.body.seen[0].arrivedQty), [8, 10]);
 });
 
 test("карго хадгалах нь мөнгөний өөрчлөлт: асууна, алдаа дэргэд, таб солиход бичсэн нь хэвээр", async () => {

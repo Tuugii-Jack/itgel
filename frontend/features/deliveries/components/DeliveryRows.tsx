@@ -32,17 +32,18 @@ function useCourier({ row, draft, locked, onDraft, onSave }: RowProps) {
   const changed = value.trim() !== saved.trim();
   const save = async () => { await onSave(row, { courierName: value.trim() || null, status: value.trim() ? "ASSIGNED" : "PENDING" }); };
   const field = <CourierInput label={`${customerNameLabel(row.order.customer.name)}, хүргэх хүн`} value={value} disabled={locked} onChange={(next) => onDraft(row.id, next)} />;
-  return { value, field, button: changed && <Button size="sm" variant="soft" disabled={locked} onClick={save}>Хадгалах</Button> };
+  return { value, field, unsaved: changed ? { courierName: value.trim() || null } : null, button: changed && <Button size="sm" variant="soft" disabled={locked} onClick={save}>Хадгалах</Button> };
 }
 
 function CourierInput({ label, value, disabled, onChange }: { label: string; value: string; disabled: boolean; onChange: (value: string) => void }) {
   return <input aria-label={label} list={COURIERS} value={value} disabled={disabled} maxLength={80} placeholder="Сонгоогүй" onChange={(event) => onChange(event.target.value)} className="h-11 w-full min-w-0 rounded-[10px] border border-muted bg-bg px-3 text-[15px] placeholder:text-ink-2 disabled:bg-surface-2" />;
 }
 
-/** Буцаах боломжгүй: сервер захиалгыг хүлээлгэн өгсөн болгоно. Тиймээс асууна. */
-function Ask({ row, locked, onSave, onClose }: Pick<RowProps, "row" | "locked" | "onSave"> & { onClose: () => void }) {
+/** Буцаах боломжгүй: сервер захиалгыг хүлээлгэн өгсөн болгоно. Тиймээс асууна. Хадгалаагүй бичсэн нэр хамт явна. */
+function Ask({ row, locked, unsaved, onSave, onClose }: Pick<RowProps, "row" | "locked" | "onSave"> & { unsaved: { courierName: string | null } | null; onClose: () => void }) {
   return (
-    <Confirm question={`${customerNameLabel(row.order.customer.name)}, ${row.order.code}: хүргэсэн үү?`} yes="Тийм, хүргэсэн" busyText="Тэмдэглэж байна…" onNo={onClose} onYes={async () => { if (!locked && await onSave(row, { status: "DELIVERED" })) onClose(); }}>
+    <Confirm question={`${customerNameLabel(row.order.customer.name)}, ${row.order.code}: хүргэсэн үү?`} yes="Тийм, хүргэсэн" busyText="Тэмдэглэж байна…" onNo={onClose} onYes={async () => { if (!locked && await onSave(row, { status: "DELIVERED", ...unsaved })) onClose(); }}>
+      {unsaved?.courierName && <strong className="mb-1 block">Хүргэх хүн: {unsaved.courierName}</strong>}
       Захиалга хүлээлгэн өгсөн болно. Буцаах боломжгүй.
     </Confirm>
   );
@@ -74,7 +75,7 @@ const TableRow = memo(function TableRow(props: RowProps) {
         </td>
       </tr>
       {(asking || failure) && !done && <tr><td colSpan={5} className="px-5 pb-4">
-        {asking && <Ask row={row} locked={locked} onSave={onSave} onClose={() => setAsking(false)} />}
+        {asking && <Ask row={row} locked={locked} unsaved={courier.unsaved} onSave={onSave} onClose={() => setAsking(false)} />}
         {failure && <div className={asking ? "mt-3" : ""}><ErrorNote>{failure}</ErrorNote></div>}
       </td></tr>}
     </>
@@ -117,7 +118,7 @@ const Card = memo(function Card(props: RowProps) {
       </div>
       {failure && !done && <div className="px-3.5 pb-3.5"><ErrorNote>{failure}</ErrorNote></div>}
       {done ? <div className="flex min-h-12 items-center justify-center gap-2 border-t border-line bg-ok-bg text-[16px] font-bold text-ok"><CheckIcon />Хүргэсэн</div>
-        : canWrite && (asking ? <div className="border-t border-line p-3"><Ask row={row} locked={locked} onSave={onSave} onClose={() => setAsking(false)} /></div>
+        : canWrite && (asking ? <div className="border-t border-line p-3"><Ask row={row} locked={locked} unsaved={courier.unsaved} onSave={onSave} onClose={() => setAsking(false)} /></div>
           : <Button full variant="ghost" disabled={locked} onClick={() => setAsking(true)} className="min-h-[54px]! rounded-none! border-0! border-t! border-line! font-bold! text-secondary!">Хүргэсэн</Button>)}
     </li>
   );
