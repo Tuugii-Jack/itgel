@@ -72,8 +72,7 @@ test("олголт: өөр хүн сонгомогц өмнөх хүний ба�
   await page.text("Хүлээлгэн өгөх, 4 ш");
   server.slow["PH-002ABC"] = 900;
   await click('a[href*="PH-002ABC"]');
-  await sleep(120);
-  assert.notEqual(await button("Хүлээлгэн өгөх, "), "on", "шинэ хүний мэдээлэл иртэл товч идэвхгүй");
+  await page.waitFor("шинэ хүний мэдээлэл иртэл товч идэвхгүй", () => ![...document.querySelectorAll("button")].some((e) => e.innerText.trim().startsWith("Хүлээлгэн өгөх, ") && !e.disabled));
   await click('a[href*="PH-004ABC"]');
   await page.waitFor("4 дэх хүн", () => document.querySelector('[aria-label="Олгох бараа"]')?.innerText.includes("PH-004ABC"));
   await sleep(1_100);
@@ -195,9 +194,8 @@ test("хүргэлт: өдөр солигдож байхад хуучин мөр
   assert.equal(await button("Хүргэсэн"), "on");
   server.delay = 1_000;
   await click(dayCard(1));
-  await sleep(150);
+  await page.waitFor("хуучин мөр түгжигдсэн", () => [...document.querySelectorAll("main button")].filter((e) => ["Хүргэсэн", "Хэвлэж өгөх"].includes(e.innerText.trim())).every((e) => e.disabled));
   assert.ok((await body()).includes("PH-000DEL"), "жагсаалт анивчиж хоосрохгүй");
-  assert.ok(await page.eval(() => [...document.querySelectorAll("main button")].filter((e) => ["Хүргэсэн", "Хэвлэж өгөх"].includes(e.innerText.trim())).every((e) => e.disabled)));
   await gone("PH-000DEL");
   assert.equal(await button("Хүргэсэн"), "on");
   assert.deepEqual(writes(), []);
@@ -276,9 +274,8 @@ test("буцаалт: өдөр солигдмогц чагталсан хүн, �
   await page.text("шилжүүлсэн үү?");
   server.delay = 1_000;
   await click(payday("30"));
-  await sleep(150);
+  await page.waitFor("хуучин мөр түгжигдсэн", () => [...document.querySelectorAll('main input[type="checkbox"]')].every((e) => e.disabled && !e.checked));
   assert.ok(!(await body()).includes("шилжүүлсэн үү?"));
-  assert.ok(await page.eval(() => [...document.querySelectorAll('main input[type="checkbox"]')].every((e) => e.disabled && !e.checked)));
   assert.notEqual(await button("Шилжүүлсэн гэж тэмдэглэх"), "on");
   await page.waitFor("шинэ өдөр", () => [...document.querySelectorAll('tbody input[type="checkbox"]')].length === 2 && [...document.querySelectorAll('tbody input[type="checkbox"]')].every((e) => !e.disabled));
   assert.deepEqual(writes(), []);
@@ -414,7 +411,8 @@ test("карго хадгалах нь мөнгөний өөрчлөлт: асу
   await set(field, "7500");
   await tab("Ачааны ажлууд", "Бараа 1");
   await tab("Ачааны ажлууд", "Карго");
-  assert.match(await page.eval(() => location.search), /tab=cargo/);
+  // Хоёр таб дараалан дарахад сүүлчийнх нь үлдэнэ: хаяг нь зурагдсаны дараа тогтдог.
+  await page.waitFor("карго таб", () => location.search.includes("tab=cargo") && [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "Карго хадгалах" && e.getClientRects().length > 0));
   assert.equal(await valueOf(field), "7500");
   assert.ok(await flat());
   await page.press("Карго хадгалах");
@@ -518,8 +516,8 @@ test("бараагаар: шүүлт солигдож байхад хуучин 
   assert.equal(await button("Excel"), "on");
   server.delay = 900;
   await tab("Гаргалтын шүүлт", "Хаагдаагүй");
-  await sleep(120);
-  assert.equal(await button("Excel"), "off");
+  await page.waitFor("Excel түгжигдсэн", () => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Excel").disabled);
+  assert.ok((await body()).includes("Хувцасны өлгүүр тавиур"), "хуучин жагсаалт харагдсаар");
   assert.equal(await button("Хэвлэх"), "off");
   await page.text("Охидын ягаан куртик");
   await page.waitFor("шинэ", () => !document.body.innerText.includes("Хувцасны өлгүүр тавиур"));
