@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
@@ -14,6 +14,7 @@ import { dayTimeLabel } from "@/lib/format";
 import { priceLabel } from "@/lib/options";
 import { useToast } from "@/lib/toast";
 import { useClosing } from "@/lib/useClosing";
+import { useKeepScroll } from "@/lib/useKeepScroll";
 import { useWide } from "@/lib/useWide";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import type { AdminRound, ProductStatus } from "@/types";
@@ -56,15 +57,7 @@ export function ReleasesPage({ kind }: { kind: Kind }) {
   const page = useReleases(ready, !covered);
   const editing = edit ? page.rows.find((row) => row.round.id === edit) : undefined;
   const visible = !covered && !edit;
-  const scroll = useRef(0);
-  useEffect(() => {
-    // Хөтөч бүр `scrollTo`-оос юм буцааж болзошгүй: cleanup болгож өгөхгүй.
-    window.scrollTo(0, visible ? scroll.current : 0);
-    if (!visible) return;
-    const remember = () => { scroll.current = window.scrollY; };
-    window.addEventListener("scroll", remember, { passive: true });
-    return () => window.removeEventListener("scroll", remember);
-  }, [visible]);
+  useKeepScroll(visible);
 
   return (
     <>

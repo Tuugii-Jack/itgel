@@ -1,5 +1,6 @@
 /** Лизингийн порталын мөнгө, бараа, тохиргоо, SMS: `admin.mjs`-ийн хуурамч серверт нэмэгдэх замууд. Дүрэм нь backend/src/routes/leasing-тэй ижил. */
-import { adminServer, LONG } from "./admin.mjs";
+import { adminServer, day, LONG, picture } from "./admin.mjs";
+import { COLOR, combos, round } from "./catalog.mjs";
 import { lineOf, paymentOf, ubDay } from "./people.mjs";
 
 const sum = (rows, of) => rows.reduce((total, entry) => total + of(entry), 0);
@@ -109,20 +110,98 @@ function settle(server, { write }) {
   };
 }
 
+/* --- Бэлэн бараа (backend/src/routes/leasing/products.ts) --- */
+const READY_CATEGORIES = ["Гэр ахуйн тавилга", "Цахилгаан бараа"].map((name, i) => ({ id: `cat${i}`, name, isActive: true, sortOrder: i }));
+const goods = (id, name, options, extra) => ({ id, name, description: "Шинэ, задлаагүй.", categoryId: "cat0", images: [`${picture}#${id}`], options, sizeChart: [], ownerKind: "LEASING", createdAt: day(20), updatedAt: day(20), deletedAt: null, rounds: [round(`r${id}`, 1, { ownerKind: "LEASING", ...extra })] });
+export const READY = () => [
+  goods("g1", "Ус буцалгагч", [], { sellPrice: 289000, stock: 2, note: "Лизингийн захиалгаас шилжүүлсэн бэлэн бараа" }),
+  goods("g2", "Модон ор", [], { sellPrice: 250000, stock: 3, reserved: 1 }),
+  goods("g3", "Хээтэй шкаф", [COLOR], { sellPrice: 320000, stock: 5, skuStocks: combos([COLOR]).map((selections, i) => ({ selections, stock: 3 - i })) }),
+  goods("g4", "Хуучин ширээ", [], { sellPrice: 90000, stock: 1, status: "HIDDEN" }),
+];
+export const manyReady = (n) => Array.from({ length: n }, (_, i) => goods(`x${i}`, `Бараа ${String(i + 1).padStart(3, "0")}`, [], { sellPrice: 25000, stock: 1 + (i % 7), status: i % 5 === 4 ? "HIDDEN" : "ACTIVE", createdAt: day(i / 10) }));
+
+function ready(server, { refuse }) {
+  /** `net`: "ok" | "lost" — хийгдсэн ч хариу нь тасарна. */
+  const write = (reply) => {
+    if (server.fail) return { delay: server.delay, ...server.fail };
+    const done = reply();
+    return { delay: server.delay, ...(server.net === "lost" ? { drop: true } : done) };
+  };
+  const category = (id) => READY_CATEGORIES.find((entry) => entry.id === id) ?? { id, name: "Устсан" };
+  const view = (row, listed) => {
+    // Жагсаалтад сонголт, хослолын үлдэгдэл ирдэггүй: засахын өмнө барааг өөрийг нь татна.
+    const options = listed ? [] : row.options, rounds = row.rounds.map((own) => ({ ...own, productId: row.id, name: row.name, images: row.images, options, skuStocks: listed ? [] : own.skuStocks }));
+    return { ...row, options, category: category(row.categoryId), rounds, roundCount: rounds.length, currentRound: rounds.find((r) => r.status === "ACTIVE") ?? rounds[0] ?? null };
+  };
+  const template = (body) => Object.fromEntries(["name", "description", "categoryId", "images", "options"].filter((key) => body[key] !== undefined).map((key) => [key, body[key]]));
+  const amounts = (own, body) => {
+    const patch = Object.fromEntries(["sellPrice", "stock", "status"].filter((key) => body[key] !== undefined).map((key) => [key, body[key]]));
+    if (body.skuStocks) Object.assign(patch, { skuStocks: body.skuStocks, ...(body.skuStocks.length && { stock: sum(body.skuStocks, (row) => row.stock) }) });
+    return round(own.id, own.roundNo, { ...own, ...patch });
+  };
+  /** backend/src/lib/skuStock.ts `keepSoldStock`: харснаас хойш өөрчлөгдсөн тоог буцаахгүй. */
+  const settled = (found, body) => {
+    const key = (selections) => JSON.stringify(Object.entries(selections).sort()), by = (rows) => new Map((rows ?? []).map((row) => [key(row.selections), row.stock]));
+    const now = by(found.skuStocks), was = by(body.seen.skuStocks), sentKeys = by(body.skuStocks), changed = [];
+    const settle = (label, current, before, next) => { if (current === undefined || before === undefined || current === before || next === current) return next; if (next !== before) changed.push(`${label && `«${label}» `}одоо ${current} ш`); return current; };
+    const skuStocks = body.skuStocks?.map((row) => ({ ...row, stock: settle(Object.values(row.selections).join(", "), now.get(key(row.selections)), was.get(key(row.selections)), row.stock) }));
+    if (body.skuStocks) for (const row of found.skuStocks) if (row.stock > 0 && !sentKeys.has(key(row.selections)) && !was.has(key(row.selections))) changed.push(`«${Object.values(row.selections).join(", ")}» одоо ${row.stock} ш`);
+    const stock = skuStocks?.length || body.stock === undefined ? body.stock : settle("", found.stock, body.seen.stock, body.stock);
+    return changed.length ? { refused: refuse(409, `Үлдэгдэл энэ хооронд өөрчлөгдсөн: ${changed.join(", ")}. Шалгаад дахин хадгална уу.`, { code: "STOCK_CHANGED", stock: found.stock, skuStocks: found.skuStocks }) } : { ...body, stock, skuStocks };
+  };
+  return ({ method, path, query, body }) => {
+    if (path === "/leasing/finance/ready/stock") { const all = server.goods.flatMap((row) => row.rounds); return { body: { data: { onHand: sum(all, (r) => r.stock), reserved: sum(all, (r) => r.reserved), available: sum(all, (r) => r.available), roundCount: all.length } } }; }
+    if (!path.startsWith("/leasing/products")) return null;
+    const at = path.slice(17);
+    if (at === "/categories") return { body: { data: READY_CATEGORIES } };
+    if (at === "/owners") return { body: { data: server.role === "OWNER" ? server.operators.filter((entry) => entry.isActive) : [] } };
+    if (at === "" && method === "GET") {
+      const q = lower(query.get("q")), found = server.goods.filter((row) => !q || lower(row.name).includes(q)), pageAt = Number(query.get("page") ?? 1), size = Number(query.get("pageSize") ?? 20);
+      return { delay: server.slow(path, query), body: { data: found.slice((pageAt - 1) * size, pageAt * size).map((row) => view(row, true)), meta: { total: found.length, page: pageAt, pageSize: size, pages: Math.ceil(found.length / size) } } };
+    }
+    if (at === "") return write(() => {
+      if (server.role === "OWNER" && !body.ownerAdminId) return problem(400, "Лизингийн эзэмшигч сонгоно уу.", "BAD_REQUEST");
+      const made = { ...goods(`made${++server.made}`, "", [], {}), description: null, ...template(body), createdAt: new Date().toISOString(), ownerAdminId: body.ownerAdminId };
+      made.rounds = [amounts(round(`rmade${server.made}`, 1, { ownerKind: "LEASING", status: "DRAFT" }), body)];
+      server.goods.unshift(made);
+      return { status: 201, body: { data: view(made) } };
+    });
+    const own = /^\/rounds\/(\w+)$/.exec(at);
+    if (own) return write(() => {
+      const row = server.goods.find((entry) => entry.rounds.some((r) => r.id === own[1])), found = row?.rounds.find((r) => r.id === own[1]);
+      if (!found) return problem(404, "Тойрог олдсонгүй.", "NOT_FOUND");
+      const sent = body.seen ? settled(found, body) : body;
+      if (sent.refused) return sent.refused;
+      const next = amounts(found, sent);
+      if (next.stock < found.reserved) return refuse(409, `Нөөцлөгдсөн ${found.reserved} ширхэгээс бага үлдэгдэл тавих боломжгүй.`);
+      row.rounds = row.rounds.map((r) => (r === found ? next : r));
+      return { body: { data: next } };
+    });
+    const one = /^\/(\w+)(\/.*)?$/.exec(at), row = one && server.goods.find((entry) => entry.id === one[1]);
+    if (!row) return problem(404, "Бараа олдсонгүй.", "NOT_FOUND");
+    if (method === "GET") return { delay: server.slow(path, query), body: { data: view(row) } };
+    if (one[2] === "/images/upload") { const n = ++server.uploaded, bad = server.uploads(n); return bad ?? write(() => ({ body: { data: { publicUrl: `${picture}#up${n}`, key: `up${n}` } } })); }
+    if (one[2] === "/images") return write(() => { row.images = body.images; return { body: { data: { images: body.images } } }; });
+    return write(() => { Object.assign(row, template(body)); return { body: { data: view(row) } }; });
+  };
+}
+
 /** `server.fail`, `server.delay` бичих хүсэлтэд; `server.reads[зам]` унших хүсэлтийн алдаа, `server.slow(зам, query)` саатал. */
-export function leasingServer({ role = "LEASING", lines = [0, 1, 2, 3].map((i) => lineOf(i)), long = false, ...rest } = {}) {
+export function leasingServer({ role = "LEASING", lines = [0, 1, 2, 3].map((i) => lineOf(i)), goods: products = READY(), long = false, ...rest } = {}) {
   return adminServer({ role, ...rest, more: (server, tools) => {
     Object.assign(server, {
-      lines: lines.map((entry) => ({ ...entry, ...(long ? { customerName: LONG.name, productName: LONG.product } : {}) })), pending: [], received: new Set(), made: 0, lost: false, noInvoice: false, qpayReady: true, reads: {}, slow: () => 0,
+      lines: lines.map((entry) => ({ ...entry, ...(long ? { customerName: LONG.name, productName: LONG.product } : {}) })), pending: [], received: new Set(), made: 0, lost: false, noInvoice: false, qpayReady: true, reads: {}, slow: () => 0, net: "ok", uploads: () => null, uploaded: 0,
+      goods: products.map((row) => (long ? { ...row, name: LONG.product, options: row.options.map((option) => ({ name: LONG.name.slice(0, 40), values: option.values.map((_, i) => `${LONG.name.slice(0, 36)}${i}`) })) } : row)),
       operators: [{ id: "op1", name: long ? LONG.name : "Л. Админ", email: "l@example.test", isActive: true }, { id: "op2", name: "Х. Хуучин", email: "x@example.test", isActive: false }],
     });
     server.history = [paymentOf("old1", "BANK_TRANSFER", "CONFIRMED", [server.lines[1]].filter(Boolean)), paymentOf("old2", "QPAY", "SUPERSEDED", [server.lines[2]].filter(Boolean))];
-    const itgel = settle(server, tools);
+    const itgel = settle(server, tools), stock = ready(server, tools);
     return ({ method, path, query: raw, body }) => {
       const query = new URLSearchParams(raw);
       if (path.startsWith("/leasing/") && role !== "LEASING" && role !== "OWNER") return problem(403, "Хандах эрхгүй.", "FORBIDDEN");
       if (path.startsWith("/leasing/finance/itgel")) return itgel({ method, at: path.slice(22), query }, body);
-      return null;
+      return stock({ method, path, query, body });
     };
   } });
 }

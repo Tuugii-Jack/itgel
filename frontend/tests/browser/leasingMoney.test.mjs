@@ -4,7 +4,8 @@ import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { ADMIN } from "./admin.mjs";
-import { leasingServer, lineOf } from "./leasingMoney.mjs";
+import { COLOR } from "./catalog.mjs";
+import { leasingServer, lineOf, manyReady } from "./leasingMoney.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -385,4 +386,207 @@ test("итгэл бүх өргөнд: урт нэртэй ч хуудас өрг
     server.lock("q7", "QPAY", ["s3"]);
     await fits(server, path, text, prepare);
   }
+});
+
+/* --- Бэлэн бараа --- */
+const GOODS = "/leasing/products";
+/** Нэр нь, эсвэл `aria-label` нь ингэж эхэлсэн харагдаж байгаа товч. */
+const click = (name) => page.waitFor(`товч «${name}»`, (n) => { const found = [...document.querySelectorAll("main button")].find((e) => e.getClientRects().length && !e.disabled && (e.innerText.trim().startsWith(n) || e.getAttribute("aria-label")?.startsWith(n))); found?.click(); return Boolean(found); }, name);
+const IMG = (url) => url.slice(url.lastIndexOf("#") + 1);
+const wrote = () => writes().map((r) => [r.method, r.path, r.body?.images ? { ...r.body, images: r.body.images.map(IMG) } : r.body]);
+/** Үлдэгдлийн нүд: хослолын нэрээр. */
+const cell = (label, value) => page.waitFor(`нүд «${label}»`, ([name, text]) => {
+  const input = [...document.querySelectorAll("main label")].find((e) => e.getClientRects().length && e.textContent.trim() === name)?.querySelector("input");
+  if (!input) return false;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, text);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  return true;
+}, [label, value]);
+const cellOf = (label) => page.eval((name) => [...document.querySelectorAll("main label")].find((e) => e.getClientRects().length && e.textContent.trim() === name)?.querySelector("input")?.value, label);
+const files = (n) => page.waitFor("файл сонгох", async (count) => {
+  const input = document.querySelector('input[type="file"]');
+  if (!input || input.disabled) return false;
+  const all = new DataTransfer(), canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 40;
+  for (let i = 1; i <= count; i += 1) all.items.add(new File([await new Promise((done) => canvas.toBlob(done, "image/png"))], `f${i}.png`, { type: "image/png" }));
+  input.files = all.files;
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+  return true;
+}, n);
+const closed = () => page.waitFor("маягт хаагдсан", () => !location.search.includes("edit") && !location.search.includes("new"));
+
+test("бэлэн бараа: зарагдаж байгаа, нуусан хоёр таб; нуух, гаргах нэг хүсэлт, алдаа нь мөрөндөө", async () => {
+  const server = leasingServer();
+  await open(server, "/ready");
+  await page.text("Ус буцалгагч");
+  assert.deepEqual(page.requests.map((r) => r.path).filter((path) => path !== "/admin/auth/me").sort(), ["/leasing/finance/ready/stock", GOODS]);
+  await page.waitFor("таб", () => [...document.querySelectorAll("main nav button")].map((e) => e.innerText.replace(/\s+/g, " ").trim()).join() === "Зарагдаж байгаа 3,Нуусан 1");
+  const text = (await body()).replace(/\s+/g, " ");
+  for (const word of ["лизингээс шилжсэн", "289,000₮ 2 ш 0 ш 2 ш", "250,000₮ 3 ш 1 ш 2 ш", "Нийт байгаа 11 ш"]) assert.ok(text.includes(word), word);
+  assert.ok(!text.includes("Хуучин ширээ"));
+  server.fail = { status: 409, body: { error: { code: "CONFLICT", message: "Төлөв өөрчлөгдсөн байна." } } };
+  await click("Модон ор: нуух");
+  await nearby("Төлөв өөрчлөгдсөн байна.");
+  server.fail = null;
+  server.delay = 250;
+  await page.eval(() => { const b = document.querySelector('[aria-label="Модон ор: нуух"]'); for (let i = 0; i < 5; i += 1) b.click(); });
+  await gone("Модон ор");
+  await tab("Нуусан");
+  await click("Хуучин ширээ: дэлгүүрт гаргах");
+  await gone("Хуучин ширээ");
+  assert.deepEqual(wrote(), [["PATCH", `${GOODS}/rounds/rg2`, { status: "HIDDEN" }], ["PATCH", `${GOODS}/rounds/rg2`, { status: "HIDDEN" }], ["PATCH", `${GOODS}/rounds/rg4`, { status: "ACTIVE" }]]);
+});
+
+test("бэлэн бараа: хайлт URL-д, хожуу хариу дарахгүй, буцаахад мөр түгжигдэхгүй", async () => {
+  const server = leasingServer();
+  server.slow = (at, query) => (query.get("q") === "ор" ? 900 : 0);
+  await open(server, "/ready");
+  await page.text("Ус буцалгагч");
+  await type("Барааны нэр", "ор");
+  await page.waitFor("түгжигдсэн", () => document.querySelector('[aria-label="Ус буцалгагч: засах"]')?.disabled);
+  await type("Барааны нэр", "");
+  await page.waitFor("чөлөөтэй", () => document.querySelector('[aria-label="Ус буцалгагч: засах"]')?.disabled === false);
+  await type("Барааны нэр", "ор");
+  for (const end = Date.now() + 3_000; Date.now() < end && !page.requests.some((r) => r.query.includes("q="));) await sleep(30);
+  await type("Барааны нэр", "шкаф");
+  await gone("Ус буцалгагч");
+  await sleep(900);
+  assert.ok((await body()).includes("Хээтэй шкаф") && !(await body()).includes("Модон ор"));
+  assert.ok(decodeURIComponent(await page.eval(() => location.search)).includes("q=шкаф"));
+});
+
+test("бэлэн бараа: зөвхөн үнэ засахад үлдэгдэл илгээхгүй; энэ хооронд зарагдсан тоо хэвээр", async () => {
+  const server = leasingServer();
+  await open(server, "/ready", PHONE);
+  await click("Модон ор: засах");
+  await field("Зарах үнэ", "245000");
+  server.goods[1].rounds[0].stock = 2;
+  server.delay = 250;
+  await page.press("Хадгалах", 5);
+  await closed();
+  assert.deepEqual(wrote(), [["PATCH", `${GOODS}/rounds/rg2`, { sellPrice: 245000 }]]);
+  assert.equal(server.goods[1].rounds[0].stock, 2);
+  await page.text("245,000₮");
+});
+
+test("бэлэн бараа: тоо засахад зарагдсаныг мэдээлж, бичсэн тоо хэвээр; баригдсанаас бага бол товчны дэргэд хэлнэ", async () => {
+  const server = leasingServer();
+  await open(server, "/ready?edit=g2&round=rg2");
+  await page.text("1 ш нь захиалгад түр баригдсан");
+  await field("Барааны нэр", "Модон том ор");
+  await field("Тоо ширхэг", "8");
+  server.goods[1].rounds[0].stock = 2;
+  await page.press("Хадгалах");
+  await nearby("одоо 2 ш");
+  assert.equal(await valueOf("Тоо ширхэг"), "8");
+  await field("Тоо ширхэг", "0");
+  await page.press("Хадгалах");
+  await nearby("бага үлдэгдэл тавих боломжгүй");
+  await field("Тоо ширхэг", "7");
+  await page.press("Хадгалах");
+  await closed();
+  const count = (stock, seen) => ["PATCH", `${GOODS}/rounds/rg2`, { stock, skuStocks: [], seen: { stock: seen, skuStocks: [] } }], name = ["PATCH", `${GOODS}/g2`, { name: "Модон том ор" }];
+  assert.deepEqual(wrote(), [name, count(8, 3), name, count(0, 2), name, count(7, 2)]);
+  assert.equal(server.goods[1].rounds[0].stock, 7);
+});
+
+test("бэлэн бараа: сонголт нэмэхэд бичсэн тоо хэвээр; хослол бүрийн үлдэгдэл явна", async () => {
+  const server = leasingServer();
+  await open(server, "/ready?edit=g3&round=rg3");
+  await cell("Хар", "9");
+  // Энэ хооронд цагаанаас нэг зарагдсан: хөндөөгүй тоо нь серверийнхээр үлдэнэ.
+  server.goods[2].rounds[0].skuStocks[1].stock = 1;
+  await page.waitFor("утга бичих", () => { const input = [...document.querySelectorAll("main input")].find((e) => /Өнгө/.test(e.getAttribute("aria-label") ?? e.placeholder ?? "")); if (!input) return false; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "Ногоон"); input.dispatchEvent(new Event("input", { bubbles: true })); return true; });
+  await page.press("Хадгалах");
+  await nearby("Бичсэн сонголтыг нэмлээ");
+  assert.deepEqual([await cellOf("Хар"), await cellOf("Цагаан"), await cellOf("Ногоон")], ["9", "2", ""]);
+  assert.deepEqual(writes(), []);
+  await cell("Ногоон", "4");
+  await page.press("Хадгалах");
+  await closed();
+  const rows = (...all) => all.map(([value, stock]) => ({ selections: { Өнгө: value }, stock }));
+  assert.deepEqual(wrote(), [
+    ["PATCH", `${GOODS}/g3`, { options: [{ name: "Өнгө", values: [...COLOR.values, "Ногоон"] }] }],
+    ["PATCH", `${GOODS}/rounds/rg3`, { stock: 15, skuStocks: rows(["Хар", 9], ["Цагаан", 2], ["Ногоон", 4]), seen: { stock: 5, skuStocks: rows(["Хар", 3], ["Цагаан", 2]) } }],
+  ]);
+  assert.deepEqual(server.goods[2].rounds[0].skuStocks.map((row) => row.stock), [9, 1, 4]);
+});
+
+test("бэлэн бараа нэмэх: OWNER эзэмшигчээ сонгоно; хариу тасарвал дахин дарахад давхар үүсэхгүй, бичсэн нь хэвээр", async () => {
+  const server = leasingServer({ role: "OWNER" });
+  await open(server, "/ready");
+  await page.press("Бараа нэмэх");
+  await field("Барааны нэр", "Хүлцэх ор");
+  await field("Зарах үнэ", "180000");
+  await field("Тоо ширхэг", "2");
+  await page.press("Хадгалах");
+  await nearby("эзэмшигчээ сонгоно уу");
+  assert.deepEqual(writes(), []);
+  await field("Лизингийн эзэмшигч", "op1");
+  server.net = "lost";
+  await page.press("Хадгалах");
+  await nearby("Дахин дарахад давхар үүсэхгүй");
+  assert.equal(await valueOf("Барааны нэр"), "Хүлцэх ор");
+  server.net = "ok";
+  server.delay = 250;
+  await field("Зарах үнэ", "185000");
+  await page.press("Хадгалах", 5);
+  await closed();
+  const made = { name: "Хүлцэх ор", categoryId: "cat0", images: [], options: [] }, rest = { stock: 2, skuStocks: [], status: "ACTIVE", ownerAdminId: "op1" };
+  assert.deepEqual(wrote(), [["POST", GOODS, { ...made, sellPrice: 180000, ...rest }], ["PATCH", `${GOODS}/made1`, made], ["PATCH", `${GOODS}/rounds/rmade1`, { ...made, sellPrice: 185000, ...rest }]]);
+  assert.equal(server.goods.filter((row) => row.name === "Хүлцэх ор").length, 1);
+  await page.text("185,000₮");
+});
+
+test("бэлэн бараа нэмэх: зураг ороход ноорог үүснэ, тасарсныг дахин оруулна, хадгалахад дэлгүүрт гарна", async () => {
+  const server = leasingServer();
+  server.uploads = (n) => (n === 2 ? { drop: true } : null);
+  await open(server, "/ready?new=1");
+  await field("Барааны нэр", "Хүлцэх ор");
+  await files(2);
+  await nearby("1 зураг ороогүй байна");
+  const draft = { name: "Хүлцэх ор", categoryId: "cat0", images: [], options: [] };
+  assert.deepEqual(wrote()[0], ["POST", GOODS, { ...draft, sellPrice: 1, stock: 0, status: "DRAFT" }]);
+  await click("Дахин оролдох");
+  await page.waitFor("хоёр зураг", () => document.querySelectorAll('ul[aria-label="Барааны зургууд"] li[draggable]').length === 2);
+  await field("Зарах үнэ", "180,000");
+  await field("Тоо ширхэг", "2");
+  await page.press("Хадгалах");
+  await closed();
+  const saved = { ...draft, images: ["up1", "up3"] };
+  assert.deepEqual(wrote().slice(-2), [["PATCH", `${GOODS}/made1`, saved], ["PATCH", `${GOODS}/rounds/rmade1`, { ...saved, sellPrice: 180000, stock: 2, skuStocks: [], status: "ACTIVE" }]]);
+  assert.equal(sent("POST", GOODS).length, 1);
+});
+
+test("бэлэн бараа: дэлгүүрт харуулах чагт, ноорог; тайлбарыг арилгаж болно; хадгалаагүй гарахдаа асууна", async () => {
+  const server = leasingServer();
+  await open(server, "/ready?edit=g2&round=rg2");
+  await field("Тайлбар", "");
+  await page.waitFor("чагт", () => { const box = document.querySelector('main input[type="checkbox"]'); box?.click(); return Boolean(box); });
+  await page.press("Болих");
+  await page.press("Үгүй");
+  await page.press("Хадгалах");
+  await closed();
+  assert.deepEqual(wrote(), [["PATCH", `${GOODS}/g2`, { description: "" }], ["PATCH", `${GOODS}/rounds/rg2`, { status: "HIDDEN" }]]);
+  await tab("Нуусан");
+  await click("Модон ор: засах");
+  await page.press("Ноорог хадгалах");
+  await closed();
+  assert.equal(server.goods[1].rounds[0].status, "DRAFT");
+  await page.text("Ноорог");
+});
+
+test("бэлэн бараа: 260 бараа хуудаслаж, хайлт шууд", async () => {
+  const server = leasingServer({ goods: manyReady(260) });
+  await open(server, "/ready");
+  await page.press("Үлдсэн 160 барааг үзэх");
+  await page.press("Үлдсэн 60 барааг үзэх");
+  await page.waitFor("бүгд", () => document.querySelectorAll("main tbody tr").length === 208);
+  const ms = await page.eval(() => new Promise((resolve) => { const at = performance.now(), tab = [...document.querySelectorAll("main nav button")][1]; tab.click(); requestAnimationFrame(() => setTimeout(() => resolve(performance.now() - at))); }));
+  assert.ok(ms < 600, `таб ${Math.round(ms)}ms`);
+  assert.equal(sent("GET", GOODS).length, 3);
+});
+
+test("бэлэн бараа бүх өргөнд: жагсаалт, засах, нэмэх", async () => {
+  for (const [path, text, role] of [["/ready", "Зарж болох"], ["/ready?edit=g3&round=rg3", "Дэлгүүрт харуулах"], ["/ready?new=1", "Лизингийн эзэмшигч", "OWNER"]]) await fits(leasingServer({ long: true, role }), path, text);
 });
