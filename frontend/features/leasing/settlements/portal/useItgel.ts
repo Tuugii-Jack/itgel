@@ -41,6 +41,10 @@ export function useItgel(canPay: boolean, isOwner: boolean) {
   const active: OpenInvoice | null = activeId === null ? null : { id: activeId, amount: invoice?.amount ?? found?.amount ?? null, invoice };
   const forget = (id: string) => setOpened((current) => (current?.id === id ? null : current));
 
+  /** Үйлдэл амжилтгүй болсон ч шинэчилсэн жагсаалтад нэхэмжлэл нь алга: товчнууд нь хаагдсан тул шалтгааныг нь хуудас өөрөө хэлнэ. */
+  const [failure, setFailure] = useState<{ id: string; message: string } | null>(null);
+  const closedNote = failure && pending.data && !pending.data.some((payment) => payment.id === failure.id) ? failure.message : null;
+
   const settled = (id: string, status: string) => {
     forget(id);
     if (status === "CONFIRMED") toast.success("Итгэлд төлөгдлөө.");
@@ -48,6 +52,7 @@ export function useItgel(canPay: boolean, isOwner: boolean) {
   };
   /** QR үүсгэнэ. Ижил тооцоонд нээлттэй нэхэмжлэл байвал сервер түүнийг буцаана. */
   const pay = (request: PayRequest) => once(async () => {
+    setFailure(null);
     const result = await leasingApi.itgelPay({ settlementIds: request.settlementIds, method: "QPAY", amount: request.amount, allocations: request.allocations, ownerAdminId: owner || undefined });
     picks.clear();
     if (result.payment.status !== "PENDING") return settled(result.payment.id, result.payment.status);
@@ -56,9 +61,11 @@ export function useItgel(canPay: boolean, isOwner: boolean) {
   });
   /** Одоо байгаа нэхэмжлэлийн үйлдэл. Тодорхойгүй алдааны дараа сервер дээрх байдлыг нь харуулна. */
   const onInvoice = (id: string, action: () => Promise<unknown>) => once(async () => {
+    setFailure(null);
     try {
       await action();
     } catch (error) {
+      setFailure({ id, message: reasonOf(error, "Үйлдэл амжилтгүй боллоо.") });
       if (outcomeUnknown(error)) forget(id);
       throw error;
     }
@@ -92,7 +99,7 @@ export function useItgel(canPay: boolean, isOwner: boolean) {
   const preview = (request: { settlementIds: string[]; amount: number }) => leasingApi.itgelPreview({ ...request, ownerAdminId: owner || undefined });
 
   return {
-    ...lists, ...picks, busy, mayPay, active, pay, preview, verify, resume, cancel,
+    ...lists, ...picks, busy, mayPay, active, closedNote, pay, preview, verify, resume, cancel,
     openInvoice: (id: string) => setOpened({ owner, id, invoice: null }),
     /** Серверийн хариу ирээгүй бол хаахгүй: төлөх үед өөрөө хэлнэ. */
     qpayOff: options.data?.qpayReady === false,

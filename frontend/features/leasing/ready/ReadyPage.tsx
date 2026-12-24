@@ -17,7 +17,7 @@ import { useToast } from "@/lib/toast";
 import { useKeepScroll } from "@/lib/useKeepScroll";
 import { useKeyed } from "@/lib/useKeyed";
 import { useWide } from "@/lib/useWide";
-import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
+import { atWorkspaceQuery, updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { onSale } from "./readyBody";
 import { ReadyForm } from "./ReadyForm";
 
@@ -44,7 +44,8 @@ export function ReadyPage() {
   useKeepScroll(visible);
   const back = (changed: boolean) => {
     if (changed) { page.markChanged(); void stock.reload(); }
-    shut();
+    // Хожуу ирсэн хариу энэ хооронд нээсэн өөр барааны маягтыг хаахгүй.
+    if (atWorkspaceQuery(edit ? { edit, round: roundId } : { new: creating })) shut();
   };
   return (
     <>

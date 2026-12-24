@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { AskButton, Button, ErrorNote } from "@/components/ui";
 import { BankLinks, QrPanel } from "@/features/payments/components/QpayPay";
 import { money } from "@/lib/format";
-import { useToast } from "@/lib/toast";
 import type { SettlementInvoice } from "../types";
 import { reasonOf, type ItgelPage, type OpenInvoice } from "./useItgel";
 
@@ -17,7 +16,6 @@ const hasQr = (invoice: SettlementInvoice | null) => Boolean(invoice?.qrImage ||
 
 /** Нэхэмжлэлийг шалгах, QR-ыг дахин авах, цуцлах. Хариу нь товчнуудынхаа доор гарна. */
 export function InvoiceActions({ page, active }: { page: ItgelPage; active: OpenInvoice }) {
-  const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const run = async (action: () => Promise<unknown>, fallback: string) => {
@@ -26,10 +24,7 @@ export function InvoiceActions({ page, active }: { page: ItgelPage; active: Open
     try {
       await action();
     } catch (e) {
-      const message = reasonOf(e, fallback);
-      setError(message);
-      // Шинэчлэхэд нэхэмжлэл дэлгэцээс хаагдсан ч шалтгаан нь үлдэнэ.
-      if (e instanceof Error && "status" in e && e.status === 409) toast.error(message);
+      setError(reasonOf(e, fallback));
     }
   };
   const verify = () => run(async () => {

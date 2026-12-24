@@ -28,7 +28,7 @@ export function ItgelPage() {
   const page = useItgel(canWriteLeasingMoney(user?.role), owner);
   const { tab, summary, pending, operators, lines, history, active } = page;
   const [orderId] = useWorkspaceQuery("order");
-  const orderChanged = useDeferredReload(() => page.reload().then(() => undefined), !orderId);
+  const orderChanged = useDeferredReload(page.reload, !orderId);
   // Ачаалахад нээлттэй байсан нэхэмжлэл рүү хуудас үсрэхгүй: зөвхөн сая үүсгэсэн, сонгож нээсэн рүү.
   const [atOpen, setAtOpen] = useState<string | null | undefined>(undefined);
   if (atOpen === undefined && pending.data) setAtOpen(active?.id ?? null);
@@ -62,6 +62,7 @@ export function ItgelPage() {
             </fieldset>
           </div>
 
+          {page.closedNote && <ErrorNote>{page.closedNote}</ErrorNote>}
           {tab === "" && (
             <div className="flex flex-col gap-3.5 lg:grid lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-5">
               {active && <InvoicePanel key={active.id} page={page} active={active} jump={atOpen !== undefined && active.id !== atOpen} className="lg:col-start-2" />}
