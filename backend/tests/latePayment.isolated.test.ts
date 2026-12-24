@@ -264,7 +264,8 @@ describe('Захиалгыг сэргээх', () => {
     const res = await resolve(row.alertId, { action: 'RESTORE' });
     expect(res.status, res.text).toBe(200);
     const after = await load(row.order.id);
-    expect(after).toMatchObject({ status: 'NEW', deletedAt: null, cancelledAt: null, dueAmount: 0 });
+    // QPay-ээр бүрэн төлөгдсөн бэлэн бараа: сэргээмэгц баталгаажиж, авахад бэлэн болно.
+    expect(after).toMatchObject({ status: 'ARRIVED', deletedAt: null, cancelledAt: null, dueAmount: 0 });
     expect(after.items[0]!.stockHold).toBe('CONSUMED');
     expect(await stockOf(row)).toEqual({ stock: 4, reserved: 0, available: 4 });
     expect(after.moneyExceptions[0]).toMatchObject({ status: 'RESOLVED', resolvedBy: `admin:${admin.admin.id}` });

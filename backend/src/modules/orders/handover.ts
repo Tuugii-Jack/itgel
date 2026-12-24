@@ -7,6 +7,7 @@ import { isLeasingResale } from '../../lib/inventoryOwner.js';
 import { leasingHoldsGoods } from '../../lib/leasing.js';
 import { handedQtyOf, pickableQtyOf } from '../../lib/itemQty.js';
 import { lockOrders } from '../../lib/orderLock.js';
+import { sqlTime } from '../../lib/sqlTime.js';
 import { isProductPaid, shopDueAmount } from '../../services/money.js';
 import { recordPaymentWithTotals } from '../../services/payments.js';
 import { HANDOVER_PAY_NOTE } from '../../services/handoverHistory.js';
@@ -225,7 +226,7 @@ export async function handOverItems(opts: {
       const updated = await tx.$executeRaw`
         UPDATE "OrderItem"
         SET "handedOverQty" = "handedOverQty" + ${line.qty},
-            "handedOverAt" = ${now}
+            "handedOverAt" = ${sqlTime(now)}
         WHERE "id" = ${item.id}
           AND "cancelledAt" IS NULL
           AND "handedOverQty" = ${line.expectedHandedQty}

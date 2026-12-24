@@ -40,6 +40,10 @@ export interface StatusChangeOptions {
   /** Багц ахих үед олон алхмыг дараалуулан гүйцэтгэнэ. */
   reason?: string;
   now?: Date;
+  /** Түгжээн дотор асууна. `false` бол захиалгыг хэвээр буцаана: алдаа, и-мэйл гарахгүй. */
+  when?: (tx: Prisma.TransactionClient, order: Order) => Promise<boolean>;
+  /** Баталгаажсаны дараа, ижил transaction-д. */
+  then?: (tx: Prisma.TransactionClient, order: Order) => Promise<Order>;
   /** Зөвхөн CANCELLED: админ (анхдагч) эсвэл систем. `cancel.ts`-ийг үзнэ үү. */
   cancelMode?: CancelMode;
   /** Олон захиалга дараалуулан цуцлахад QPay-ийн хугацааг хуваалцана. */
@@ -95,10 +99,21 @@ export async function applyOrderStatus(
 ): Promise<Order> {
   const now = options.now ?? new Date();
 
+  let changed = true;
+
   const updated = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, orderId);
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw conflict('Захиалга олдсонгүй.');
+    if (options.when && !(await options.when(tx, order))) {
+      changed = false;
+      return order;
+    }
+    // Төлбөр орж өөрөө баталгаажсан захиалгыг хуучин дэлгэцээсээ баталгаажуулсан ажилтанд алдаа биш.
+    if (to === 'CONFIRMED' && order.status !== 'NEW' && order.status !== 'CANCELLED') {
+      changed = false;
+      return order;
+    }
     assertTransition(order.status, to);
 
     if (to === 'CONFIRMED' && options.requirePayment && !isProductPaid(order)) {
@@ -137,35 +152,9 @@ export async function applyOrderStatus(
       );
       const readyCount = await markReadyItemsArrived(tx, orderId, now);
       if (readyCount > 0) {
-        const steps = stepsToStatus('CONFIRMED', 'ARRIVED');
-        const timestamps: Record<string, Date> = {};
-        let current: OrderStatus = 'CONFIRMED';
-        for (const step of steps) {
-          if (!canTransition(current, step)) break;
-          const field = STATUS_TIMESTAMP[step];
-          if (field) (timestamps as Record<string, Date>)[field as string] = now;
-          current = step;
-        }
-        if (current === 'ARRIVED') {
-          const arrived = await tx.order.update({
-            where: { id: orderId },
-            data: { status: 'ARRIVED', ...timestamps },
-          });
-          await audit(
-            {
-              actor: options.actor,
-              action: 'STATUS_CHANGE',
-              entity: 'Order',
-              entityId: orderId,
-              before: { status: 'CONFIRMED' },
-              after: { status: 'ARRIVED', reason: 'Бэлэн бараа ирсэн' },
-            },
-            tx,
-          );
-          return arrived;
-        }
+        return advanceOrderInTx(tx, next, 'ARRIVED', { actor: options.actor, reason: 'Бэлэн бараа ирсэн', now });
       }
-      return next;
+      return options.then ? options.then(tx, next) : next;
     }
 
     // Захиалга ARRIVED болоход бэлэн барааг ирсэн гэж тэмдэглэнэ.
@@ -205,10 +194,35 @@ export async function applyOrderStatus(
   });
 
   // И-мэйлийг хүлээхгүй — админы товч SMTP-ээс гацахгүй. Төлөв аль хэдийн хадгалагдсан.
-  if (to === 'CONFIRMED') {
+  if (to === 'CONFIRMED' && changed) {
     runInBackground(`${updated.code} баталгаажсан и-мэйл`, () => notifyOrderConfirmed(updated));
   }
   return updated;
+}
+
+/** Захиалгыг `target` хүртэл нэг дор ахиулж, дундын төлөв бүрийн огноог тавина. Түгжээн дотор дуудна. */
+export async function advanceOrderInTx(
+  tx: Prisma.TransactionClient,
+  order: Order,
+  target: OrderStatus,
+  options: { actor: string; reason: string; now: Date },
+): Promise<Order> {
+  const steps = stepsToStatus(order.status, target);
+  if (steps.length === 0) return order;
+  const timestamps = Object.fromEntries(steps.flatMap((step) => (STATUS_TIMESTAMP[step] ? [[STATUS_TIMESTAMP[step], options.now]] : [])));
+  const next = await tx.order.update({ where: { id: order.id }, data: { status: target, ...timestamps } });
+  await audit(
+    {
+      actor: options.actor,
+      action: 'STATUS_CHANGE',
+      entity: 'Order',
+      entityId: order.id,
+      before: { status: order.status },
+      after: { status: target, reason: options.reason },
+    },
+    tx,
+  );
+  return next;
 }
 
 /**

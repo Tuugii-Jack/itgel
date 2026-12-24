@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { prisma } from '../src/prisma.js';
 import { seedAdmin, seedCatalog } from './helpers/seedAdmin.js';
 import { startApp } from './helpers/httpApp.js';
-import { confirmLeasingIfFeePaid, recordPayment, recordPaymentWithTotals } from '../src/services/payments.js';
+import { confirmPaidOrder } from '../src/modules/orders/autoConfirm.js';
+import { recordPayment, recordPaymentWithTotals } from '../src/services/payments.js';
 import { lockOrder } from '../src/lib/orderLock.js';
 import { addDays, addUbMonths, startOfUbMonth } from '../src/lib/date.js';
 import { recordQpayRefund, rememberQpayInvoice } from '../src/services/qpay.js';
@@ -228,7 +229,7 @@ describe('санхүүгийн аудит — бодит локал PostgreSQL',
     const findFirst = originalFindFirst.bind(prisma.order);
     const spy = vi.spyOn(prisma.order, 'findFirst').mockImplementation((async (args: any) => {
       const result = await findFirst(args);
-      if (args.where.id === order.id && args.where.isLeasing === true) checked();
+      if (args.where.id === order.id && args.where.debtClosedAt === null) checked();
       return result;
     }) as typeof prisma.order.findFirst);
     const blocker = prisma.$transaction(async (tx) => {
@@ -240,13 +241,13 @@ describe('санхүүгийн аудит — бодит локал PostgreSQL',
     });
     try {
       await lockReady;
-      const confirmation = confirmLeasingIfFeePaid(order.id, 'audit');
-      // Rejection handler is attached before the blocking refund commits.
+      const confirmation = confirmPaidOrder(order.id, 'audit', { fresh: true });
       const result = Promise.allSettled([confirmation]);
       await guardRead;
       release();
       await blocker;
-      expect((await result)[0]?.status).toBe('rejected');
+      // Түгжээн дотор дахин бодоход шимтгэл дутсан: баталгаажуулахгүй, алдаа ч гаргахгүй.
+      expect((await result)[0]?.status).toBe('fulfilled');
     } finally {
       release();
       spy.mockRestore();
