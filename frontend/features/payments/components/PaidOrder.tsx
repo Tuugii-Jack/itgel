@@ -7,6 +7,7 @@ import { OrderContact } from "@/components/shop/OrderContact";
 import { Qr } from "@/components/Qr";
 import { buttonClass, LinkPending, Slant } from "@/components/ui";
 import { BellIcon, BoxIcon, CheckIcon, CloseIcon, TruckIcon } from "@/components/ui/icons";
+import { OrderItemList } from "@/features/orders/components/OrderItemList";
 import { OrderMoney } from "@/features/orders/components/OrderMoney";
 import { money, phoneLabel, rangeLabel, refundPayoutLabel } from "@/lib/format";
 import { LEAD_TIME } from "@/lib/shopFacts";
@@ -59,7 +60,7 @@ export function PaidOrder({ orders, store }: { orders: PublicOrder[]; store: Sto
       <div className="mt-10 grid gap-9 border-t border-line pt-8 lg:grid-cols-2 lg:gap-14">
         <section>
           <h2 className="m-0 mb-3 text-[20px] font-bold text-secondary lg:text-[22px]">Захиалгын хураангуй</h2>
-          {orders.map((row) => <OrderMoney key={row.code} order={row} withItems />)}
+          {orders.map((row) => <div key={row.code} className="flex flex-col gap-6 not-first:mt-8"><OrderItemList order={row} /><OrderMoney order={row} /></div>)}
           {leasing && !cancelled && order.payPlan && <div className="mt-8"><PaySchedule plan={order.payPlan} /></div>}
         </section>
         <div className="flex flex-col gap-6">

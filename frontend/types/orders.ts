@@ -18,6 +18,8 @@ export interface OrderItem {
   /** Аль тойргоос захиалсан бэ. */
   roundId: string;
   name: string;
+  /** Барааны эхний зураг. */
+  image?: string | null;
   selections: Record<string, string>;
   size: string | null;
   color: string | null;

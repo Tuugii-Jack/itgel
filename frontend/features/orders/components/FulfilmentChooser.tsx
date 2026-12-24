@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { OrderThumb } from "@/components/shop/OrderThumb";
 import { LocationFields } from "@/components/LocationFields";
 import { Button, ChoiceCard, ErrorNote, IconButton, LinkButton, Textarea } from "@/components/ui";
 import { BackIcon, StoreIcon, TruckIcon } from "@/components/ui/icons";
@@ -214,13 +215,13 @@ export function FulfilmentChooser({
                 )}
               </div>
               {pendingItems.map((item) => (
-                <label key={item.id} className="press grid min-h-16 grid-cols-[28px_minmax(0,1fr)_auto] items-center gap-3.5 border-t border-line py-3.5">
+                <label key={item.id} className="press grid min-h-16 grid-cols-[28px_auto_minmax(0,1fr)] sm:grid-cols-[28px_auto_minmax(0,1fr)_auto] items-center gap-3.5 border-t border-line py-3.5">
                   <input type="checkbox" className="m-0 size-7 accent-secondary" checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
                   <ItemText item={item} />
                 </label>
               ))}
               {chosenItems.map((item) => (
-                <div key={item.id} className="grid min-h-16 grid-cols-[minmax(0,1fr)_auto] items-center gap-3.5 border-t border-line py-3.5">
+                <div key={item.id} className="grid min-h-16 grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.5 border-t border-line py-3.5">
                   <ItemText item={item} />
                 </div>
               ))}
@@ -300,11 +301,13 @@ function ItemText({ item }: { item: OrderItem }) {
   ].filter(Boolean).join(", ");
   return (
     <>
+      <OrderThumb src={item.image} />
       <span className="min-w-0">
         <span className="block text-[17px] leading-[1.3] font-semibold wrap-break-word">{item.name}</span>
         <span className="tnum text-[15px] text-ink-2">{detail}</span>
+        <span className="tnum block text-[15px] font-bold sm:hidden">{money(item.total)}</span>
       </span>
-      <span className="tnum text-[16px] font-bold">{money(item.total)}</span>
+      <span className="tnum hidden text-[16px] font-bold sm:block">{money(item.total)}</span>
     </>
   );
 }

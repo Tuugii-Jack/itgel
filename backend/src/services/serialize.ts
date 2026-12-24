@@ -193,6 +193,7 @@ export function publicOrderItem(
       cargoFee: number;
       cargoFees?: { skuKey: string; cargoFee: number }[] | null;
     } | null;
+    product?: { images?: string[] } | null;
   },
   paidDays?: ReadonlySet<string>,
 ) {
@@ -211,6 +212,8 @@ export function publicOrderItem(
     productId: item.productId,
     roundId: item.roundId,
     name: item.nameSnapshot,
+    /** Барааны эхний зураг. Дуудагч `product`-ыг хамт уншсан үед л гарна: зургийн төлөө нэмэлт query хийхгүй. */
+    image: item.product?.images?.[0] ?? null,
     selections,
     size: size ?? item.size,
     color: color ?? item.color,
