@@ -1,0 +1,112 @@
+import { leasingAccountDue, shopDueOf } from "@/lib/leasing";
+import { selectionValues } from "@/lib/options";
+import type { HandoverCustomer, HandoverCustomerItem } from "@/types";
+import { isReceiptItem, type DueOrderLine, type Found } from "./utils";
+
+/** Олгох нэг мөр. `ready` — агуулахад байгаа, `give` — яг одоо өгч болно (төлбөр нь бүрэн). */
+export type GiveLine = {
+  id: string;
+  orderCode: string;
+  name: string;
+  image: string | null;
+  choice: string;
+  qty: number;
+  pickable: number;
+  handed: number;
+  waiting: number;
+  ready: boolean;
+  give: boolean;
+  delivery: boolean;
+  leasing: boolean;
+  cancelled: boolean;
+};
+
+/** Кодоор олсон захиалга, нэр утсаар олсон хүн хоёулаа нэг дэлгэцтэй. */
+export type GiveTarget = {
+  key: string;
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  /** Ганц захиалга бол код нь. */
+  code: string | null;
+  status: Found["status"] | null;
+  lines: GiveLine[];
+  orders: DueOrderLine[];
+  shopDue: number;
+  leasingDue: number;
+  blockReason: string | null;
+  canPrint: boolean;
+  receipt: ReceiptSource;
+};
+
+/** Баримт хэвлэхэд бараа нь анхны хэлбэрээрээ хэрэгтэй. */
+export type ReceiptSource = { name: string | null; phone: string | null; items: (Item & { orderCode: string })[] };
+type Item = Found["items"][number] | HandoverCustomerItem;
+
+function lineOf(item: Item, orderCode: string, leasing: boolean, give: boolean): GiveLine {
+  const pickable = item.cancelled ? 0 : (item.pickableQty ?? 0);
+  const delivery = item.fulfilment === "DELIVERY";
+  return {
+    id: item.id,
+    orderCode,
+    name: item.name,
+    image: item.image ?? null,
+    choice: selectionValues(item.selections, item.size, item.color),
+    qty: item.qty,
+    pickable,
+    handed: item.handedOverQty ?? 0,
+    waiting: item.cancelled ? 0 : (item.waitingQty ?? Math.max(0, item.qty - (item.arrivedQty ?? 0))),
+    ready: pickable > 0 && !delivery,
+    give: give && pickable > 0 && !delivery,
+    delivery,
+    leasing,
+    cancelled: Boolean(item.cancelled),
+  };
+}
+
+export function orderTarget(order: Found): GiveTarget {
+  const pickable = new Set(order.pickableItemIds ?? order.items.filter((item) => (item.pickableQty ?? 0) > 0).map((item) => item.id));
+  const shopDue = shopDueOf(order);
+  const open = order.canHandOver && shopDue <= 0;
+  return {
+    key: order.id,
+    name: order.customer.name,
+    phone: order.customer.phone,
+    email: order.customer.email ?? null,
+    code: order.code,
+    status: order.status,
+    lines: order.items.map((item) => lineOf(item, order.code, Boolean(order.isLeasing), open && pickable.has(item.id))),
+    orders: [{ code: order.code, subtotal: order.subtotal, deliveryFee: order.deliveryFee, storageFee: order.storageFee, cargoFee: order.cargoFee, paidAmount: order.paidAmount, dueAmount: order.dueAmount, isLeasing: order.isLeasing, shopDueAmount: shopDue, leasingDueAmount: leasingAccountDue(order) }],
+    shopDue,
+    leasingDue: leasingAccountDue(order),
+    blockReason: order.canHandOver ? null : order.blockReason,
+    canPrint: order.items.some(isReceiptItem),
+    receipt: { name: order.customer.name, phone: order.customer.phone, items: order.items.map((item) => ({ ...item, orderCode: order.code })) },
+  };
+}
+
+export function customerTarget(customer: HandoverCustomer): GiveTarget {
+  return {
+    key: customer.id,
+    name: customer.name,
+    phone: customer.phone,
+    email: customer.email,
+    code: null,
+    status: null,
+    lines: customer.items.map((item) => lineOf(item, item.orderCode, Boolean(item.isLeasing), item.canPick)),
+    orders: customer.orders ?? [],
+    shopDue: customer.totals.shopDueAmount ?? customer.totals.dueAmount ?? 0,
+    leasingDue: customer.totals.leasingDueAmount ?? 0,
+    blockReason: null,
+    canPrint: customer.items.some(isReceiptItem),
+    receipt: { name: customer.name, phone: customer.phone, items: customer.items },
+  };
+}
+
+/** Юуны төлбөр дутууг богино нэрээр: «Карго», «Агуулахын хураамж». */
+export function dueParts(orders: DueOrderLine[]): string {
+  const due = orders.filter((order) => shopDueOf(order) > 0);
+  // Бараагаа бүрэн төлсөн бол үлдсэн нь зөвхөн хураамж.
+  const goods = due.some((order) => !order.isLeasing && order.paidAmount < order.subtotal);
+  return [goods && "Барааны үлдэгдэл", due.some((order) => (order.cargoFee ?? 0) > 0) && "Карго", due.some((order) => order.storageFee > 0) && "Агуулахын хураамж", due.some((order) => order.deliveryFee > 0) && "Хүргэлт"].filter(Boolean).join(", ") || "Үлдэгдэл";
+}

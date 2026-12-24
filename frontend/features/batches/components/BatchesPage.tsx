@@ -1,201 +1,87 @@
 "use client";
 
+import { useState, type MouseEvent } from "react";
+import { CalendarDays, Plus } from "lucide-react";
 import { SearchField } from "@/components/admin/SearchField";
-import { updateWorkspaceQuery } from "@/lib/useWorkspaceQuery";
-import { useCallback } from "react";
-import { OrderDetail } from "@/features/orders/components/OrderDetail";
-import { Metric, PageHead } from "@/components/admin/shared";
-import { Button, Empty, ErrorNote, Skeleton, Stale } from "@/components/ui";
+import { BATCH_STAGE_LABEL, PageHead, Pager } from "@/components/admin/shared";
+import { Button, buttonClass, Empty, ErrorNote, Field, Input, Skeleton, Stale, Tabs } from "@/components/ui";
+import { dayLabel } from "@/lib/format";
+import { PAY_TEXT } from "@/lib/orderPayLine";
 import { useToast } from "@/lib/toast";
-import { useDeferredReload } from "@/lib/useDeferredReload";
-import type { BatchProgress } from "@/types";
+import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
+import type { AdminBatch, BatchProgress } from "@/types";
 import { useBatches } from "../hooks/useBatches";
+import { etaText, PROGRESS_TEXT, progressLine, STAGES } from "../stage";
 import { BatchDetail } from "./BatchDetail";
-import { BatchList } from "./BatchList";
-import { CreateBatchForm } from "./CreateBatchForm";
-
-const PROGRESS_METRICS: {
-  key: BatchProgress;
-  label: string;
-  tone: "info" | "warn" | "ok" | "danger";
-}[] = [
-  { key: "in_transit", label: "Замд яваа", tone: "info" },
-  { key: "partial", label: "Хэсэгчлэн ирсэн", tone: "warn" },
-  { key: "complete", label: "Бүрэн ирсэн", tone: "ok" },
-  { key: "mismatch", label: "Зөрүүтэй", tone: "danger" },
-];
+import { CreateBatch } from "./BatchForms";
 
 export function BatchesPage() {
+  const [batchId] = useWorkspaceQuery("batch");
+  const page = useBatches(!batchId);
+  if (batchId) return <BatchDetail key={batchId} batchId={batchId} onBack={() => updateWorkspaceQuery({ batch: null, tab: null, order: null })} onListChanged={page.markChanged} />;
+  return <List {...page} />;
+}
+
+const openBatch = (id: string) => updateWorkspaceQuery({ batch: id, tab: null });
+
+function List({ list, loading, fresh, error, load, markChanged, filters }: ReturnType<typeof useBatches>) {
   const toast = useToast();
-  const {
-    batches,
-    setBatches,
-    summary,
-    pageMeta,
-    loading,
-    error,
-    search,
-    setSearch,
-    progress,
-    toggleProgress,
-    from,
-    setFrom,
-    to,
-    setTo,
-    page,
-    setPage,
-    openBatchId,
-    setOpenBatchId,
-    openOrderId,
-    setOpenOrderId,
-    creating,
-    setCreating,
-    load,
-  } = useBatches();
-  const reloadList = useCallback(() => load(true), [load]);
-  const markChanged = useDeferredReload(reloadList, !openOrderId && !openBatchId);
-
-  if (openOrderId) {
-    return (
-      <OrderDetail
-        orderId={openOrderId}
-        workspace="shop"
-        onClose={() => setOpenOrderId(null)}
-        onChanged={markChanged}
-      />
-    );
-  }
-
-  if (openBatchId) {
-    return (
-      <BatchDetail
-        batchId={openBatchId}
-        onBack={() => {
-          setOpenBatchId(null);
-          void load(true);
-        }}
-        onOpenOrder={setOpenOrderId}
-        onListChanged={() => void load(true)}
-      />
-    );
-  }
-
+  const { q, progress, from, to, page } = filters;
+  const [dates, setDates] = useState(Boolean(from || to));
+  const summary = list?.summary;
+  const total = summary ? Object.values(summary).reduce((sum, count) => sum + count, 0) : undefined;
+  const filter = (values: Record<string, string | null>, replace = false) => updateWorkspaceQuery({ page: null, ...values }, replace);
+  const filtered = Boolean(q || progress || from || to);
   return (
     <div>
-      <PageHead
-        title="Ачааны багц"
-        hint="Ирсэн хаагдсан барааг он/сараар сонгож багцад хийнэ. «Ачаа хүлээн авах»-аар энэ удаа ирсэн тоог бүртгэнэ — түрүүлж захиалсан хүмүүст эхлээд хуваарилагдана."
-        actions={
-          <Button onClick={() => setCreating((v) => !v)}>
-            {creating ? "Болих" : "Багц үүсгэх"}
-          </Button>
-        }
-      />
+      <PageHead title="Ачааны багц" hint="Ирсэн тоог бүртгэхэд түрүүлж захиалсан хүнд түрүүлж оногдоно." back={{ label: "Цэс", href: "/workspace/shop/menu", phone: true }} />
+      <details className="mb-3.5 rounded-[14px] border border-line bg-bg px-4 lg:mb-5 lg:px-6">
+        <summary className="flex min-h-14 cursor-pointer list-none items-center gap-2.5 text-[17px] font-bold text-secondary"><Plus className="size-5" aria-hidden />Шинэ багц үүсгэх</summary>
+        <CreateBatch onCreated={(batch) => { toast.success("Багц үүслээ. Хаагдсан бараагаа нэмээрэй."); markChanged(); updateWorkspaceQuery({ batch: batch.id, tab: "products" }); }} />
+      </details>
 
-      {creating && (
-        <CreateBatchForm
-          onCreated={(batch) => {
-            setCreating(false);
-            setBatches((prev) => [batch, ...prev]);
-            setOpenBatchId(batch.id);
-            toast.success("Багц үүслээ. Хаагдсан бараагаа сараар нэмээрэй.");
-          }}
-        />
-      )}
-
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {PROGRESS_METRICS.map((item) => (
-          <Metric
-            key={item.key}
-            label={item.label}
-            value={summary[item.key]}
-            tone={item.tone}
-            active={progress === item.key}
-            onClick={() => toggleProgress(item.key)}
-          />
-        ))}
+      <div className="mb-3.5 lg:mb-5 lg:rounded-[14px] lg:border lg:border-line lg:bg-bg">
+        <Tabs className="max-lg:-mx-4 max-lg:mb-3 max-lg:px-4 lg:px-3" label="Ирэлт" value={progress} onChange={(next) => filter({ progress: next || null })} items={[{ id: "" as BatchProgress | "", label: "Бүгд", count: total }, ...(Object.keys(PROGRESS_TEXT) as BatchProgress[]).map((id) => ({ id, label: PROGRESS_TEXT[id], count: summary?.[id] }))]} />
+        <div className="flex flex-wrap items-end gap-2 lg:px-5 lg:py-3">
+          <SearchField value={q} onChange={(value) => filter({ q: value || null }, true)} placeholder="Багц, код, бараа" className="min-w-0 flex-1 basis-52" />
+          <Button variant="outline" aria-expanded={dates} className={`min-h-[52px]! ${from || to ? "border-secondary!" : ""}`} onClick={() => setDates(!dates)}><CalendarDays className="size-5" aria-hidden />Огноо</Button>
+          {dates && <div className="grid w-full grid-cols-2 gap-2 lg:max-w-[460px]"><Field label="Эхлэх"><Input type="date" value={from} onChange={(value) => filter({ from: value || null })} /></Field><Field label="Дуусах"><Input type="date" value={to} onChange={(value) => filter({ to: value || null })} /></Field></div>}
+          {filtered && <div className="flex w-full flex-wrap items-center justify-between gap-2 text-[15px] text-ink-2"><span className="tnum">{fresh ? `${list!.total} багц олдсон` : "Хайж байна…"}</span><Button size="sm" variant="ghost" onClick={() => filter({ q: null, progress: null, from: null, to: null })}>Шүүлт цэвэрлэх</Button></div>}
+        </div>
       </div>
 
-      <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-end">
-        <div className="min-w-0 flex-1">
-          <SearchField
-            value={search}
-            onChange={setSearch}
-            placeholder="Багц, захиалгын код, барааны нэр"
-            aria-label="Хайх"
-          />
-        </div>
-        {(search || progress || from || to) && <Button size="sm" variant="ghost" onClick={() => updateWorkspaceQuery({ q: null, progress: null, from: null, to: null })}>Шүүлт цэвэрлэх</Button>}
-        <label className="text-[13px] text-ink-2">
-          Эхлэх
-          <input
-            type="date"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
-            className="mt-1 block h-11 rounded-[8px] border border-line bg-bg px-3 text-[14px]"
-          />
-        </label>
-        <label className="text-[13px] text-ink-2">
-          Дуусах
-          <input
-            type="date"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-            className="mt-1 block h-11 rounded-[8px] border border-line bg-bg px-3 text-[14px]"
-          />
-        </label>
-      </div>
-
-      {error && (
-        <div className="mb-4">
-          <ErrorNote>{error}</ErrorNote>
-        </div>
-      )}
-
-      <Stale busy={loading}>
-      {loading && batches.length === 0 ? (
-        <div className="flex flex-col gap-3">
-          {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-[104px]" />
-          ))}
-        </div>
-      ) : batches.length === 0 ? (
-        <Empty>
-          {search || progress || from || to
-            ? "Шүүлтэд тохирох багц алга."
-            : "Багц алга байна. «Багц үүсгэх» товчоор эхлүүлээрэй."}
-        </Empty>
-      ) : (
-        <>
-          <BatchList batches={batches} onOpen={setOpenBatchId} />
-          {pageMeta.pages > 1 && (
-            <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-[13px] text-muted">
-                {pageMeta.total} багц · {pageMeta.page}/{pageMeta.pages} хуудас
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Өмнөх
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={page >= pageMeta.pages}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Дараах
-                </Button>
-              </div>
-            </div>
-          )}
-        </>
-      )}
+      {error && <div className="mb-3.5"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
+      <Stale busy={list !== null && !fresh && !error}>
+        {list === null ? !error && <div aria-hidden className="flex flex-col gap-3">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-[196px] rounded-[14px] lg:h-[94px]" />)}</div>
+          : list.rows.length === 0 ? <Empty>{filtered ? "Шүүлтэд тохирох багц алга." : "Багц алга. «Шинэ багц үүсгэх»-ээр эхлүүлнэ."}</Empty>
+          : <ul className="m-0 flex list-none flex-col gap-3 p-0">{list.rows.map((batch) => <BatchCard key={batch.id} batch={batch} />)}</ul>}
       </Stale>
+      {list && <Pager page={page} pages={list.pages} busy={loading} onPage={(next) => updateWorkspaceQuery({ page: next > 1 ? String(next) : null })} />}
     </div>
+  );
+}
+
+function BatchCard({ batch }: { batch: AdminBatch }) {
+  const line = progressLine(batch);
+  const step = STAGES.indexOf(batch.stage);
+  const open = (event: MouseEvent) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    event.preventDefault();
+    openBatch(batch.id);
+  };
+  const href = `/workspace/shop/batches?batch=${encodeURIComponent(batch.id)}`;
+  const partial = batch.progress === "partial";
+  return (
+    <li className="flex flex-wrap items-center gap-x-7 gap-y-3.5 rounded-[14px] border border-line bg-bg p-4 lg:px-6">
+      <div className="min-w-0 flex-[1.3] basis-64">
+        <h2 className="m-0 text-[19px] leading-tight font-bold"><a href={href} onClick={open} className="wrap-anywhere text-secondary no-underline hover:underline">{batch.name}</a></h2>
+        <div className="mt-0.5 text-[15px] text-ink-2">{etaText(batch) || `${dayLabel(batch.createdAt)}-нд үүссэн`}, {batch.orderCount} захиалга{batch.cargoRef && <>, <span className="inline-block max-w-full wrap-anywhere">{batch.cargoRef}</span></>}</div>
+      </div>
+      <div className="min-w-0 flex-1 basis-56">
+        <div aria-hidden className="flex">{STAGES.map((stage, i) => <span key={stage} className={`-ml-[3px] h-3 flex-1 [clip-path:polygon(6px_0,100%_0,calc(100%-6px)_100%,0_100%)] first:ml-0 ${i < step ? "bg-primary" : i === step ? "bg-secondary" : "bg-line"}`} />)}</div>
+        <div className="mt-2 flex justify-between gap-3 text-[15px]"><span>{batch.progress !== "in_transit" && <span className="text-ink-2">{BATCH_STAGE_LABEL[batch.stage]}. </span>}<strong className={PAY_TEXT[line.tone]}>{line.text}</strong></span><span className="tnum shrink-0"><strong>{batch.arrivedQty ?? 0}</strong> / {batch.linkedQty ?? 0} ш</span></div>
+      </div>
+      <a href={href} onClick={open} aria-label={`${batch.name} ${partial ? "үлдсэнийг хүлээн авах" : "нээх"}`} className={`${buttonClass({ size: "sm", variant: partial ? "primary" : "outline" })} max-lg:w-full`}>{partial ? "Үлдсэнийг хүлээн авах" : "Нээх"}</a>
+    </li>
   );
 }

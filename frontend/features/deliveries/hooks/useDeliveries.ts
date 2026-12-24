@@ -1,175 +1,137 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { DELIVERY_STATUS_LABEL } from "@/components/admin/shared";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
-import { dayKey } from "@/lib/format";
 import { placeZone } from "@/lib/locations";
-import { groupDeliveriesByDistrict, printDeliveries, splitDeliveryZones } from "@/lib/printing/printDeliveries";
-import { useToast } from "@/lib/toast";
-import type { AdminDelivery, DeliveryStatus } from "@/types";
+import { parseDays } from "@/lib/month";
+import { groupDeliveriesByDistrict, splitDeliveryZones } from "@/lib/printing/printDeliveries";
+import { useMonthQuery } from "@/lib/useMonthQuery";
+import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
+import type { AdminDelivery, DeliveryHistory, DeliveryStatus } from "@/types";
+import { filterDeliveries, type StatusFilter } from "../utils";
 
-export type DeliveriesTab = "send" | "history";
+const STATUS: readonly string[] = ["OPEN", "PENDING", "ASSIGNED", "DELIVERED"];
+const message = (e: unknown) => (e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
+const without = (all: Readonly<Record<string, string>>, id: string) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id));
+export type DeliveryPatch = { courierName?: string | null; status?: DeliveryStatus };
 
-export function useDeliveries(tab: DeliveriesTab) {
-  const toast = useToast();
+/**
+ * Хүргэлт: явуулах өдрүүд ба түүх нэг жагсаалттай. Шүүлт бүгд URL-д. Дэлгэц дээрх мөр сонгосон өдрийнх мөн эсэхийг `fresh`
+ * хэлнэ: өдөр, төлөв солигдсон мөчөөс шинэ мөр иртэл юу ч хийж, хэвлэж болохгүй.
+ */
+export function useDeliveries() {
+  const { year, month, key: monthKey, today } = useMonthQuery();
+  const [tab] = useWorkspaceQuery("tab");
+  const [daysRaw] = useWorkspaceQuery("days");
+  const [statusRaw] = useWorkspaceQuery("status");
+  const [zoneRaw] = useWorkspaceQuery("zone");
+  const [districtRaw] = useWorkspaceQuery("district");
+  const [q] = useWorkspaceQuery("q", "", true);
+  const past = tab === "history";
+  const status = (STATUS.includes(statusRaw) ? statusRaw : "") as StatusFilter;
+  const zone = zoneRaw === "city" || zoneRaw === "aimag" ? zoneRaw : "";
+  const districts = useMemo(() => districtRaw.split(",").filter(Boolean), [districtRaw]);
 
-  const [selectedDays, setSelectedDays] = useState<string[]>(() => [dayKey(new Date())]);
-  const [selectedDistricts, setSelectedDistricts] = useState<Set<string>>(new Set());
-  const [status, setStatus] = useState("");
-  const [zoneFilter, setZoneFilter] = useState<"" | "city" | "aimag">("");
-  const [search, setSearch] = useState("");
-  const [rows, setRows] = useState<AdminDelivery[]>([]);
-  const [couriers, setCouriers] = useState<Record<string, string>>({});
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  const daysKey = selectedDays.slice().sort().join(",");
-
-  const load = useCallback(async () => {
-    if (selectedDays.length === 0) {
-      setRows([]);
-      setCouriers({});
-      setLoading(false);
-      setRefreshing(false);
-      return;
-    }
-    setError(null);
-    setRefreshing(true);
+  const [history, setHistory] = useState<DeliveryHistory | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
+  const historyRequest = useRef(0);
+  const loadHistory = useCallback(async () => {
+    const request = ++historyRequest.current;
+    setHistoryLoading(true);
+    setHistoryError(null);
     try {
-      const list = await adminApi.deliveries({
-        days: daysKey,
-        status: status || undefined,
-        pageSize: 500,
-      });
-      setRows(list);
-      setCouriers(Object.fromEntries(list.map((d) => [d.id, d.courierName ?? ""])));
+      const data = await adminApi.deliveryHistory(year, month);
+      if (request === historyRequest.current) setHistory(data);
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Ачаалж чадсангүй.";
-      setError(message);
-      toast.error(message);
+      if (request === historyRequest.current) setHistoryError(message(e));
     } finally {
-      setLoading(false);
-      setRefreshing(false);
+      if (request === historyRequest.current) setHistoryLoading(false);
     }
-  }, [daysKey, selectedDays.length, status, toast]);
-
+  }, [year, month]);
   useEffect(() => {
-    if (tab !== "send") return;
-    return deferEffect(() => { void load(); });
-  }, [load, tab]);
+    const requests = historyRequest;
+    const cancel = deferEffect(() => { void loadHistory(); });
+    return () => { cancel(); requests.current++; };
+  }, [loadHistory]);
+  /** Дэлгэц дээрх сарын тоо. Өөр сарынх үлдсэн бол ашиглахгүй. */
+  const monthDays = useMemo(() => new Map((history && history.year === year && history.month === month ? history.days : []).map((day) => [day.date, day])), [history, year, month]);
 
-  const workRows = useMemo(
-    () => (status === "DELIVERED" ? rows : rows.filter((r) => r.status !== "DELIVERED")),
-    [rows, status],
-  );
+  const picked = parseDays(daysRaw).join(",");
+  // Түүхэнд өдөр заагаагүй бол өнөөдөр хүртэлх хамгийн сүүлийн хүргэлттэй өдөр.
+  const daysKey = past ? (picked.split(",")[0] || [...monthDays.keys()].find((day) => day <= today) || [...monthDays.keys()].at(-1) || "") : picked || today;
+  const serverStatus = past || status === "OPEN" ? "" : status;
+  const key = daysKey && `${daysKey}|${serverStatus}`;
 
-  const visibleRows = useMemo(() => {
-    const needle = search.trim().toLowerCase();
-    const searched = needle ? workRows.filter((r) => [r.order.code, r.order.customer.name, r.order.customer.phone, r.addressText, r.courierName].some((text) => text?.toLowerCase().includes(needle))) : workRows;
-    const zoned = zoneFilter ? searched.filter((r) => placeZone(r.district) === zoneFilter) : searched;
-    if (selectedDistricts.size === 0) return zoned;
-    return zoned.filter((r) => selectedDistricts.has(r.district));
-  }, [workRows, zoneFilter, selectedDistricts, search]);
-
-  const groups = useMemo(() => groupDeliveriesByDistrict(visibleRows), [visibleRows]);
-  const zones = useMemo(() => splitDeliveryZones(groups), [groups]);
-  const allGroups = useMemo(() => groupDeliveriesByDistrict(workRows), [workRows]);
-  const allZones = useMemo(() => splitDeliveryZones(allGroups), [allGroups]);
-
-  const pending = workRows.length;
-  const cityCount = workRows.filter((r) => placeZone(r.district) === "city").length;
-  const aimagCount = workRows.filter((r) => placeZone(r.district) === "aimag").length;
-
-  const toggleDay = (date: string, byDate: { has(date: string): boolean }) => {
-    if (!byDate.has(date) && !selectedDays.includes(date)) return;
-    setSelectedDays((prev) => {
-      const next = prev.includes(date) ? prev.filter((d) => d !== date) : [...prev, date].sort();
-      return next;
-    });
-    setSelectedDistricts(new Set());
-  };
-
-  const toggleDistrict = (district: string) => {
-    setSelectedDistricts((prev) => {
-      const next = new Set(prev);
-      if (next.has(district)) next.delete(district);
-      else next.add(district);
-      return next;
-    });
-  };
-
-  const save = async (id: string, patch: { courierName?: string | null; status?: string }) => {
-    setBusy(id);
+  const [list, setList] = useState<{ key: string; rows: AdminDelivery[] } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const request = useRef(0);
+  const loaded = useRef("");
+  const load = useCallback(async () => {
+    if (!key) return;
+    const [days, wanted] = key.split("|") as [string, string];
+    const current = ++request.current;
+    setLoading(true);
     setError(null);
+    try {
+      const rows = await adminApi.deliveries({ days, status: wanted || undefined, pageSize: 500 });
+      if (current !== request.current) return;
+      loaded.current = key;
+      setList({ key, rows });
+    } catch (e) {
+      if (current === request.current) setError(message(e));
+    } finally {
+      if (current === request.current) setLoading(false);
+    }
+  }, [key]);
+  useEffect(() => {
+    const requests = request;
+    if (!key || loaded.current === key) return deferEffect(() => setLoading(false));
+    const cancel = deferEffect(() => { void load(); });
+    return () => { cancel(); requests.current++; };
+  }, [key, load]);
+
+  const fresh = Boolean(key) && list?.key === key && !loading;
+  const rows = useMemo(() => list?.rows ?? [], [list]);
+  /** Дүүргээс бусад шүүлт орсон. Дэлгэцийн дараалал: хот, аймаг, дүүрэг, хороо; хүргэсэн нь төгсгөлд. */
+  const { base, groups, zones } = useMemo(() => {
+    const filtered = past ? rows : filterDeliveries(rows, { status, zone, q }, placeZone);
+    const byPlace = splitDeliveryZones(groupDeliveriesByDistrict(filtered));
+    return { base: byPlace.flatMap((entry) => entry.groups).flatMap((group) => group.rows), groups: byPlace.flatMap((entry) => entry.groups), zones: byPlace };
+  }, [rows, past, status, zone, q]);
+  const visible = useMemo(() => {
+    const own = districts.length === 0 ? base : base.filter((row) => districts.includes(row.district));
+    return [...own.filter((row) => row.status !== "DELIVERED"), ...own.filter((row) => row.status === "DELIVERED")];
+  }, [base, districts]);
+
+  /** Бичиж байгаа, хараахан хадгалаагүй нэр. Мөр шүүлтээр нуугдаад буцаж гарахад ч үлдэнэ. */
+  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  const [failures, setFailures] = useState<Readonly<Record<string, string>>>({});
+  const draft = useCallback((id: string, value: string) => setDrafts((all) => ({ ...all, [id]: value })), []);
+  const save = useCallback(async (row: AdminDelivery, patch: DeliveryPatch): Promise<boolean> => {
+    const { id } = row;
+    setFailures((all) => without(all, id));
     try {
       await adminApi.updateDelivery(id, patch);
-      setRows((prev) =>
-        prev.map((r) =>
-          r.id !== id
-            ? r
-            : {
-                ...r,
-                courierName: patch.courierName !== undefined ? patch.courierName : r.courierName,
-                status: (patch.status as DeliveryStatus | undefined) ?? r.status,
-              },
-        ),
-      );
-      toast.success(
-        patch.status
-          ? `Төлөв «${DELIVERY_STATUS_LABEL[patch.status as DeliveryStatus]}» боллоо.`
-          : "Хүргэлт хадгалагдлаа.",
-      );
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Хадгалж чадсангүй.";
-      setError(message);
-      toast.error(message);
-    } finally {
-      setBusy(null);
+      setFailures((all) => ({ ...all, [id]: e instanceof ApiError ? e.message : "Хадгалж чадсангүй." }));
+      return false;
     }
-  };
-
-  const onCourier = (id: string, v: string) => setCouriers((prev) => ({ ...prev, [id]: v }));
-
-  const printOpts = { days: selectedDays };
-  const printSelection = () => {
-    if (visibleRows.length === 0) {
-      toast.error("Хэвлэх хүргэлт алга.");
-      return;
+    setList((current) => current && { ...current, rows: current.rows.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)) });
+    if (patch.courierName !== undefined) setDrafts((all) => without(all, id));
+    if (patch.status === "DELIVERED") {
+      const date = new Date(Date.parse(row.scheduledDay) + 8 * 3_600_000).toISOString().slice(0, 10);
+      const before = row.status === "ASSIGNED" ? "assigned" : "pending";
+      const move = <T extends { delivered: number; assigned: number; pending: number }>(entry: T): T => ({ ...entry, delivered: entry.delivered + 1, [before]: Math.max(0, entry[before] - 1) });
+      setHistory((current) => current && current.days.some((day) => day.date === date) ? { ...current, summary: move(current.summary), days: current.days.map((day) => (day.date === date ? move(day) : day)) } : current);
     }
-    printDeliveries(visibleRows, printOpts);
-  };
+    return true;
+  }, []);
 
+  const setDays = (days: string[]) => updateWorkspaceQuery({ days: !past && days.join(",") === today ? null : days.join(",") || null, district: null });
   return {
-    search, setSearch,
-    selectedDays,
-    setSelectedDays,
-    selectedDistricts,
-    setSelectedDistricts,
-    status,
-    setStatus,
-    zoneFilter,
-    setZoneFilter,
-    rows,
-    couriers,
-    loading,
-    refreshing,
-    busy,
-    error,
-    load,
-    visibleRows,
-    zones,
-    allGroups,
-    allZones,
-    pending,
-    cityCount,
-    aimagCount,
-    toggleDay,
-    toggleDistrict,
-    save,
-    onCourier,
-    printOpts,
-    printSelection,
+    past, year, month, monthKey, today, days: daysKey ? daysKey.split(",") : [], status, zone, districts, q,
+    history, historyLoading, historyError, loadHistory, monthDays,
+    list, loading, error, load, fresh, rows, base, groups, zones, visible, drafts, draft, failures, save, setDays,
   };
 }
