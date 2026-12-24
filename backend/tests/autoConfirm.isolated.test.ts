@@ -1,6 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startFakeQpay, type FakeAccount } from './helpers/fakeQpay.js';
 
+/** Хариуны ард явдаг ажлуудыг цагаар таахгүй, дуустал нь хүлээнэ. */
+const background = vi.hoisted(() => [] as Promise<unknown>[]);
+vi.mock('@vercel/functions', () => ({ waitUntil: (task: Promise<unknown>) => { background.push(task); } }));
+
 /** QPay-ээр бүрэн төлсөн захиалга өөрөө баталгаажна. Төлбөр, үлдэгдэл, и-мэйл бүр нэг л удаа. */
 const mail = vi.hoisted(() => ({ sent: [] as string[] }));
 const confirm = vi.hoisted(() => ({ broken: false }));
@@ -57,7 +61,7 @@ async function setSettings(data: Record<string, unknown>) {
   await prisma.setting.upsert({ where: { id: 1 }, update: data, create: { id: 1, deliveryFees: {}, ...data } });
   settings.invalidateSettingsCache();
 }
-const settle = () => new Promise((resolve) => setTimeout(resolve, 60));
+const settle = async () => { while (background.length) await Promise.all(background.splice(0)); };
 const HOUR = 3_600_000;
 
 type Line = { kind: 'order' | 'ready'; qty?: number };
