@@ -5,6 +5,7 @@ import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { createOrderWithUniqueCode } from '../../modules/orders/createWithCode.js';
 import { assertExpectedPrices, checkOrderable, loadCheckout } from '../../modules/orders/checkoutLines.js';
+import { assertCancelStillSafe, closeInvoicesToSwitch } from '../../modules/orders/cancel.js';
 import { snapshotOrderLines } from '../../modules/orders/lineSnapshots.js';
 import { startOfUbDay } from '../../lib/date.js';
 import {
@@ -16,6 +17,7 @@ import {
 } from '../../lib/checkoutIdempotency.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { subtotalOf } from '../../lib/money.js';
+import { lockOrder } from '../../lib/orderLock.js';
 import { ipRateLimit } from '../../lib/rateLimit.js';
 import { requireCustomer, actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
@@ -41,12 +43,6 @@ import {
   serializeOrderContact,
 } from '../../lib/leasingContact.js';
 import { checkoutFlagsForGroup, splitCheckoutGroups } from '../../lib/inventoryOwner.js';
-import {
-  cancelQpayInvoice,
-  markQpayInvoicesCancelled,
-  qpayAccountForOrder,
-  rememberQpayInvoice,
-} from '../../services/qpay.js';
 
 export const publicOrdersRouter = Router();
 
@@ -479,17 +475,11 @@ publicOrdersRouter.patch(
       return;
     }
 
-    if (order.qpayInvoiceId) {
-      await rememberQpayInvoice(order.id, order.qpayInvoiceId, qpayAccountForOrder(order));
-      const closed = await cancelQpayInvoice(order.qpayInvoiceId, {
-        silent: true,
-        kind: qpayAccountForOrder(order),
-        deadlineMs: 4_000,
-      });
-      if (closed) await markQpayInvoicesCancelled(order.id, [order.qpayInvoiceId]);
-    }
+    const closed = await closeInvoicesToSwitch(order.id);
 
     const totals = await prisma.$transaction(async (tx) => {
+      await lockOrder(tx, order.id);
+      await assertCancelStillSafe(tx, order.id, closed, { doing: 'Сольж', again: 'Дахин оролдоно уу.' });
       await tx.order.update({
         where: { id: order.id },
         data: {

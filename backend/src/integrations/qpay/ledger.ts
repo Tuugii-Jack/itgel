@@ -9,8 +9,10 @@ import { applySettlementQpayPayment } from '../../services/itgelSettlementPay.js
 import {
   cancelQpayInvoice,
   cancelQpayPayment,
+  checkQpayInvoice,
   getQpayPayment,
   qpayAccountForOrder,
+  qpayErrorCodeOf,
   refundQpayPayment,
   type QpayAccountKind,
   type QpayPaymentDetail,
@@ -59,6 +61,47 @@ export async function markQpayInvoicesCancelled(orderId: string, invoiceIds: str
     where: { id: orderId, qpayCargoInvoiceId: { in: invoiceIds } },
     data: { qpayCargoInvoiceId: null },
   });
+}
+
+const RECORDED = 'Таны төлбөр орсон байна. Хуудсаа шинэчилж захиалгаа шалгана уу.';
+
+/**
+ * Шинэ QR гаргахын өмнө захиалгын хаагдаагүй хуучин QR-уудыг хаана (`keep`-ээс бусдыг).
+ * QPay хаахаас татгалзвал төлөгдсөн байж болно: мөнгийг бүртгээд 409, эс бөгөөс хэрэглэгч хоёр төлнө.
+ */
+export async function closeReplacedInvoices(
+  orderId: string,
+  purpose: 'ORDER' | 'CARGO',
+  opts: { deadlineMs: number; keep?: string },
+): Promise<void> {
+  const open = await prisma.qpayInvoice.findMany({
+    where: { orderId, purpose, cancelledAt: null, id: { not: opts.keep }, payments: { none: { kind: 'PAYMENT' } } },
+    orderBy: { createdAt: 'desc' },
+    take: 5,
+  });
+  const closed: string[] = [];
+  let recorded = false;
+  let disputed = false;
+  await Promise.all(open.map(async ({ id, account }) => {
+    const kind = account as QpayAccountKind;
+    try {
+      await cancelQpayInvoice(id, { kind, deadlineMs: opts.deadlineMs });
+      closed.push(id);
+    } catch (error) {
+      // QPay хариу өгөөгүй бол дахин хүлээлгэхгүй: үлдсэн QR-ыг «Төлбөр шалгах», цаг тутмын cron шалгана.
+      if (error instanceof AppError && error.status === 504) return;
+      const check = await checkQpayInvoice(id, kind, { deadlineMs: opts.deadlineMs }).catch(() => null);
+      if (check?.paid && check.paidAmount > 0) {
+        await applyQpayPayment(orderId, id, check.paidAmount, check.paymentIds[0], kind === 'leasing' ? 'system:leasing-qpay' : 'system:qpay');
+        recorded = true;
+      } else if (qpayErrorCodeOf(error) === 'INVOICE_PAID') disputed = true;
+    }
+  }));
+  await markQpayInvoicesCancelled(orderId, closed);
+  if (recorded) throw conflict(RECORDED, { code: 'QPAY_PAYMENT_RECORDED' });
+  if (disputed) {
+    throw conflict('Таны төлбөр QPay дээр шалгагдаж байна. Хэдэн минутын дараа «Төлбөр шалгах» дарна уу.', { code: 'QPAY_PAYMENT_PENDING' });
+  }
 }
 
 /** amount is QPay's cumulative paid amount for this invoice, never the order balance. */

@@ -570,3 +570,20 @@ test("өөрөө авахаар сонгосон хүн каргогоо зах�
   await page.text("Банкны апп-аараа уншуулна уу");
   assert.equal(page.requests.filter((r) => r.method === "POST" && r.path === "/orders/PH-PICK11/qpay/invoice").length, 1);
 });
+
+test("төлсний дараа хуудсаа дахин ачаалахад шинэ QR биш, төлөгдсөн захиалга харагдана", async () => {
+  const order = { ...myOrder("PH-LATE11", 0), status: "NEW", paymentState: "UNPAID", subtotal: 50000, paidAmount: 0, dueAmount: 50000, items: [{ id: "a", productId: "a", roundId: "a", name: "Ширээ", qty: 1, total: 50000, selections: {}, cancelled: false, itemStatus: "waiting" }] };
+  await open({ dynamic: ({ method, path: at }) => {
+    if (at === "/orders/PH-LATE11") return { body: { data: order } };
+    if (method === "POST" && at.endsWith("/qpay/invoice")) {
+      Object.assign(order, { status: "CONFIRMED", statusLabel: "Баталгаажсан", paymentState: "PAID", paidAmount: 50000, dueAmount: 0 });
+      return { status: 409, body: { error: { code: "CONFLICT", message: "Таны төлбөр орсон байна.", details: { code: "QPAY_PAYMENT_RECORDED" } } } };
+    }
+    return null;
+  } }, { path: "/success/PH-LATE11" });
+  await page.waitFor("төлөх хэсэг алга", () => !document.body.innerText.includes("Банкны апп-аараа") && !document.body.innerText.includes("Дахин оролдох"));
+  await sleep(500);
+  const asked = page.requests.filter((r) => r.path.startsWith("/orders/PH-LATE11"));
+  assert.equal(asked.filter((r) => r.path.endsWith("/qpay/invoice")).length, 1);
+  assert.ok(asked.filter((r) => r.path === "/orders/PH-LATE11").length >= 2, "захиалга дахин уншигдсан");
+});
