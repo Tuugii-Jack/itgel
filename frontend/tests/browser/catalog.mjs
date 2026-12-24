@@ -57,7 +57,7 @@ export function catalogServer({ role = "ADMIN", count = 0, long = false, product
     const live = () => server.products.filter((row) => !row.deletedAt);
     const category = (id) => { const row = server.categories.find((entry) => entry.id === id); return row && { id: row.id, name: row.name }; };
     const compat = (options) => ({ sizes: options.find((o) => o.name === "Хэмжээ")?.values ?? [], colors: options.find((o) => o.name === "Өнгө")?.values ?? [] });
-    const roundView = (row, own) => ({ ...own, productId: row.id, name: row.name, description: row.description, categoryId: row.categoryId, category: category(row.categoryId), images: row.images, options: row.options, ...compat(row.options), sizeChart: row.sizeChart, arriveFrom: "", arriveTo: "", profit: own.sellPrice, marginPercent: 100 });
+    const roundView = (row, own) => ({ ...own, productId: row.id, name: row.name, description: row.description, categoryId: row.categoryId, category: category(row.categoryId), images: row.images, options: row.options, ...compat(row.options), sizeChart: row.sizeChart, arriveFrom: own.closeAt ? "" : hours(24), arriveTo: own.closeAt ? "" : hours(24), profit: own.sellPrice, marginPercent: 100 });
     const view = (row, templates) => {
       const rounds = templates ? [] : row.rounds.map((own) => roundView(row, own));
       return { ...row, category: category(row.categoryId), ...compat(row.options), rounds, roundCount: row.rounds.length, currentRound: rounds.find((r) => r.status === "ACTIVE") ?? rounds[0] ?? null };

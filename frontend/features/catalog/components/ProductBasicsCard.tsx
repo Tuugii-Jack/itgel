@@ -1,9 +1,9 @@
 "use client";
 
+import { Section } from "@/components/admin/Section";
 import { Field, Input, Select, Textarea } from "@/components/ui";
 import type { AdminCategory } from "@/types";
 import { NAME_MAX } from "../productDraft";
-import { Section } from "./FormParts";
 
 /** Нэр, ангилал, тайлбар. Дэлгүүр, лизинг хоёр хамт хэрэглэнэ. */
 export function ProductBasicsCard({ name, onName, description, onDescription, categoryId, onCategory, categories, descriptionRows = 5 }: {

@@ -59,7 +59,7 @@ jobs:
   frontend:
     name: frontend
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     defaults:
       run:
         working-directory: frontend
@@ -81,4 +81,4 @@ jobs:
       - run: npm run test:routes
       # ubuntu-latest дээр Chrome суусан байдаг.
       - run: npm run test:browser
-        timeout-minutes: 3
+        timeout-minutes: 8

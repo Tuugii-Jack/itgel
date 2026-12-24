@@ -2,11 +2,11 @@
 
 import { useState } from "react";
 import { Plus } from "lucide-react";
+import { Section } from "@/components/admin/Section";
 import { Button, Input, LinkButton } from "@/components/ui";
 import { OPTION_PRESETS } from "@/lib/options";
 import type { ProductOption } from "@/types";
 import { ChipEditor } from "./ChipEditor";
-import { Section } from "./FormParts";
 
 /** Барааны сонголт: өнгө, хэмжээ, урт. Дэлгүүр, лизинг хоёр хамт хэрэглэнэ. `onTyped(i, text)` — нэмээгүй бичвэр. */
 export function ProductOptionsEditor({ options, onChange, onTyped }: { options: ProductOption[]; onChange: (options: ProductOption[]) => void; onTyped?: (index: number, text: string) => void }) {

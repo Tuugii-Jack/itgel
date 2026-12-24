@@ -2,12 +2,12 @@
 
 import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
+import { Section } from "@/components/admin/Section";
 import { Confirm, ErrorNote, IconButton, Pressable, Spinner } from "@/components/ui";
 import { IMAGE_SIZE_HINT } from "@/lib/imageUpload";
 import { useWide } from "@/lib/useWide";
 import type { useProductImages } from "../hooks/useProductImages";
 import { IMAGE_COUNT_MAX } from "../productDraft";
-import { Section } from "./FormParts";
 
 const TILE = "@container group relative aspect-square min-w-0 overflow-hidden rounded-[12px]";
 const ROUND = "rounded-full! bg-bg! text-ink!";

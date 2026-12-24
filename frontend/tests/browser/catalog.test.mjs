@@ -843,3 +843,21 @@ test("лизингийн бэлэн барааны маягт шинэчилсэ
   assert.deepEqual([made[0].stock, made[0].skuStocks, made[0].options, made[0].sellPrice], [7, [{ selections: { Өнгө: "Хар" }, stock: 2 }, { selections: { Өнгө: "Цагаан" }, stock: 5 }], [COLOR], 500000]);
   assert.deepEqual(page.errors, []);
 });
+
+test("дэлгүүрийн нүүр: хайлтаа хариу иртэл буцаахад түгжигдэхгүй, барааг засаад шууд гаргах маягт руу орно", async () => {
+  const server = catalogServer();
+  await open(server, "/storefront");
+  await page.text("Итали хос ширээ");
+  server.slow["өлгүүр"] = 900;
+  await set("Барааны нэрээр хайх", "өлгүүр");
+  await sleep(500);
+  await set("Барааны нэрээр хайх", "");
+  await sleep(1_100);
+  assert.equal(await page.eval(() => document.querySelectorAll('main [aria-busy="true"]').length), 0);
+  await page.waitFor("засах цэс", () => { const card = document.querySelector('[data-round="r4"]'); const e = [...(card?.querySelectorAll("button") ?? [])].find((b) => b.innerText.trim() === "Засах, харах"); e?.click(); return Boolean(e); });
+  await click("Нэр, зураг");
+  await click("Хадгалаад бэлэн гаргах");
+  await page.text("Худалдаанд гаргах");
+  assert.equal(await page.eval(() => location.pathname + location.search), "/workspace/shop/products?release=p4&kind=ready");
+  assert.deepEqual(writes().map((r) => [r.method, r.path]), [["PATCH", "/admin/products/p4"]]);
+});

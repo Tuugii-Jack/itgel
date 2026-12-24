@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Section } from "@/components/admin/Section";
 import { ProductImage } from "@/components/ProductImage";
 import { ChoiceGroup, Input, Pressable } from "@/components/ui";
 import { parseWholeQuantity } from "@/lib/adminWorkflow";
@@ -12,7 +13,7 @@ import { useClosing } from "@/lib/useClosing";
 import type { AdminProduct } from "@/types";
 import { EVERY_COMBO, optionCounts, splitPrices, type RoundDraft } from "../roundDraft";
 import { ComboInputs, LabelledInput } from "./ComboInputs";
-import { MoneyInput, Section } from "./FormParts";
+import { MoneyInput } from "./FormParts";
 import { SkuStockEditor } from "./SkuStockEditor";
 
 type Product = Pick<AdminProduct, "name" | "images" | "options" | "category">;

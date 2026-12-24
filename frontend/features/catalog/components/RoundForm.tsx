@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Section } from "@/components/admin/Section";
 import { Select } from "@/components/admin/shared";
 import { AskButton, Button, Confirm, ErrorNote, LinkButton } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
@@ -9,7 +10,7 @@ import { useToast } from "@/lib/toast";
 import type { AdminBatch, AdminProduct, AdminRound, ProductStatus } from "@/types";
 import { createRoundOnce, REPLY_LOST, replyLost } from "../createOnce";
 import { draftProblem, rebaseStock, roundAmounts, seedDraft, seenStock, shownPrice, type SeenStock } from "../roundDraft";
-import { FormHead, KindSwitch, Section } from "./FormParts";
+import { FormHead, KindSwitch } from "./FormParts";
 import { NOTE_MAX, NoteField } from "./ReleaseForm";
 import { CLOSE_TIME, CloseSection, closeText, joinClose, PriceSection, ProductSummary, ShopPreview, StockSection, stockTotal, type CloseAt } from "./RoundFields";
 

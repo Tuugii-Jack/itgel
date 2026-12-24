@@ -15,15 +15,6 @@ const CHROME = [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
 ].find((path) => path && existsSync(path));
 
-/** Зургийн файл JSON биш: бие нь null. */
-const jsonOf = (text) => {
-  try {
-    return text ? JSON.parse(text) : null;
-  } catch {
-    return null;
-  }
-};
-
 export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export async function launchChrome() {
@@ -78,6 +69,15 @@ export async function launchChrome() {
   };
 }
 
+/** JSON биш бие (зураг) — null. */
+const readBody = ({ postData }) => {
+  try {
+    return postData ? JSON.parse(postData) : null;
+  } catch {
+    return null;
+  }
+};
+
 /**
  * `storage` — хуудас нээгдэхээс өмнө localStorage-д орно.
  * `external(url)` — гадны хаягийн хариу: { status?, body }. Өгөхгүй бол 404. Жинхэнэ интернэт рүү юу ч гарахгүй.
@@ -103,7 +103,7 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
         "content-type": "application/json",
       };
       if (request.method === "OPTIONS") return reply(requestId, headers, 204, "");
-      const entry = { method: request.method, path: url.pathname.slice(4), query: url.search, body: jsonOf(request.postData), key: request.headers["Idempotency-Key"] ?? request.headers["idempotency-key"] };
+      const entry = { method: request.method, path: url.pathname.slice(4), query: url.search, body: readBody(request), key: request.headers["Idempotency-Key"] ?? request.headers["idempotency-key"] };
       page.requests.push(entry);
       const result = await api(entry);
       if (result?.delay) await sleep(result.delay);

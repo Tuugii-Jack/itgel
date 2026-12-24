@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { CalendarDays, Check } from "lucide-react";
+import { Section } from "@/components/admin/Section";
 import { Button, ErrorNote } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
@@ -9,7 +10,7 @@ import type { AdminCategory, AdminProduct } from "@/types";
 import { createProductOnce, REPLY_LOST, replyLost } from "../createOnce";
 import { useProductImages } from "../hooks/useProductImages";
 import { productBody, productProblem, seedProduct, withTyped, type ProductDraft } from "../productDraft";
-import { FormHead, Section } from "./FormParts";
+import { FormHead } from "./FormParts";
 import { ProductBasicsCard } from "./ProductBasicsCard";
 import { ProductImages } from "./ProductImages";
 import { ProductOptionsEditor } from "./ProductOptionsEditor";
