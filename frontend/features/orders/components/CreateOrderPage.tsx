@@ -10,6 +10,7 @@ import { adminApi, ApiError } from "@/lib/api";
 import { isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
 import { money, phoneLabel } from "@/lib/format";
+import { ORDER_REPLY_LOST, orderAttempts, orderReplyLost } from "@/lib/orderAttempt";
 import { formatSelections, priceForSelections, selectedSkuStock } from "@/lib/options";
 import { adminOrderPaymentChoice, parseWholeQuantity, validCustomerContact } from "@/lib/adminWorkflow";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
@@ -36,7 +37,7 @@ export default function CreateOrderPage() {
   const [moreLoading, setMoreLoading] = useState(false); const productsRequest = useRef(0);
   const [lines, setLines] = useState<Line[]>([]);
   const [paymentChoice, setPaymentChoice] = useState<"unpaid" | "confirmed_unpaid">("unpaid");
-  const [note, setNote] = useState(""); const [busy, setBusy] = useState(false); const submitting = useRef(false);
+  const [note, setNote] = useState(""); const [busy, setBusy] = useState(false); const submitting = useRef(false); const [attempts] = useState(orderAttempts);
   const [error, setError] = useState<string | null>(null);
   const pickCustomer = (customer: AdminCustomer) => {
     setCustomerId(customer.id); setName(customer.name ?? ""); setEmail(customer.email ?? ""); setPhone(customer.phone ?? "");
@@ -107,11 +108,12 @@ export default function CreateOrderPage() {
     if (submitting.current || !customerValid || !itemsValid || step !== 2) return;
     submitting.current = true; setBusy(true); setError(null);
     try {
-      const order = await adminApi.createOrder({ customerId: customerId ?? undefined, email: customerId ? undefined : email.trim() || undefined,
+      const form = { customerId: customerId ?? undefined, email: customerId ? undefined : email.trim() || undefined,
         phone: customerId ? undefined : phone.trim() || undefined, name: name.trim() || undefined, note: note.trim() || undefined,
-        ...adminOrderPaymentChoice(paymentChoice), items: lines.map((line) => ({ productId: line.round.id, qty: line.qty, selections: line.selections })) });
+        ...adminOrderPaymentChoice(paymentChoice), items: lines.map((line) => ({ productId: line.round.id, qty: line.qty, selections: line.selections })) };
+      const order = await adminApi.createOrder(form, attempts.keyFor(form));
       toast.success(order.code + " үүслээ."); await navigate(workspaceHref("/workspace/shop", { order: order.id }));
-    } catch (e) { const message = e instanceof ApiError ? e.message : "Үүсгэж чадсангүй."; setError(message); toast.error(message); }
+    } catch (e) { const message = orderReplyLost(e) ? ORDER_REPLY_LOST : e instanceof ApiError ? e.message : "Үүсгэж чадсангүй."; setError(message); toast.error(message); }
     finally { submitting.current = false; setBusy(false); }
   };
   if (!isFullAdmin(user?.role)) return <Empty>Захиалга үүсгэх эрхгүй.</Empty>;

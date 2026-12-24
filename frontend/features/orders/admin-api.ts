@@ -72,10 +72,11 @@ export const adminOrdersApi = {
       size?: string;
       color?: string;
     }[];
-  }) =>
+  }, idempotencyKey: string) =>
     request<AdminOrderDetail>("/admin/orders", {
       ...adminAuth,
       method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
       body,
     }).then((r) => r.data),
 
