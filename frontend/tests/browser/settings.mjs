@@ -22,11 +22,13 @@ export const goods = (i, extra = {}) => {
 };
 
 /** `server.net`: "ok" | "lost" (хийгдсэн, хариу нь тасарсан) | "offline" (огт хүрээгүй). `server.fail` — сервер татгалзана. */
+const tally = (sent, failed = 0, unknown = 0) => ({ sent, spent: sent * 70, failed, unknown });
 export function settingsServer({ role = "ADMIN", products = 6, long = false } = {}) {
   const server = adminServer({ role });
   const inner = server.api, full = role === "ADMIN" || role === "OWNER";
   Object.assign(server, {
-    net: "ok", slow: {}, settings: structuredClone(FULL), phones: ["99000001", "88000002"], codes: [], logouts: 0, uploads: 0, categories: CATS,
+    net: "ok", slow: {}, settings: structuredClone(FULL), phones: ["99000001", "88000002"], codes: [], logouts: 0, revoked: [],
+    usage: { priceEach: 70, lowBalance: false, months: [{ month: "2026-12", total: tally(142, 3, 2), login: tally(100, 1, 2), arrival: tally(42, 2, 0) }, { month: "2026-11", total: tally(0), login: tally(0), arrival: tally(0) }] }, uploads: 0, categories: CATS,
     ads: [0, 1, 2].map((i) => ad(i)), products: Array.from({ length: products }, (_, i) => goods(i)),
     operators: [{ id: "l1", name: "Л. Админ", email: "l1@example.test", isActive: true }, { id: "l2", name: "Н. Лизинг", email: "l2@example.test", isActive: true }],
     staff: [person(role, "Т. Админ", role), person("s1", "С. Туслах", "STAFF"), person("l1", "Л. Админ", "LEASING", { lastLoginAt: null }), person("s2", "Б. Хуучин", "STAFF", { isActive: false, hasLoginPhone: false })],
@@ -75,6 +77,7 @@ export function settingsServer({ role = "ADMIN", products = 6, long = false } = 
       return { body: { data: structuredClone(server.settings) } };
     });
     if (path === "/admin/settings/audit") return read(path, server.logs);
+    if (path === "/admin/settings/sms-usage") return read(path, server.usage);
     if (path === "/admin/settings/sms-delivery-check") return write(() => ({ body: { data: { checked: 12, delivered: 9 } } }));
     if (path === "/admin/leasing-settlements/operators") return read(path, server.operators);
     if (path === "/admin/staff" && get) return read(path, server.staff);
@@ -84,6 +87,8 @@ export function settingsServer({ role = "ADMIN", products = 6, long = false } = 
       server.staff.push(row);
       return { status: 201, body: { data: row } };
     });
+    const out = /^\/admin\/staff\/(\w+)\/revoke-sessions$/.exec(path);
+    if (out) return role === "OWNER" ? write(() => { server.revoked.push(out[1]); return { body: { data: { ok: true } } }; }) : { status: 403, body: { error: { code: "FORBIDDEN", message: "Хандах эрхгүй." } } };
     const worker = server.staff.find((row) => path === `/admin/staff/${row.id}`);
     if (worker) return write(() => { Object.assign(worker, body); return { body: { data: { ...worker } } }; });
 

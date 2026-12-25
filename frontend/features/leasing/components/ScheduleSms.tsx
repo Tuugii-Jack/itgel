@@ -5,8 +5,10 @@ import { Button, ErrorNote, LinkButton, Skeleton, Textarea } from "@/components/
 import { MessageIcon } from "@/components/ui/icons";
 import { customerNameLabel, phoneLabel } from "@/lib/format";
 import { defaultLeasingSmsTemplate, SMS_TEMPLATE_MAX, type LeasingSmsKind } from "@/lib/leasing";
+import { countSms, type SmsCount } from "@/lib/smsCount";
 import type { AdminOrderRow } from "@/types";
 import type { useScheduleSms } from "../hooks/useScheduleSms";
+import { smsSize } from "../sms/compose";
 
 type Sms = ReturnType<typeof useScheduleSms>;
 
@@ -21,6 +23,10 @@ function SendButton({ sms, className = "" }: { sms: Sms; className?: string }) {
   return <Button size="bar" full className={className} disabled={!sms.ready || sms.overLimit || sms.selected.length === 0} busyText="Бэлдэж байна…" onClick={sms.review}><MessageIcon />{sendLabel(sms.selected)}</Button>;
 }
 
+/** Мессеж бүр мөнгөтэй: илгээхээс өмнө хэдэн хүнд, хэдэн SMS явахыг хэлнэ. */
+const totals = ({ people, phones, sms }: SmsCount): string => `${people} хүн, ${phones} дугаар, ${sms} SMS`;
+const NO_PRICE = "Үнэ нь манай системд бүртгэлгүй тул дүнг бодоогүй.";
+
 /** Алдаа нь дарсан товчныхоо дэргэд. Цонх нээлттэй бол цонхон дотроо гарна. */
 function Problem({ sms }: { sms: Sms }) {
   if (sms.settingsError) return <ErrorNote onRetry={sms.retrySettings}>{sms.settingsError}</ErrorNote>;
@@ -30,6 +36,7 @@ function Problem({ sms }: { sms: Sms }) {
 /** Компьютерын хажуугийн карт: сонгосон эхний хүнд очих мессежийг харуулна. */
 export function SmsCard({ sms, onEdit }: { sms: Sms; onEdit: () => void }) {
   const first = sms.selected[0];
+  const count = countSms(sms.ready ? sms.selected.map((order) => ({ customerId: order.customer.id, name: order.customer.name, phone: order.customer.phone ?? "", segments: smsSize(sms.textFor(order)).segments })) : []);
   return (
     <section aria-label="SMS сануулах" className="rounded-[14px] border border-line bg-bg px-[22px] pt-5 pb-[22px]">
       <h2 className="m-0 text-[20px] leading-tight font-bold text-secondary">SMS сануулах</h2>
@@ -43,6 +50,7 @@ export function SmsCard({ sms, onEdit }: { sms: Sms; onEdit: () => void }) {
       </div>
       <div className="flex flex-col gap-2.5">
         <Problem sms={sms} />
+        {count.sms > 0 && <p className="tnum m-0 text-[16px] leading-[1.45]"><strong>{totals(count)}</strong> <span className="text-ink-2">явна. {NO_PRICE}</span></p>}
         <SendButton sms={sms} />
         <p className="m-0 text-[14px] leading-[1.5] text-ink-2">Товч дарахаас нааш мессеж явахгүй. Илгээхийн өмнө бүх дугаарыг нэг удаа харуулна.</p>
       </div>
@@ -84,11 +92,14 @@ export function TemplateDialog({ sms, kind, open, onClose }: { sms: Sms; kind: L
 export function SendDialog({ sms }: { sms: Sms }) {
   const { draft, progress } = sms;
   const rows = draft?.recipients ?? [];
+  const customers = new Map(sms.selected.map((order) => [order.id, order.customer.id]));
+  const count = countSms(rows.map((row) => ({ ...row, customerId: customers.get(row.orderId) })));
   const sending = progress !== null;
   return (
     <WorkspaceDialog open={draft !== null} onClose={sms.closeDraft} busy={sending} title="Илгээхээс өмнө шалгах" className="max-w-[560px]">
       <div className="flex flex-col gap-3 p-4 lg:p-5">
-        <p className="tnum m-0 text-[16px] leading-[1.45]"><strong className="font-bold">{rows.length} дугаарт SMS илгээх үү?</strong> <span className="text-ink-2">Лизингийн дугаараас{draft?.sender ? ` (${draft.sender})` : ""} явна.</span></p>
+        <p className="tnum m-0 text-[16px] leading-[1.45]"><strong className="font-bold">{count.phones} дугаарт SMS илгээх үү?</strong> <span className="text-ink-2">Лизингийн дугаараас{draft?.sender ? ` (${draft.sender})` : ""} явна.</span></p>
+        {rows.length > 0 && <p className="tnum m-0 text-[16px] leading-[1.45]"><strong>{totals(count)}</strong>{count.repeated.length > 0 && `, үүнээс ${count.repeated.length} хүнд захиалга бүрд нь тусдаа SMS очно`}. <span className="text-ink-2">{NO_PRICE}</span></p>}
         {rows.length > 0 && (
           <ul className="tnum m-0 max-h-[42dvh] list-none divide-y divide-line overflow-y-auto rounded-[12px] border border-line p-0 text-[15px]">
             {rows.map((row) => <li key={row.orderId} className="px-3.5 py-2.5 wrap-anywhere"><strong className="font-bold">{customerNameLabel(row.name)}, {phoneLabel(row.phone)}</strong><span className="block leading-[1.45] whitespace-pre-wrap">{row.text}</span><span className="block text-[14px] text-ink-2">{row.code}, {row.chars} тэмдэгт, {row.segments} SMS</span></li>)}
@@ -101,7 +112,7 @@ export function SendDialog({ sms }: { sms: Sms }) {
         {sms.error && <ErrorNote>{sms.error}</ErrorNote>}
         <div className="flex flex-wrap gap-2 max-sm:flex-col-reverse sm:justify-end">
           <Button variant="outline" disabled={sending} onClick={sms.closeDraft}>Болих</Button>
-          <Button disabled={rows.length === 0} busyText="Илгээж байна…" onClick={sms.send}>{`Тийм, ${rows.length} дугаарт илгээх`}</Button>
+          <Button disabled={rows.length === 0} busyText="Илгээж байна…" onClick={sms.send}>{`Тийм, ${count.phones} дугаарт илгээх`}</Button>
         </div>
       </div>
     </WorkspaceDialog>

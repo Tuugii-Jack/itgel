@@ -607,14 +607,14 @@ test("олголтын хариу хожуу ирэхэд энэ хооронд 
 test("бөөн SMS: асуухад харсан хүмүүст л явна. Жагсаалт өөрчлөгдсөн бол илгээхгүй, дахин шалгуулна", async () => {
   const server = stockServer();
   await open(server, "/batches?batch=b2&tab=orders");
-  await page.press("Бүгдэд илгээх, 12 хүн");
-  await page.text("12 хүнд SMS илгээх үү?");
+  await page.press("Бүгдэд илгээх, 12 SMS");
+  await page.text("12 хүнд 12 SMS илгээх үү?");
   assert.ok((await body()).includes("660₮"));
   server.smsExtra = 3;
   await hammer("Тийм, илгээх");
   await nearby("Жагсаалт өөрчлөгдсөн");
   assert.deepEqual(sent("POST", "/admin/batches/b2/arrival-sms"), [], "асуугаагүй 3 хүнд явах байсан");
-  await page.text("15 хүнд SMS илгээх үү?");
+  await page.text("15 хүнд 15 SMS илгээх үү?");
   await sleep(1_100);
   server.delay = 150;
   await page.press("Тийм, илгээх", 5);
@@ -624,6 +624,81 @@ test("бөөн SMS: асуухад харсан хүмүүст л явна. Жа
   assert.equal(new Set(sends.flatMap((r) => r.body.orderIds)).size, 15);
   assert.equal(new Set(sends.map((r) => r.body.sendKey)).size, 1);
   assert.equal(sends[0].body.previewToken.length, smsToken([]).length);
+});
+
+const numbers = (label) => page.waitFor(label, (name) => { const list = document.querySelector(`dl[aria-label="${name}"]`); return list && [...list.children].map((e) => `${e.querySelector("dt").innerText} ${e.querySelector("dd").innerText}`); }, label);
+/** Нэг хүн гурван захиалгатай; утасгүй, өмнө илгээсэн, бараа нь ирээгүй хоёр захиалгатай нэг хүн. */
+const mixed = (extra) => (draft) => ({
+  ...draft, template: true, priceEach: 70, ...extra,
+  recipients: draft.recipients.map((row, i) => (i < 3 ? { ...row, customerId: "same", name: "Б. Давхар", phone: "99887766" } : row)),
+  skipped: [["no_phone", "k1", "Утас алга"], ["already_sent", "k2", "Аль хэдийн илгээсэн"], ["not_arrived", "k3", "Бараа ирээгүй"], ["not_arrived", "k3", "Бараа ирээгүй"]].map(([kind, customerId, reason], i) => ({ orderId: `z${i}`, code: `PH-Z0${i}`, customerId, name: null, kind, reason, status: null, error: null })),
+});
+
+test("бараа ирсэн SMS: илгээхээс өмнө хүн, дугаар, SMS, үнэ, дүн, давхар авах хүн, алгасах шалтгаан; өргөн бүрт", async () => {
+  for (const width of [320, 390, 1280]) {
+    const server = stockServer();
+    server.smsDraft = mixed();
+    await open(server, "/batches?batch=b2&tab=orders", { width, height: 900 });
+    assert.deepEqual(await numbers("Илгээх SMS"), ["Хүн 10", "Дугаар 10", "SMS 12", "Нэг SMS 70₮", "Нийт дүн 840₮"]);
+    const text = await body();
+    for (const part of ["НӨАТ ороогүй", "1 хүнд нэгээс олон SMS очно", "Б. Давхар 9988-7766: 3 захиалга, 3 SMS", "Алгасах 3 хүн:", "утасгүй 1", "өмнө илгээсэн 1", "бараа ирээгүй 1"]) assert.ok(text.includes(part), part);
+    assert.ok(!text.includes("үлдэгдэл дууссан"));
+    await page.press("Бүгдэд илгээх, 12 SMS");
+    await page.text("10 хүнд 12 SMS илгээх үү?");
+    await page.text("12 SMS, ойролцоогоор 840₮");
+    assert.equal(await page.eval(() => document.documentElement.scrollWidth), width);
+    assert.deepEqual(writes(), []);
+    await page.close();
+    page = undefined;
+  }
+});
+
+test("бараа ирсэн SMS: үнэ мэдэгдэхгүй бол дүн зохиохгүй, урт бичвэр хоёр SMS", async () => {
+  const server = stockServer();
+  server.smsDraft = (draft) => ({ ...draft, priceEach: null, recipients: draft.recipients.map((row) => ({ ...row, segments: 2 })) });
+  server.smsReply = () => ({ spent: null });
+  await open(server, "/batches?batch=b2&tab=orders", PHONE);
+  assert.deepEqual(await numbers("Илгээх SMS"), ["Хүн 12", "Дугаар 12", "SMS 24", "Нэг SMS Үнэ мэдэгдэхгүй"]);
+  await page.press("Бүгдэд илгээх, 24 SMS");
+  await page.text("24 SMS. Үнэ нь мэдэгдэхгүй.");
+  await page.press("Тийм, илгээх");
+  assert.deepEqual(await numbers("Үр дүн"), ["Явсан 12", "Яваагүй 0", "Тодорхойгүй 0"]);
+  await page.text("зарцуулсан дүнг бичээгүй");
+});
+
+test("бараа ирсэн SMS: дууссаны дараа явсан, яваагүй, тодорхойгүй, зарцуулсан; үлдэгдэл дуусвал улаан анхааруулга", async () => {
+  const server = stockServer();
+  server.smsDraft = mixed();
+  // Эхний хэсэгт нэг яваагүй, хоёр нь хариугүй. Хоёр дахь хэсэгт үлдэгдэл дуусаж зогсоно.
+  let part = 0;
+  server.smsReply = (go) => ((part += 1) === 1 ? { sent: 5, pending: 5, unknown: 2, failed: [{ orderId: go[0].orderId, code: go[0].code, error: "Дугаар буруу" }], spent: 350 } : { sent: 1, pending: 1, unsent: 2, failed: [{ orderId: go[1].orderId, code: go[1].code, error: "x" }], spent: 70, stopped: "verify.mn-ийн үлдэгдэл дууссан." });
+  await open(server, "/batches?batch=b2&tab=orders", PHONE);
+  await page.press("Бүгдэд илгээх, 12 SMS");
+  server.smsDraft = mixed();
+  await page.press("Тийм, илгээх");
+  assert.deepEqual(await numbers("Үр дүн"), ["Явсан 6", "Яваагүй 4", "Тодорхойгүй 2", "Зарцуулсан 420₮"]);
+  await page.text("явсан байж болно, тэгвэл 140₮ хүртэл нэмж хасагдана");
+  await nearby("үлдэгдэл дууссан");
+  await page.close();
+
+  const poor = stockServer();
+  poor.smsDraft = mixed({ lowBalance: true });
+  await open(poor, "/batches?batch=b2&tab=orders", PHONE);
+  await nearby("verify.mn-ийн үлдэгдэл дууссан байна");
+  assert.equal(await page.eval(() => document.querySelector('[role="alert"] a').href), "https://verify.mn/");
+});
+
+test("бараа ирсэн SMS: хариу тасарвал явсан гэж ч, яваагүй гэж ч хэлэхгүй", async () => {
+  const server = stockServer();
+  server.smsDraft = mixed();
+  const { api } = server;
+  let chunk = 0;
+  server.api = (entry) => { const reply = api(entry); return entry.path.endsWith("/arrival-sms") && (chunk += 1) === 2 ? { drop: true } : reply; };
+  await open(server, "/batches?batch=b2&tab=orders", PHONE);
+  await page.press("Бүгдэд илгээх, 12 SMS");
+  await page.press("Тийм, илгээх");
+  assert.deepEqual(await numbers("Үр дүн"), ["Явсан 8", "Яваагүй 0", "Тодорхойгүй 4", "Зарцуулсан 440₮"]);
+  await nearby("8 / 12 дугаарын хүсэлт дууссан");
 });
 
 test("багцын дэлгэц утсанд: таб бүр хажуу тийш гүйхгүй, 240 захиалгатай ч нээгдэнэ", async () => {

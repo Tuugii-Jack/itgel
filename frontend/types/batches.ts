@@ -157,9 +157,13 @@ export interface ArrivalPreview {
   expected: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
 }
 
+/** `waiting` — өмнөх SMS нь явсан эсэх тодорхойгүй. */
+export type ArrivalSkipKind = "no_phone" | "already_sent" | "waiting" | "not_arrived" | "handed_over" | "closed";
+
 export interface ArrivalSmsPreviewRecipient {
   orderId: string;
   code: string;
+  customerId?: string;
   name: string | null;
   phone: string;
   text: string;
@@ -172,10 +176,13 @@ export interface ArrivalSmsPreview {
   channel?: "shop" | "leasing";
   /** Мессеж бэлэн загвараар явна: бичвэр засахгүй. */
   template?: boolean;
+  /** Нэг SMS-ийн үнэ, ₮, НӨАТ-гүй. Мэдэгдэхгүй бол null. */
   priceEach?: number | null;
+  /** Сүүлийн SMS үлдэгдэл дууссанаас унасан. */
+  lowBalance?: boolean;
   recipients: ArrivalSmsPreviewRecipient[];
   /** status — сүүлийн мессежийн төлөв, самбар нээгдэхэд шинэчлэгдсэн. */
-  skipped: { orderId: string; code: string; reason: string; status?: string | null; error?: string | null }[];
+  skipped: { orderId: string; code: string; customerId?: string; name?: string | null; kind?: ArrivalSkipKind; reason: string; status?: string | null; error?: string | null }[];
   previewToken?: string;
 }
 

@@ -5,6 +5,7 @@ import { RefreshCw } from "lucide-react";
 import { Section } from "@/components/admin/Section";
 import { Button, ErrorNote, Notice } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
+import { SmsUsage } from "./SmsUsage";
 
 export function SmsSection() {
   const [result, setResult] = useState<string | null>(null);
@@ -21,6 +22,7 @@ export function SmsSection() {
   };
   return (
     <Section title="SMS">
+      <SmsUsage />
       <div className="flex flex-col items-start gap-3">
         <Button variant="outline" busyText="Шалгаж байна…" onClick={check}><RefreshCw className="size-5" aria-hidden />Хүргэлтийг дахин шалгах</Button>
         {result && <div className="w-full"><Notice tone="ok">{result}</Notice></div>}
