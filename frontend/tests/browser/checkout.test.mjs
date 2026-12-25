@@ -505,6 +505,53 @@ test("хариу нь тасарсан захиалгыг олж, техники
   assert.equal(server.orders.length, 2);
 });
 
+/** Энэ нэртэй товчны төв. Дараа нь тэнд өөр товч гарч ирж болно. */
+const spotOf = (name) => page.eval((text) => { const r = [...document.querySelectorAll("button")].filter((e) => e.getClientRects().length && e.innerText.trim() === text).at(-1).getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, name);
+const appears = (name) => page.waitFor(`«${name}» гарсан`, (text) => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === text), name);
+
+for (const gap of [0, 150, 350]) {
+  test(`давхар товшилт байранд нь дөнгөж гарч ирсэн өөр товчийг дарахгүй (${gap}мс)`, async () => {
+    const server = orderServer();
+    server.net = "lost";
+    await open(server);
+    await page.press(PAY);
+    await page.text("холбогдож чадсангүй");
+    await setCart(cartRows(1, 2));
+    await page.goto("/cart");
+    server.net = "ok";
+    await button(PAY);
+    await sleep(200);
+    const finger = await spotOf(PAY), old = "PH-NEW1 захиалгаа төлөх, 310,000₮";
+    await page.tap(finger);
+    await appears(old);
+    await sleep(gap);
+    await page.tap(finger);
+    await sleep(900);
+    assert.equal(await path(), "/cart", "хуучин захиалгын төлбөр рүү санамсаргүй орохгүй");
+    assert.equal(server.orders.length, 1);
+    // Уншаад сонгосон хүнд хоёр товч хоёулаа ажиллана.
+    await page.tap(await spotOf(old));
+    await arrive("PH-NEW1");
+  });
+}
+
+test("төлөх гэж байсан захиалга цуцлагдсан бол давхар товшилт шинэ захиалга үүсгэхгүй", async () => {
+  const server = orderServer();
+  await orderAndReturn(server, cartRows(1, 1));
+  await button("Төлбөрөө үргэлжлүүлэх");
+  await sleep(200);
+  server.cancel("PH-NEW1");
+  const finger = await spotOf("Төлбөрөө үргэлжлүүлэх");
+  await page.tap(finger);
+  await appears(PAY);
+  await page.tap(finger);
+  await sleep(900);
+  assert.equal(server.orders.length, 1);
+  assert.equal(await path(), "/cart");
+  await page.press(PAY);
+  await arrive("PH-NEW2");
+});
+
 test("бараа нь өөрийнх нь захиалгад нөөцлөгдсөн бол тайлбарлаж, тэр захиалга руу оруулна", async () => {
   const server = orderServer();
   const create = server.routes["POST /orders"];
