@@ -18,7 +18,7 @@ export function useSettleOrder({ keepForm = false } = {}): (order: PublicOrder) 
     const placement = placementOf(order);
     if (!customerId || placement === "unpaid") return placement;
     if (placement !== "placed") forgetCheckoutOrder(customerId, order.code);
-    else if ((keepForm ? forgetCheckoutOrder : finishCheckoutOrder)(customerId, order.code)) removeOrdered(order.items);
+    else if ((keepForm ? forgetCheckoutOrder : finishCheckoutOrder)(customerId, order.code)) removeOrdered(order.code, order.items);
     return placement;
   }, [customerId, removeOrdered, keepForm]);
 }

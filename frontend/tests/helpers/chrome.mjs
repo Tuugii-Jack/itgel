@@ -80,15 +80,16 @@ const readBody = ({ postData }) => {
 
 /**
  * `storage` — хуудас нээгдэхээс өмнө localStorage-д орно.
+ * `context` — өөр хуудасны `page.context`: нэг хөтчийн хоёр дахь цонх, localStorage, cookie нь дундын.
  * `external(url)` — гадны хаягийн хариу: { status?, body }. Өгөхгүй бол 404. Жинхэнэ интернэт рүү юу ч гарахгүй.
  * `api({ method, path, body, key })` → { status?, body, delay? }, эсвэл { drop: true }: хүсэлт очсон ч хариу нь замдаа тасарна.
  */
-async function openPage(send, listeners, { origin, width = 390, height = 844, touch = width < 768, storage = {}, cookies = {}, api, external }) {
-  const { browserContextId } = await send("Target.createBrowserContext");
+async function openPage(send, listeners, { origin, width = 390, height = 844, touch = width < 768, storage = {}, cookies = {}, context, api, external }) {
+  const browserContextId = context ?? (await send("Target.createBrowserContext")).browserContextId;
   const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   const call = (method, params) => send(method, params, sessionId);
-  const page = { requests: [], errors: [], slowPages: 0, slowScripts: 0 };
+  const page = { context: browserContextId, requests: [], errors: [], slowPages: 0, slowScripts: 0 };
 
   const reply = (requestId, headers, status, body) => call("Fetch.fulfillRequest", {
     requestId, responseCode: status, responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
@@ -155,6 +156,8 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
   page.text = (text) => page.waitFor(`«${text}»`, (t) => document.body.innerText.includes(t), text);
   /** Хуудсыг дахин ачаалахгүйгээр дэлгэцийн өргөнийг солино. */
   page.resize = (next, tall = height) => call("Emulation.setDeviceMetricsOverride", { width: next, height: tall, deviceScaleFactor: 1, mobile: next < 768 });
+  /** Хуудас нээгдэх бүрд сайтын кодоос өмнө ажиллана. */
+  page.beforeLoad = (source) => call("Page.addScriptToEvaluateOnNewDocument", { source });
   page.goto = (path) => call("Page.navigate", { url: origin + path });
   /** Нэрээр нь олсон товчны төв дээр жинхэнэ хулганаар дарна: дээр нь юм давхарлавал тэр нь дарагдана. */
   page.press = async (name, times = 1) => {
@@ -174,9 +177,11 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
       if (next.x === at.x && next.y === at.y) break;
       at = next;
     }
-    for (let i = 0; i < times; i += 1) {
-      for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
-    }
+    for (let i = 0; i < times; i += 1) await page.tap(at);
+  };
+  /** Дэлгэцийн энэ цэг дээр: тэнд яг юу байгаа нь дарагдана. */
+  page.tap = async (at) => {
+    for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
   };
   page.type = (text) => call("Input.insertText", { text });
   page.key = async (key) => { for (const type of ["keyDown", "keyUp"]) await call("Input.dispatchKeyEvent", { type, key, code: key }); };

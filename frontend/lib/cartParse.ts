@@ -32,11 +32,13 @@ export interface CartQuote {
 export const CART_STORAGE_KEY = "itgel.cart.v2";
 export const CART_LEGACY_KEY = "itgel.cart.v1";
 
-const sameSelections = (a: Record<string, string>, b: Record<string, string>) =>
-  JSON.stringify(a) === JSON.stringify(b);
+type Goods = Pick<CartLine, "productId"> & { selections?: Record<string, string> };
 
-export const sameCartLine = (a: CartLine, b: CartLine) =>
-  a.productId === b.productId && sameSelections(a.selections ?? {}, b.selections ?? {});
+/** Мөрийг дугаараар биш, бараа ба сонголтоор нь танина: нөгөө цонхонд дараалал нь өөрчлөгдсөн байж болно. */
+const goodsKey = (row: Goods) =>
+  JSON.stringify([row.productId, Object.entries(row.selections ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))]);
+
+export const sameCartLine = (a: Goods, b: Goods) => goodsKey(a) === goodsKey(b);
 
 export function normalizeCartLine(
   raw: Partial<CartLine> & { productId?: string },
@@ -73,7 +75,9 @@ export function parseCartJson(raw: string | null): CartLine[] {
     if (!Array.isArray(parsed)) return [];
     return parsed
       .map((row) => normalizeCartLine(row as Partial<CartLine> & { productId?: string }))
-      .filter((row): row is CartLine => row !== null);
+      .filter((row): row is CartLine => row !== null)
+      // Сонголтын дараалал л өөр хуучин хоёр мөр нэг бараа.
+      .reduce<CartLine[]>(mergeCartLine, []);
   } catch {
     return [];
   }
@@ -91,12 +95,9 @@ export function mergeCartLine(prev: CartLine[], line: CartLine): CartLine[] {
   return next;
 }
 
-const quoteKey = (row: { productId: string; selections?: Record<string, string> }) =>
-  JSON.stringify([row.productId, Object.entries(row.selections ?? {}).sort(([a], [b]) => (a < b ? -1 : 1))]);
-
 /** Нэг бараа, нэг сонголт эсэх. Захиалгын мөрд `roundId`, сагсанд `productId` нь тойргийн дугаар. */
 export const sameGoods = (line: CartLine, item: OrderedGoods): boolean =>
-  quoteKey(line) === quoteKey({ productId: item.roundId, selections: item.selections });
+  sameCartLine(line, { productId: item.roundId, selections: item.selections });
 
 export type OrderedGoods = { roundId: string; qty: number; selections: Record<string, string>; cancelled?: boolean };
 
@@ -111,13 +112,26 @@ export function subtractOrdered(lines: CartLine[], items: OrderedGoods[]): CartL
 
 /** Серверийн үнэ, үлдэгдлийг сагсанд буулгана. Хариуд байхгүй мөр хэвээр үлдэнэ. */
 export function applyCartQuotes(lines: CartLine[], quotes: CartQuote[]): CartLine[] {
-  const byKey = new Map(quotes.map((quote) => [quoteKey(quote), quote]));
+  const byKey = new Map(quotes.map((quote) => [goodsKey(quote), quote]));
   return lines.map((line) => {
-    const quote = byKey.get(quoteKey(line));
+    const quote = byKey.get(goodsKey(line));
     if (!quote) return line;
     if (quote.available === false) return { ...line, unavailable: true };
     const next = { ...line, unavailable: false, stock: quote.stock ?? line.stock };
     if (quote.price === null || quote.price === line.price) return next;
     return { ...next, price: quote.price, priceWas: line.price };
+  });
+}
+
+/**
+ * Хадгалсан сагсыг дэлгэц дээр гаргахад энэ хуудсанд л мэддэг зүйл алдагдахгүй: үнэ нь өөрчлөгдсөн, захиалах боломжгүй
+ * гэсэн тэмдэг. Нөгөө цонх үнийг нь шинэчилсэн бол энэ хуудсанд харагдаж байсан нь «өмнөх үнэ» болно.
+ */
+export function keepShown(stored: CartLine[], shown: CartLine[]): CartLine[] {
+  return stored.map((line) => {
+    const seen = shown.find((row) => sameCartLine(row, line));
+    if (!seen) return line;
+    const priceWas = seen.price === line.price ? seen.priceWas : seen.price;
+    return { ...line, ...(priceWas !== undefined && { priceWas }), ...(seen.unavailable !== undefined && { unavailable: seen.unavailable }) };
   });
 }

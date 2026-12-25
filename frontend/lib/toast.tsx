@@ -8,6 +8,7 @@ import { CheckIcon, CloseIcon, WarnIcon } from "@/components/ui/icons";
 
 /*
  * Дэлгэцийн доод талын мэдэгдэл: амжилт 3 секунд, алдаа хаах эсвэл хуудас солигдох хүртэл.
+ * Амжилтын мэдэгдэл доорх товчийг халхлахгүй: товчгүй зайд дээшилнэ. Зай олдохгүй бол товшилт доорх товчиндоо очно.
  * Хуудсан дээр ErrorNote-оор аль хэдийн харагдаж байгаа алдааг давхар гаргахгүй.
  */
 
@@ -36,7 +37,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setShownOn(pathname);
     setToasts((prev) => prev.filter((t) => t.kind !== "error"));
   }
-  const { box, bottom } = useClearOfBottomBars(slow > 0 || toasts.length > 0);
+  const { box, lift } = useClearSpot(slow > 0 || toasts.length > 0, toasts.length > 0 && toasts.every((toast) => toast.kind === "success"));
 
   const api = useMemo(() => {
     const close = (id: number) => setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -64,7 +65,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         ref={box}
         aria-live="polite"
-        style={bottom ? { bottom } : undefined}
+        style={lift ? { marginBottom: lift } : undefined}
         className="toasts pointer-events-none fixed inset-x-0 z-50 flex flex-col items-center gap-2 px-4"
       >
         {slow > 0 && (
@@ -88,8 +89,8 @@ function ToastItem({ toast, onClose }: { toast: Toast; onClose: () => void }) {
   }, [failed, toast.message]);
   return (
     <div
-      className={`toast-in pointer-events-auto flex min-h-14 w-full max-w-[420px] items-center gap-3 rounded-[14px] py-1.5 pr-1.5 pl-4 text-[16px] leading-[1.4] font-semibold
-        ${failed ? "border border-danger/25 bg-danger-bg text-danger" : "bg-secondary text-white"}`}
+      className={`toast-in flex min-h-14 w-full max-w-[420px] items-center gap-3 rounded-[14px] py-1.5 pr-1.5 pl-4 text-[16px] leading-[1.4] font-semibold
+        ${failed || toast.action ? "pointer-events-auto" : ""} ${failed ? "border border-danger/25 bg-danger-bg text-danger" : "bg-secondary text-white"}`}
     >
       {failed ? <WarnIcon /> : <CheckIcon />}
       <span className="min-w-0 flex-1">{toast.message}</span>
@@ -119,28 +120,46 @@ function visibleOnPage(message: string): boolean {
 
 const GAP = 12;
 
-/** Доод тогтмол самбар (`data-bottom-bar`), түүний товчийг мэдэгдэл халхлахгүй. */
-function useClearOfBottomBars(active: boolean) {
+/** `rects`-ийн алийг нь ч халхлахгүй болтол дээшилсэн зай, дэлгэцийн доод ирмэгээс. */
+const rise = (from: number, height: number, rects: DOMRect[]): number =>
+  rects.sort((a, b) => b.top - a.top).reduce((next, rect) => {
+    const edge = window.innerHeight - next;
+    return rect.top < edge && rect.bottom > edge - height ? window.innerHeight - rect.top + GAP : next;
+  }, from);
+
+const rectsOf = (selector: string, keep: (element: Element) => boolean = () => true) =>
+  [...document.querySelectorAll(selector)].filter(keep).map((element) => element.getBoundingClientRect()).filter((rect) => rect.height > 0);
+
+/** Доод тогтмол самбарыг (`data-bottom-bar`) үргэлж тойрно. `buttons` — хуудасны товчийг ч тойрно. */
+function useClearSpot(active: boolean, buttons: boolean) {
   const box = useRef<HTMLDivElement>(null);
-  const [bottom, setBottom] = useState(0);
+  const [lift, setLift] = useState(0);
   useLayoutEffect(() => {
     if (!active) return;
+    let scrolled = window.scrollY;
+    let spot = 0;
     const measure = () => {
-      const height = box.current?.offsetHeight ?? 0;
-      let next = 0;
-      const bars = [...document.querySelectorAll("[data-bottom-bar]")].map((bar) => bar.getBoundingClientRect());
-      for (const bar of bars.filter((rect) => rect.height > 0).sort((a, b) => b.top - a.top)) {
-        const edge = window.innerHeight - Math.max(next, GAP);
-        if (bar.top < edge && bar.bottom > edge - height) next = window.innerHeight - bar.top + GAP;
+      if (!box.current) return;
+      const height = box.current.offsetHeight;
+      const rest = parseFloat(getComputedStyle(box.current).bottom) || 0;
+      const base = rise(rest, height, rectsOf("[data-bottom-bar]"));
+      // Гүйлгэж байх зуур товч бүрийн дээгүүр үсрэхгүй: зогсмогц зайгаа олно.
+      if (window.scrollY === scrolled) {
+        const own = box.current.firstElementChild?.getBoundingClientRect();
+        const near = !buttons || !own ? [] : rectsOf("button, a.inline-flex", (element) => !element.closest(".toasts, [data-bottom-bar]"))
+          .filter((rect) => rect.left < own.right && rect.right > own.left);
+        const free = rise(base, height, near);
+        spot = free + height < window.innerHeight / 2 ? free : 0;
       }
-      setBottom(next);
+      scrolled = window.scrollY;
+      setLift(Math.max(base, spot) - rest);
     };
     measure();
-    // Самбар өгөгдөл ирэхэд гарч, гүйлгэхэд байраа сольдог. Мэдэгдэл байх хэдэн секундэд л хэмжинэ.
+    // Самбар, товч өгөгдөл ирэхэд гарч, гүйлгэхэд байраа сольдог. Мэдэгдэл байх хэдэн секундэд л хэмжинэ.
     const timer = setInterval(measure, 150);
     return () => clearInterval(timer);
-  }, [active]);
-  return { box, bottom };
+  }, [active, buttons]);
+  return { box, lift };
 }
 
 function useToastContext() {

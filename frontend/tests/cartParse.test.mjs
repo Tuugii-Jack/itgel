@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyCartQuotes, mergeCartLine, parseCartJson, subtractOrdered } from "../lib/cartParse.ts";
+import { applyCartQuotes, keepShown, mergeCartLine, parseCartJson, sameCartLine, subtractOrdered } from "../lib/cartParse.ts";
 
 test("keeps a valid v2 cart and drops broken rows", () => {
   const lines = parseCartJson(
@@ -119,4 +119,22 @@ test("a paid order takes only its own lines and quantities out of the cart", () 
   const left = subtractOrdered(cart, [item("a", 1), item("b", 1, { Хэмжээ: "M", Өнгө: "Хар" }), item("c", 1, {}, true), item("gone", 5)]);
   assert.deepEqual(left.map((line) => [line.productId, line.qty, line.selections.Өнгө]), [["a", 2, undefined], ["b", 1, "Улаан"], ["c", 1, undefined]]);
   assert.deepEqual(subtractOrdered([row("a", 1)], [item("a", 2)]), []);
+});
+
+const row = (extra) => ({ productId: "p1", name: "Цамц", price: 1000, qty: 1, selections: { Хэмжээ: "M", Өнгө: "Хар" }, stock: 0, type: "order", ...extra });
+
+test("the same goods are recognised whatever order the options were saved in", () => {
+  const other = row({ selections: { Өнгө: "Хар", Хэмжээ: "M" }, qty: 2 });
+  assert.equal(sameCartLine(row(), other), true);
+  assert.equal(sameCartLine(row(), row({ selections: { Өнгө: "Цагаан", Хэмжээ: "M" } })), false);
+  assert.deepEqual(parseCartJson(JSON.stringify([row(), other])).map((line) => line.qty), [3]);
+});
+
+test("the cart from another window keeps what this page already told the person", () => {
+  const shown = [row({ price: 1200, priceWas: 1000 }), row({ productId: "p2", unavailable: true }), row({ productId: "gone" })];
+  const [first, second, ...rest] = keepShown([row({ price: 1200, qty: 4 }), row({ productId: "p2" }), row({ productId: "new" })], shown);
+  assert.deepEqual([first.qty, first.priceWas], [4, 1000]);
+  assert.equal(second.unavailable, true);
+  assert.deepEqual(rest.map((line) => line.productId), ["new"], "хассан бараа буцаж ирэхгүй");
+  assert.equal(keepShown([row({ price: 1500 })], [row({ price: 1200 })])[0].priceWas, 1200, "нөгөө цонхонд өөрчлөгдсөн үнэ чимээгүй солигдохгүй");
 });
