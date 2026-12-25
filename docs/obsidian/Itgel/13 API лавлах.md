@@ -121,10 +121,12 @@
 | GET | `/api/admin/settings` | `backend/src/routes/admin/settings.ts:17` |
 | PATCH | `/api/admin/settings` | `backend/src/routes/admin/settings.ts:47` |
 | GET | `/api/admin/settings/audit` | `backend/src/routes/admin/settings.ts:105` |
-| POST | `/api/admin/settings/sms-delivery-check` | `backend/src/routes/admin/settings.ts:132` |
+| POST | `/api/admin/settings/sms-delivery-check` | `backend/src/routes/admin/settings.ts:141` |
+| GET | `/api/admin/settings/sms-usage` | `backend/src/routes/admin/settings.ts:130` |
 | GET | `/api/admin/staff` | `backend/src/routes/admin/staff.ts:47` |
 | POST | `/api/admin/staff` | `backend/src/routes/admin/staff.ts:59` |
 | PATCH | `/api/admin/staff/:id` | `backend/src/routes/admin/staff.ts:102` |
+| POST | `/api/admin/staff/:id/revoke-sessions` | `backend/src/routes/admin/staff.ts:177` |
 | GET | `/api/admin/work/today` | `backend/src/routes/admin/work.ts:29` |
 | GET | `/api/ads` | `backend/src/routes/public/ads.ts:8` |
 | POST | `/api/auth/logout` | `backend/src/routes/public/auth.ts:198` |
