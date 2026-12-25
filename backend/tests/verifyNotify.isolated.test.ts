@@ -159,7 +159,7 @@ describe('давталт', () => {
     const { orders, preview, send } = await arrivedBatch(1);
     const { phone, id } = orders[0]!;
     verify.state.always = { status: 502 };
-    expect((await send()).data).toMatchObject({ sent: 0, failedCount: 1 });
+    expect((await send()).data).toMatchObject({ sent: 0, failedCount: 0, unknown: 1 });
     expect(await lastDispatch(phone)).toMatchObject({ status: 'unknown', providerMessageId: null });
     verify.state.always = null;
     expect((await preview()).recipients.map((row) => row.orderId)).toEqual([id]);

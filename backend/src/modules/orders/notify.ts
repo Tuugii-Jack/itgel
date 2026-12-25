@@ -35,6 +35,8 @@ export async function notifyArrival(
   error?: string;
   status?: string;
   code?: string;
+  /** Энэ дуудлагаар (эсвэл ижил `confirmKey`-гийн давталтаар) мөнгө хасагдсан SMS. Өмнөх илгээлтийнх бол `false`. */
+  charged?: boolean;
 }> {
   if (order.status === 'CANCELLED' || order.deletedAt) {
     return { ok: false, error: 'Цуцлагдсан эсвэл устгасан захиалга.' };
@@ -69,7 +71,7 @@ export async function notifyArrival(
   if (!customer?.phone) return { ok: false, error: 'Утасны дугаар алга.' };
 
   const text = opts.text ? assertSmsText(opts.text) : smsTemplates.arrived(order.code);
-  const { send } = await dispatchSms({
+  const { send, blockedByEarlier } = await dispatchSms({
     channel: 'shop',
     purpose: 'arrival',
     phone: customer.phone,
@@ -90,5 +92,5 @@ export async function notifyArrival(
     where: { id: order.id },
     data: { arrivalNotifiedAt: new Date() },
   });
-  return { ok: true, status: send.status };
+  return { ok: true, status: send.status, charged: !blockedByEarlier };
 }
