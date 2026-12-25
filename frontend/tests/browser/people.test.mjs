@@ -130,6 +130,21 @@ test("и-мэйлгүй хэрэглэгчийг засаж болно: зөвх
   assert.deepEqual(writes().map((r) => r.body), [{ name: "Б. Болормаа" }]);
 });
 
+test("дүүргийг аймаг болгоход өмнөх хороо нь сум болж хадгалагдахгүй", async () => {
+  const server = peopleServer();
+  await open(server, "/customers?id=c1");
+  await page.text("Захиалга нэмэх");
+  await field("Дүүрэг, аймаг", "Баянгол");
+  await page.waitFor("дүүрэг солигдсон", () => [...document.querySelectorAll("select")].some((e) => e.value === "Баянгол"));
+  assert.equal(await valueOf("Хороо"), "5-р хороо", "дүүрэг хооронд хэвээр");
+  await field("Дүүрэг, аймаг", "Архангай аймаг");
+  await page.waitFor("сумын нүд хоосон", () => [...document.querySelectorAll("label")].find((e) => e.innerText.trim().startsWith("Сум"))?.querySelector("input")?.value === "");
+  await field("Сум", "Тариат сум");
+  await page.press("Хадгалах");
+  await page.waitFor("хадгалсан", () => !document.body.innerText.includes("Хадгалж"));
+  assert.deepEqual(writes().map((r) => r.body), [{ district: "Архангай аймаг", khoroo: "Тариат сум", addressText: "12-р байр, 40 тоот" }]);
+});
+
 test("данс, хаяг хэсгээрээ бүтнээрээ явна: хоёр ажилтны бичсэн нь холилдохгүй", async () => {
   const server = peopleServer();
   await open(server, "/customers?id=c1");

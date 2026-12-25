@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { MAX_INT } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
 import { forbidden, notFound } from '../../lib/errors.js';
@@ -140,7 +141,7 @@ adminPaymentsRouter.post(
   validate({
     params: idParams,
     body: z.object({
-      amount: z.coerce.number().int().min(1),
+      amount: z.coerce.number().int().min(1).max(MAX_INT, 'Дүн хэт их байна.'),
       method: methodEnum.optional(),
       reference: z.string().trim().max(120).optional(),
       note: z.string().trim().max(300).optional(),
@@ -181,7 +182,7 @@ adminPaymentsRouter.post(
   validate({
     params: idParams,
     body: z.object({
-      amount: z.coerce.number().int().min(1),
+      amount: z.coerce.number().int().min(1).max(MAX_INT, 'Дүн хэт их байна.'),
       method: methodEnum.optional(),
       reference: z.string().trim().max(120).optional(),
       note: z.string().trim().max(300).optional(),

@@ -14,7 +14,7 @@ import {
   publicLeasingContactOf,
   serializeOrderContact,
 } from "../../lib/leasingContact.js";
-import { customerNextActionOf } from "../../modules/orders/customerNextAction.js";
+import { customerNextActionOf, isReadyStockOrder } from "../../modules/orders/customerNextAction.js";
 import { customerTimeline } from "../../modules/orders/timeline.js";
 import {
   customerFacingStatusLabel,
@@ -38,7 +38,7 @@ import { signCustomerToken } from "../../lib/jwt.js";
 import { clearPhoneVerifyCookie, cookieMutationAllowed, readPhoneVerifyCookie, setPhoneVerifyCookie, setSessionCookies } from "../../lib/sessionCookies.js";
 import { requireCodeLogin, requireVerifyLogin } from "../../lib/phoneAuthMode.js";
 import { finishPhoneChange, forgetFinished, newBrowserSecret, repeatPhoneChange, startPhoneVerification } from "../../services/phoneVerification.js";
-import { peekWorkspace, revokeWorkspaceSessions } from "../../services/workspaceAuth.js";
+import { peekWorkspace } from "../../services/workspaceAuth.js";
 import { audit } from "../../lib/audit.js";
 
 export const publicMeRouter = Router();
@@ -319,7 +319,7 @@ publicMeRouter.post(
   }),
 );
 
-/** POST /api/me/logout-all — энэ хэрэглэгчийн бүх төхөөрөмжийн сессийг хаана. */
+/** POST /api/me/logout-all — энэ хэрэглэгчийн бүх төхөөрөмжийн сессийг хаана. Ажилтны сесс тусдаа. */
 publicMeRouter.post(
   "/logout-all",
   asyncHandler(async (req, res) => {
@@ -328,11 +328,8 @@ publicMeRouter.post(
       where: { id: customerId },
       data: { tokenVersion: { increment: 1 } },
     });
-    // Энэ төхөөрөмж админаар нэвтэрсэн бол энгийн гарахтай адил админы сессийг мөн хаана.
-    const admin = await resolveAuth(req, "admin");
-    if (admin) await revokeWorkspaceSessions(admin.sub, `admin:${admin.sub}`);
     await forgetFinished(customerId);
-    setSessionCookies(req, res, { customer: null, admin: null });
+    setSessionCookies(req, res, { customer: null });
     clearPhoneVerifyCookie(req, res);
     await audit({
       actor: `customer:${customerId}`,
@@ -435,7 +432,7 @@ publicMeRouter.get(
             canChooseFulfilment: orderCanChooseFulfilment(order),
             batchEtaFrom: order.batch?.etaFrom,
             batchEtaTo: order.batch?.etaTo,
-            readyStock: !order.batch && order.items.every((item) => !item.arriveFrom),
+            readyStock: isReadyStockOrder(order),
           }),
           createdAt: order.createdAt.toISOString(),
           handedOverAt: toIso(order.handedOverAt),

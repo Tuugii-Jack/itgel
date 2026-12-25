@@ -421,6 +421,7 @@ test("бэлэн бараанд шилжүүлэх: дүнг нь харж ба�
   await page.waitFor("маягт хаагдсан", () => !document.querySelector('[aria-label="Бэлэн бараанд шилжүүлэх"]'));
   assert.equal(server.transfers.length, 1);
   assert.deepEqual(sent("POST", "/leasing/orders/l1/ready-transfer").map((r) => r.body), [lines]);
+  assert.match(sent("POST", "/leasing/orders/l1/ready-transfer")[0].key ?? "", /^[\w-]{36}$/, "сервер давтан хүсэлтийг таних түлхүүр");
 });
 
 test("лизингийн QPay: шалгах, нэхэмжлэл цуцлах хүсэлт лизингийн замаар, алдаа товчны дэргэд", async () => {

@@ -1,7 +1,8 @@
 import { dayLabel, dayTimeLabel, rangeLabel, refundPayoutLabel } from "@/lib/format";
+import { ITEM_FULFILMENT_LABEL } from "@/lib/fulfilment";
 import { leasingFeeHold, leasingHoldsGoods } from "@/lib/leasing";
 import type { Tone } from "@/components/ui";
-import type { MyOrder, OrderStatus, PublicOrder, TimelineStep } from "@/types";
+import type { MyOrder, OrderItem, OrderStatus, PublicOrder, TimelineStep } from "@/types";
 
 type AnyOrder = PublicOrder | MyOrder;
 
@@ -32,6 +33,12 @@ const deliveringOnly = (order: AnyOrder) => {
   return open.length > 0 && open.every((item) => item.fulfilment === "DELIVERY");
 };
 
+/** Ирсэн хэсгээ бүгдийг нь авчихсан, үлдсэн нь ирээгүй. Захиалгын төлөв нь «Ирсэн» хэвээр. */
+const restOnTheWay = (order: AnyOrder) => {
+  const live = order.items.filter((item) => !item.cancelled);
+  return live.some((item) => (item.waitingQty ?? 0) > 0) && live.every((item) => (item.pickableQty ?? 0) === 0);
+};
+
 /** Хуудасны гарчиг: захиалга одоо ямар байна, дараа нь юу болох вэ. */
 export function headlineOf(order: AnyOrder): { title: string; detail: string } {
   const eta = etaOf(order);
@@ -46,6 +53,7 @@ export function headlineOf(order: AnyOrder): { title: string; detail: string } {
   if (order.status === "NEW" && unpaid) return { title: "Төлбөр хүлээж байна", detail };
   if (order.status === "ARRIVED") {
     if (leasingHoldsGoods(order)) return { title: "Бараа тань ирлээ", detail };
+    if (restOnTheWay(order)) return { title: "Үлдсэн бараа замд явж байна", detail: waits };
     if (deliveringOnly(order)) return { title: "Хүргэлтээр очно", detail: "Хүргэлтийн компани тантай холбогдоно." };
     return { title: "Бараа тань ирлээ", detail };
   }
@@ -53,6 +61,22 @@ export function headlineOf(order: AnyOrder): { title: string; detail: string } {
   if (order.status === "NEW") return { title: "Төлбөр баталгаажсан", detail: isReadyStock(order) && !eta ? detail : waits };
   if (order.status === "IN_TRANSIT" || order.status === "IN_BATCH") return { title: "Замд явж байна", detail: waits };
   return { title: "Захиалга баталгаажсан", detail: waits };
+}
+
+/** Хэсэгчлэн ирсэн, олгосон тоог нэг өгүүлбэрээр. `hold` — лизингийн үлдэгдэл дутуу тул ирсэн ч авч болохгүй. */
+export function itemStateOf(item: OrderItem, hold = false): { tone: Tone; text: string } {
+  const of = (n: number) => (item.qty > 1 ? ` ${n}/${item.qty}` : "");
+  const pickable = item.pickableQty ?? 0;
+  const waiting = item.waitingQty ?? 0;
+  if (item.cancelled || item.itemStatus === "cancelled") return { tone: "danger", text: "Цуцлагдсан" };
+  if (item.itemStatus === "handed_over") return { tone: "neutral", text: `Авсан${of(item.handedOverQty ?? item.qty)}` };
+  if (pickable > 0 && hold) return { tone: "warn", text: `Ирсэн${of(pickable)}, төлбөр дутуу${waiting > 0 ? `, ${waiting} нь ирээгүй` : ""}` };
+  if (pickable > 0) {
+    const how = item.fulfilment ? `Ирсэн${of(pickable)}, ${ITEM_FULFILMENT_LABEL[item.fulfilment].toLowerCase()}` : `Авахад бэлэн${of(pickable)}`;
+    return { tone: "ok", text: waiting > 0 ? `${how}, ${waiting} нь ирээгүй` : how };
+  }
+  if ((item.arrivedQty ?? 0) > 0) return { tone: "warn", text: `Авсан${of(item.handedOverQty ?? 0)}, ${waiting} нь ирээгүй` };
+  return { tone: "info", text: "Хүлээж байна" };
 }
 
 const STEP_LABEL: Record<TimelineStep["key"], [past: string, future: string]> = {

@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { MAX_INT } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -172,7 +173,7 @@ const patchBody = z
   .object({
     costPrice: roundFields.costPrice.optional(),
     sellPrice: roundFields.sellPrice.optional(),
-    stock: z.coerce.number().int().min(0).optional(),
+    stock: z.coerce.number().int().min(0).max(MAX_INT, 'Үлдэгдэл хэт их байна.').optional(),
     closeAt: roundFields.closeAt,
     leadMinDays: roundFields.leadMinDays,
     leadMaxDays: roundFields.leadMaxDays,

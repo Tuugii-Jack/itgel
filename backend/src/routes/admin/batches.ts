@@ -3,6 +3,7 @@ import { lockRounds } from '../../lib/orderLock.js';
 import { BatchStage } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
+import { dateInput } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -43,8 +44,8 @@ const listQuery = z.object({
   stage: z.enum(['IN_TRANSIT', 'AT_WAREHOUSE', 'DONE']).optional(),
   progress: z.enum(['in_transit', 'partial', 'complete', 'mismatch']).optional(),
   q: z.string().trim().max(80).optional(),
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
+  from: dateInput.optional(),
+  to: dateInput.optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -214,11 +215,11 @@ adminBatchesRouter.post(
     body: z.object({
       name: z.string().trim().min(1).max(80),
       cargoRef: z.string().trim().max(80).nullable().optional(),
-      deadline: z.coerce.date().nullable().optional(),
+      deadline: dateInput.nullable().optional(),
       orderIds: z.array(z.string().min(1)).max(500).optional(),
       weightKg: z.coerce.number().int().min(0).max(100000).optional(),
-      etaFrom: z.coerce.date().optional(),
-      etaTo: z.coerce.date().optional(),
+      etaFrom: dateInput.optional(),
+      etaTo: dateInput.optional(),
     }),
   }),
   asyncHandler(async (req, res) => {
@@ -289,10 +290,10 @@ adminBatchesRouter.patch(
     body: z.object({
       name: z.string().trim().min(1).max(80).optional(),
       cargoRef: z.string().trim().max(80).nullable().optional(),
-      deadline: z.coerce.date().nullable().optional(),
+      deadline: dateInput.nullable().optional(),
       weightKg: z.coerce.number().int().min(0).max(100000).nullable().optional(),
-      etaFrom: z.coerce.date().nullable().optional(),
-      etaTo: z.coerce.date().nullable().optional(),
+      etaFrom: dateInput.nullable().optional(),
+      etaTo: dateInput.nullable().optional(),
     }),
   }),
   asyncHandler(async (req, res) => {

@@ -15,7 +15,7 @@
  * POST /invoice/list-ээр хайна. payment/check-ийг callback/гараар шалгахад л дуудна.
  */
 import { env } from '../../env.js';
-import { AppError, conflict, isQpayTimeoutError, qpayTimeout } from '../../lib/errors.js';
+import { AppError, conflict, isQpayTimeoutError, qpayTimeout, qpayUnreachable } from '../../lib/errors.js';
 import { addQpayDuration } from '../../lib/requestTiming.js';
 
 export interface QpayBankLink {
@@ -300,6 +300,19 @@ function noAnswerMessage(path: string, method = 'GET'): string {
   return QPAY_NO_ANSWER;
 }
 
+/**
+ * fetch-ийн сүлжээний алдаа. Холбогдоогүй бол хүсэлт хүрээгүй; холбогдсоны дараа тасарсан бол QPay дээр хийгдсэн байж
+ * болох тул хариу ирээгүйтэй адил. Сүлжээний алдаа биш бол null.
+ */
+function networkFailure(error: unknown, unanswered: string): Error | null {
+  if (!(error instanceof TypeError) || !('cause' in error)) return null;
+  const code = String((error.cause as { code?: unknown } | undefined)?.code ?? '');
+  console.warn('[qpay] холболт', code);
+  return ['ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT'].includes(code)
+    ? qpayUnreachable('QPay-тэй холбогдож чадсангүй. Түр хүлээгээд дахин оролдоно уу.')
+    : qpayTimeout(unanswered);
+}
+
 async function qpayFetch<T>(
   path: string,
   init: RequestInit = {},
@@ -310,7 +323,7 @@ async function qpayFetch<T>(
   const deadline = AbortSignal.timeout(opts?.deadlineMs ?? QPAY_TIMEOUT_MS);
   const token = await getAccessToken(kind, deadline).catch((error: unknown) => {
     if (deadline.aborted) throw qpayTimeout(QPAY_NO_ANSWER);
-    throw error;
+    throw networkFailure(error, QPAY_NO_ANSWER) ?? error;
   });
   const creds = accountCreds(kind);
   const started = Date.now();
@@ -336,8 +349,9 @@ async function qpayFetch<T>(
 
     return await readJson<T>(res, path);
   } catch (error) {
-    if (isQpayTimeoutError(error) || deadline.aborted) throw qpayTimeout(noAnswerMessage(path, init.method));
-    throw error;
+    const unanswered = noAnswerMessage(path, init.method);
+    if (isQpayTimeoutError(error) || deadline.aborted) throw qpayTimeout(unanswered);
+    throw networkFailure(error, unanswered) ?? error;
   } finally {
     const ms = Date.now() - started;
     addQpayDuration(ms);

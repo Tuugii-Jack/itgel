@@ -143,9 +143,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(
     async (grant?: { user: WorkspaceUser } | null) => {
       startSession("customer");
-      if (grant) startSession("admin");
-      else if (grant === null) endSession("admin");
-      if (grant !== undefined) setWorkspace(grant?.user ?? null);
+      if (grant) {
+        startSession("admin");
+        setWorkspace(grant.user);
+      }
       clearCheckoutDraft();
       clearCheckoutIdempotencyKey();
       clearRequestCache();
@@ -166,11 +167,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       return;
     }
     refreshVersion.current += 1;
-    clearSessionClientState();
+    clearSessionClientState("customer");
     clearCheckoutDraft();
     clearCheckoutIdempotencyKey();
     setMe(null);
-    setWorkspace(null);
     setFailures(0);
     setLoading(false);
   }, [toast]);

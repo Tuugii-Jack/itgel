@@ -36,5 +36,6 @@ export const shopAuthApi = {
   verifyStaffOtp: (phone: string, code: string) => post<{ workspace: WorkspaceGrant }>("/auth/staff/verify", { phone, code }),
 
   logoutAll: () => request<{ ok: boolean }>("/me/logout-all", { method: "POST", auth: "customer" }).then((r) => r.data),
-  logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST", auth: "customer" }).then((r) => r.data),
+  /** Зөвхөн хэрэглэгч гарна: энэ хөтчид нэвтэрсэн ажилтан үлдэнэ. */
+  logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST", auth: "customer", body: { scope: "customer" } }).then((r) => r.data),
 };

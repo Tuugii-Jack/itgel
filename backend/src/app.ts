@@ -6,6 +6,7 @@ import { API_HELMET_OPTIONS, corsMiddlewareOptions, setPrivateApiCache } from '.
 import { apiRateLimit } from './lib/rateLimit.js';
 import { requestTimingMiddleware } from './lib/requestTiming.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
+import { rejectNullCharacters } from './middleware/validate.js';
 import { apiRouter } from './routes/index.js';
 import { allowedWebOrigins, allowsAnyOrigin, warnUnsafeCorsConfig } from './lib/sessionCookies.js';
 
@@ -32,6 +33,7 @@ export function createApp() {
   // CORS-ийн дараа (429-ийг браузер унших ёстой), биеийг задлахаас өмнө.
   app.use('/api', apiRateLimit());
   app.use(express.json({ limit: '1mb' }));
+  app.use(rejectNullCharacters);
 
   app.get('/health', (_req, res) => {
     res.json({ ok: true, service: 'itgel-backend', time: new Date().toISOString() });

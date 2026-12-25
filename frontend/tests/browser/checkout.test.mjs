@@ -634,7 +634,9 @@ test("төлсний дараа хуудсаа дахин ачаалахад ш�
     }
     return null;
   } }, { path: "/success/PH-LATE11" });
-  await page.waitFor("төлөх хэсэг алга", () => !document.body.innerText.includes("Банкны апп-аараа") && !document.body.innerText.includes("Дахин оролдох"));
+  // Ачаалж дуусаагүй хуудсанд ч «төлөх хэсэг алга» тул эцсийн дэлгэц гарахыг хүлээнэ.
+  await page.text("Төлбөр орлоо, баярлалаа");
+  assert.equal(await page.eval(() => /Банкны апп-аараа|Дахин оролдох/.test(document.body.innerText)), false, "төлөх хэсэг алга");
   await sleep(500);
   const asked = page.requests.filter((r) => r.path.startsWith("/orders/PH-LATE11"));
   assert.equal(asked.filter((r) => r.path.endsWith("/qpay/invoice")).length, 1);

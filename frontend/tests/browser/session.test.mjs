@@ -47,7 +47,7 @@ for (const mode of ["verify", "code"]) {
       }
       await page.text(NAME);
       assert.ok(await page.eval(() => localStorage.getItem("itgel.customer.session")), "сервер нэвтрүүлмэгц тэмдэг тавигдана");
-      assert.equal(await page.eval(() => localStorage.getItem("itgel.admin.session")), null, "өмнөх хүний админы тэмдэг үлдэхгүй");
+      assert.equal(await page.eval(() => localStorage.getItem("itgel.admin.session")), null, "хүчингүй болсон админы тэмдэг үлдэхгүй");
 
       await page.goto(path);
       await page.text(NAME);
@@ -61,6 +61,25 @@ for (const mode of ["verify", "code"]) {
     });
   }
 }
+
+test("нэг хөтчид ажилтан, хэрэглэгч зэрэг: дэлгүүрт нэвтэрч, гарахад ажилтны нэвтрэлт үлдэнэ", async () => {
+  const server = authServer();
+  server.staff = true;
+  const outs = [];
+  server.routes["POST /auth/logout"] = (sent) => { outs.push(sent); server.signedIn = false; return { body: { data: { ok: true } } }; };
+  const mark = `${Date.now() + 9e6}.staff`;
+  await open(server, "/profile", { storage: { "itgel.admin.session": mark }, cookies: { itgel_admin_session: "1" } });
+  await enterPhone("Үргэлжлүүлэх");
+  await page.text("Мессежээ илгээнэ үү");
+  server.receive();
+  await page.text("Сайн уу, Болор");
+  const admin = () => page.eval(() => [localStorage.getItem("itgel.admin.session"), document.cookie.includes("itgel_admin_session=1")]);
+  assert.deepEqual(await admin(), [mark, true], "нэвтэрсний дараа");
+  await page.press("Гарах");
+  await page.waitFor("гарсан", () => !localStorage.getItem("itgel.customer.session"));
+  assert.deepEqual(outs, [{ scope: "customer" }]);
+  assert.deepEqual(await admin(), [mark, true], "гарсны дараа");
+});
 
 test("нэр асуух алхмаас өөр дугаараар нэвтрэх рүү буцаж болно", async () => {
   const server = authServer({ name: null });

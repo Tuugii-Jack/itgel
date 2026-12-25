@@ -56,11 +56,6 @@ export function endSession(kind: SessionKind): void {
   writeSession(kind, null);
 }
 
-export function endSessions(): void {
-  endSession("admin");
-  endSession("customer");
-}
-
 export function dropLegacyTokens(): void {
   if (typeof window === "undefined") return;
   try {

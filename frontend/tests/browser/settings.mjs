@@ -64,7 +64,7 @@ export function settingsServer({ role = "ADMIN", products = 6, long = false } = 
       server.phones.push(body.phone);
       return { body: { data: { id: role, hasLoginPhone: true, loginPhones: [...server.phones] } } };
     });
-    if (path === "/auth/logout") return write(() => { server.logouts += 1; return { body: { data: { ok: true } } }; });
+    if (path === "/admin/auth/logout") return write(() => { server.logouts += 1; return { body: { data: { ok: true } } }; });
     if (path === "/auth/methods") return { body: { data: { customer: "code", codeFallback: false, operatorFee: 150 } } };
     if (path === "/leasing/settings") return { body: { data: { feeTiers: [{ minAmount: 0, ratePercent: 10 }], suggestedFeeTiers: [], payGaps: [5, 8, 8], choiceHint: "", termsTitle: "Нөхцөл", termsBody: "", smsDueToday: "", smsOverdue: "", smsArrivedUnpaid: "", bankName: "", bankAccountNumber: "", bankAccountName: "", paymentNote: "", publicName: "Итгэл лизинг", contactPhone: "", chatUrl: "", settlementAdmin: null } } };
     if (!full && /^\/admin\/(ads|staff|settings|categories|products|archive|leasing-settlements)/.test(path)) return { status: 403, body: { error: { code: "FORBIDDEN", message: "Хандах эрхгүй." } } };

@@ -77,10 +77,10 @@ describe('нэвтрэх хариу', () => {
     expect(result.cookies.itgel_a!.attrs).toEqual(['HttpOnly', 'Max-Age=43200', 'Path=/', 'SameSite=Lax', 'Secure']);
   });
 
-  it('энгийн хэрэглэгч нэвтрэхэд өмнөх админы cookie арилна', async () => {
+  it('энгийн хэрэглэгч нэвтрэхэд энэ хөтчийн админы cookie-г хөндөхгүй', async () => {
     const result = await login(await freePhone());
     expect(result.json.data.workspace).toBeNull();
-    expect(result.cookies.itgel_a).toMatchObject({ value: '', attrs: expect.arrayContaining(['Max-Age=0']) });
+    expect(result.cookies).not.toHaveProperty('itgel_a');
   });
 
   it('утас солиход cookie шинэчлэгдэнэ, хариунд токен байхгүй', async () => {

@@ -27,6 +27,8 @@ export function LeasingReadyTransfer({ order, onDone }: { order: AdminOrderDetai
   const [error, setError] = useState<string | null>(null);
   /** Хариу нь тасарсан: шилжсэн эсэх нь тодорхойгүй. */
   const [unsure, setUnsure] = useState(false);
+  /** Урьдчилан харсан нэг дүн — нэг түлхүүр: хэдэн удаа дарсан ч нэг л шилжинэ. */
+  const [key, setKey] = useState("");
   const { data, fresh, error: loadError, reload } = useKeyed(open ? order.id : null, leasingApi.readyTransfer);
 
   if (!open) return <Button variant="outline" onClick={() => setOpen(true)}>Бэлэн бараанд шилжүүлэх</Button>;
@@ -50,6 +52,7 @@ export function LeasingReadyTransfer({ order, onDone }: { order: AdminOrderDetai
     setError(null);
     try {
       setPreview(await leasingApi.previewReadyTransfer(order.id, { reason, lines }));
+      setKey(crypto.randomUUID());
     } catch (e) {
       setError(messageOf(e, "Урьдчилан харах боломжгүй."));
     }
@@ -59,7 +62,7 @@ export function LeasingReadyTransfer({ order, onDone }: { order: AdminOrderDetai
     try {
       const known = new Set(data?.transfers.map((row) => row.id));
       const landed = unsure && (await leasingApi.readyTransfer(order.id)).transfers.some((row) => !known.has(row.id));
-      if (!landed) await leasingApi.confirmReadyTransfer(order.id, { reason, lines });
+      if (!landed) await leasingApi.confirmReadyTransfer(order.id, { reason, lines }, key);
       toast.success(landed ? "Өмнөх хүсэлтээр шилжсэн байсан." : "Бэлэн бараанд шилжүүллээ.");
       close();
       await onDone();

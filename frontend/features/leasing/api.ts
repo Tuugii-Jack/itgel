@@ -474,6 +474,7 @@ export const leasingApi = {
       reason: string;
       lines: { orderItemId: string; qty: number; resaleUnitPrice: number }[];
     },
+    idempotencyKey: string,
   ) =>
     request<{
       transferId: string;
@@ -483,6 +484,7 @@ export const leasingApi = {
       ...adminAuth,
       method: "POST",
       body,
+      headers: { "Idempotency-Key": idempotencyKey },
     }).then((r) => r.data),
 
   readyStock: () =>
