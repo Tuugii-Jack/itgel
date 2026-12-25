@@ -803,7 +803,7 @@ test("360px: хуваагдах зайгүй урт нэр, багц, бараа
     ["/deliveries", "PH-000DEL", async () => { await page.press("Хүргэсэн"); await page.text("хүргэсэн үү?"); }], ["/deliveries?tab=history", "PH-000DEL"],
     [`/returns?month=${month}&days=${month}-20`, "148,500₮", async () => { await click('li input[type="checkbox"]'); await page.press("Шилжүүлсэн гэж тэмдэглэх"); }], [`/returns?month=${month}&days=${month}-20&tab=goods`, "297,000₮"],
     ["/batches", "23 ш дутуу"], ["/batches?batch=b2", "Энэ удаа ирсэн", async () => { await page.press("Бүгдийг бөглөх"); await page.press("Хэнд оногдохыг харах"); await page.text("PH-001ABC"); }],
-    ["/batches?batch=b1&tab=cargo", "Карго хадгалах"], ["/batches?batch=b1&tab=products", "Бараа нэмэх", async () => { await page.press("Хасах"); }], ["/batches?batch=b2&tab=orders", "PH-001ABC", async () => { await page.press("Бүгдэд илгээх, 12 хүн"); }], ["/batches?batch=b2&tab=history", "Ирэлт бүртгэсэн"],
+    ["/batches?batch=b1&tab=cargo", "Карго хадгалах"], ["/batches?batch=b1&tab=products", "Бараа нэмэх", async () => { await page.press("Хасах"); }], ["/batches?batch=b2&tab=orders", "PH-001ABC", async () => { await page.press("Бүгдэд илгээх, 12 SMS"); }], ["/batches?batch=b2&tab=history", "Ирэлт бүртгэсэн"],
     ["/orders/by-product", "46 ш", async () => { await page.press("Хэн авсныг харах"); await page.text("Бүх 38 хүн"); }], ["/orders/by-product?round=k0", "Үлдэгдэлтэй"],
   ]) {
     await page.goto(SHOP + path);
