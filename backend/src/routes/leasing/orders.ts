@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { priceInput } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
+import { readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors.js';
 import { profitOf, leasingPayeeSums, moneyText } from '../../lib/money.js';
 import { serializeLeasing, leasingGoodsWhere, buildLeasingPayPlan, LEASING_STAFF_ORDER_WHERE, LEASING_INSTALLMENT_WHERE, SMS_TEMPLATE_MAX } from '../../lib/leasing.js';
@@ -1037,12 +1038,15 @@ leasingOrdersRouter.post(
     await assertLeasingOrderMutation(orderId, req.auth!);
     const body = req.body as z.infer<typeof transferBody>;
     const ownerAdminId = await resolveReadyTransferOwner(orderId);
+    // Түлхүүргүй бол шинэчлэлээс өмнө нээсэн хуудас: өмнөхөөрөө.
+    const key = readCheckoutIdempotencyKey(req.headers['idempotency-key']);
     const result = await executeReadyTransfer({
       orderId,
       ownerAdminId,
       reason: body.reason,
       lines: body.lines,
       actor: actorOf(req),
+      once: key ? { actorId: req.auth!.sub, key } : undefined,
     });
     res.status(201).json({
       data: {
