@@ -22,11 +22,11 @@ export function ImageChoices({ options, value, onChange }: {
             aria-pressed={active}
             disabled={option.gone}
             onClick={() => onChange(option.value)}
-            className={`flex min-w-0 flex-col overflow-hidden rounded-[12px] border-2 text-center text-[15px] leading-tight font-semibold
+            className={`flex min-w-0 flex-col overflow-hidden rounded-[12px] border-2 text-center text-[14px] leading-tight font-semibold lg:text-[15px]
               ${option.gone ? "border-line bg-surface text-ink-2" : active ? "border-secondary bg-primary-soft" : "border-[#d6d3d1] bg-bg active:bg-primary-soft"}`}
           >
             <ProductImage src={option.image} alt="" sizes="110px" className={`aspect-square w-full ${option.gone ? "opacity-40 grayscale" : ""}`} />
-            <span className="flex w-full flex-1 flex-col items-center justify-center px-1 py-1.5">
+            <span className="flex w-full flex-1 flex-col items-center justify-center px-0.5 py-1.5 lg:px-1">
               <span className="max-w-full wrap-anywhere">{option.value}</span>
               {option.gone && <span className="text-[13px] font-medium text-danger">Дууссан</span>}
             </span>

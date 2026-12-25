@@ -102,6 +102,8 @@ test("админ: зураггүй болгох, зургийг нь хасах;
   await page.text("«Хар» зураггүй болно.");
   await page.press("Тийм, хасах");
   await slotIs("Хар", null);
+  // Дэлгэц серверийн хариунаас түрүүлж шинэчлэгддэг.
+  for (let i = 0; i < 100 && row.images.length === 3; i += 1) await sleep(40);
   assert.deepEqual(row.options, [{ name: "Өнгө", values: ["Хар", "Цагаан"], images: { Цагаан: WHITE } }], "сервер холбоосыг шууд цэвэрлэсэн");
   await pressLabel("Хар: нэр засах");
   await page.waitFor("талбар", () => { const field = document.querySelector('input[aria-label="Хар: шинэ нэр"]'); field?.select(); return Boolean(field); });
