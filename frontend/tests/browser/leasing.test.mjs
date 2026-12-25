@@ -663,7 +663,7 @@ test("борлуулалт: алдаанд дахин оролдоно, бүх �
 test("цэс: гол товч нь бэлэн бараа гаргах, доод цэсэнд өнөөдөр төлөх тоо, хүсэлт гаргахгүй", async () => {
   await open(leasingServer(), "", PHONE);
   await page.text("5 хүнд илгээх");
-  assert.equal(await page.eval(() => document.querySelector('.bottom-nav a[href="/workspace/leasing/today"]').innerText.replace(/\s+/g, " ")), "Өнөөдөр 5");
+  await page.waitFor("доод цэсний тоо", () => document.querySelector('.bottom-nav a[href="/workspace/leasing/today"]')?.innerText.replace(/\s+/g, " ") === "Өнөөдөр 5");
   await page.eval(() => document.querySelector('.bottom-nav a[href="/workspace/leasing/menu"]').click());
   await page.waitFor("цэс", () => document.querySelector("main h1")?.innerText === "Цэс");
   const seen = page.requests.length;
