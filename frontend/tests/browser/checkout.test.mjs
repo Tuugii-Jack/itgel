@@ -170,6 +170,7 @@ const payServer = (order) => {
       server.checks += 1;
       return { body: { data: { paid: server.order.dueAmount === 0, paidAmount: server.order.paidAmount } } };
     }
+    if (server.gone) return { status: 404, body: { error: { code: "NOT_FOUND", message: "Захиалга олдсонгүй." } } };
     return { body: { data: server.order } };
   };
   server.pay = () => { server.order = { ...server.order, status: "CONFIRMED", paymentState: "PAID", paidAmount: 285000, dueAmount: 0 }; };
@@ -197,6 +198,41 @@ test("төлбөр орохыг хуудас өөрөө мэдэж, төлсөн
   // Захиалга серверт аль хэдийн баталгаажсан: шалгасан, захиалгаа уншсан хоёроос өөр хүсэлт хэрэггүй.
   await sleep(500);
   assert.deepEqual(page.requests.slice(before).map((r) => `${r.method} ${r.path}`), ["POST /orders/PH-PAY111/qpay/verify", "GET /orders/PH-PAY111"]);
+  assert.equal(server.invoices, 1);
+});
+
+/** Хуудасны 10 секунд тутмын шалгалтыг хүлээлгүй эхлүүлнэ. */
+const recheck = () => page.eval(() => document.dispatchEvent(new Event("visibilitychange")));
+
+test("төлж байх зуур ажилтан мөр цуцалбал QR шинэ дүнтэй болно; захиалга уствал QR арилна", async () => {
+  const order = { ...myOrder("PH-LESS11", 0), status: "NEW", paymentState: "UNPAID", subtotal: 62000, paidAmount: 0, dueAmount: 62000, items: [{ id: "a", productId: "a", roundId: "a", name: "Ширээ", qty: 1, total: 62000, selections: {}, cancelled: false, itemStatus: "waiting" }] };
+  const server = payServer(order);
+  await open(server, { path: "/success/PH-LESS11" });
+  await page.text("Банкны апп-аараа уншуулна уу");
+  assert.equal(server.invoices, 1);
+  server.order = { ...order, subtotal: 50000, dueAmount: 50000 };
+  await recheck();
+  await page.waitFor("50,000₮ дүн", () => document.body.innerText.includes("50,000₮"));
+  await sleep(500);
+  assert.equal(server.invoices, 2);
+  server.gone = true;
+  await recheck();
+  await page.text("хуучин QR-аар бүү төлөөрэй");
+  assert.ok(!(await page.eval(() => document.body.innerText)).includes("Банкны апп-аараа"));
+});
+
+test("лизингийн ижил дүнтэй хоёр төлөлт: эхнийх орсны дараа төлсөн QR үлдэхгүй", async () => {
+  const order = {
+    ...myOrder("PH-LEAS11", 0), status: "CONFIRMED", paymentState: "PARTIAL", isLeasing: true, payeeKind: "LEASING", leasingFee: 60000, leasingFeePaid: true, nextPayKind: "PRINCIPAL", nextPayAmount: 200000,
+    leasingPrincipalDue: 400000, subtotal: 400000, paidAmount: 60000, refundedAmount: 0, dueAmount: 400000, unpaidCargoFee: 0, items: [{ id: "a", productId: "a", roundId: "a", name: "Буйдан", qty: 1, total: 400000, selections: {}, cancelled: false, itemStatus: "waiting" }],
+  };
+  const server = payServer(order);
+  await open(server, { path: "/t/PH-LEAS11", routes: { "GET /store": () => ({ body: { data: { ...store, leasingQpay: { ready: true } } } }) } });
+  await page.press("QPay-ээр төлөх");
+  await page.text("Банкны апп-аараа уншуулна уу");
+  server.order = { ...order, leasingPrincipalDue: 200000, paidAmount: 260000, dueAmount: 200000 };
+  await page.press("Төлбөр шалгах");
+  await page.waitFor("төлсөн QR арилсан", () => !document.body.innerText.includes("Банкны апп-аараа") && document.body.innerText.includes("QPay-ээр төлөх"));
   assert.equal(server.invoices, 1);
 });
 
@@ -392,11 +428,11 @@ test("сагс өөрчлөгдсөн бол хоёр сонголт гарч, �
   await button("PH-NEW1 захиалгаа төлөх, 310,000₮");
   await page.text("Төлөхгүй бол захиалснаас хойш 12 цагийн дараа өөрөө цуцлагдана");
   // Өндөр болсон самбар лизингийн сонголтыг халхлахгүй: доош гүйлгэхэд бүтнээрээ харагдана.
-  assert.equal(await page.eval(() => {
+  await page.waitFor("лизингийн сонголт самбарын дээр", () => {
     window.scrollTo(0, document.body.scrollHeight);
     const choice = [...document.querySelectorAll("button")].find((e) => e.innerText.includes("Лизингээр авах")).getBoundingClientRect();
     return choice.bottom <= document.querySelector(".page-bar").getBoundingClientRect().top;
-  }), true);
+  });
   server.net = "lost";
   await page.press(NEW_CART, 5);
   await page.text("холбогдож чадсангүй");
@@ -569,4 +605,21 @@ test("өөрөө авахаар сонгосон хүн каргогоо зах�
   await page.press("QPay-ээр төлөх", 5);
   await page.text("Банкны апп-аараа уншуулна уу");
   assert.equal(page.requests.filter((r) => r.method === "POST" && r.path === "/orders/PH-PICK11/qpay/invoice").length, 1);
+});
+
+test("төлсний дараа хуудсаа дахин ачаалахад шинэ QR биш, төлөгдсөн захиалга харагдана", async () => {
+  const order = { ...myOrder("PH-LATE11", 0), status: "NEW", paymentState: "UNPAID", subtotal: 50000, paidAmount: 0, dueAmount: 50000, items: [{ id: "a", productId: "a", roundId: "a", name: "Ширээ", qty: 1, total: 50000, selections: {}, cancelled: false, itemStatus: "waiting" }] };
+  await open({ dynamic: ({ method, path: at }) => {
+    if (at === "/orders/PH-LATE11") return { body: { data: order } };
+    if (method === "POST" && at.endsWith("/qpay/invoice")) {
+      Object.assign(order, { status: "CONFIRMED", statusLabel: "Баталгаажсан", paymentState: "PAID", paidAmount: 50000, dueAmount: 0 });
+      return { status: 409, body: { error: { code: "CONFLICT", message: "Таны төлбөр орсон байна.", details: { code: "QPAY_PAYMENT_RECORDED" } } } };
+    }
+    return null;
+  } }, { path: "/success/PH-LATE11" });
+  await page.waitFor("төлөх хэсэг алга", () => !document.body.innerText.includes("Банкны апп-аараа") && !document.body.innerText.includes("Дахин оролдох"));
+  await sleep(500);
+  const asked = page.requests.filter((r) => r.path.startsWith("/orders/PH-LATE11"));
+  assert.equal(asked.filter((r) => r.path.endsWith("/qpay/invoice")).length, 1);
+  assert.ok(asked.filter((r) => r.path === "/orders/PH-LATE11").length >= 2, "захиалга дахин уншигдсан");
 });

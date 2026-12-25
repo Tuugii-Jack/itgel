@@ -76,11 +76,22 @@ export function sweepAll(now = Date.now()): void {
 
 /** IP-ээр хязгаарлах middleware үүсгэгч. */
 export function ipRateLimit(limit: number, windowMs: number) {
+  return rateLimitBy((req) => req.ip ?? 'unknown', limit, windowMs);
+}
+
+/**
+ * Нэвтэрсэн хэрэглэгч бүрийг тусад нь тоолно: `requireCustomer`-ийн ДАРАА залгана. Гар утасны сүлжээнд олон
+ * хэрэглэгч нэг IP хуваалцдаг тул захиалга, төлбөрийг IP-аар тоолбол нэг нь нөгөөгөө хаана.
+ */
+export function customerRateLimit(limit: number, windowMs: number) {
+  return rateLimitBy((req) => (req.auth ? `customer:${req.auth.sub}` : (req.ip ?? 'unknown')), limit, windowMs);
+}
+
+function rateLimitBy(keyOf: (req: Request) => string, limit: number, windowMs: number) {
   const limiter = new RateLimiter(limit, windowMs);
   ipLimiters.push(limiter);
   return (req: Request, res: Response, next: NextFunction) => {
-    const key = req.ip ?? 'unknown';
-    const result = limiter.hit(key);
+    const result = limiter.hit(keyOf(req));
     if (!result.allowed) {
       res.setHeader('Retry-After', String(result.retryAfterSec));
       next(

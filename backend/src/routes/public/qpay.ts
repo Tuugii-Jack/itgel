@@ -5,19 +5,18 @@ import { audit } from '../../lib/audit.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { closeOrderInvoices } from '../../modules/orders/cancel.js';
-import { ipRateLimit } from '../../lib/rateLimit.js';
+import { customerRateLimit } from '../../lib/rateLimit.js';
 import { requireCustomer } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
 import {
   applyQpayPayment,
-  cancelQpayInvoice,
   checkQpayInvoice,
+  closeReplacedInvoices,
   createQpayInvoice,
   getQpayPayment,
   findOrderByQpayInvoice,
   isQpayReady,
   leasingQpayPublicStatus,
-  markQpayInvoicesCancelled,
   qpayAccountForOrder,
   qpayPublicStatus,
   rememberQpayInvoice,
@@ -112,7 +111,7 @@ function serializeInvoice(input: {
 publicQpayRouter.post(
   '/:code/qpay/invoice',
   requireCustomer,
-  ipRateLimit(40, 10 * 60 * 1000),
+  customerRateLimit(40, 10 * 60 * 1000),
   validate({
     params: z.object({ code: z.string().min(3).max(20) }),
     body: z
@@ -213,19 +212,9 @@ publicQpayRouter.post(
 
     const invoicePurpose = kind === 'shop' && order.isLeasing && resolvedKind === 'BALANCE' ? 'CARGO' : 'ORDER';
 
-    if (invoicePurpose === 'CARGO') {
-      if (order.qpayCargoInvoiceId) {
-        await rememberQpayInvoice(order.id, order.qpayCargoInvoiceId, 'shop', prisma, {
-          purpose: 'CARGO',
-        });
-        const closed = await cancelQpayInvoice(order.qpayCargoInvoiceId, { silent: true, kind: 'shop', deadlineMs: REPLACED_CANCEL_MS });
-        if (closed) await markQpayInvoicesCancelled(order.id, [order.qpayCargoInvoiceId]);
-      }
-    } else if (order.qpayInvoiceId) {
-      await rememberQpayInvoice(order.id, order.qpayInvoiceId, kind);
-      const closed = await cancelQpayInvoice(order.qpayInvoiceId, { silent: true, kind, deadlineMs: REPLACED_CANCEL_MS });
-      if (closed) await markQpayInvoicesCancelled(order.id, [order.qpayInvoiceId]);
-    }
+    const replacedId = invoicePurpose === 'CARGO' ? order.qpayCargoInvoiceId : order.qpayInvoiceId;
+    if (replacedId) await rememberQpayInvoice(order.id, replacedId, kind, prisma, { purpose: invoicePurpose });
+    await closeReplacedInvoices(order.id, invoicePurpose, { deadlineMs: REPLACED_CANCEL_MS });
 
     const description =
       invoicePurpose === 'CARGO'
@@ -245,6 +234,8 @@ publicQpayRouter.post(
       kind,
     );
 
+    /** Энэ хооронд өөр цонх мөн QR гаргасан. */
+    let raced = false;
     const live = await prisma.$transaction(async (tx) => {
       await lockOrder(tx, order.id);
       // Бүртгэлийг заавал үлдээнэ — мөнгө орвол аль захиалгынх болох нь мэдэгдэнэ.
@@ -254,9 +245,11 @@ publicQpayRouter.post(
       });
       const current = await tx.order.findFirst({
         where: { id: order.id, deletedAt: null, status: { not: 'CANCELLED' } },
-        select: { id: true },
+        select: { qpayInvoiceId: true, qpayCargoInvoiceId: true },
       });
       if (!current) return false;
+      const active = invoicePurpose === 'CARGO' ? current.qpayCargoInvoiceId : current.qpayInvoiceId;
+      raced = Boolean(active && active !== replacedId);
       await tx.order.update({
         where: { id: order.id },
         data:
@@ -274,6 +267,8 @@ publicQpayRouter.post(
       await closeOrderInvoices(order.id, { mode: 'auto', whenPaid: 'continue' });
       throw conflict('Захиалга цуцлагдсан тул QPay үүсгэсэнгүй.');
     }
+    // Сүүлд гарсан QR л үлдэнэ: хоёулаа нээлттэй бол хоёр төлөгдөнө.
+    if (raced) await closeReplacedInvoices(order.id, invoicePurpose, { deadlineMs: REPLACED_CANCEL_MS, keep: invoice.invoiceId });
 
     await audit({
       actor: `customer:${order.customerId}`,
@@ -307,7 +302,7 @@ publicQpayRouter.post(
 publicQpayRouter.get(
   '/:code/qpay/status',
   requireCustomer,
-  ipRateLimit(60, 10 * 60 * 1000),
+  customerRateLimit(60, 10 * 60 * 1000),
   validate({ params: z.object({ code: z.string().min(3).max(20) }) }),
   asyncHandler(async (req, res) => {
     const code = param(req, 'code').toUpperCase();
@@ -337,7 +332,7 @@ publicQpayRouter.get(
 publicQpayRouter.post(
   '/:code/qpay/verify',
   requireCustomer,
-  ipRateLimit(12, 10 * 60 * 1000),
+  customerRateLimit(12, 10 * 60 * 1000),
   validate({ params: z.object({ code: z.string().min(3).max(20) }) }),
   asyncHandler(async (req, res) => {
     const code = param(req, 'code').toUpperCase();
@@ -361,6 +356,19 @@ publicQpayRouter.post(
     }
     if (order.qpayCargoInvoiceId && isQpayReady('shop')) {
       invoices.push({ id: order.qpayCargoInvoiceId, kind: 'shop' });
+    }
+    // Солигдсон ч QPay дээр хаагдаагүй QR-аар төлсөн байж болно.
+    const replaced = await prisma.qpayInvoice.findMany({
+      where: {
+        orderId: order.id, purpose: { in: ['ORDER', 'CARGO'] }, cancelledAt: null,
+        id: { notIn: invoices.map((row) => row.id) }, payments: { none: { kind: 'PAYMENT' } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 3,
+    });
+    for (const row of replaced) {
+      const account = row.account as QpayAccountKind;
+      if (isQpayReady(account)) invoices.push({ id: row.id, kind: account });
     }
 
     // Зэрэг асууна: дараалуулбал хоёр дуудлага вэбийн хүлээх хугацаанаас хэтэрч болно.

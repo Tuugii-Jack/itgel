@@ -158,7 +158,7 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
   page.goto = (path) => call("Page.navigate", { url: origin + path });
   /** Нэрээр нь олсон товчны төв дээр жинхэнэ хулганаар дарна: дээр нь юм давхарлавал тэр нь дарагдана. */
   page.press = async (name, times = 1) => {
-    const at = await page.waitFor(`товч «${name}»`, (n) => {
+    const find = () => page.waitFor(`товч «${name}»`, (n) => {
       const all = [...document.querySelectorAll("button, a")].filter((e) => e.offsetParent !== null || e.getClientRects().length);
       const found = all.filter((e) => (e.innerText.trim() || e.getAttribute("aria-label")) === n && !e.disabled).at(-1);
       if (!found) return null;
@@ -166,6 +166,14 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
       const r = found.getBoundingClientRect();
       return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
     }, name);
+    // Хуудас зурагдаж дуусаагүй байхад авсан байрлал хуучирдаг: товч хөдлөхөө болтол хүлээнэ.
+    let at = await find();
+    for (let i = 0; i < 20; i += 1) {
+      await sleep(30);
+      const next = await find();
+      if (next.x === at.x && next.y === at.y) break;
+      at = next;
+    }
     for (let i = 0; i < times; i += 1) {
       for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
     }

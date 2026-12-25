@@ -19,6 +19,7 @@ import { customerTimeline } from "../../modules/orders/timeline.js";
 import {
   customerFacingStatusLabel,
   publicDelivery,
+  CUSTOMER_REFUNDS,
   publicOrderItem,
   refundPayoutDatesFor,
   refundPayoutStatus,
@@ -373,7 +374,7 @@ publicMeRouter.get(
           items: { orderBy: { id: 'asc' }, include: { product: true, round: { include: { cargoFees: true } } } },
           batch: true,
           delivery: true,
-          payments: { where: { kind: "REFUND" }, select: { createdAt: true } },
+          payments: CUSTOMER_REFUNDS,
         },
       }),
       getSettingsCached(),
@@ -382,14 +383,14 @@ publicMeRouter.get(
     const paidDays = await paidPayoutDaySet(
       req.auth!.sub,
       orders.flatMap((order) =>
-        refundPayoutDatesFor({ items: order.items, refunds: order.payments }),
+        refundPayoutDatesFor(order.payments),
       ),
     );
     const gaps = await currentLeasingPayGaps();
 
     res.json({
       data: orders.map((order) => {
-        const dates = refundPayoutDatesFor({ items: order.items, refunds: order.payments });
+        const dates = refundPayoutDatesFor(order.payments);
         const refund = refundPayoutStatus(dates, paidDays);
         const leasing = serializeLeasing(order, gaps);
         const totals = computeTotals(order);
@@ -418,7 +419,7 @@ publicMeRouter.get(
           fulfilment: order.fulfilment,
           canChooseFulfilment: orderCanChooseFulfilment(order),
           itemCount: order.items.reduce((sum, i) => sum + i.qty, 0),
-          items: order.items.map((item) => publicOrderItem(item, paidDays)),
+          items: order.items.map((item) => publicOrderItem(item, { rows: order.payments, paidDays })),
           refundPayoutOn: refund.refundPayoutOn,
           refundPaid: refund.refundPaid,
           delivery: publicDelivery(order.delivery),

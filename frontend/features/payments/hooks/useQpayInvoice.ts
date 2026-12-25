@@ -54,11 +54,14 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
       );
       if (generation === invoiceRequest.current) setInvoice(next);
     } catch (e) {
-      if (generation === invoiceRequest.current) setError(e instanceof ApiError ? e.message : "QPay нэхэмжлэл үүсгэж чадсангүй.");
+      if (generation !== invoiceRequest.current) return;
+      setError(e instanceof ApiError ? e.message : "QPay нэхэмжлэл үүсгэж чадсангүй.");
+      // Өмнөх QR-аар төлсөн нь одоо бүртгэгдсэн: захиалгаа шинэчилж «төлөгдсөн»-ийг харуулна.
+      if (e instanceof ApiError && (e.details as { code?: string } | undefined)?.code === "QPAY_PAYMENT_RECORDED") onPaid?.();
     } finally {
       if (generation === invoiceRequest.current) setBusy(false);
     }
-  }, [cargo, order.code]);
+  }, [cargo, onPaid, order.code]);
 
   /** Дүн солиход өмнөх QR хүчингүй: хожуу ирсэн хариу ч гарахгүй. */
   const reset = useCallback(() => {
@@ -68,14 +71,15 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
     setError(null);
   }, []);
 
-  const invoiceKey = [ready, order.code, purpose, order.nextPayKind ?? "", order.leasingFeePaid, split, split ? amount : "", cargoDue].join("|");
+  // Дүн өөрчлөгдөх (ажилтан мөр цуцалсан), ижил дүнтэй хэсэг төлөгдөх (лизингийн үлдэгдэл буурсан) бүрд өмнөх QR хүчингүй.
+  const invoiceKey = [ready, order.code, purpose, order.nextPayKind ?? "", order.leasingFeePaid, split, amount, cargo ? "" : (order.leasingPrincipalDue ?? ""), cargoDue].join("|");
   useOnKeyChange(invoiceKey, () => {
     lastAutoInvoiceKey.current = null;
     if (ready) setInvoice(null);
   });
 
   const autoKind = cargo ? "cargo" : split ? null : fee ? "fee" : "full";
-  const autoAmount = cargo || fee ? amount : 0;
+  const autoAmount = autoKind ? amount : 0;
   useEffect(() => {
     if (!ready || !autoKind || (cargo && cargoDue <= 0)) return;
     const key = autoInvoiceDedupeKey({ code: order.code, kind: autoKind, amount: autoAmount });

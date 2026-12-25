@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ProductImage } from "@/components/ProductImage";
 import { Panel } from "@/components/admin/shared";
 import { Button, Confirm, ErrorNote, Input } from "@/components/ui";
@@ -15,7 +15,7 @@ const keyOf = (product: BatchProduct, variant?: BatchArrivalVariant) => `${produ
 const ordered = (product: BatchProduct) => (product.variants?.length ? product.variants.reduce((sum, variant) => sum + variant.orderedQty, 0) : product.orderedQty);
 
 /** Нэгж карго үнэ: сонголт бүрээр. Хадгалахад захиалгуудын үлдэгдэл өөрчлөгдөх тул асууна. */
-export function Cargo({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: () => Promise<unknown> }) {
+export function Cargo({ batch, onSaved, onUnsaved }: { batch: AdminBatchDetail; onSaved: () => Promise<unknown>; onUnsaved: (unsaved: boolean) => void }) {
   const toast = useToast();
   const [draft, setDraft] = useState<Readonly<Record<string, string>>>({});
   const [fill, setFill] = useState<Readonly<Record<string, string>>>({});
@@ -24,9 +24,14 @@ export function Cargo({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: ()
   const canEdit = batch.stage === "IN_TRANSIT";
   const invalid = Object.values(draft).some((raw) => parseNonnegativeMoneyInput(raw) === null);
 
-  const valueOf = (product: BatchProduct, variant?: BatchArrivalVariant) => draft[keyOf(product, variant)] ?? String((variant?.cargoFee || product.cargoFee) || "");
+  /** Хадгалсан үнэ. Сонголтын 0 нь «үнэгүй», «бичээгүй» биш. */
+  const savedOf = (product: BatchProduct, variant?: BatchArrivalVariant) => variant?.cargoFee ?? product.cargoFee;
+  const valueOf = (product: BatchProduct, variant?: BatchArrivalVariant) => (canEdit ? draft[keyOf(product, variant)] : undefined) ?? String(savedOf(product, variant) || "");
   const unitOf = (product: BatchProduct, variant?: BatchArrivalVariant) => parseNonnegativeMoneyInput(valueOf(product, variant)) ?? 0;
   const totalOf = (product: BatchProduct) => (product.variants?.length ? product.variants.reduce((sum, variant) => sum + variant.orderedQty * unitOf(product, variant), 0) : product.orderedQty * unitOf(product));
+  const changed = batch.products.filter((product) => (product.variants?.length ? product.variants : [undefined]).some((variant) => unitOf(product, variant) !== savedOf(product, variant)));
+  const unsaved = canEdit && (invalid || changed.length > 0);
+  useEffect(() => onUnsaved(unsaved), [onUnsaved, unsaved]);
   const total = batch.products.reduce((sum, product) => sum + totalOf(product), 0);
   const change = (values: Record<string, string>) => {
     setDraft((current) => ({ ...current, ...values }));
@@ -37,9 +42,10 @@ export function Cargo({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: ()
   const save = async () => {
     setError(null);
     try {
-      const result = await adminApi.saveBatchCargoFees(batch.id, batch.products.map((product) => {
-        const variants = (product.variants ?? []).map((variant) => ({ selections: variant.selections, cargoFee: unitOf(product, variant) }));
-        return variants.length === 0 ? { roundId: product.roundId, cargoFee: unitOf(product) } : { roundId: product.roundId, cargoFee: variants[0]!.cargoFee, variants };
+      // Зөвхөн өөрчилсөн барааг илгээнэ: нээлттэй байсан хуудас бусдын хадгалсан үнийг дарахгүй.
+      const result = await adminApi.saveBatchCargoFees(batch.id, changed.map((product) => {
+        const variants = (product.variants ?? []).map((variant) => ({ selections: variant.selections, cargoFee: unitOf(product, variant), seen: savedOf(product, variant) }));
+        return variants.length === 0 ? { roundId: product.roundId, cargoFee: unitOf(product), seen: product.cargoFee } : { roundId: product.roundId, cargoFee: variants[0]!.cargoFee, variants };
       }));
       setDraft({});
       setFill({});
@@ -48,6 +54,10 @@ export function Cargo({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: ()
       await onSaved();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Карго хадгалж чадсангүй.");
+      if (e instanceof ApiError && (e.details as { code?: string } | undefined)?.code === "CARGO_CHANGED") {
+        setAsking(false);
+        await onSaved();
+      }
     }
   };
 
@@ -79,7 +89,7 @@ export function Cargo({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: ()
       <Panel className="px-4 py-4 lg:px-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <span className="text-[16px]">Багцын нийт карго <strong className="tnum ml-1 text-[22px] font-extrabold tracking-[-0.02em] text-secondary">{money(total)}</strong></span>
-          {canEdit && !asking && <Button disabled={invalid} onClick={() => setAsking(true)}>Карго хадгалах</Button>}
+          {canEdit && !asking && <Button disabled={invalid || changed.length === 0} onClick={() => setAsking(true)}>Карго хадгалах</Button>}
         </div>
         {invalid && <div className="mt-3"><ErrorNote>Карго үнийг бүхэл төгрөгөөр бичнэ үү.</ErrorNote></div>}
         {asking && canEdit && <div className="mt-3"><Confirm question="Карго үнийг хадгалах уу?" yes="Тийм, хадгалах" busyText="Хадгалж байна…" onNo={() => setAsking(false)} onYes={save}>Нийт {money(total)} болно. Энэ багцын захиалгуудын төлөх дүн шинээр бодогдоно.</Confirm></div>}

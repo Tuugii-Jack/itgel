@@ -120,10 +120,15 @@ export async function closeOrderInvoices(
       unresolved.add(invoice.id);
       return;
     }
+    let found: Awaited<ReturnType<typeof checkQpayInvoice>>;
     try {
-      const found = await checkQpayInvoice(invoice.id, invoice.account, callLimit(run));
-      if (!found.paid || found.paidAmount <= 0) return;
-      settled.add(invoice.id);
+      found = await checkQpayInvoice(invoice.id, invoice.account, callLimit(run));
+    } catch (error) {
+      return fail(invoice, error);
+    }
+    if (!found.paid || found.paidAmount <= 0) return;
+    settled.add(invoice.id);
+    try {
       const recorded = await applyQpayPayment(
         orderId, invoice.id, found.paidAmount, found.paymentIds[0],
         invoice.account === 'leasing' ? 'system:leasing-qpay' : 'system:qpay',
@@ -131,7 +136,9 @@ export async function closeOrderInvoices(
       );
       if (recorded) result.paid = true;
     } catch (error) {
-      fail(invoice, error);
+      // Зөвхөн энэ захиалга бүртгэгдсэнгүй: QPay данс ажиллаж байгаа тул бусдыг үргэлжлүүлнэ.
+      unresolved.add(invoice.id);
+      console.error(`[qpay] ${orderId} төлөгдсөн нэхэмжлэл бүртгэгдсэнгүй:`, error);
     }
   };
   const finish = async () => {
@@ -204,8 +211,28 @@ export async function prepareOrderCancel(
   return closed;
 }
 
+/**
+ * Төлбөрийн хэлбэр солихын өмнө нээлттэй бүх QR-ыг хаана. Нэг нь ч хаагдаагүй бол солихгүй:
+ * өөр дансны QR-аар орсон мөнгийг солигдсон захиалгад бүртгэх боломжгүй.
+ */
+export async function closeInvoicesToSwitch(orderId: string): Promise<ClosedInvoices> {
+  const closed = await closeOrderInvoices(orderId, { mode: 'auto' });
+  if (closed.paid) {
+    throw conflict('Таны төлбөр орсон байна. Төлбөрийн хэлбэр солигдоогүй, захиалгаа шалгана уу.', { code: 'QPAY_PAYMENT_RECORDED' });
+  }
+  if (closed.disputed || closed.unresolved.length > 0) {
+    throw conflict('Өмнөх QR-ыг QPay дээр хааж чадсангүй. Хэдэн минутын дараа дахин оролдоно уу.', { code: 'QPAY_OLD_INVOICE_OPEN' });
+  }
+  return closed;
+}
+
 /** Түгжээн дотор: шалгаснаас хойш мөнгө ороогүй, шинэ QR гараагүй байх ёстой. */
-export async function assertCancelStillSafe(tx: Tx, orderId: string, closed: ClosedInvoices): Promise<void> {
+export async function assertCancelStillSafe(
+  tx: Tx,
+  orderId: string,
+  closed: ClosedInvoices,
+  words = { doing: 'Цуцалж', again: 'Дахин цуцална уу.' },
+): Promise<void> {
   const [payments, fresh] = await Promise.all([
     tx.payment.count({ where: ORDER_PAYMENTS(orderId) }),
     tx.qpayInvoice.count({
@@ -213,10 +240,10 @@ export async function assertCancelStillSafe(tx: Tx, orderId: string, closed: Clo
     }),
   ]);
   if (payments !== closed.paymentCount) {
-    throw conflict('Цуцалж байх хооронд төлбөр орсон байна. Захиалгыг дахин нээж шалгана уу.', { code: 'CANCEL_ORDER_PAID' });
+    throw conflict(`${words.doing} байх хооронд төлбөр орсон байна. Захиалгыг дахин нээж шалгана уу.`, { code: 'CANCEL_ORDER_PAID' });
   }
   if (fresh > 0) {
-    throw conflict('Цуцалж байх хооронд шинэ QR үүссэн байна. Дахин цуцална уу.', { code: 'CANCEL_NEW_INVOICE' });
+    throw conflict(`${words.doing} байх хооронд шинэ QR үүссэн байна. ${words.again}`, { code: 'CANCEL_NEW_INVOICE' });
   }
 }
 

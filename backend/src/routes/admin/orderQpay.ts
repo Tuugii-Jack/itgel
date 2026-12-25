@@ -10,7 +10,7 @@ import {
   cancelStoredQpayInvoice,
   checkQpayInvoice,
   isQpayReady,
-  listQpayPayments,
+  listInvoicePayments,
   leasingQpayPublicStatus,
   qpayAccountForOrder,
   qpayPublicStatus,
@@ -119,14 +119,7 @@ adminOrderQpayRouter.get(
     const kind = qpayAccountForOrder(order);
     if (!isQpayReady(kind)) throw conflict('QPay одоогоор идэвхжээгүй.', { code: 'QPAY_NOT_READY' });
 
-    const list = await listQpayPayments(
-      {
-        objectType: 'INVOICE',
-        objectId: order.qpayInvoiceId,
-      },
-      kind,
-    );
-    res.json({ data: list });
+    res.json({ data: await listInvoicePayments(order.qpayInvoiceId, kind) });
   }),
 );
 

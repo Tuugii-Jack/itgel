@@ -64,6 +64,10 @@ export async function startFakeQpay() {
         await hooks.afterCreate?.(id);
         return send(200, { invoice_id: id, qr_text: `qr:${id}`, qr_image: null, urls: [] });
       }
+      if (path === '/payment/list') {
+        // Жинхэнэ QPay огнооны хязгааргүй хүсэлтийг хүлээж авдаггүй (production дээр 400).
+        return body.start_date && body.end_date ? send(200, { count: 0, rows: [] }) : send(400, { error: 'INVALID_REQUEST', message: 'INVALID_REQUEST' });
+      }
       if (op === 'payment' || op === 'refund') {
         // GET /payment/{id}, DELETE /payment/refund|cancel/{id}. Төлбөрийн дугаар нь pay-<нэхэмжлэл>.
         const paymentId = decodeURIComponent(path.split('/').at(-1)!);
@@ -84,7 +88,7 @@ export async function startFakeQpay() {
         return send(200, {
           count: paid > 0 ? 1 : 0,
           paid_amount: paid,
-          rows: paid > 0 ? [{ payment_id: invoice!.paymentId, invoice_id: id }] : [],
+          rows: paid > 0 ? [{ payment_id: invoice!.paymentId, invoice_id: id, payment_status: 'PAID', payment_amount: String(paid), payment_wallet: 'Банк' }] : [],
         });
       }
       const fail = (status: number, code: string) => send(status, { error: code, message: code });

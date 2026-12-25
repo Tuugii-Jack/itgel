@@ -17,7 +17,7 @@ import { useNavigate } from "@/lib/useNavigate";
 import { useToast } from "@/lib/toast";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { workspaceHref } from "@/lib/workspaceNavigation";
-import type { AdminCustomer, AdminProduct, AdminRound } from "@/types";
+import type { AdminCustomer, AdminProduct, AdminRound, SkuStock } from "@/types";
 
 type RoundRow = { product: AdminProduct; round: AdminRound };
 type Line = RoundRow & { key: string; qty: number; selections: Record<string, string> };
@@ -28,6 +28,10 @@ const MAX_QTY = 50;
 const messageOf = (error: unknown, fallback: string) => (error instanceof ApiError ? error.message : fallback);
 const priceOf = (line: Line) => priceForSelections(line.round.sellPrice, line.round.optionPrices, line.selections);
 
+/** Захиалж болох тоо: бусдын захиалгад нөөцөлсөн нь ороогүй. */
+const freeOf = (round: { stock?: number; available?: number }) => round.available ?? round.stock;
+const freeSkus = (rows: SkuStock[] | undefined) => rows?.map((row) => ({ ...row, stock: row.available ?? row.stock }));
+
 /** Мөрийн буруу: юуг нь засахыг хэлнэ. Зөв бол `null`. */
 function problemOf(line: Line, lines: Line[]): string | null {
   const missing = line.product.options.find((option) => !line.selections[option.name]);
@@ -35,7 +39,7 @@ function problemOf(line: Line, lines: Line[]): string | null {
   if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > MAX_QTY) return `Тоог 1-ээс ${MAX_QTY} хүртэл бичнэ.`;
   if (priceOf(line) <= 0) return "Энэ сонголтод үнэ тохируулаагүй байна.";
   if (line.round.type !== "ready") return null;
-  const stock = selectedSkuStock(line.round.skuStocks, line.selections, line.product.options) ?? line.round.stock;
+  const stock = selectedSkuStock(freeSkus(line.round.skuStocks), line.selections, line.product.options) ?? freeOf(line.round);
   if (stock == null) return null;
   const same = lines.filter((other) => other.round.id === line.round.id && (!line.round.skuStocks?.length || formatSelections(other.selections) === formatSelections(line.selections)));
   return same.reduce((sum, other) => sum + other.qty, 0) > stock ? `${stock} ширхэг үлдсэн.` : null;
@@ -254,10 +258,10 @@ function ProductPicker({ full, onAdd }: { full: boolean; onAdd: (row: RoundRow) 
           <ul className="m-0 max-h-[60dvh] list-none divide-y divide-line overflow-y-auto border-t border-line p-0 lg:max-h-[640px]">
             {rows.map((row) => {
               const { product, round } = row;
-              const sold = round.type === "ready" && (round.stock ?? 0) <= 0;
+              const sold = round.type === "ready" && (freeOf(round) ?? 0) <= 0;
               // Нэг бараа хэд хэдэн гаргалттай бол л дугаараар нь ялгана.
               const no = rows.filter((other) => other.product.id === product.id).length > 1 ? `, ${round.roundNo}-р гаргалт` : "";
-              const detail = round.type === "ready" ? `Бэлэн, ${sold ? "дууссан" : `${round.stock} ширхэг үлдсэн`}` : `Урьдчилсан${round.status === "CLOSED" ? ", хаагдсан" : round.closeAt ? `, ${dayLabel(round.closeAt)}-нд хаагдана` : ""}`;
+              const detail = round.type === "ready" ? `Бэлэн, ${sold ? "дууссан" : `${freeOf(round)} ширхэг үлдсэн`}` : `Урьдчилсан${round.status === "CLOSED" ? ", хаагдсан" : round.closeAt ? `, ${dayLabel(round.closeAt)}-нд хаагдана` : ""}`;
               return (
                 <li key={round.id} className="flex items-center gap-3.5 py-3">
                   <ProductImage src={product.images[0]} alt="" className="size-14 shrink-0 rounded-[10px]" />

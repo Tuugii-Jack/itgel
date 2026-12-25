@@ -179,7 +179,8 @@ export const adminBatchesApi = {
     items: {
       roundId: string;
       cargoFee: number;
-      variants?: { selections: Record<string, string>; cargoFee: number }[];
+      seen?: number;
+      variants?: { selections: Record<string, string>; cargoFee: number; seen?: number }[];
     }[],
   ) =>
     request<{ saved: number; ordersUpdated: number }>(

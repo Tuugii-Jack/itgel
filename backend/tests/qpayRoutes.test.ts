@@ -7,7 +7,8 @@ const mocks = vi.hoisted(() => ({
   findOrderByQpayInvoice: vi.fn(), rememberQpayInvoice: vi.fn(),
   markQpayInvoicesCancelled: vi.fn(),
   checkQpayInvoice: vi.fn(), applyQpayPayment: vi.fn(),
-  cancelQpayInvoice: vi.fn(), createQpayInvoice: vi.fn(),
+  cancelQpayInvoice: vi.fn(), createQpayInvoice: vi.fn(), closeReplacedInvoices: vi.fn(),
+  qpayInvoice: { findMany: vi.fn(async () => []) },
 }));
 vi.mock('../src/prisma.js', () => ({ prisma: mocks }));
 vi.mock('../src/lib/audit.js', () => ({ audit: vi.fn(async () => {}) }));
@@ -93,11 +94,11 @@ describe('QPay callback and invoice lifecycle', () => {
   it('preserves old ownership and commits new ownership with the current pointer', async () => {
     const events: string[] = [];
     mocks.rememberQpayInvoice.mockImplementation(async (_order, id) => { events.push(`remember:${id}`); });
-    mocks.cancelQpayInvoice.mockImplementation(async () => { events.push('cancel:old'); });
+    mocks.closeReplacedInvoices.mockImplementation(async () => { events.push('close:old'); });
     mocks.order.update.mockImplementation(async () => { events.push('update:pointer'); });
     const response = await invoke(publicQpayRouter, 'post', '/:code/qpay/invoice');
     expect(response.status).toBe(201);
-    expect(events).toEqual(['remember:old', 'cancel:old', 'remember:new', 'update:pointer']);
+    expect(events).toEqual(['remember:old', 'close:old', 'remember:new', 'update:pointer']);
     expect(mocks.$transaction).toHaveBeenCalledTimes(1);
   });
 

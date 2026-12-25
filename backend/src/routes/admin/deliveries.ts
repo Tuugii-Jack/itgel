@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -218,18 +219,20 @@ adminDeliveriesRouter.patch(
       const payNote = `Хүргэлтээр авсан${after.courierName ? ` — ${after.courierName}` : before.courierName ? ` — ${before.courierName}` : ''}`;
       try {
         if (toHand.length > 0) {
+          const lines = toHand.map((itemId) => {
+            const item = before.order.items.find((row) => row.id === itemId)!;
+            return {
+              itemId,
+              qty: pickableQtyOf(item),
+              expectedHandedQty: handedQtyOf(item),
+            };
+          });
           await handOverItems({
-            lines: toHand.map((itemId) => {
-              const item = before.order.items.find((row) => row.id === itemId)!;
-              return {
-                itemId,
-                qty: pickableQtyOf(item),
-                expectedHandedQty: handedQtyOf(item),
-              };
-            }),
+            lines,
             actor,
             note: payNote,
-            idempotencyKey: `delivery-${before.id}`,
+            // Нэг хүргэлтийн мөрийг захиалга дахин ашигладаг: үлдсэн бараа дараа өдөр хүргэгдэхэд түлхүүр нь өөр байна.
+            idempotencyKey: `delivery-${before.id}-${createHash('sha256').update(JSON.stringify(lines)).digest('hex').slice(0, 16)}`,
             collection: {
               qpayOnly: true,
             },
