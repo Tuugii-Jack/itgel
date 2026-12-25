@@ -22,6 +22,7 @@ import {
 } from '../lib/optionPrices.js';
 import {
   optionsFromVariants,
+  selectionImage,
   selectionsOf,
   sizeColorCompat,
   sizeColorFromSelections,
@@ -188,13 +189,18 @@ export function adminProduct(
   };
 }
 
+/** Захиалгын мөрийн бараа: зургаа сонгоход хэрэгтэй холбоостой утгууд л. Бүх мөрийг нэг асуулгаар авна. */
+export const LINE_PRODUCT = {
+  include: { variants: { where: { imageUrl: { not: null } }, select: { kind: true, value: true, sortOrder: true, imageUrl: true } } },
+} satisfies Prisma.ProductDefaultArgs;
+
 export function publicOrderItem(
   item: OrderItem & {
     round?: {
       cargoFee: number;
       cargoFees?: { skuKey: string; cargoFee: number }[] | null;
     } | null;
-    product?: { images?: string[] } | null;
+    product?: Parameters<typeof selectionImage>[0];
   },
   /** Ажилтны бүртгэсэн буцаалтууд (`CUSTOMER_REFUNDS`), шилжүүлсэн өдрүүд. */
   refund?: { rows: { id: string; createdAt: Date }[]; paidIds: ReadonlySet<string> },
@@ -219,8 +225,8 @@ export function publicOrderItem(
     productId: item.productId,
     roundId: item.roundId,
     name: item.nameSnapshot,
-    /** Барааны эхний зураг. Дуудагч `product`-ыг хамт уншсан үед л гарна: зургийн төлөө нэмэлт query хийхгүй. */
-    image: item.product?.images?.[0] ?? null,
+    /** Сонгосон утгынх нь зураг. Дуудагч `product: LINE_PRODUCT`-ыг хамт уншсан үед л гарна: мөр бүрд query хийхгүй. */
+    image: selectionImage(item.product, selections),
     selections,
     size: size ?? item.size,
     color: color ?? item.color,

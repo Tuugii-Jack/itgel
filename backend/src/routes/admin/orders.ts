@@ -27,6 +27,7 @@ import { changeOrderStatus, revertOrderStatus, startCancelRun } from '../../serv
 import {
   batchSummary,
   orderStatusLabel,
+  LINE_PRODUCT,
 } from '../../services/serialize.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { listOrdersByProduct, ordersByProductDates } from '../../services/ordersByProduct.js';
@@ -214,7 +215,7 @@ adminOrdersRouter.get(
       take: q.limit,
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
         batch: true,
         delivery: true,
       },
@@ -403,7 +404,7 @@ adminOrdersRouter.post(
       where: { id: order.id },
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
         batch: true,
         delivery: true,
       },
@@ -426,7 +427,7 @@ adminOrdersRouter.get(
       where: { id: orderId },
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
         batch: true,
         delivery: true,
       },
@@ -490,7 +491,7 @@ adminOrdersRouter.patch(
       where: { id: orderId },
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
         batch: true,
         delivery: true,
       },
@@ -528,7 +529,7 @@ adminOrdersRouter.post(
       where: { id: orderId },
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
         batch: true,
         delivery: true,
       },

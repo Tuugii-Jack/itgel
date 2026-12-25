@@ -14,7 +14,7 @@ import { asyncHandler, param, query, validate } from '../../middleware/validate.
 import { handOverItems, HANDOVER_MONEY_SELECT } from '../../services/orders.js';
 import { isProductPaid, shopDueAmount } from '../../services/money.js';
 import { handoverHistory } from '../../services/handoverHistory.js';
-import { adminOrderItem, publicOrderItem } from '../../services/serialize.js';
+import { adminOrderItem, LINE_PRODUCT, publicOrderItem } from '../../services/serialize.js';
 import { syncOrderCargoFee, syncOrdersCargoFees } from '../../services/cargoFee.js';
 import { syncOrderStorageFee, syncOrdersStorageFees } from '../../services/storageFee.js';
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
@@ -57,7 +57,7 @@ adminHandoverRouter.get(
       where: { code: code.toUpperCase(), deletedAt: null },
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
         batch: true,
         delivery: true,
       },
@@ -144,7 +144,7 @@ adminHandoverRouter.get(
           where: { deletedAt: null, status: { not: 'CANCELLED' }, ...SHOP_STAFF_ORDER_WHERE },
           orderBy: { createdAt: 'desc' },
           include: {
-            items: { orderBy: { id: 'asc' }, include: { product: true } },
+            items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
           },
         },
       },
@@ -169,7 +169,7 @@ adminHandoverRouter.get(
           },
           orderBy: { createdAt: 'desc' },
           include: {
-            items: { orderBy: { id: 'asc' }, include: { product: true } },
+            items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
           },
         },
       },
@@ -386,7 +386,7 @@ adminHandoverRouter.post(
       where: { id: order.id },
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: true } },
+        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
         batch: true,
         delivery: true,
       },

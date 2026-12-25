@@ -69,6 +69,11 @@ export function catalogServer({ role = "ADMIN", count = 0, long = false, product
       if (patch.batchId !== undefined) patch.batch = patch.batchId ? { id: patch.batchId, name: "12-р сарын 3-р ачаа", stage: "IN_TRANSIT", stageLabel: "Зам дээр" } : null;
       return round(own.id, own.roundNo, { ...own, ...patch });
     };
+    /** Утгын зураг (backend/src/modules/catalog/optionImages.ts): ирээгүй бол өмнөх нь үлдэнэ, хасагдсан зураг руу заахгүй. */
+    const linked = (options, { images }, before = options) => options.map(({ images: given, ...option }) => {
+      const links = Object.entries(given ?? before.find((row) => row.name === option.name)?.images ?? {}).filter(([value, url]) => option.values.includes(value) && images.includes(url));
+      return links.length > 0 ? { ...option, images: Object.fromEntries(links) } : option;
+    });
     const template = (body) => Object.fromEntries(["name", "description", "categoryId", "images", "options", "sizeChart"].filter((key) => body[key] !== undefined).map((key) => [key, body[key]]));
 
     return ({ method, path, query: raw, body }) => {
@@ -109,9 +114,9 @@ export function catalogServer({ role = "ADMIN", count = 0, long = false, product
           if (bad) return { delay: server.delay, ...bad };
           return write(() => ({ body: { data: { publicUrl: `${picture}#up${n}`, key: `up${n}` } } }));
         }
-        if (rest === "/images") return write(() => { row.images = body.images; return { body: { data: { images: body.images } } }; });
+        if (rest === "/images") return write(() => { row.images = body.images; row.options = linked(row.options, row); return { body: { data: { images: body.images } } }; });
         if (rest === "/rounds") return write(() => { row.rounds.unshift(applyRound(round(`made${++server.nextId}`, (row.rounds[0]?.roundNo ?? 0) + 1), { ...body, status: body.status ?? "DRAFT" })); return { status: 201, body: { data: view(row) } }; });
-        return write(() => { Object.assign(row, template(body)); return { body: { data: view(row) } }; });
+        return write(() => { const before = row.options; Object.assign(row, template(body)); row.options = linked(row.options, row, before); return { body: { data: view(row) } }; });
       }
       const own = /^\/admin\/rounds\/(\w+)(\/orders)?$/.exec(path);
       if (own) {

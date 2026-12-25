@@ -13,7 +13,7 @@ const TILE = "@container group relative aspect-square min-w-0 overflow-hidden ro
 const ROUND = "rounded-full! bg-bg! text-ink!";
 
 /** Барааны зургууд. Компьютерт чирж, утсанд сумаар дарааллыг нь солино. */
-export function ProductImages({ gallery, locked }: { gallery: ReturnType<typeof useProductImages>; locked: boolean }) {
+export function ProductImages({ gallery, locked, usedBy }: { gallery: ReturnType<typeof useProductImages>; locked: boolean; /** Энэ зурагтай сонголтын утгууд. */ usedBy: (url: string) => string[] }) {
   const { images, pending, uploading, error } = gallery;
   const wide = useWide();
   const input = useRef<HTMLInputElement>(null);
@@ -70,7 +70,7 @@ export function ProductImages({ gallery, locked }: { gallery: ReturnType<typeof 
       />
       <p className="mt-3 mb-0 text-[15px] text-ink-2">Хэд хэдэн зураг зэрэг сонгож болно. {IMAGE_SIZE_HINT}</p>
       {removing !== null && images.includes(removing) && (
-        <div className="mt-3"><Confirm question={`${images.indexOf(removing) + 1}-р зургийг хасах уу?`} yes="Тийм, хасах" danger busyText="Хасаж байна…" onNo={() => setRemoving(null)} onYes={async () => { await gallery.remove(removing); setRemoving(null); }}>Дэлгүүрээс шууд алга болно.</Confirm></div>
+        <div className="mt-3"><Confirm question={`${images.indexOf(removing) + 1}-р зургийг хасах уу?`} yes="Тийм, хасах" danger busyText="Хасаж байна…" onNo={() => setRemoving(null)} onYes={async () => { await gallery.remove(removing); setRemoving(null); }}>Дэлгүүрээс шууд алга болно.{usedBy(removing).length > 0 && ` ${usedBy(removing).map((value) => `«${value}»`).join(", ")} зураггүй болно.`}</Confirm></div>
       )}
       {error && <div className="mt-3"><ErrorNote onRetry={busy ? undefined : gallery.retry}>{waiting > 0 && images.length > 0 ? `${waiting} зураг ороогүй байна, орсон нь хэвээр. ` : ""}{error}</ErrorNote></div>}
     </Section>

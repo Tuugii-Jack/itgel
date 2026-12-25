@@ -249,6 +249,8 @@ model ProductVariant {
   kind      String
   value     String
   sortOrder Int    @default(0)
+  /// Энэ утгын зураг: барааны `images`-ийн нэг. Дэлгүүрт сонгоход гарна.
+  imageUrl  String?
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 

@@ -26,7 +26,7 @@ import { releaseExpiredReadyHoldsForRounds } from '../../services/stockHold.js';
 import { customerNextActionOf, isReadyStockOrder } from '../../modules/orders/customerNextAction.js';
 import { explainOwnHold } from '../../modules/orders/ownHold.js';
 import { customerTimeline } from '../../modules/orders/timeline.js';
-import { batchSummary, CUSTOMER_REFUNDS, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
+import { batchSummary, CUSTOMER_REFUNDS, LINE_PRODUCT, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
 import { paidRefundIds } from '../../services/returns.js';
 import { computeTotals, paymentState, recalcOrderTotals, unpaidCargoFee } from '../../services/money.js';
 import { syncOrderCargoFee, lineCargoFee } from '../../services/cargoFee.js';
@@ -282,7 +282,7 @@ publicOrdersRouter.get(
     const order = await prisma.order.findFirst({
       where: { code, deletedAt: null, customerId: req.auth!.sub },
       include: {
-        items: { orderBy: { id: 'asc' }, include: { product: true, round: { include: { cargoFees: true } } } },
+        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: { include: { cargoFees: true } } } },
         batch: true,
         delivery: true,
         customer: true,

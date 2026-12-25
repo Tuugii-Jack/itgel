@@ -21,6 +21,15 @@ export function formatSelections(
   return [size, color].filter(Boolean).join(" · ");
 }
 
+/**
+ * Сонгосон утгын зураг, хоёр төрөл зурагтай бол эхний төрлийнх. Байхгүй бол барааны эхний зураг.
+ * backend/src/lib/options.ts `selectionImage`-тэй ижил дүрэм: сагс, захиалга хоёр нэг зурагтай.
+ */
+export function selectionImage(product: { images: string[]; options?: ProductOption[] }, selections: Record<string, string>): string | null {
+  const linked = (product.options ?? []).map((option) => option.images?.[selections[option.name] ?? ""]).find(Boolean);
+  return linked ?? product.images[0] ?? null;
+}
+
 export function formatOptionsSummary(options: ProductOption[] | undefined): string {
   if (!options || options.length === 0) return "—";
   return options.map((o) => `${o.name}: ${o.values.join(", ")}`).join(" · ");

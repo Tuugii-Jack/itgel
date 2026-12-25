@@ -10,6 +10,7 @@ import { buildTimeline } from './timeline.js';
 import {
   adminOrderItem,
   batchSummary,
+  LINE_PRODUCT,
   orderStatusLabel,
   publicDelivery,
 } from '../../services/serialize.js';
@@ -17,7 +18,7 @@ import {
 export type AdminOrderDetailRecord = Prisma.OrderGetPayload<{
   include: {
     customer: true;
-    items: { include: { product: true } };
+    items: { include: { product: typeof LINE_PRODUCT } };
     batch: true;
     delivery: true;
   };

@@ -37,7 +37,7 @@ import {
   paymentState,
 } from '../../services/money.js';
 import { buildTimeline, changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
-import { batchSummary, orderStatusLabel } from '../../services/serialize.js';
+import { batchSummary, LINE_PRODUCT, orderStatusLabel } from '../../services/serialize.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { getSettingsCached, leasingPayGapsOf } from '../../services/settings.js';
 import { dispatchSms, EARLIER_SMS_OPEN } from '../../services/smsDispatch.js';
@@ -143,7 +143,7 @@ function filterLeasingDetailItems<T extends { id: string }>(
 
 const leasingOrderDetailInclude = {
   customer: true,
-  items: { orderBy: { id: 'asc' }, include: { product: true, round: true } },
+  items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: true } },
   payments: { select: { kind: true, payeeKind: true, amount: true } },
   batch: true,
   delivery: true,
@@ -423,7 +423,7 @@ leasingOrdersRouter.get(
         customer: true,
         items: {
           include: {
-            product: true,
+            product: LINE_PRODUCT,
             round: true,
           },
         },

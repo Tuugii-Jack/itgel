@@ -9,6 +9,7 @@ import { useToast } from "@/lib/toast";
 import type { AdminCategory, AdminProduct } from "@/types";
 import { createProductOnce, REPLY_LOST, replyLost } from "../createOnce";
 import { useProductImages } from "../hooks/useProductImages";
+import { valuesWith, withRename, type Renaming } from "../optionImages";
 import { productBody, productProblem, seedProduct, withTyped, type ProductDraft } from "../productDraft";
 import { FormHead } from "./FormParts";
 import { ProductBasicsCard } from "./ProductBasicsCard";
@@ -39,6 +40,7 @@ export function ProductForm({ product, categories, backLabel = "Бараа", onC
   /** Хариу нь ирээгүй анхны үүсгэх хүсэлтийн цаг. */
   const lostAt = useRef<number | null>(null);
   const typed = useRef<Record<number, string>>({});
+  const renaming = useRef<Renaming | null>(null);
 
   const create = async (body: ReturnType<typeof productBody>) => {
     const startedAt = Date.now();
@@ -65,7 +67,7 @@ export function ProductForm({ product, categories, backLabel = "Бараа", onC
 
   const save = async (release?: ReleaseKind) => {
     if (locked.current || gallery.uploading) return;
-    const full = { ...draft, options: withTyped(draft.options, Object.assign([], typed.current)) };
+    const full = { ...draft, options: withRename(withTyped(draft.options, Object.assign([], typed.current)), renaming.current) };
     const problem = productProblem(full) ?? (gallery.pending.length > 0 ? `${gallery.pending.length} зураг ороогүй байна. Дахин оролдох эсвэл зургийг нь хасаад хадгална уу.` : null);
     if (problem) return setError(problem);
     locked.current = true;
@@ -99,8 +101,8 @@ export function ProductForm({ product, categories, backLabel = "Бараа", onC
       <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.62fr)_minmax(300px,1fr)] lg:gap-5">
         <fieldset disabled={saving} className="m-0 flex min-w-0 flex-col gap-3.5 border-0 p-0 lg:gap-5">
           <ProductBasicsCard name={draft.name} onName={(name) => edit({ name })} description={draft.description} onDescription={(description) => edit({ description })} categoryId={draft.categoryId} onCategory={(categoryId) => edit({ categoryId })} categories={categories} descriptionRows={4} />
-          <ProductImages gallery={gallery} locked={saving} />
-          <ProductOptionsEditor options={draft.options} onChange={(options) => edit({ options })} onTyped={(index, text) => { typed.current[index] = text; }} />
+          <ProductImages gallery={gallery} locked={saving} usedBy={(url) => valuesWith(draft.options, url)} />
+          <ProductOptionsEditor options={draft.options} onChange={(options) => edit({ options })} onTyped={(index, text) => { typed.current[index] = text; }} onRenaming={(edit) => { renaming.current = edit; }} gallery={gallery} renamed={(product?.roundCount ?? 0) > 0 && "Нэр солигдлоо. Гаргалт дээрх үнэ, үлдэгдэл хуучин нэрээрээ байгаа: хадгалсны дараа гаргалтаа нээж шалгана уу."} />
           <SizeChartEditor rows={draft.sizeChart} onChange={(sizeChart) => edit({ sizeChart })} />
         </fieldset>
         <Section title="Дараа нь" className="lg:sticky lg:top-[95px]">

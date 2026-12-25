@@ -2,19 +2,19 @@ import { appendOptionValues } from "@/lib/adminWorkflow";
 import type { AdminProduct, ProductOption, SizeChartRow } from "@/types";
 
 /** Барааны маягт: бичсэнээс сервер рүү явах хэлбэр. Хэмжээ нь backend/src/modules/catalog/productFields.ts-тэй ижил. React-гүй. */
-export const IMAGE_COUNT_MAX = 12;
+export const IMAGE_COUNT_MAX = 30;
 export const NAME_MAX = 160;
 const DESCRIPTION_MAX = 4000, OPTIONS_MAX = 12, VALUES_MAX = 40, WORD_MAX = 40, SIZE_MAX = 20, CHART_MAX = 30;
 
 export type ProductDraft = { name: string; description: string; categoryId: string; options: ProductOption[]; sizeChart: SizeChartRow[] };
 
 export function seedProduct(product: AdminProduct | null, firstCategory: string): ProductDraft {
-  const legacy = [{ name: "Хэмжээ", values: product?.sizes ?? [] }, { name: "Өнгө", values: product?.colors ?? [] }].filter((option) => option.values.length > 0);
+  const legacy: ProductOption[] = [{ name: "Хэмжээ", values: product?.sizes ?? [] }, { name: "Өнгө", values: product?.colors ?? [] }].filter((option) => option.values.length > 0);
   return {
     name: product?.name ?? "",
     description: product?.description ?? "",
     categoryId: product?.categoryId ?? firstCategory,
-    options: (product?.options?.length ? product.options : legacy).map((option) => ({ ...option, values: [...option.values] })),
+    options: (product?.options?.length ? product.options : legacy).map((option) => ({ ...option, values: [...option.values], ...(option.images && { images: { ...option.images } }) })),
     sizeChart: product?.sizeChart ?? [],
   };
 }
@@ -23,6 +23,10 @@ export function seedProduct(product: AdminProduct | null, firstCategory: string)
 export const withTyped = (options: ProductOption[], typed: readonly (string | undefined)[]): ProductOption[] =>
   options.map((option, i) => (typed[i]?.trim() ? { ...option, values: appendOptionValues(option.values, typed[i]!) } : option));
 
+/** Зургийн талбар байхгүй бол илгээхгүй: сервер өмнөх холбоосыг хэвээр үлдээнэ. Барааны зургаас хасагдсаныг холбохгүй. */
+const linksOf = ({ images: links, values }: ProductOption, images: string[]) =>
+  links && { images: Object.fromEntries(values.filter((value) => value.trim() && images.includes(links[value] ?? "")).map((value) => [value.trim(), links[value]!])) };
+
 /** `hadDescription` — өмнө тайлбартай байсан: арилгасныг нь сервер мэдэхийн тулд хоосон бичвэр илгээнэ. */
 export function productBody(draft: ProductDraft, images: string[], hadDescription = false) {
   return {
@@ -30,7 +34,7 @@ export function productBody(draft: ProductDraft, images: string[], hadDescriptio
     description: draft.description.trim() || (hadDescription ? "" : undefined),
     categoryId: draft.categoryId,
     images,
-    options: draft.options.map((option) => ({ name: option.name.trim(), values: option.values.map((value) => value.trim()).filter(Boolean) })).filter((option) => option.name && option.values.length > 0),
+    options: draft.options.map((option) => ({ name: option.name.trim(), values: option.values.map((value) => value.trim()).filter(Boolean), ...linksOf(option, images) })).filter((option) => option.name && option.values.length > 0),
     // Нэмээд бөглөөгүй мөр хадгалалтыг зогсоохгүй.
     sizeChart: draft.sizeChart.map(({ size, heightRange, chestCm }) => ({ size, heightRange, chestCm })).filter((row) => row.size.trim() || row.heightRange?.trim() || row.chestCm?.trim()),
   };

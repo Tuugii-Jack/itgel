@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BackLink } from "@/components/layout/BackBar";
 import { Button, buttonClass, ChoiceGroup, ErrorNote, LinkPending, Notice, Skeleton, Stepper } from "@/components/ui";
 import { BagIcon, BoxIcon, ClockIcon, TruckIcon } from "@/components/ui/icons";
@@ -14,6 +14,7 @@ import { useClosing } from "@/lib/useClosing";
 import type { Product } from "@/types";
 import { useProductDetail } from "../../hooks/useProductDetail";
 import { ShopError, ShopNotFound } from "../ShopStates";
+import { ImageChoices } from "./ImageChoices";
 import { ProductGallery } from "./ProductGallery";
 
 const WRAP = "mx-auto w-full max-w-[1200px] lg:px-6";
@@ -24,6 +25,8 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
     product, selections, setSelections, qty, setQty, error, retry, notice, setNotice, addToCart,
     isOrder, closed, blocked, options, missingOpt, unitPrice, cannotBuy, qtyMax, total, lineStock,
   } = useProductDetail(id, initial);
+  /** Сүүлд дарсан утгын зураг. Дарах бүрд шинэ объект: гүйлгэж явсны дараа дахин дарахад ч буцаж гарна. */
+  const [wanted, setWanted] = useState<{ url: string } | null>(null);
 
   if (error === "missing") return <ShopNotFound />;
   if (error) return <ShopError detail={error} onRetry={retry} />;
@@ -58,7 +61,7 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
 
       <div className={`${WRAP} ${COLUMNS} lg:pt-[22px] lg:pb-14`}>
         <div className="relative">
-          <ProductGallery images={product.images} alt={product.name} />
+          <ProductGallery images={product.images} alt={product.name} wanted={wanted} />
           <BackLink href={isOrder ? "/order" : "/"} className="absolute! top-3 left-3 border border-line bg-bg md:hidden" />
           <CartLink />
         </div>
@@ -105,22 +108,27 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
             {!closed && options.map((option) => {
               const selected = selections[option.name] ?? null;
               const missing = notice?.option === option.name;
+              const isGone = (value: string) => !isOrder && optionValueSoldOut(product.skuStocks, selections, option.name, value);
+              const choose = (value: string) => {
+                const next = { ...selections, [option.name]: value };
+                setSelections(next);
+                setNotice(null);
+                const url = option.images?.[value];
+                if (url) setWanted({ url });
+                const cap = selectedSkuStock(product.skuStocks, next, options);
+                if (cap != null && qty > cap) setQty(Math.max(1, cap));
+              };
               return (
                 <OptionGroup key={option.name} name={option.name} selected={selected} error={missing ? notice.message : null}>
-                  <ChoiceGroup
-                    options={option.values.map((value) => {
-                      const gone = !isOrder && optionValueSoldOut(product.skuStocks, selections, option.name, value);
-                      return { value, label: value, disabled: gone, note: gone ? "Дууссан" : undefined };
-                    })}
-                    value={selected}
-                    onChange={(value) => {
-                      const next = { ...selections, [option.name]: value };
-                      setSelections(next);
-                      setNotice(null);
-                      const cap = selectedSkuStock(product.skuStocks, next, options);
-                      if (cap != null && qty > cap) setQty(Math.max(1, cap));
-                    }}
-                  />
+                  {option.images ? (
+                    <ImageChoices options={option.values.map((value) => ({ value, image: option.images?.[value] ?? null, gone: isGone(value) }))} value={selected} onChange={choose} />
+                  ) : (
+                    <ChoiceGroup
+                      options={option.values.map((value) => (isGone(value) ? { value, label: value, disabled: true, note: "Дууссан" } : { value, label: value }))}
+                      value={selected}
+                      onChange={choose}
+                    />
+                  )}
                 </OptionGroup>
               );
             })}
