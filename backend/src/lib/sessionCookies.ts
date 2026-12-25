@@ -7,7 +7,8 @@ export const ADMIN_SESSION_COOKIE = 'itgel_a';
 export const PHONE_VERIFY_COOKIE = 'itgel_v';
 
 const CUSTOMER_MAX_AGE_SEC = 30 * 24 * 60 * 60;
-const ADMIN_MAX_AGE_SEC = 12 * 60 * 60;
+/** Админ, ажилтан, лизинг: нэвтэрснээс хойш тогтмол 7 хоног, сунахгүй. `JWT_ADMIN_TTL`-тэй ижил. */
+export const ADMIN_MAX_AGE_SEC = 7 * 24 * 60 * 60;
 /** Дуусгах боломжтой 12 минутаас урт. */
 const PHONE_VERIFY_MAX_AGE_SEC = 15 * 60;
 

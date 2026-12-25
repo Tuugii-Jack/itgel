@@ -74,7 +74,7 @@ describe('нэвтрэх хариу', () => {
     expect(result.cookies.itgel_a!.value).toMatch(JWT_LIKE);
     // Domain байхгүй — зөвхөн API host-д буцаж очно.
     expect(result.cookies.itgel_c!.attrs).toEqual(['HttpOnly', 'Max-Age=2592000', 'Path=/', 'SameSite=Lax', 'Secure']);
-    expect(result.cookies.itgel_a!.attrs).toEqual(['HttpOnly', 'Max-Age=43200', 'Path=/', 'SameSite=Lax', 'Secure']);
+    expect(result.cookies.itgel_a!.attrs).toEqual(['HttpOnly', 'Max-Age=604800', 'Path=/', 'SameSite=Lax', 'Secure']);
   });
 
   it('энгийн хэрэглэгч нэвтрэхэд энэ хөтчийн админы cookie-г хөндөхгүй', async () => {
@@ -159,12 +159,12 @@ describe('сессийн төгсгөл', () => {
     expect((await call('GET', '/api/admin/auth/me', { cookie })).status).toBe(401);
   });
 
-  it('12 цагийн дараа админ дахин нэвтэрнэ, хэрэглэгч хэвээр', async () => {
+  it('7 хоногийн дараа админ дахин нэвтэрнэ, хэрэглэгч хэвээр', async () => {
     const { result } = await adminLogin();
     const cookie = cookieOf(result, 'itgel_c', 'itgel_a');
     const { iat, exp } = jwt.decode(result.cookies.itgel_a!.value) as { iat: number; exp: number };
-    expect(exp - iat).toBe(12 * 60 * 60);
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 12 * 60 * 60 * 1000 - 60_000 });
+    expect(exp - iat).toBe(7 * 24 * 60 * 60);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 7 * 24 * 60 * 60 * 1000 - 60_000 });
     try {
       expect((await call('GET', '/api/admin/auth/me', { cookie })).status).toBe(200);
       vi.setSystemTime(Date.now() + 2 * 60_000);

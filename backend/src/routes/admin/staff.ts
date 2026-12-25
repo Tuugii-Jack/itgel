@@ -6,6 +6,7 @@ import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, validate } from '../../middleware/validate.js';
+import { revokeWorkspaceSessions } from '../../services/workspaceAuth.js';
 
 export const adminStaffRouter = Router();
 
@@ -166,5 +167,20 @@ adminStaffRouter.patch(
     });
 
     res.json({ data: publicAdmin(updated) });
+  }),
+);
+
+/**
+ * POST /admin/staff/:id/revoke-sessions — утсаа гээсэн, өөр хүний төхөөрөмж дээр нэвтэрсэн үед. Бүртгэл идэвхтэй хэвээр,
+ * хүн өөрөө дахин нэвтэрнэ. Зөвхөн OWNER.
+ */
+adminStaffRouter.post(
+  '/:id/revoke-sessions',
+  asyncHandler(async (req, res) => {
+    if (req.auth!.role !== 'OWNER') throw forbidden('Зөвхөн эзэмшигч бүх төхөөрөмжөөс гаргана.');
+    const user = await prisma.adminUser.findUnique({ where: { id: req.params.id as string }, select: { id: true, name: true } });
+    if (!user) throw notFound('Ажилтан олдсонгүй.');
+    await revokeWorkspaceSessions(user.id, actorOf(req), { name: user.name });
+    res.json({ data: { ok: true } });
   }),
 );

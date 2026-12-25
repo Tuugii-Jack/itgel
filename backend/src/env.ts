@@ -30,7 +30,8 @@ const schema = z.object({
 
   JWT_SECRET: z.string().min(8),
   JWT_CUSTOMER_TTL: z.string().default('30d'),
-  JWT_ADMIN_TTL: z.string().default('12h'),
+  /** `ADMIN_MAX_AGE_SEC` (sessionCookies.ts), вэбийн `sessionMarker.ts`-тэй ижил: staffWeek.isolated.test.ts тулгана. */
+  JWT_ADMIN_TTL: z.string().default('7d'),
 
   SMS_PROVIDER: z
     .enum(['console', 'http', 'callpro'])
