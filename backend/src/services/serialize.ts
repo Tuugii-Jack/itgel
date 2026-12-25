@@ -197,7 +197,7 @@ export function publicOrderItem(
     product?: { images?: string[] } | null;
   },
   /** Ажилтны бүртгэсэн буцаалтууд (`CUSTOMER_REFUNDS`), шилжүүлсэн өдрүүд. */
-  refund?: { rows: { createdAt: Date }[]; paidDays: ReadonlySet<string> },
+  refund?: { rows: { id: string; createdAt: Date }[]; paidIds: ReadonlySet<string> },
 ) {
   const selections = (() => {
     const fromJson = selectionsOf(item.selections);
@@ -246,19 +246,25 @@ export function publicOrderItem(
     /** Сар бүрийн 10/20/30 — бүртгэсэн буцаалт аль өдөрт орох. Буцаалт бүртгээгүй бол null. */
     refundPayoutOn,
     /** Админ данс руу шилжүүлснийг баталгаажуулсан. */
-    refundPaid: Boolean(refundPayoutOn && refund?.paidDays.has(refundPayoutOn)),
+    refundPaid: Boolean(ownRefund && refund?.paidIds.has(ownRefund.id)),
   };
 }
 
 /** Ажилтны буцаалтын жагсаалтад (services/returns.ts) ордог буцаалтууд: хэрэглэгчид зөвхөн эдгээрийг амлана. */
 export const CUSTOMER_REFUNDS = {
   where: { kind: 'REFUND', actor: { startsWith: 'admin:' } },
-  select: { createdAt: true },
+  select: { id: true, createdAt: true },
 } satisfies Prisma.PaymentFindManyArgs;
 
 /** Захиалгын буцаалтын 10/20/30 өдрүүд (давхардалгүй, өсөхөөр). */
 export function refundPayoutDatesFor(refunds: { createdAt: Date }[]): string[] {
   return [...new Set(refunds.map((row) => payoutDateForReturn(row.createdAt)))].sort();
+}
+
+/** Захиалгын бүх буцаалт нь орсон өдрүүд: нэг нь ч үлдсэн бол тэр өдөр орохгүй. */
+export function paidDaysOf(refunds: { id: string; createdAt: Date }[], paidIds: ReadonlySet<string>): Set<string> {
+  const waiting = new Set(refunds.filter((row) => !paidIds.has(row.id)).map((row) => payoutDateForReturn(row.createdAt)));
+  return new Set(refundPayoutDatesFor(refunds).filter((day) => !waiting.has(day)));
 }
 
 /** Төлөгдөөгүй хамгийн ойрын өдөр; бүгд орсон бол сүүлийн өдөр + paid. */

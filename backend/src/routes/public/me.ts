@@ -21,10 +21,11 @@ import {
   publicDelivery,
   CUSTOMER_REFUNDS,
   publicOrderItem,
+  paidDaysOf,
   refundPayoutDatesFor,
   refundPayoutStatus,
 } from "../../services/serialize.js";
-import { paidPayoutDaySet } from "../../services/returns.js";
+import { paidRefundIds } from "../../services/returns.js";
 import { ipLimiters, RateLimiter } from "../../lib/rateLimit.js";
 import { currentLeasingPayGaps, getSettingsCached } from "../../services/settings.js";
 import {
@@ -380,7 +381,7 @@ publicMeRouter.get(
       getSettingsCached(),
     ]);
 
-    const paidDays = await paidPayoutDaySet(
+    const paidIds = await paidRefundIds(
       req.auth!.sub,
       orders.flatMap((order) =>
         refundPayoutDatesFor(order.payments),
@@ -391,7 +392,7 @@ publicMeRouter.get(
     res.json({
       data: orders.map((order) => {
         const dates = refundPayoutDatesFor(order.payments);
-        const refund = refundPayoutStatus(dates, paidDays);
+        const refund = refundPayoutStatus(dates, paidDaysOf(order.payments, paidIds));
         const leasing = serializeLeasing(order, gaps);
         const totals = computeTotals(order);
         return {
@@ -419,7 +420,7 @@ publicMeRouter.get(
           fulfilment: order.fulfilment,
           canChooseFulfilment: orderCanChooseFulfilment(order),
           itemCount: order.items.reduce((sum, i) => sum + i.qty, 0),
-          items: order.items.map((item) => publicOrderItem(item, { rows: order.payments, paidDays })),
+          items: order.items.map((item) => publicOrderItem(item, { rows: order.payments, paidIds })),
           refundPayoutOn: refund.refundPayoutOn,
           refundPaid: refund.refundPaid,
           delivery: publicDelivery(order.delivery),

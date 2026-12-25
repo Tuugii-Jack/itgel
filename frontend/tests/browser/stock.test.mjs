@@ -313,6 +313,22 @@ test("буцаалт: өдөр солигдмогц чагталсан хүн, �
   assert.deepEqual(writes(), []);
 });
 
+test("буцаалт: шилжүүлсний дараа нэмэгдсэн нь үлдсэн дүнгээрээ гарна; хуучирсан дүнгээр тэмдэглэхэд шинэ дүнг харуулна", async () => {
+  const server = stockServer();
+  Object.assign(server.payouts.find((row) => row.customerId === "r0"), { amount: 7000, paidAmount: 5000 });
+  await open(server, `/returns?month=${month}&days=${month}-20`, PHONE);
+  await page.text("Өмнө 5,000₮ шилжүүлсэн");
+  await click('li:nth-child(1) input[type="checkbox"]');
+  await page.press("Шилжүүлсэн гэж тэмдэглэх");
+  await page.text("1 хүнд 7,000₮ шилжүүлсэн үү?");
+  server.payouts.find((row) => row.customerId === "r0").amount = 9000;
+  server.fail = { status: 409, body: { error: { code: "CONFLICT", message: "Буцаалтын дүн энэ хооронд өөрчлөгдсөн байна.", details: { code: "REFUND_CHANGED" } } } };
+  await page.press("Тийм, шилжүүлсэн");
+  await nearby("Буцаалтын дүн энэ хооронд өөрчлөгдсөн байна.");
+  await page.text("1 хүнд 9,000₮ шилжүүлсэн үү?");
+  assert.deepEqual(writes().map((r) => r.body.seen), [{ r0: 12000 }]);
+});
+
 test("буцаалт тэмдэглэх: дүн, хүний тоотой асууна, 5 даралт нэг хүсэлт, алдвал чагт хэвээр", async () => {
   const server = stockServer();
   server.delay = 200;
@@ -330,7 +346,7 @@ test("буцаалт тэмдэглэх: дүн, хүний тоотой асу�
   server.fail = null;
   await page.press("Тийм, шилжүүлсэн", 5);
   await page.text("Орсон");
-  assert.deepEqual(writes().map((r) => r.body), Array(2).fill({ days: [`${month}-20`], customerIds: ["r0", "r1"] }));
+  assert.deepEqual(writes().map((r) => r.body), Array(2).fill({ days: [`${month}-20`], customerIds: ["r0", "r1"], seen: { r0: 148500, r1: 299000 } }));
   assert.ok((await body()).includes("2 хүн үлдсэн"));
 });
 

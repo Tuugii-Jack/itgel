@@ -37,7 +37,7 @@ const deliveriesOf = (n) => [...Array.from({ length: n }, (_, i) => drop(i)), dr
 
 /* --- Буцаалт --- */
 const BANKS = [["Хаан банк", "5012344417"], ["Голомт банк", "1100220926"], ["ХХБ", "4500117731"], ["", ""]];
-const payout = (i, day, extra = {}) => ({ day, customerId: `r${i}`, name: NAMES[i % NAMES.length], phone: `95${String(200000 + i)}`, email: null, bankName: BANKS[i % 4][0], bankAccountNumber: BANKS[i % 4][1], bankAccountName: BANKS[i % 4][1] ? NAMES[i % NAMES.length] : "", amount: [148500, 299000, 39900, 265000][i % 4], qty: 1, orderCodes: [`PH-${String(i).padStart(3, "0")}RET`], paid: false, paidAt: null, ...extra });
+const payout = (i, day, extra = {}) => ({ day, customerId: `r${i}`, name: NAMES[i % NAMES.length], phone: `95${String(200000 + i)}`, email: null, bankName: BANKS[i % 4][0], bankAccountNumber: BANKS[i % 4][1], bankAccountName: BANKS[i % 4][1] ? NAMES[i % NAMES.length] : "", amount: [148500, 299000, 39900, 265000][i % 4], qty: 1, paidAmount: 0, orderCodes: [`PH-${String(i).padStart(3, "0")}RET`], paid: false, paidAt: null, ...extra });
 /** Энэ сарын 10-нд бүгд буцаасан, 20-нд `n` хүн, 30-нд 2 хүн. */
 const payoutsOf = (n) => [payout(900, "10", { paid: true }), ...Array.from({ length: n }, (_, i) => payout(i, "20")), payout(901, "30"), payout(902, "30")];
 

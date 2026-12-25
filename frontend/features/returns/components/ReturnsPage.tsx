@@ -145,6 +145,9 @@ function Account({ row }: { row: ReturnPayout }) {
   );
 }
 
+/** Шилжүүлсний дараа нэмсэн буцаалт: дээрх дүн нь зөвхөн үлдсэн нь. */
+const SentBefore = ({ row }: { row: ReturnPayout }) => row.paidAmount > 0 && <span className="tnum block text-[14px] font-normal text-ink-2">Өмнө {money(row.paidAmount)} шилжүүлсэн</span>;
+
 function Payouts({ rows, wide, showBank, canCheck, locked, checked, onCheck }: { rows: ReturnPayout[]; wide: boolean; showBank: boolean; canCheck: boolean; locked: boolean; checked: ReadonlySet<string>; onCheck: (ids: ReadonlySet<string>) => void }) {
   const unpaid = rows.filter((row) => !row.paid);
   const list = [...unpaid, ...rows.filter((row) => row.paid)];
@@ -172,7 +175,7 @@ function Payouts({ rows, wide, showBank, canCheck, locked, checked, onCheck }: {
               </dl>
             </div>
           </div>
-          <div className="flex min-h-12 items-center justify-between gap-3 border-t border-line px-3.5 py-2"><strong className="tnum text-[18px]">{money(row.amount)}</strong>{row.paid && <Badge tone="ok">Орсон</Badge>}</div>
+          <div className="flex min-h-12 items-center justify-between gap-3 border-t border-line px-3.5 py-2"><strong className="tnum text-[18px]">{money(row.amount)}</strong>{row.paid ? <Badge tone="ok">Орсон</Badge> : <SentBefore row={row} />}</div>
         </li>
       ))}</ul>
     );
@@ -191,7 +194,7 @@ function Payouts({ rows, wide, showBank, canCheck, locked, checked, onCheck }: {
           <td className={`${cell} ${canCheck ? "" : "pl-5"}`}><span className="block text-[16px] font-bold wrap-anywhere">{nameOf(row)}</span><a href={`tel:${row.phone ?? ""}`} className="tnum text-ink-2 no-underline hover:underline">{phoneLabel(row.phone)}</a></td>
           {showBank && <td className={cell}><Account row={row} /></td>}
           <td className={`${cell} tnum text-ink-2 wrap-anywhere`}>{orders(row)}</td>
-          <td className={`${cell} tnum pr-5 text-right text-[16px] font-bold`}>{money(row.amount)}{row.paid && <span className="ml-3 inline-block align-middle"><Badge tone="ok">Орсон</Badge></span>}</td>
+          <td className={`${cell} tnum pr-5 text-right text-[16px] font-bold`}>{money(row.amount)}{row.paid ? <span className="ml-3 inline-block align-middle"><Badge tone="ok">Орсон</Badge></span> : <SentBefore row={row} />}</td>
         </tr>
       ))}</tbody>
     </table>

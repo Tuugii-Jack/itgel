@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { lockRounds } from '../../lib/orderLock.js';
 import { BatchStage } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -484,6 +485,8 @@ adminBatchesRouter.post(
     }
 
     const linked = await prisma.$transaction(async (tx) => {
+      // Хоёр ажилтан нэг гаргалтыг зэрэг холбоход хоёр дахь нь эхнийх дуустал хүлээгээд «өөр багцад» гэсэн хариу авна.
+      await lockRounds(tx, ids);
       const rounds = await tx.productRound.findMany({
         where: { id: { in: ids }, deletedAt: null },
         include: { product: { select: { id: true, name: true, images: true } } },

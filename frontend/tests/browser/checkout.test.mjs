@@ -204,6 +204,23 @@ test("төлбөр орохыг хуудас өөрөө мэдэж, төлсөн
 /** Хуудасны 10 секунд тутмын шалгалтыг хүлээлгүй эхлүүлнэ. */
 const recheck = () => page.eval(() => document.dispatchEvent(new Event("visibilitychange")));
 
+test("QR үүсгэж байх хооронд төлбөрийн хэлбэр солигдсон бол захиалгаа шинэчилж, зөв QR гаргана", async () => {
+  const order = { ...myOrder("PH-SWAP11", 0), status: "NEW", paymentState: "UNPAID", subtotal: 50000, paidAmount: 0, dueAmount: 50000, items: [{ id: "a", productId: "a", roundId: "a", name: "Ширээ", qty: 1, total: 50000, selections: {}, cancelled: false, itemStatus: "waiting" }] };
+  const server = payServer(order);
+  const normal = server.dynamic;
+  let swapped = false;
+  server.dynamic = (request) => {
+    if (swapped || !request.path.endsWith("/invoice")) return normal(request);
+    swapped = true;
+    server.order = { ...order, isLeasing: true, payeeKind: "LEASING", leasingFee: 5000, leasingFeePaid: false, nextPayKind: "FEE", nextPayAmount: 5000, dueAmount: 55000 };
+    return { status: 409, body: { error: { code: "CONFLICT", message: "Төлбөрийн хэлбэр энэ хооронд солигдсон.", details: { code: "PAY_METHOD_CHANGED" } } } };
+  };
+  await open(server, { path: "/success/PH-SWAP11", routes: { "GET /store": () => ({ body: { data: { ...store, leasingQpay: { ready: true } } } }) } });
+  await page.text("Банкны апп-аараа уншуулна уу");
+  assert.ok((await page.eval(() => document.body.innerText)).includes("5,000₮"));
+  assert.equal(server.invoices, 1);
+});
+
 test("төлж байх зуур ажилтан мөр цуцалбал QR шинэ дүнтэй болно; захиалга уствал QR арилна", async () => {
   const order = { ...myOrder("PH-LESS11", 0), status: "NEW", paymentState: "UNPAID", subtotal: 62000, paidAmount: 0, dueAmount: 62000, items: [{ id: "a", productId: "a", roundId: "a", name: "Ширээ", qty: 1, total: 62000, selections: {}, cancelled: false, itemStatus: "waiting" }] };
   const server = payServer(order);

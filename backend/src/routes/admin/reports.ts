@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { addUbMonths, startOfUbMonth, ubMonthKey } from '../../lib/date.js';
 import { loadHandoverPieceEvents } from '../../lib/handoverEvents.js';
+import { loadReturnsAfterHandover } from '../../services/salesReturns.js';
 import { SHOP_SALES_ORDER_WHERE } from '../../lib/inventoryOwner.js';
 import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
@@ -10,6 +11,9 @@ import { asyncHandler, query, validate } from '../../middleware/validate.js';
 export const adminReportsRouter = Router();
 
 const PERIOD_MONTHS = { '3m': 3, '6m': 6, '1y': 12 } as const;
+
+/** Шинэчлэлийн үед нээлттэй үлдсэн хуучин хуудас энэ тоог уншдаг, байхгүй бол унана. Дараагийн release-д хасна. */
+const OLD_PAGE = { returnedQty: 0 } as const;
 
 function parseProductIds(raw?: string): Set<string> {
   if (!raw?.trim()) return new Set();
@@ -44,25 +48,14 @@ adminReportsRouter.get(
     const ids = parseProductIds(productIds);
 
     const to = new Date();
-    const [events, returnedItems] = await Promise.all([
+    const [events, returns] = await Promise.all([
       loadHandoverPieceEvents({ from, to }),
-      prisma.orderItem.findMany({
-        where: {
-          cancelledAt: { gte: from },
-          ...(ids.size > 0 ? { productId: { in: [...ids] } } : {}),
-          order: SHOP_SALES_ORDER_WHERE,
-        },
-        select: {
-          qty: true,
-          unitPrice: true,
-          cancelledAt: true,
-        },
-      }),
+      loadReturnsAfterHandover({ from, to }),
     ]);
-    const soldItems = events.length
+    const soldItems = events.length + returns.length
       ? await prisma.orderItem.findMany({
           where: {
-            id: { in: [...new Set(events.map((event) => event.itemId))] },
+            id: { in: [...new Set([...events, ...returns].map((event) => event.itemId))] },
             ...(ids.size > 0 ? { productId: { in: [...ids] } } : {}),
             order: SHOP_SALES_ORDER_WHERE,
           },
@@ -73,14 +66,13 @@ adminReportsRouter.get(
 
     const buckets = new Map<
       string,
-      { sold: number; returned: number; soldQty: number; returnedQty: number; orders: Set<string> }
+      { sold: number; returned: number; soldQty: number; orders: Set<string> }
     >();
     for (let i = 0; i < months; i++) {
       buckets.set(ubMonthKey(addUbMonths(from, i)), {
         sold: 0,
         returned: 0,
         soldQty: 0,
-        returnedQty: 0,
         orders: new Set(),
       });
     }
@@ -94,12 +86,10 @@ adminReportsRouter.get(
       bucket.soldQty += event.qty;
       bucket.orders.add(item.orderId);
     }
-    for (const item of returnedItems) {
-      if (!item.cancelledAt) continue;
-      const bucket = buckets.get(ubMonthKey(item.cancelledAt));
-      if (!bucket) continue;
-      bucket.returned += item.unitPrice * item.qty;
-      bucket.returnedQty += item.qty;
+    for (const row of returns) {
+      if (!soldById.has(row.itemId)) continue;
+      const bucket = buckets.get(ubMonthKey(row.at));
+      if (bucket) bucket.returned += row.amount;
     }
 
     const series = [...buckets.entries()].map(([month, value]) => ({
@@ -109,7 +99,7 @@ adminReportsRouter.get(
       net: value.sold - value.returned,
       orders: value.orders.size,
       soldQty: value.soldQty,
-      returnedQty: value.returnedQty,
+      ...OLD_PAGE,
     }));
 
     const sold = series.reduce((sum, s) => sum + s.sold, 0);
@@ -126,7 +116,7 @@ adminReportsRouter.get(
           net: sold - returned,
           orders,
           soldQty: series.reduce((sum, s) => sum + s.soldQty, 0),
-          returnedQty: series.reduce((sum, s) => sum + s.returnedQty, 0),
+          ...OLD_PAGE,
         },
       },
     });
@@ -139,7 +129,7 @@ const productsQuery = z.object({
   limit: z.coerce.number().int().min(1).max(300).default(200),
 });
 
-/** GET /reports/products — бараа бүрийн зарагдсан / буцаасан (зарах үнэ). */
+/** GET /reports/products — бараа бүрийн олгосон дүн, олгосны дараа буцаасан дүн. Буцаалт мөнгөөр бүртгэгддэг тул ширхэггүй. */
 adminReportsRouter.get(
   '/products',
   validate({ query: productsQuery }),
@@ -149,27 +139,14 @@ adminReportsRouter.get(
     const ids = parseProductIds(productIds);
 
     const to = new Date();
-    const [events, returnedItems] = await Promise.all([
+    const [events, returns] = await Promise.all([
       loadHandoverPieceEvents({ from, to }),
-      prisma.orderItem.findMany({
-        where: {
-          cancelledAt: { gte: from },
-          ...(ids.size > 0 ? { productId: { in: [...ids] } } : {}),
-          order: SHOP_SALES_ORDER_WHERE,
-        },
-        select: {
-          productId: true,
-          qty: true,
-          unitPrice: true,
-          nameSnapshot: true,
-          product: { select: { id: true, name: true, category: { select: { name: true } } } },
-        },
-      }),
+      loadReturnsAfterHandover({ from, to }),
     ]);
-    const soldItems = events.length
+    const soldItems = events.length + returns.length
       ? await prisma.orderItem.findMany({
           where: {
-            id: { in: [...new Set(events.map((event) => event.itemId))] },
+            id: { in: [...new Set([...events, ...returns].map((event) => event.itemId))] },
             ...(ids.size > 0 ? { productId: { in: [...ids] } } : {}),
             order: SHOP_SALES_ORDER_WHERE,
           },
@@ -193,7 +170,6 @@ adminReportsRouter.get(
         category: string | null;
         soldQty: number;
         soldAmount: number;
-        returnedQty: number;
         returnedAmount: number;
         sellPrice: number;
       }
@@ -211,7 +187,6 @@ adminReportsRouter.get(
         category: item.product?.category?.name ?? null,
         soldQty: 0,
         soldAmount: 0,
-        returnedQty: 0,
         returnedAmount: 0,
         sellPrice: item.unitPrice,
       };
@@ -227,16 +202,16 @@ adminReportsRouter.get(
       row.soldQty += event.qty;
       row.soldAmount += item.unitPrice * event.qty;
     }
-    for (const item of returnedItems) {
-      const row = ensure(item);
-      row.returnedQty += item.qty;
-      row.returnedAmount += item.unitPrice * item.qty;
+    for (const back of returns) {
+      const item = soldById.get(back.itemId);
+      if (item) ensure(item).returnedAmount += back.amount;
     }
 
     const data = [...rows.values()]
       .map((row) => ({
         ...row,
-        netQty: row.soldQty - row.returnedQty,
+        ...OLD_PAGE,
+        netQty: row.soldQty,
         netAmount: row.soldAmount - row.returnedAmount,
       }))
       .sort((a, b) => b.soldAmount - a.soldAmount || b.returnedAmount - a.returnedAmount)

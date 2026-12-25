@@ -364,10 +364,13 @@ export interface ReturnPayout {
   bankName?: string;
   bankAccountNumber?: string;
   bankAccountName?: string;
+  /** Одоо шилжүүлэх дүн. Бүгд шилжсэн бол нийт дүн. */
   amount: number;
+  /** Өмнө нь шилжүүлсэн гэж баталгаажуулсан дүн. */
+  paidAmount: number;
   qty: number;
   orderCodes: string[];
-  /** Админ данс руу шилжүүлснийг баталгаажуулсан. */
+  /** Бүгдийг нь шилжүүлснийг админ баталгаажуулсан. */
   paid: boolean;
   paidAt: string | null;
 }
