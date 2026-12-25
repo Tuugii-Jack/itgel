@@ -96,14 +96,13 @@ const etaOf = (line: CartLine) => (line.arriveFrom ? `${rangeLabel(line.arriveFr
 function CartLines({ checkout }: { checkout: Checkout }) {
   const cart = useCart();
   const groups = useMemo(() => {
-    const rows = cart.lines.map((line, index) => ({ line, index }));
     return [
-      { key: "order", title: "Захиалгын бараа", icon: <TruckIcon />, tone: "text-secondary", rows: rows.filter(({ line }) => line.type !== "ready") },
-      { key: "ready", title: "Бэлэн бараа", icon: <BoxIcon />, tone: "text-ok", rows: rows.filter(({ line }) => line.type === "ready") },
+      { key: "order", title: "Захиалгын бараа", icon: <TruckIcon />, tone: "text-secondary", rows: cart.lines.filter((line) => line.type !== "ready") },
+      { key: "ready", title: "Бэлэн бараа", icon: <BoxIcon />, tone: "text-ok", rows: cart.lines.filter((line) => line.type === "ready") },
     ].filter((group) => group.rows.length > 0);
   }, [cart.lines]);
   return groups.map((group) => {
-    const etas = group.key === "order" ? [...new Set(group.rows.map(({ line }) => etaOf(line)))] : ["Төлсний дараа шууд авч болно"];
+    const etas = group.key === "order" ? [...new Set(group.rows.map(etaOf))] : ["Төлсний дараа шууд авч болно"];
     return (
       <section key={group.key} className={`${SECTION} pb-1! lg:pb-2!`}>
         <div className={`flex items-center gap-2.5 ${group.tone}`}>
@@ -114,15 +113,15 @@ function CartLines({ checkout }: { checkout: Checkout }) {
           </div>
         </div>
         <ul className="m-0 list-none p-0">
-          {group.rows.map(({ line, index }) => (
+          {group.rows.map((line) => (
             <CartRow
               key={`${line.productId}-${JSON.stringify(line.selections)}`}
               line={line}
               note={etas.length > 1 ? etaOf(line) : undefined}
               held={heldBy(line, checkout.unpaid)}
               mine={checkout.same}
-              onQty={(qty) => { checkout.clearNote(); cart.setQty(index, qty); }}
-              onRemove={() => { checkout.clearNote(); cart.remove(index); }}
+              onQty={(qty) => { checkout.clearNote(); cart.setQty(line, qty); }}
+              onRemove={() => { checkout.clearNote(); cart.remove(line); }}
             />
           ))}
         </ul>

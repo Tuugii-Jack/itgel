@@ -248,7 +248,9 @@ export function leasingServer({ role = "LEASING", lines = [0, 1, 2, 3].map((i) =
       const query = new URLSearchParams(raw);
       if (path.startsWith("/leasing/") && role !== "LEASING" && role !== "OWNER") return problem(403, "Хандах эрхгүй.", "FORBIDDEN");
       if (path.startsWith("/leasing/finance/itgel")) return itgel({ method, at: path.slice(22), query }, body);
-      return stock({ method, path, query, body }) ?? config({ method, path, query, body }) ?? sms({ path, query, body });
+      const known = stock({ method, path, query, body }) ?? config({ method, path, query, body }) ?? sms({ path, query, body });
+      // Захиалга энэ серверт алга. Анхны хариу нь `[]`: жинхэнэ сервер захиалгын оронд жагсаалт хэзээ ч өгдөггүй.
+      return known ?? (/^\/leasing\/orders\/o\d+/.test(path) ? problem(404, "Захиалга олдсонгүй.", "NOT_FOUND") : undefined);
     };
   } });
 }
