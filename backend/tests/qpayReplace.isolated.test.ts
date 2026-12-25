@@ -273,3 +273,13 @@ it('ердийн нэг төлбөр, хуваарьт төлөлт анхаар
   expect(await load(lease.order.id)).toMatchObject({ dueAmount: 0 });
   expect([...await alertsOf(plain.order.id), ...await alertsOf(lease.order.id)]).toEqual([]);
 });
+
+it('мэдэгдэл нөгөө дансны хаягаар ирсэн ч нэхэмжлэлийн өөрийнх нь данснаас шалгаж бүртгэнэ', async () => {
+  const { order } = await seedOrder();
+  const id = await addInvoice(order.id);
+  expect(await callback(id, 'leasing')).toBe(200);
+  expect(await load(order.id)).toMatchObject({ paidAmount: 0 });
+  pay(id);
+  expect(await callback(id, 'leasing')).toBe(200);
+  expect(await load(order.id)).toMatchObject({ paidAmount: PRICE, payments: [{ amount: PRICE, payeeKind: 'SHOP' }] });
+});

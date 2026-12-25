@@ -490,25 +490,22 @@ async function qpayCallbackHandler(req: {
     req.res.status(503).send('RETRY');
     return;
   }
-  if (order.qpayAccount !== req.kind) {
-    req.res.status(200).send('SUCCESS');
-    return;
-  }
-
+  // Мэдэгдэл аль хаягаар ирсэн нь хамаагүй: мөнгийг нэхэмжлэл үүсгэсэн данснаас нь QPay-ээс өөрсдөө шалгана.
+  const account = order.qpayAccount;
   {
     try {
-      const check = await checkQpayInvoice(resolvedInvoiceId, req.kind);
+      const check = await checkQpayInvoice(resolvedInvoiceId, account);
       if (check.paid && check.paidAmount > 0) {
         await applyQpayPayment(
           order.id,
           resolvedInvoiceId,
           check.paidAmount,
           check.paymentIds[0] ?? paymentId ?? undefined,
-          req.kind === 'leasing' ? 'system:leasing-qpay' : 'system:qpay',
+          account === 'leasing' ? 'system:leasing-qpay' : 'system:qpay',
         );
       }
     } catch (e) {
-      console.error(`[qpay:${req.kind}] callback verify failed`, e);
+      console.error(`[qpay:${account}] callback verify failed`, e);
       req.res.status(503).send('RETRY');
       return;
     }
