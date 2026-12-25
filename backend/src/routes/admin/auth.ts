@@ -1,11 +1,12 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
+import { audit } from '../../lib/audit.js';
 import { unauthorized } from '../../lib/errors.js';
-import { requireAdminUser } from '../../middleware/auth.js';
+import { requireAdminUser, resolveAuth } from '../../middleware/auth.js';
 import { asyncHandler, validate } from '../../middleware/validate.js';
 import { workspaceDestinations } from '../../lib/adminRoles.js';
-import { setSessionCookies } from '../../lib/sessionCookies.js';
+import { cookieMutationAllowed, setSessionCookies } from '../../lib/sessionCookies.js';
 import { endStaffSession } from '../../services/staffLogin.js';
 import { issueAdminLoginPhoneOtp, verifyAdminLoginPhone } from '../../services/adminLoginPhone.js';
 
@@ -42,11 +43,16 @@ adminAuthRouter.get(
   }),
 );
 
+/** Ажилтан бүх төхөөрөмжөөсөө гарна. Хугацаа нь дууссан хуудаснаас ч алдаагүй. Дэлгүүрийн нэвтрэлтийг хөндөхгүй. */
 adminAuthRouter.post(
   '/logout',
-  requireAdminUser,
   asyncHandler(async (req, res) => {
-    await endStaffSession(req, res, req.auth!);
+    const admin = await resolveAuth(req, 'admin');
+    if (!admin && !cookieMutationAllowed(req, true)) throw unauthorized();
+    if (admin) {
+      await endStaffSession(req, res, admin);
+      await audit({ actor: `admin:${admin.sub}`, action: 'AUTH_LOGOUT', entity: 'AdminUser', entityId: admin.sub });
+    }
     setSessionCookies(req, res, { admin: null });
     res.json({ data: { ok: true } });
   }),

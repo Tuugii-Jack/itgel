@@ -152,6 +152,8 @@ test("нэвтрэх утас: дугаар засах, код дахин ава
 test("бүх төхөөрөмжөөс гарахаас өмнө асууна", async () => {
   const server = settingsServer({ role: "STAFF" });
   await open(server, "/account", PHONE);
+  // Энэ хөтчид дэлгүүрт нэвтэрсэн хэрэглэгч, түүний сагсны ноорог.
+  await page.eval(() => { localStorage.setItem("itgel.customer.session", `${Date.now() + 9e6}.shopper`); sessionStorage.setItem("itgel.checkout.draft", "{}"); });
   await page.press("Бүх төхөөрөмжөөс гарах");
   await page.waitFor("асуулт", () => !!document.querySelector('[role="alertdialog"]'));
   await page.press("Үгүй");
@@ -160,7 +162,8 @@ test("бүх төхөөрөмжөөс гарахаас өмнө асууна", a
   await page.press("Бүх төхөөрөмжөөс гарах");
   await page.press("Тийм, гарах", 5);
   await page.waitFor("гарсан", () => !location.pathname.startsWith("/workspace/shop"));
-  assert.deepEqual(wrote(), ["POST /auth/logout"]);
+  assert.deepEqual(wrote(), ["POST /admin/auth/logout"]);
+  assert.deepEqual(await page.eval(() => [localStorage.getItem("itgel.admin.session"), Boolean(localStorage.getItem("itgel.customer.session")), sessionStorage.getItem("itgel.checkout.draft")]), [null, true, "{}"], "дэлгүүрийн нэвтрэлт, сагс хэвээр");
 });
 
 test("нэвтрэх утас: дэлгэцийн өргөн бүрт", () => everyWidth(() => settingsServer(), "/account", "9900-0001"));
