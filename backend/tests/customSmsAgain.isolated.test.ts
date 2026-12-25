@@ -1,9 +1,12 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { prisma } from '../src/prisma.js';
+import { phonePool } from './helpers/phones.js';
 import { smsPreviewToken } from '../src/lib/smsCompose.js';
 import { seedAdmin } from './helpers/seedAdmin.js';
 import { startApp } from './helpers/httpApp.js';
+
+const phoneOf = await phonePool();
 
 const state = vi.hoisted(() => ({ sent: [] as string[], status: 'sent' }));
 vi.mock('../src/services/sms.js', async (original) => ({
@@ -25,7 +28,7 @@ beforeEach(() => { state.sent = []; });
 /** Чөлөөт мессежийг нэг дугаарт илгээнэ. */
 async function sender() {
   const admin = await seedAdmin('LEASING');
-  const phone = String(97_000_000 + randomInt(0, 999_999));
+  const phone = phoneOf();
   return async (text: string, sendKey: string) => {
     const previewToken = smsPreviewToken([{ id: phone, text }], { channel: 'leasing' });
     const response = await fetch(`${server.url}/api/leasing/sms`, { method: 'POST', headers: admin.headers, body: JSON.stringify({ phones: [phone], text, previewToken, sendKey }) });

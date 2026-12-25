@@ -1,11 +1,14 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../src/prisma.js';
+import { phonePool } from './helpers/phones.js';
 import { seedAdmin, seedCatalog } from './helpers/seedAdmin.js';
 import { startApp } from './helpers/httpApp.js';
 import { mapConcurrent } from '../src/lib/mapConcurrent.js';
 import { dispatchSms } from '../src/services/smsDispatch.js';
 import { smsPreviewToken } from '../src/lib/smsCompose.js';
+
+const phoneOf = await phonePool();
 
 const state = vi.hoisted(() => ({ active: 0, max: 0, calls: 0 }));
 vi.mock('../src/services/sms.js', async (original) => ({
@@ -29,8 +32,7 @@ afterAll(async () => { await server.close(); });
 describe('SMS performance and reliability', () => {
   it('40 recipients complete with four bounded workers; replay sends nobody twice', async () => {
     const admin = await seedAdmin('LEASING');
-    const phoneBase = 98_000_000 + randomInt(0, 999_960);
-    const phones = Array.from({ length: 40 }, (_, i) => String(phoneBase + i));
+    const phones = Array.from({ length: 40 }, phoneOf);
     const sendKey = randomUUID();
     const text = 'Performance test';
     const beforeKey = randomUUID();
