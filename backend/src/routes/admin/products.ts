@@ -10,7 +10,8 @@ import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 import { replaceRoundOptionPrices, type OptionPriceRow } from '../../lib/optionPrices.js';
 import { replaceRoundSkuStocks, skuStockSum, type SkuStockRow } from '../../lib/skuStock.js';
-import { selectionsOf, variantRowsFromOptions, type ProductOption } from '../../lib/options.js';
+import { selectionsOf, type ProductOption } from '../../lib/options.js';
+import { linkedVariantRows, MAX_PRODUCT_IMAGES, saveOptionsAndImages, TOO_MANY_IMAGES } from '../../modules/catalog/optionImages.js';
 import { roundStats } from '../../services/roundStats.js';
 import { adminProduct } from '../../services/serialize.js';
 import { presignProductImage, uploadProductImage } from '../../services/storage.js';
@@ -18,6 +19,7 @@ import {
   productStatus,
   roundFields,
   templateFields,
+  productImages,
 } from '../../modules/catalog/productFields.js';
 
 export const adminProductsRouter = Router();
@@ -154,7 +156,7 @@ adminProductsRouter.post(
         categoryId: body.categoryId,
         images: body.images,
         ownerKind: 'SHOP',
-        variants: { create: variantRowsFromOptions(options) },
+        variants: { create: linkedVariantRows(options, body.images) },
         sizeChart: { create: body.sizeChart.map((row, i) => ({ ...row, sortOrder: i })) },
       },
       include: roundInclude,
@@ -193,17 +195,8 @@ adminProductsRouter.patch(
     }
 
     const after = await prisma.$transaction(async (tx) => {
-      if (body.options !== undefined || body.sizes !== undefined || body.colors !== undefined) {
-        const options = resolveOptions({
-          options: body.options,
-          sizes: body.sizes,
-          colors: body.colors,
-        });
-        await tx.productVariant.deleteMany({ where: { productId: before.id } });
-        await tx.productVariant.createMany({
-          data: variantRowsFromOptions(options).map((v) => ({ ...v, productId: before.id })),
-        });
-      }
+      const givesOptions = body.options !== undefined || body.sizes !== undefined || body.colors !== undefined;
+      await saveOptionsAndImages(tx, before.id, { options: givesOptions ? resolveOptions(body) : undefined, images: body.images });
 
       if (body.sizeChart) {
         await tx.sizeChartRow.deleteMany({ where: { productId: before.id } });
@@ -218,7 +211,6 @@ adminProductsRouter.patch(
           name: body.name,
           description: body.description,
           categoryId: body.categoryId,
-          images: body.images,
         },
         include: roundInclude,
       });
@@ -428,7 +420,7 @@ adminProductsRouter.post(
       where: { id: req.params.id, deletedAt: null, ownerKind: 'SHOP' },
     });
     if (!product) throw notFound('Бараа олдсонгүй.');
-    if (product.images.length >= 12) throw conflict('Нэг бараанд дээд тал нь 12 зураг.');
+    if (product.images.length >= MAX_PRODUCT_IMAGES) throw conflict(TOO_MANY_IMAGES);
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
       throw badRequest('Зураг файл илгээнэ үү.');
     }
@@ -454,7 +446,7 @@ adminProductsRouter.post(
       where: { id: req.params.id, deletedAt: null, ownerKind: 'SHOP' },
     });
     if (!product) throw notFound('Бараа олдсонгүй.');
-    if (product.images.length >= 12) throw conflict('Нэг бараанд дээд тал нь 12 зураг.');
+    if (product.images.length >= MAX_PRODUCT_IMAGES) throw conflict(TOO_MANY_IMAGES);
 
     const presigned = await presignProductImage(product.id, req.body.contentType);
     res.json({ data: presigned });
@@ -466,7 +458,7 @@ adminProductsRouter.patch(
   '/:id/images',
   validate({
     params: idParams,
-    body: z.object({ images: z.array(z.string().url()).max(12) }),
+    body: z.object({ images: productImages }),
   }),
   asyncHandler(async (req, res) => {
     const product = await prisma.product.findFirst({
@@ -474,10 +466,8 @@ adminProductsRouter.patch(
     });
     if (!product) throw notFound('Бараа олдсонгүй.');
 
-    const updated = await prisma.product.update({
-      where: { id: product.id },
-      data: { images: req.body.images },
-    });
+    const { images } = req.body as { images: string[] };
+    await prisma.$transaction((tx) => saveOptionsAndImages(tx, product.id, { images }));
 
     await audit({
       actor: actorOf(req),
@@ -485,10 +475,10 @@ adminProductsRouter.patch(
       entity: 'Product',
       entityId: product.id,
       before: { images: product.images },
-      after: { images: updated.images },
+      after: { images },
     });
 
-    res.json({ data: { images: updated.images } });
+    res.json({ data: { images } });
   }),
 );
 

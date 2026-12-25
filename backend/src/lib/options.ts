@@ -1,24 +1,39 @@
 import type { ProductVariant } from '@prisma/client';
 
-export type ProductOption = { name: string; values: string[] };
+/** `images` — утга → түүний зураг. Зурагтай утгагүй төрөлд байхгүй. */
+export type ProductOption = { name: string; values: string[]; images?: Record<string, string> };
+
+type OptionVariant = Pick<ProductVariant, 'kind' | 'value' | 'sortOrder'> & { imageUrl?: string | null };
 
 /** Variant мөрүүдийг бүлэг нэр → утгууд болгоно (sortOrder-оор). */
 export function optionsFromVariants(
-  variants: Pick<ProductVariant, 'kind' | 'value' | 'sortOrder'>[] | undefined,
+  variants: OptionVariant[] | undefined,
 ): ProductOption[] {
-  const map = new Map<string, { values: string[]; minSort: number }>();
+  const map = new Map<string, { values: string[]; minSort: number; images: [string, string][] }>();
   for (const v of variants ?? []) {
-    const entry = map.get(v.kind);
-    if (!entry) {
-      map.set(v.kind, { values: [v.value], minSort: v.sortOrder });
-    } else {
-      entry.values.push(v.value);
-      entry.minSort = Math.min(entry.minSort, v.sortOrder);
-    }
+    const entry = map.get(v.kind) ?? { values: [], minSort: v.sortOrder, images: [] };
+    map.set(v.kind, entry);
+    entry.values.push(v.value);
+    entry.minSort = Math.min(entry.minSort, v.sortOrder);
+    if (v.imageUrl) entry.images.push([v.value, v.imageUrl]);
   }
   return [...map.entries()]
     .sort((a, b) => a[1].minSort - b[1].minSort || a[0].localeCompare(b[0], 'mn'))
-    .map(([name, { values }]) => ({ name, values }));
+    .map(([name, { values, images }]) => ({ name, values, ...(images.length > 0 && { images: Object.fromEntries(images) }) }));
+}
+
+/**
+ * Захиалгын мөрийн зураг: сонгосон утгынх нь, хоёр төрөл зурагтай бол эхний төрлийнх. Байхгүй бол барааны эхний зураг.
+ * frontend/lib/options.ts `selectionImage`-тэй ижил дүрэм: сагс, захиалга хоёр нэг зурагтай.
+ */
+export function selectionImage(
+  product: { images?: string[]; variants?: OptionVariant[] } | null | undefined,
+  selections: Record<string, string>,
+): string | null {
+  const linked = (product?.variants ?? [])
+    .filter((row) => row.imageUrl && selections[row.kind] === row.value)
+    .sort((a, b) => a.sortOrder - b.sortOrder)[0];
+  return linked?.imageUrl ?? product?.images?.[0] ?? null;
 }
 
 /** Хуучин size/color API-тай нийцүүлэх — Хэмжээ/Өнгө бүлэг. */

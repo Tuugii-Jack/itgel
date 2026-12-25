@@ -20,6 +20,7 @@ import {
   customerFacingStatusLabel,
   publicDelivery,
   CUSTOMER_REFUNDS,
+  LINE_PRODUCT,
   publicOrderItem,
   paidDaysOf,
   refundPayoutDatesFor,
@@ -369,7 +370,7 @@ publicMeRouter.get(
         skip: (q.page - 1) * q.pageSize,
         take: q.pageSize,
         include: {
-          items: { orderBy: { id: 'asc' }, include: { product: true, round: { include: { cargoFees: true } } } },
+          items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: { include: { cargoFees: true } } } },
           batch: true,
           delivery: true,
           payments: CUSTOMER_REFUNDS,

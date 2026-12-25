@@ -530,7 +530,7 @@ async function ensureDestRound(
       description: string | null;
       categoryId: string;
       images: string[];
-      variants: { kind: string; value: string; sortOrder: number }[];
+      variants: { kind: string; value: string; sortOrder: number; imageUrl: string | null }[];
       sizeChart: { size: string; heightRange: string; chestCm: string; sortOrder: number }[];
     };
     ownerAdminId: string;
@@ -567,6 +567,7 @@ async function ensureDestRound(
           kind: row.kind,
           value: row.value,
           sortOrder: row.sortOrder,
+          imageUrl: row.imageUrl,
         })),
       },
       sizeChart: {

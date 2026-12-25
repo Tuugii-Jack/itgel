@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { dateInput, MAX_INT, priceInput } from '../../lib/inputs.js';
+import { MAX_PRODUCT_IMAGES, TOO_MANY_IMAGES } from './optionImages.js';
 
 /** Админ болон лизингийн барааны нийтлэг Zod — HTTP route-оос тусдаа. */
 
@@ -20,17 +21,21 @@ export const sizeChartSchema = z.array(
   }),
 );
 
+export const productImages = z.array(z.string().url()).max(MAX_PRODUCT_IMAGES, TOO_MANY_IMAGES);
+
 /** Загварын талбарууд — тойрог болгонд давтагдахгүй хэсэг. */
 export const templateFields = {
   name: z.string().trim().min(1).max(160),
   description: z.string().trim().max(4000).optional(),
   categoryId: z.string().min(1),
-  images: z.array(z.string().url()).max(12).default([]),
+  images: productImages.default([]),
   options: z
     .array(
       z.object({
         name: z.string().trim().min(1).max(40),
         values: z.array(z.string().trim().min(1).max(40)).max(40),
+        /** Утга → зураг. Ирээгүй бол өмнөх холбоос хэвээр (`optionImages.ts`). */
+        images: z.record(z.string().trim().min(1).max(40), z.string().url()).optional(),
       }),
     )
     .max(12)
