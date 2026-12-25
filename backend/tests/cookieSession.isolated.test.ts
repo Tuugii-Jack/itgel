@@ -1,9 +1,9 @@
-import { randomInt } from 'node:crypto';
 import http from 'node:http';
 import jwt from 'jsonwebtoken';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../src/prisma.js';
 import { randomIp, startApp } from './helpers/httpApp.js';
+import { phonePool } from './helpers/phones.js';
 import { seedAdmin } from './helpers/seedAdmin.js';
 
 const ORIGIN = 'http://localhost:3000';
@@ -44,13 +44,8 @@ async function call(
   return { status: res.status, text, json: JSON.parse(text), cookies };
 }
 
-async function freePhone(): Promise<string> {
-  for (;;) {
-    const phone = `9${String(randomInt(0, 10_000_000)).padStart(7, '0')}`;
-    const taken = await prisma.customer.findUnique({ where: { phone } });
-    if (!taken && !(await prisma.adminLoginPhone.findUnique({ where: { phone } }))) return phone;
-  }
-}
+const pool = phonePool();
+const freePhone = async () => (await pool)();
 
 async function login(phone: string): Promise<Result> {
   expect((await call('POST', '/api/auth/otp', { body: { phone } })).status).toBe(200);

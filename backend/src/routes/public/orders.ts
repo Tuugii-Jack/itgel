@@ -26,8 +26,8 @@ import { releaseExpiredReadyHoldsForRounds } from '../../services/stockHold.js';
 import { customerNextActionOf } from '../../modules/orders/customerNextAction.js';
 import { explainOwnHold } from '../../modules/orders/ownHold.js';
 import { customerTimeline } from '../../modules/orders/timeline.js';
-import { batchSummary, CUSTOMER_REFUNDS, publicDelivery, publicOrderItem, customerFacingStatusLabel, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
-import { paidPayoutDaySet } from '../../services/returns.js';
+import { batchSummary, CUSTOMER_REFUNDS, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
+import { paidRefundIds } from '../../services/returns.js';
 import { computeTotals, paymentState, recalcOrderTotals, unpaidCargoFee } from '../../services/money.js';
 import { syncOrderCargoFee, lineCargoFee } from '../../services/cargoFee.js';
 import { getSettings, getSettingsCached, districtNames, leasingFeeFromSettings, leasingTiersOf, leasingPayGapsOf } from '../../services/settings.js';
@@ -333,8 +333,8 @@ publicOrdersRouter.get(
     }
 
     const dates = refundPayoutDatesFor(order.payments);
-    const paidDays = await paidPayoutDaySet(order.customerId, dates);
-    const refund = refundPayoutStatus(dates, paidDays);
+    const paidIds = await paidRefundIds(order.customerId, dates);
+    const refund = refundPayoutStatus(dates, paidDaysOf(order.payments, paidIds));
 
     res.json({
       data: {
@@ -376,7 +376,7 @@ publicOrdersRouter.get(
           phone: maskPhone(order.customer.phone),
           email: order.customer.email,
         },
-        items: order.items.map((item) => publicOrderItem(item, { rows: order.payments, paidDays })),
+        items: order.items.map((item) => publicOrderItem(item, { rows: order.payments, paidIds })),
         refundPayoutOn: refund.refundPayoutOn,
         refundPaid: refund.refundPaid,
         batch: batchSummary(order.batch),

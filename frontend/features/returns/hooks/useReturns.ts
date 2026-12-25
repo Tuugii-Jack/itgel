@@ -79,7 +79,15 @@ export function useReturns() {
   const check = (ids: ReadonlySet<string>) => setPicked({ key, ids });
   /** Хариу нь тэр өдрийн шинэ жагсаалт: дахин татахгүй. */
   const confirm = async (ids: string[]) => {
-    const data = await adminApi.confirmReturnPayouts(key.split(","), ids);
+    // Харж байгаа нийт дүнгээ илгээнэ: энэ хооронд нэмсэн буцаалт хараагүй байж «шилжүүлсэн» болохгүй.
+    const seen = Object.fromEntries((list?.data.payouts ?? []).filter((row) => ids.includes(row.customerId)).map((row) => [row.customerId, row.paid ? row.amount : row.amount + row.paidAmount]));
+    let data: ReturnsList;
+    try {
+      data = await adminApi.confirmReturnPayouts(key.split(","), ids, seen);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) await adminApi.returns(key.split(",")).then((fresh) => keep(key, fresh), () => undefined);
+      throw e;
+    }
     keep(key, data);
     setPicked({ key, ids: NONE });
   };

@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '../src/prisma.js';
+import { phonePool } from './helpers/phones.js';
 import { startApp } from './helpers/httpApp.js';
 import { seedAdmin, seedCatalog } from './helpers/seedAdmin.js';
+
+const phoneOf = await phonePool();
 
 /** Ажилтан «Захиалга үүсгэх»-ийг дахин дарах: хариу нь тасарсан, 5 удаа дарсан. Нэг маягт — нэг захиалга. */
 describe('админы захиалга давхардахгүй', () => {
@@ -56,7 +59,7 @@ describe('админы захиалга давхардахгүй', () => {
 
   it('шинэ хэрэглэгч бичсэн маягтыг зэрэг 5 дарахад нэг хэрэглэгч, нэг захиалга', async () => {
     const { round } = await catalog();
-    const phone = `9${String(Math.floor(Math.random() * 1e7)).padStart(7, '0')}`;
+    const phone = phoneOf();
     const key = randomUUID();
     const replies = await Promise.all(Array.from({ length: 5 }, () => create({ phone, name: 'Шинэ хүн', items: [{ productId: round.id, qty: 1 }] }, key)));
     expect(replies.map((reply) => reply.status)).toEqual([201, 201, 201, 201, 201]);

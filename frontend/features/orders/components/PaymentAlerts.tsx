@@ -78,7 +78,7 @@ export function PaymentAlerts({ embedded, onChanged }: { embedded?: boolean; onC
   const card = embedded ? "border-t border-line px-4 py-5 first:border-t-0 lg:px-6" : "rounded-[14px] border border-line bg-bg px-4 py-5 lg:px-6";
   return (
     <div>
-      {!embedded && <PageHead title="Шалгах төлбөр" back={{ label: "Өнөөдрийн ажил", href: "/workspace/shop/today", phone: true }} hint={<>Цуцлагдсан захиалгад орсон мөнгө, тооцооны зөрүү. Систем мөнгийг өөрөө буцаахгүй.{meta.total > 0 && <span className="tnum block font-semibold text-ink">Шийдээгүй {meta.total}</span>}</>} />}
+      {!embedded && <PageHead title="Шалгах төлбөр" back={{ label: "Өнөөдрийн ажил", href: "/workspace/shop/today", phone: true }} hint={<>Цуцлагдсан захиалгад орсон, илүү төлсөн, бүртгэгдээгүй мөнгө, тооцооны зөрүү. Систем мөнгийг өөрөө буцаахгүй.{meta.total > 0 && <span className="tnum block font-semibold text-ink">Шийдээгүй {meta.total}</span>}</>} />}
       {error && <div className={embedded ? "p-4" : "mb-4"}><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
       {rows === null && !error && <div className={embedded ? "p-4" : "flex flex-col gap-3"}><Skeleton className="h-44" />{!embedded && <Skeleton className="h-44" />}</div>}
       {rows?.length === 0 && <Empty>Шалгах төлбөр алга.</Empty>}

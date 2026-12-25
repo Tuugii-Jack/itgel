@@ -1,4 +1,5 @@
 import type { Fulfilment, OrderStatus, Prisma } from '@prisma/client';
+import { startOfUbDay } from './date.js';
 import { pickableQtyOf } from './itemQty.js';
 
 export type FulfilmentItem = {
@@ -31,6 +32,36 @@ export function itemPickableAtStore(item: FulfilmentItem): boolean {
   if (item.cancelledAt || item.fulfilment === 'DELIVERY') return false;
   const qty = item.qty ?? Math.max(item.arrivedQty, 1);
   return pickableQtyOf({ ...item, qty }) > 0;
+}
+
+/** Одоо хүргэх бараатай юу. Мөр бүрд авах арга сонгодоггүй байсан хуучин захиалга бүхэлдээ хүргэгдэнэ. */
+export function hasGoodsToDeliver(order: { fulfilment: Fulfilment | null; items: FulfilmentItem[] }): boolean {
+  const legacy = order.fulfilment === 'DELIVERY' && order.items.every((item) => item.fulfilment === null);
+  return order.items.some((item) =>
+    !item.cancelledAt && (legacy || item.fulfilment === 'DELIVERY') &&
+    pickableQtyOf({ ...item, qty: item.qty ?? Math.max(item.arrivedQty, 1) }) > 0);
+}
+
+/**
+ * Захиалга нэг хүргэлтийн мөртэй. Хүргэсний дараа үлдсэн ширхэг нь ирвэл өнөөдрийн хүргэлт болж дахин гарна;
+ * ирэлтийг буцаагаад хүргэх юм үлдээгүй бол хүргэгдсэн төлөвтөө орно.
+ */
+export async function syncDeliveriesWithArrivals(tx: Prisma.TransactionClient, orderIds: string[]): Promise<void> {
+  if (orderIds.length === 0) return;
+  const rows = await tx.delivery.findMany({
+    where: { orderId: { in: orderIds }, order: { status: { not: 'CANCELLED' } } },
+    select: {
+      id: true, status: true,
+      order: { select: { fulfilment: true, items: { select: {
+        cancelledAt: true, handedOverAt: true, handedOverQty: true, arrivedAt: true, arrivedQty: true, qty: true, fulfilment: true,
+      } } } },
+    },
+  });
+  const ids = (rowsToChange: typeof rows) => ({ id: { in: rowsToChange.map((row) => row.id) } });
+  const reopen = rows.filter((row) => row.status === 'DELIVERED' && hasGoodsToDeliver(row.order));
+  const settle = rows.filter((row) => row.status !== 'DELIVERED' && !hasGoodsToDeliver(row.order) && row.order.items.some((item) => item.handedOverQty > 0));
+  if (reopen.length > 0) await tx.delivery.updateMany({ where: ids(reopen), data: { status: 'PENDING', scheduledDay: startOfUbDay(new Date()) } });
+  if (settle.length > 0) await tx.delivery.updateMany({ where: ids(settle), data: { status: 'DELIVERED' } });
 }
 
 /** Аль нэг мөр хүргэлт бол захиалга хүргэлтийн жагсаалтад үлдэнэ. */

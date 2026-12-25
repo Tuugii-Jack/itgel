@@ -27,9 +27,9 @@ it('нэг IP-тай 12 хэрэглэгч бүгд захиална; нэг х�
     });
     return response.status;
   };
-  const stamp = String(Date.now()).slice(-5);
+  const phoneOf = await (await import('./helpers/phones.js')).phonePool();
   const customers = await Promise.all(Array.from({ length: 12 }, (_, i) =>
-    prisma.customer.create({ data: { name: `Х${i}`, phone: `9${stamp}${String(i).padStart(2, '0')}`, phoneVerifiedAt: new Date() } })));
+    prisma.customer.create({ data: { name: `Х${i}`, phone: phoneOf(), phoneVerifiedAt: new Date() } })));
   const first: number[] = [];
   for (const customer of customers) first.push(await order(customer));
   expect(first).toEqual(Array(12).fill(201));

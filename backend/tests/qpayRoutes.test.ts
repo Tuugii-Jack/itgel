@@ -57,7 +57,7 @@ beforeEach(() => {
   mocks.applyQpayPayment.mockResolvedValue(true);
   mocks.rememberQpayInvoice.mockResolvedValue(undefined);
   mocks.order.findFirst.mockResolvedValue({ id: 'o1', code: 'TEST', status: 'NEW', customerId: 'customer',
-    isLeasing: false, dueAmount: 100000, qpayInvoiceId: 'old' });
+    isLeasing: false, payeeKind: 'SHOP', paidAmount: 0, refundedAmount: 0, dueAmount: 100000, qpayInvoiceId: 'old' });
   mocks.createQpayInvoice.mockResolvedValue({ invoiceId: 'new', amount: 100000, urls: [] });
   mocks.order.findUniqueOrThrow.mockResolvedValue({ paidAmount: 100000, dueAmount: 0 });
 });

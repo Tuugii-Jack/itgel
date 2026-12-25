@@ -25,6 +25,7 @@ beforeAll(async () => {
   ({ prisma } = await import('../src/prisma.js'));
   service = await import('../src/services/phoneVerification.js');
   seed = await import('./helpers/seedAdmin.js');
+  phoneOf = await (await import('./helpers/phones.js')).phonePool();
   helpers = await import('./helpers/httpApp.js');
   app = await helpers.startApp();
 });
@@ -35,7 +36,7 @@ afterEach(async () => {
   await prisma.phoneVerification.updateMany({ data: { createdAt: new Date(Date.now() - 2 * 60 * 60_000) } });
 });
 
-const phoneOf = () => `99${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`;
+let phoneOf: () => string;
 
 /** Cookie-гоо санадаг нэг хөтөч. */
 function browser(ip = helpers.randomIp()) {

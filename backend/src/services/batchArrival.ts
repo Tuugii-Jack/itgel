@@ -11,6 +11,7 @@ import {
 import { skuKeyOf } from '../lib/skuStock.js';
 import { isProductPaid } from './money.js';
 import { promoteOrdersToArrived } from './orders.js';
+import { syncDeliveriesWithArrivals } from '../lib/itemFulfilment.js';
 import { arrivedQtyOf, handedQtyOf, accountedQtyOf } from '../lib/itemQty.js';
 
 export type WaitingLine = {
@@ -529,6 +530,8 @@ export async function registerBatchArrivals(
       actor,
       `Багц "${batch.name}" — ирсэн тоо зассан`,
     );
+
+    await syncDeliveriesWithArrivals(tx, [...new Set([...arrivedOrderIds, ...maybeDemote])]);
 
     await writeArrivalNotes(tx, batch.id, actor, opts.notes);
 

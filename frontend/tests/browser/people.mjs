@@ -32,14 +32,14 @@ const opened = (person, full) => ({
 const GOODS = ["Хувцасны өлгүүр тавиур", "Модон ор", "Хээтэй цагаан шкаф", "Итали хос ширээ", "Ус буцалгагч", "Үүдний өлгүүртэй гутлын шүүгээ"];
 const reportRow = (i, name) => {
   const soldQty = Math.max(0, 40 - i * 3), sellPrice = [285000, 266000, 320000, 265000, 299000, 148500][i % 6], returnedQty = i % 3 === 0 ? 2 : 0;
-  return { productId: `p${i}`, name, category: "Тавилга", soldQty, soldAmount: soldQty * sellPrice, returnedQty, returnedAmount: returnedQty * sellPrice, sellPrice, netQty: soldQty - returnedQty, netAmount: (soldQty - returnedQty) * sellPrice };
+  return { productId: `p${i}`, name, category: "Тавилга", soldQty, soldAmount: soldQty * sellPrice, returnedAmount: returnedQty * sellPrice, sellPrice, netAmount: (soldQty - returnedQty) * sellPrice };
 };
 export const monthKeys = (n) => Array.from({ length: n }, (_, i) => { const at = Number(ubDay().slice(0, 4)) * 12 + Number(ubDay().slice(5, 7)) - n + i; return `${Math.floor(at / 12)}-${String((at % 12) + 1).padStart(2, "0")}`; });
 const revenueOf = (period, ids, rows) => {
   const share = ids.length ? sum(rows.filter((entry) => ids.includes(entry.productId)), (entry) => entry.soldAmount) / Math.max(1, sum(rows, (entry) => entry.soldAmount)) : 1;
-  const series = monthKeys({ "3m": 3, "6m": 6, "1y": 12 }[period]).map((month, i) => ({ month, sold: Math.round((18_400_000 + i * 2_300_000) * share), returned: Math.round((600_000 + i * 90_000) * share), net: 0, orders: 20 + i, soldQty: 60 + i, returnedQty: 2 }));
+  const series = monthKeys({ "3m": 3, "6m": 6, "1y": 12 }[period]).map((month, i) => ({ month, sold: Math.round((18_400_000 + i * 2_300_000) * share), returned: Math.round((600_000 + i * 90_000) * share), net: 0, orders: 20 + i, soldQty: 60 + i }));
   const sold = sum(series, (entry) => entry.sold), returned = sum(series, (entry) => entry.returned);
-  return { period, series, totals: { sold, returned, net: sold - returned, orders: sum(series, (entry) => entry.orders), soldQty: sum(series, (entry) => entry.soldQty), returnedQty: sum(series, (entry) => entry.returnedQty) } };
+  return { period, series, totals: { sold, returned, net: sold - returned, orders: sum(series, (entry) => entry.orders), soldQty: sum(series, (entry) => entry.soldQty) } };
 };
 
 /* --- Архив --- */

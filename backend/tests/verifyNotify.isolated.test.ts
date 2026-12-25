@@ -44,6 +44,7 @@ beforeAll(async () => {
   ({ dispatchSms } = await import('../src/services/smsDispatch.js'));
   ({ pollSmsDeliveries: poll } = await import('../src/services/smsDeliveryJob.js'));
   seed = await import('./helpers/seedAdmin.js');
+  phoneOf = await (await import('./helpers/phones.js')).phonePool();
   helpers = await import('./helpers/httpApp.js');
   app = await helpers.startApp();
   admin = await seed.seedAdmin('ADMIN');
@@ -54,7 +55,7 @@ afterAll(async () => {
 });
 afterEach(() => { verify.reset(); callpro.seen.length = 0; });
 
-const phoneOf = () => `99${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`;
+let phoneOf: () => string;
 async function post(path: string, body: unknown, headers: Record<string, string> = {}) {
   const res = await fetch(`${app.url}/api${path}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': helpers.randomIp(), ...headers }, body: JSON.stringify(body),

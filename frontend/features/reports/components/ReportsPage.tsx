@@ -17,7 +17,7 @@ import { SalesChart } from "./SalesChart";
 const PERIODS: { value: Period; label: string }[] = [{ value: "3m", label: "Сүүлийн 3 сар" }, { value: "6m", label: "Сүүлийн 6 сар" }, { value: "1y", label: "Сүүлийн 1 жил" }];
 type View = "" | "sold" | "returned";
 const idsOf = (raw: string) => [...new Set(raw.split(",").filter(Boolean))].sort().slice(0, MAX_PRODUCTS);
-const active = (row: ReportRow) => row.soldQty > 0 || row.returnedQty > 0;
+const active = (row: ReportRow) => row.soldQty > 0 || row.returnedAmount > 0;
 
 export function ReportsPage() {
   const [periodRaw] = useWorkspaceQuery("period");
@@ -34,12 +34,12 @@ export function ReportsPage() {
   const needle = q.trim().toLowerCase();
   const matches = (row: ReportRow) => !needle || row.name.toLowerCase().includes(needle) || (row.category ?? "").toLowerCase().includes(needle);
   const rows = (catalog ?? []).filter((row) => (selected.size === 0 || selected.has(row.productId)) && matches(row)
-    && (view === "sold" ? row.soldQty > 0 : view === "returned" ? row.returnedQty > 0 : selected.size > 0 || active(row)));
+    && (view === "sold" ? row.soldQty > 0 : view === "returned" ? row.returnedAmount > 0 : selected.size > 0 || active(row)));
   const filters = [selected.size > 0 && `${selected.size} бараа сонгосон`, view === "sold" ? "зөвхөн зарагдсан" : view === "returned" && "зөвхөн буцаалттай", needle && `«${q.trim()}» хайсан`].filter(Boolean).join(", ");
 
   const csv = () => downloadReportCsv(`itgel-report-${period}.csv`,
-    ["Бараа", "Ангилал", "Зарсан ширхэг", "Борлуулалт", "Буцаасан ширхэг", "Буцаалтын дүн", "Цэвэр ширхэг", "Цэвэр дүн"],
-    rows.map((row) => [row.name, row.category, row.soldQty, row.soldAmount, row.returnedQty, row.returnedAmount, row.netQty, row.netAmount]));
+    ["Бараа", "Ангилал", "Зарсан ширхэг", "Борлуулалт", "Олгосны дараах буцаалт", "Цэвэр дүн"],
+    rows.map((row) => [row.name, row.category, row.soldQty, row.soldAmount, row.returnedAmount, row.netAmount]));
 
   return (
     <div>
@@ -82,7 +82,7 @@ export function ReportsPage() {
 }
 
 function Totals({ totals }: { totals: RevenueReport["totals"] }) {
-  const facts = [[`Зарсан, ${num(totals.soldQty)} ш`, money(totals.sold)], [`Буцаалт, ${num(totals.returnedQty)} ш`, money(totals.returned)], ["Захиалга", num(totals.orders)]];
+  const facts = [[`Зарсан, ${num(totals.soldQty)} ш`, money(totals.sold)], ["Олгосны дараах буцаалт", money(totals.returned)], ["Захиалга", num(totals.orders)]];
   return (
     <section aria-label="Нийлбэр" className="flex flex-col gap-3 rounded-[14px] border border-line bg-bg p-4 lg:flex-row lg:flex-wrap lg:gap-x-14 lg:gap-y-3.5 lg:px-6 lg:py-[22px]">
       <div className="min-w-0">
@@ -122,7 +122,7 @@ function ProductFilter({ catalog, selected, view, q, matches }: { catalog: Repor
         <ul className="m-0 -mx-2 grid max-h-[320px] list-none grid-cols-1 overflow-y-auto p-0 md:grid-cols-2 xl:grid-cols-3">{list.map((row) => (
           <li key={row.productId} className="min-w-0"><label className="flex min-h-12 cursor-pointer items-center gap-3 rounded-[10px] px-2 py-1.5 hover:bg-surface has-disabled:cursor-default">
             <input type="checkbox" checked={selected.has(row.productId)} disabled={full && !selected.has(row.productId)} onChange={() => toggle(row.productId)} className="size-5 shrink-0 accent-secondary" />
-            <span className="min-w-0"><span className="block truncate text-[15px] font-semibold">{row.name}</span><span className="tnum block text-[14px] text-ink-2">{num(row.soldQty)} зарсан{row.returnedQty > 0 && `, ${num(row.returnedQty)} буцаалт`}</span></span>
+            <span className="min-w-0"><span className="block truncate text-[15px] font-semibold">{row.name}</span><span className="tnum block text-[14px] text-ink-2">{num(row.soldQty)} зарсан{row.returnedAmount > 0 && `, ${money(row.returnedAmount)} буцаалт`}</span></span>
           </label></li>
         ))}</ul>
       )}
@@ -148,7 +148,7 @@ function Products({ title, rows, empty }: { title: string; rows: ReportRow[]; em
                   <div className="min-w-0"><div className="text-[17px] leading-[1.3] font-bold wrap-anywhere">{row.name}</div><div className="tnum mt-0.5 text-[15px] text-ink-2">{num(row.soldQty)} ширхэг</div><div className="tnum text-[14px] text-ink-2 empty:hidden">{about(row)}</div></div>
                 </div>
                 <dl className="tnum mt-2.5 mb-0 flex flex-col gap-1.5 text-[15px]">
-                  <div className="flex justify-between gap-3"><dt className="text-ink-2">Буцаалт{row.returnedQty > 0 && `, ${num(row.returnedQty)} ш`}</dt><dd className="m-0 font-semibold">{money(row.returnedAmount)}</dd></div>
+                  <div className="flex justify-between gap-3"><dt className="text-ink-2">Буцаалт</dt><dd className="m-0 font-semibold">{money(row.returnedAmount)}</dd></div>
                   <div className="flex justify-between gap-3"><dt className="text-ink-2">Цэвэр</dt><dd className="m-0 font-semibold">{money(row.netAmount)}</dd></div>
                 </dl>
               </div>
@@ -173,7 +173,7 @@ function Products({ title, rows, empty }: { title: string; rows: ReportRow[]; em
               <td className={`${cell} pl-5`}><span className="flex items-center gap-3"><ProductImage src={row.image} alt="" className="size-[46px] shrink-0 rounded-[8px]" /><span className="min-w-0"><span className="block font-semibold wrap-anywhere">{row.name}</span><span className="block text-[14px] text-ink-2 empty:hidden">{about(row)}</span></span></span></td>
               <td className={`${cell} text-right`}>{num(row.soldQty)}</td>
               <td className={cell}><span className="flex items-center gap-3"><span aria-hidden className="min-w-0 flex-1 max-w-[180px]"><span className="block h-3.5 rounded-r-[4px] bg-primary-dark" style={{ width: `${(row.soldAmount / most) * 100}%` }} /></span><span className="shrink-0 font-bold">{money(row.soldAmount)}</span></span></td>
-              <td className={`${cell} text-right`}>{row.returnedQty > 0 ? <>{money(row.returnedAmount)}<span className="block text-[14px] text-ink-2">{num(row.returnedQty)} ш</span></> : "0₮"}</td>
+              <td className={`${cell} text-right`}>{money(row.returnedAmount)}</td>
               <td className={`${cell} pr-5 text-right font-bold`}>{money(row.netAmount)}</td>
             </tr>
           ))}</tbody>

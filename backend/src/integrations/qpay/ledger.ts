@@ -2,8 +2,9 @@ import { audit } from '../../lib/audit.js';
 import { AppError, conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { prisma } from '../../prisma.js';
-import { qpayInvoiceMoney } from '../../services/money.js';
+import { overpaidAmount, qpayInvoiceMoney } from '../../services/money.js';
 import { confirmPaidOrder } from '../../modules/orders/autoConfirm.js';
+import { flagUnrecordedQpay, recordOverpaidQpay, resolveUnrecordedQpay } from '../../services/paymentAlertKinds.js';
 import { recordPaymentWithTotals } from '../../services/payments.js';
 import { applySettlementQpayPayment } from '../../services/itgelSettlementPay.js';
 import {
@@ -119,13 +120,17 @@ export async function applyQpayPayment(
   if (invoiceMeta?.purpose === 'ITGEL_SETTLEMENT') {
     return applySettlementQpayPayment(invoiceId, amount, actor, paymentRef);
   }
+  // QPay мөнгө орсныг баталсан: бүртгэж чадаагүй шалтгаан юу ч байсан хүнд харагдана. Дахин мэдэгдэл бүрд давтагдахгүй.
+  const flag = (reason: string, owner: string | null = orderId) =>
+    flagUnrecordedQpay({ orderId: owner, invoiceId, amount, reference: paymentRef, reason, actor })
+      .catch((error: unknown) => console.error(`[qpay] ${invoiceId} төлөгдсөн ч анхааруулга үүссэнгүй:`, error));
   const recorded = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, orderId);
     const order = await tx.order.findFirst({
       where: { id: orderId },
       select: { id: true, isLeasing: true, payeeKind: true, status: true, deletedAt: true },
     });
-    if (!order) return false;
+    if (!order) return null;
     const invoice = await tx.qpayInvoice.findUnique({ where: { id: invoiceId } });
     if (invoice && invoice.orderId && invoice.orderId !== orderId) {
       throw conflict('QPay нэхэмжлэлийн захиалга зөрсөн.');
@@ -167,8 +172,28 @@ export async function applyQpayPayment(
       actor, action: 'QPAY_PAID', entity: 'Order', entityId: orderId,
       after: { invoiceId, amount: payAmount, reference, purpose, payeeKind },
     }, tx);
+    await resolveUnrecordedQpay(tx, invoiceId, actor);
+    // Цуцлагдсан захиалгад орсон мөнгө бүхэлдээ өөр анхааруулгатай (`recordLatePaymentAlert`).
+    if (order.status !== 'CANCELLED' && !order.deletedAt) {
+      const now = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: {
+          isLeasing: true, payeeKind: true, subtotal: true, leasingFee: true, storageFee: true, cargoFee: true,
+          paidAmount: true, refundedAmount: true, shopPaidAmount: true,
+        },
+      });
+      const extra = Math.min(payAmount, overpaidAmount(now, payeeKind));
+      if (extra > 0) await recordOverpaidQpay(tx, { orderId, invoiceId, amount: extra, reference, actor });
+    }
     return true;
+  }).catch(async (error: unknown) => {
+    await flag(error instanceof AppError ? error.message : 'Систем бүртгэж чадсангүй. QPay дахин мэдэгдэхэд бүртгэгдвэл өөрөө хаагдана.');
+    throw error;
   });
+  if (recorded === null) {
+    await flag('Энэ нэхэмжлэлийн захиалга олдсонгүй.', null);
+    return false;
+  }
   if (recorded || !options.cancelling) {
     // Мөнгө аль хэдийн бүртгэгдсэн: хэрэглэгч, QPay-д алдаа өгөхгүй. Унавал цаг тутмын cron гүйцээнэ.
     await confirmPaidOrder(orderId, actor, { fresh: recorded }).catch((error: unknown) =>

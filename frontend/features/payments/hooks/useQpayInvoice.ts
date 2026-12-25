@@ -56,8 +56,9 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
     } catch (e) {
       if (generation !== invoiceRequest.current) return;
       setError(e instanceof ApiError ? e.message : "QPay нэхэмжлэл үүсгэж чадсангүй.");
-      // Өмнөх QR-аар төлсөн нь одоо бүртгэгдсэн: захиалгаа шинэчилж «төлөгдсөн»-ийг харуулна.
-      if (e instanceof ApiError && (e.details as { code?: string } | undefined)?.code === "QPAY_PAYMENT_RECORDED") onPaid?.();
+      // Өмнөх QR-аар төлсөн нь одоо бүртгэгдсэн, эсвэл төлбөрийн хэлбэр солигдсон: захиалгаа шинэчилнэ.
+      const code = e instanceof ApiError ? (e.details as { code?: string } | undefined)?.code : undefined;
+      if (code === "QPAY_PAYMENT_RECORDED" || code === "PAY_METHOD_CHANGED") onPaid?.();
     } finally {
       if (generation === invoiceRequest.current) setBusy(false);
     }

@@ -1,10 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { prisma } from '../src/prisma.js';
+import { phonePool } from './helpers/phones.js';
 import { handOverItems } from '../src/modules/orders/handover.js';
 import { handedQtyOf, pickableQtyOf } from '../src/lib/itemQty.js';
 import { loadTodayWork, loadTodayCardRows } from '../src/modules/work/today.js';
 import { startOfUbDay, endOfUbDay, addDays } from '../src/lib/date.js';
+
+const phoneOf = await phonePool();
 
 const suffix = randomUUID().slice(0, 8);
 
@@ -26,7 +29,7 @@ async function seedPartialItem() {
     },
   });
   const customer = await prisma.customer.create({
-    data: { phone: `8${token.replace(/[a-f]/g, '1').slice(0, 7)}`, name: 'Qty Test' },
+    data: { phone: phoneOf(), name: 'Qty Test' },
   });
   const order = await prisma.order.create({
     data: {

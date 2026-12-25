@@ -5,8 +5,9 @@ import {
   payoutDaysInMonth,
   payoutWindow,
 } from '../lib/date.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, conflict } from '../lib/errors.js';
 import { itemSelections, variantKey } from '../lib/options.js';
+import { CUSTOMER_REFUNDS } from './serialize.js';
 
 export type ReturnCalendarDay = {
   date: string;
@@ -35,10 +36,13 @@ export type ReturnPayout = {
   bankName: string;
   bankAccountNumber: string;
   bankAccountName: string;
+  /** Одоо шилжүүлэх дүн. Бүгд шилжүүлсэн бол нийт дүн. */
   amount: number;
+  /** Өмнө нь шилжүүлснийг баталгаажуулсан дүн. */
+  paidAmount: number;
   qty: number;
   orderCodes: string[];
-  /** Админ данс руу шилжүүлснийг баталгаажуулсан эсэх. */
+  /** Сонгосон өдрүүдийн буцаалт бүгд шилжүүлэгдсэн. Баталгаажуулсны дараа нэмсэн буцаалт байвал үгүй. */
   paid: boolean;
   paidAt: string | null;
 };
@@ -114,9 +118,10 @@ function productsForRefund(note: string | null, items: ItemRow[]): ItemRow[] {
 }
 
 type ProductAgg = ReturnProduct & { orders: Set<string>; customers: Set<string> };
-type PayoutAgg = Omit<ReturnPayout, 'paid' | 'paidAt' | 'orderCodes'> & {
+type PayoutAgg = Omit<ReturnPayout, 'paid' | 'paidAt' | 'paidAmount' | 'orderCodes'> & {
   codes: Set<string>;
-  days: Set<string>;
+  /** Өдөр тус бүрийн буцаалтын нийлбэр. */
+  days: Map<string, number>;
 };
 
 function addProduct(
@@ -170,12 +175,12 @@ function addPayout(
     amount: 0,
     qty: 0,
     codes: new Set<string>(),
-    days: new Set<string>(),
+    days: new Map<string, number>(),
   };
   payout.amount += amount;
   payout.qty += qty;
   payout.codes.add(orderCode);
-  payout.days.add(payoutDay);
+  payout.days.set(payoutDay, (payout.days.get(payoutDay) ?? 0) + amount);
   payouts.set(customer.id, payout);
 }
 
@@ -408,7 +413,7 @@ export async function listReturns(days: string[]): Promise<{
   };
 }
 
-type PayoutDraft = Omit<ReturnPayout, 'paid' | 'paidAt'> & { days: Set<string> };
+type PayoutDraft = Omit<ReturnPayout, 'paid' | 'paidAt' | 'paidAmount'> & { days: Map<string, number> };
 
 async function attachPaid(payouts: PayoutDraft[], selectedDays: string[]): Promise<ReturnPayout[]> {
   if (payouts.length === 0) return [];
@@ -417,45 +422,63 @@ async function attachPaid(payouts: PayoutDraft[], selectedDays: string[]): Promi
       customerId: { in: payouts.map((row) => row.customerId) },
       payoutDay: { in: selectedDays },
     },
-    select: { customerId: true, payoutDay: true, paidAt: true },
+    select: { customerId: true, payoutDay: true, paidAt: true, amount: true },
   });
-  const paidAtByKey = new Map(
-    confirms.map((row) => [`${row.customerId}:${row.payoutDay}`, row.paidAt] as const),
-  );
+  const byKey = new Map(confirms.map((row) => [`${row.customerId}:${row.payoutDay}`, row] as const));
   return payouts.map(({ days, ...row }) => {
-    const relevant = selectedDays.filter((day) => days.has(day));
-    const times = relevant
-      .map((day) => paidAtByKey.get(`${row.customerId}:${day}`))
-      .filter((at): at is Date => Boolean(at));
-    const paid = relevant.length > 0 && times.length === relevant.length;
-    const latest = times.sort((a, b) => a.getTime() - b.getTime()).at(-1) ?? null;
+    const relevant = [...days].filter(([day]) => selectedDays.includes(day));
+    const sent = relevant.map(([day, total]) => ({ total, confirm: byKey.get(`${row.customerId}:${day}`) }));
+    const paidAmount = sent.reduce((sum, { total, confirm }) => sum + Math.min(total, confirm?.amount ?? 0), 0);
+    const paid = sent.length > 0 && paidAmount >= row.amount;
+    const latest = sent.flatMap(({ confirm }) => confirm?.paidAt ?? []).sort((a, b) => a.getTime() - b.getTime()).at(-1) ?? null;
     return {
       ...row,
+      amount: paid ? row.amount : row.amount - paidAmount,
+      paidAmount,
       paid,
       paidAt: latest ? latest.toISOString() : null,
     };
   });
 }
 
-/** Хэрэглэгчийн аль 10/20/30-нд мөнгө орсон бэ. */
-export async function paidPayoutDaySet(
-  customerId: string,
-  days: string[],
-): Promise<Set<string>> {
+/**
+ * Хэрэглэгчийн аль буцаалтууд данс руу нь орсон бэ. Өдөр бүрд баталгаажуулсан дүнг эртнийхээс нь тооцно:
+ * баталгаажуулсны дараа нэмсэн буцаалт орсон гэж харагдахгүй.
+ */
+export async function paidRefundIds(customerId: string, days: string[]): Promise<Set<string>> {
   const unique = [...new Set(days.filter(Boolean))];
   if (unique.length === 0) return new Set();
-  const rows = await prisma.refundPayout.findMany({
+  const confirms = await prisma.refundPayout.findMany({
     where: { customerId, payoutDay: { in: unique } },
-    select: { payoutDay: true },
+    select: { payoutDay: true, amount: true },
   });
-  return new Set(rows.map((row) => row.payoutDay));
+  if (confirms.length === 0) return new Set();
+  const refunds = await prisma.payment.findMany({
+    where: { ...CUSTOMER_REFUNDS.where, order: { customerId }, OR: rangesForDays(confirms.map((row) => row.payoutDay)).map((createdAt) => ({ createdAt })) },
+    select: { id: true, amount: true, createdAt: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+  });
+  const left = new Map(confirms.map((row) => [row.payoutDay, row.amount]));
+  const paid = new Set<string>();
+  for (const refund of refunds) {
+    const day = payoutDateForReturn(refund.createdAt);
+    const rest = (left.get(day) ?? 0) - refund.amount;
+    left.set(day, rest);
+    if (rest >= 0) paid.add(refund.id);
+  }
+  return paid;
 }
 
-/** Админ данс руу шилжүүлснийг баталгаажуулна — хэрэглэгчид «Буцаалт орсон». */
+/**
+ * Админ данс руу шилжүүлснийг баталгаажуулна — хэрэглэгчид «Буцаалт орсон».
+ * `seen` — жагсаалтад харагдаж байсан нийт дүн (`amount + paidAmount`, бүгд шилжсэн бол `amount`): энэ хооронд буцаалт
+ * нэмэгдсэн бол харуулаагүй мөнгийг «шилжүүлсэн» гэж тэмдэглэхгүй.
+ */
 export async function confirmRefundPayouts(
   days: string[],
   customerIds: string[],
   actor: string,
+  seen: Record<string, number> = {},
 ): Promise<{
   days: string[];
   products: ReturnProduct[];
@@ -473,20 +496,36 @@ export async function confirmRefundPayouts(
   if (wanted.size === 0) throw badRequest('Хэрэглэгч сонгоно уу.');
   if (uniqueDays.length === 0) throw badRequest('Буцаалтын өдөр сонгоно уу.');
 
-  const ops: { customerId: string; payoutDay: string; amount: number }[] = [];
-  for (const day of uniqueDays) {
-    const list = await listReturns([day]);
-    for (const row of list.payouts) {
-      if (!wanted.has(row.customerId)) continue;
-      ops.push({ customerId: row.customerId, payoutDay: day, amount: row.amount });
-    }
-  }
-  if (ops.length === 0) {
-    throw badRequest('Сонгосон өдөрт эдгээр хэрэглэгчийн шилжүүлэх буцаалт алга.');
-  }
-
   await prisma.$transaction(async (tx) => {
+    // Нэг хүний буцаалтыг хоёр ажилтан зэрэг баталгаажуулбал ээлжилнэ. Дарааллаар нь: түгжрэл үүсэхгүй.
+    for (const customerId of [...wanted].sort()) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`refund-payout:${customerId}`}))`;
+    }
+    const refunds = await tx.payment.findMany({
+      where: { ...CUSTOMER_REFUNDS.where, order: { customerId: { in: [...wanted] } }, OR: rangesForDays(uniqueDays).map((createdAt) => ({ createdAt })) },
+      select: { amount: true, createdAt: true, order: { select: { customerId: true } } },
+    });
+    const totals = new Map<string, Map<string, number>>();
+    for (const { amount, createdAt, order: { customerId } } of refunds) {
+      const own = totals.get(customerId) ?? new Map<string, number>();
+      const day = payoutDateForReturn(createdAt);
+      own.set(day, (own.get(day) ?? 0) + amount);
+      totals.set(customerId, own);
+    }
+    const ops = [...totals].flatMap(([customerId, own]) => [...own].map(([payoutDay, amount]) => ({ customerId, payoutDay, amount })));
+    if (ops.length === 0) {
+      throw badRequest('Сонгосон өдөрт эдгээр хэрэглэгчийн шилжүүлэх буцаалт алга.');
+    }
+    const changed = [...wanted].filter((id) => seen[id] !== undefined && seen[id] !== [...(totals.get(id)?.values() ?? [])].reduce((sum, value) => sum + value, 0));
+    if (changed.length > 0) {
+      throw conflict('Буцаалтын дүн энэ хооронд өөрчлөгдсөн байна. Шинэ дүнг шалгаад дахин баталгаажуулна уу.', { code: 'REFUND_CHANGED', customerIds: changed });
+    }
+    const before = new Map((await tx.refundPayout.findMany({
+      where: { customerId: { in: [...wanted] }, payoutDay: { in: uniqueDays } }, select: { customerId: true, payoutDay: true, amount: true },
+    })).map((row) => [`${row.customerId}:${row.payoutDay}`, row.amount]));
     for (const op of ops) {
+      // Давтан дарсан: анх баталгаажуулсан цаг, хүн нь хэвээр.
+      if ((before.get(`${op.customerId}:${op.payoutDay}`) ?? 0) >= op.amount) continue;
       await tx.refundPayout.upsert({
         where: { customerId_payoutDay: { customerId: op.customerId, payoutDay: op.payoutDay } },
         create: {
@@ -495,7 +534,7 @@ export async function confirmRefundPayouts(
           amount: op.amount,
           actor,
         },
-        update: {},
+        update: { amount: op.amount, paidAt: new Date(), actor },
       });
     }
     await audit(

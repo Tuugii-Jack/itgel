@@ -46,7 +46,8 @@ async function mayConfirm(tx: Tx, order: Order): Promise<boolean> {
   if (order.status !== 'NEW' || order.deletedAt || order.debtClosedAt || !paidEnough(order)) return false;
   const [completed, alerts, short, reverted] = await Promise.all([
     completingPayment(tx, order),
-    tx.moneyException.count({ where: { orderId: order.id, status: 'OPEN' } }),
+    // Илүү төлсөн мөнгө бараа явахад саад болохгүй: буцаалтыг нь тусад нь шийднэ.
+    tx.moneyException.count({ where: { orderId: order.id, status: 'OPEN', kind: { not: 'QPAY_OVERPAID' } } }),
     tx.orderItem.count({ where: { orderId: order.id, cancelledAt: null, stockShortfall: true } }),
     tx.auditLog.findFirst({
       where: { entity: 'Order', entityId: order.id, action: 'STATUS_REVERT', before: { path: ['status'], equals: 'CONFIRMED' } },

@@ -19,6 +19,7 @@ beforeAll(async () => {
   (globalThis as unknown as { prisma?: PrismaClient }).prisma = client;
   vi.resetModules();
   seed = await import('./helpers/seedAdmin.js');
+  phoneOf = await (await import('./helpers/phones.js')).phonePool();
   const http = await import('./helpers/httpApp.js');
   randomIp = http.randomIp;
   app = await http.startApp();
@@ -29,7 +30,7 @@ afterAll(async () => {
   vi.unstubAllEnvs();
 });
 
-const phoneOf = () => `99${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`;
+let phoneOf: () => string;
 const staff = async (active = true) => {
   const { admin } = await seed.seedAdmin('STAFF');
   if (!active) await client.adminUser.update({ where: { id: admin.id }, data: { isActive: false } });

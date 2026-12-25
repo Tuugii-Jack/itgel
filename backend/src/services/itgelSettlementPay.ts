@@ -25,6 +25,7 @@ import {
   SETTLEMENT_LIVE_INCLUDE,
 } from './itgelSettlementView.js';
 import { moneyText } from '../lib/money.js';
+import { resolveUnrecordedQpay } from './paymentAlertKinds.js';
 
 type Tx = Prisma.TransactionClient;
 const LOCKED_STATUSES = ['INVOICED', 'PENDING_BANK'] as const;
@@ -607,6 +608,8 @@ export async function applySettlementQpayPayment(
       include: { lines: true },
     });
     if (!payment) return false;
+    // Эзэн нь тодорхойгүй байхад гарсан анхааруулга: одоо тооцооны дүрмээр шийдэгдэнэ.
+    await resolveUnrecordedQpay(tx, invoiceId, actor);
     if (payment.status === 'CONFIRMED') {
       if (amount > payment.amount) {
         await recordOpenMoneyException(tx, {

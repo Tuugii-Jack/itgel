@@ -12,7 +12,7 @@ const message = (e: unknown) => (e instanceof ApiError ? e.message : "Ачаал
 
 const unsold = (product: AdminProduct): ProductReportRow => ({
   productId: product.id, name: product.name, category: product.category?.name ?? null,
-  soldQty: 0, soldAmount: 0, returnedQty: 0, returnedAmount: 0, netQty: 0, netAmount: 0, sellPrice: product.currentRound?.sellPrice ?? 0,
+  soldQty: 0, soldAmount: 0, returnedAmount: 0, netAmount: 0, sellPrice: product.currentRound?.sellPrice ?? 0,
 });
 
 /** Зарагдсан бараа ба зарагдаагүй бараа нэг жагсаалтад: зарагдаагүйг нь ч шүүж үзнэ. */
