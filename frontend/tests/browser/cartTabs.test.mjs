@@ -105,6 +105,91 @@ test("хоцорсон үнийн хариу үнийг л шинэчилнэ: �
   await b.text("81,000₮");
 });
 
+/** Хуудас сагсны жагсаалтыг бичсэн удаа бүр. */
+const LOG_WRITES = `window.cartWrites = []; { const real = Storage.prototype.setItem; Storage.prototype.setItem = function (key, value) { if (key === "${KEY}") window.cartWrites.push(value); return real.call(this, key, value); }; }`;
+/** Нөгөө цонхны бичсэн нь энэ цонхонд хараахан хүрээгүй: localStorage 100 мс хүртэл хоцордог. */
+const LAG = `window.lagging = null; { const real = Storage.prototype.getItem; Storage.prototype.getItem = function (key) { return key === "${KEY}" && window.lagging !== null ? window.lagging : real.call(this, key); }; }`;
+const priced = (price) => ({ body: { data: [{ productId: CUP, selections: {}, available: true, price, stock: 9 }, { productId: COAT, selections: {}, available: true, price: 285000, stock: null }] } });
+const gate = () => { let open; const wait = new Promise((resolve) => { open = resolve; }); return { wait, open }; };
+
+test("үнийн хариу нөгөө цонхны бичилттэй давхцсан ч түүнийг дарахгүй: жагсаалтыг огт бичихгүй", async () => {
+  const late = gate();
+  a = await tab("/cart", { cart: rows(1, 1), routes: { "POST /cart/quote": () => ({ body: { data: [] } }) } });
+  await shows(a, "өлгүүр 1, аяга 1");
+  b = await chrome.newPage({ origin: web.origin, context: a.context, storage: SHOPPER, api: shopApi({ "POST /cart/quote": async () => { await late.wait; return priced(27000); } }) });
+  await b.beforeLoad(LOG_WRITES + LAG);
+  await b.goto("/cart");
+  await shows(b, "өлгүүр 1, аяга 1");
+  await b.eval((old) => { window.lagging = old; }, rows(1, 1));
+  await tap(a, cup.name, "Нэмэх");
+  await tap(a, coat.name, "устгах");
+  late.open();
+  await b.text("27,000₮");
+  await sleep(150);
+  assert.equal(await saved(a), "аяга 2", "b хуучин хуулбараа буцааж бичсэн");
+  assert.deepEqual(await b.eval(() => window.cartWrites), [], "хуудас нээх, үнийн хариу сагсыг бичихгүй");
+  await shows(a, "аяга 2");
+  await a.text("54,000₮");
+  // Мэдээ хүрмэгц b ч гүйцнэ.
+  await b.eval(() => { window.lagging = null; window.dispatchEvent(new PageTransitionEvent("pageshow")); });
+  await shows(b, "аяга 2");
+  await b.text("54,000₮");
+});
+
+test("жинхэнэ давхцал: a дарах мөчид b-гийн үнийн хариу ирнэ", async () => {
+  a = await tab("/cart", { cart: rows(1, 1), routes: { "POST /cart/quote": () => ({ body: { data: [] } }) } });
+  await shows(a, "өлгүүр 1, аяга 1");
+  let late;
+  b = await tab("/order", { context: a.context, routes: { "POST /cart/quote": async () => { await late.wait; return priced(25000); } } });
+  for (let n = 1; n <= 12; n += 1) {
+    late = gate();
+    await b.goto("/cart");
+    await shows(b, `өлгүүр 1, аяга ${(n + 1) % 2 + 1}`);
+    // b-д хариу очих зам a-гийн товшилтоос арай урт: хэдэн мс-ээр зөрүүлж яг давхцуулна.
+    const press = async () => { await sleep(n % 6); await tap(a, cup.name, n % 2 ? "Нэмэх" : "Хасах"); };
+    late.open();
+    await press();
+    await sleep(160);
+    assert.equal(await saved(a), `өлгүүр 1, аяга ${n % 2 + 1}`, `${n}-р удаа`);
+    await shows(b, `өлгүүр 1, аяга ${n % 2 + 1}`);
+  }
+});
+
+test("шинэ үнэ: төлөх дүн, илгээх үнэ, «өмнөх үнэ» зөв; дахин ачаалахад хуучин үнэ буцаж ирэхгүй", async () => {
+  const server = orderServer();
+  let quote = () => priced(27000);
+  a = await tab("/cart", { server, cart: rows(0, 2), routes: { "POST /cart/quote": () => quote() } });
+  await a.text("54,000₮");
+  const text = () => a.eval(() => document.querySelector("main").innerText);
+  assert.ok((await text()).includes("25,000₮"), "өмнө харсан үнэ");
+  // Дахин ачаалахад үнийн хариу ирэхгүй байсан ч мэдсэн үнэ нь хэвээр, «өмнөх үнэ» мартагдана.
+  quote = () => ({ drop: true });
+  await a.goto("/cart");
+  await shows(a, "аяга 2");
+  assert.ok((await text()).includes("54,000₮"));
+  assert.ok(!(await text()).includes("25,000₮"));
+  await a.press("Захиалаад төлөх");
+  await a.waitFor("төлбөрийн хуудас", () => location.pathname === "/success/PH-NEW1");
+  const sent = a.requests.find((r) => r.method === "POST" && r.path === "/orders").body.items;
+  assert.deepEqual(sent.map((item) => [item.qty, item.expectedPrice]), [[2, 27000]]);
+});
+
+test("хасаад шинэ үнээр дахин нэмсэн бараанд өмнөх үнийн хариу буцаж ирэхгүй", async () => {
+  let quote = () => priced(30000);
+  a = await tab("/cart", { cart: rows(0, 1), routes: { "POST /cart/quote": () => quote() } });
+  await a.text("30,000₮");
+  await tap(a, cup.name, "устгах");
+  await a.text("Сагс хоосон байна");
+  quote = () => ({ drop: true });
+  // Барааны хуудас дээр 25,000₮: сүүлд харсан нь энэ.
+  await a.goto(`/p/${CUP}`);
+  await a.press("Сагсанд хийх");
+  await a.goto("/cart");
+  await shows(a, "аяга 1");
+  const text = await a.eval(() => document.querySelector("main").innerText);
+  assert.ok(text.includes("25,000₮") && !text.includes("30,000₮"), text.slice(0, 200));
+});
+
 test("төлсний дараа зөвхөн захиалсан бараа хасагдана, хуулбарласан хоёр цонх ч нэг л удаа хасна", async () => {
   const server = orderServer();
   a = await tab("/cart", { server, cart: rows(0, 2) });
@@ -127,23 +212,26 @@ test("төлсний дараа зөвхөн захиалсан бараа ха�
   assert.equal(await saved(a), "өлгүүр 1, аяга 3");
 });
 
-for (const [what, broken] of [
-  ["огт хаалттай", ["getItem", "setItem", "removeItem"]],
-  ["бичих зай дууссан", ["setItem"]],
+for (const [what, broken, keys] of [
+  ["огт хаалттай", ["getItem", "setItem", "removeItem"], "itgel.cart"],
+  ["бичих зай дууссан", ["setItem"], "itgel.cart"],
+  ["зай нь зөвхөн жижиг бичилтэд хүрнэ", ["setItem"], KEY],
 ]) {
   test(`localStorage ${what}: сагс энэ хуудсанд ажилласаар`, async () => {
-    a = await chrome.newPage({ origin: web.origin, api: shopApi() });
+    a = await chrome.newPage({ origin: web.origin, api: shopApi({ "POST /cart/quote": () => priced(27000) }) });
     await a.beforeLoad(`for (const name of ${JSON.stringify(broken)}) {
       const real = Storage.prototype[name];
-      Storage.prototype[name] = function (key, ...rest) { if (this === window.localStorage && String(key).startsWith("itgel.cart")) throw new DOMException("хаалттай", "QuotaExceededError"); return real.call(this, key, ...rest); };
+      Storage.prototype[name] = function (key, ...rest) { if (this === window.localStorage && String(key).startsWith("${keys}")) throw new DOMException("хаалттай", "QuotaExceededError"); return real.call(this, key, ...rest); };
     }`);
     await a.goto(`/p/${CUP}`);
     await a.press("Сагсанд хийх");
     await a.press("Сагс");
     await a.waitFor("сагс", () => location.pathname === "/cart");
     await shows(a, "аяга 1");
+    await a.text("27,000₮");
     await tap(a, cup.name, "Нэмэх");
     await shows(a, "аяга 2");
+    await a.text("54,000₮");
     await tap(a, cup.name, "Хасах");
     await shows(a, "аяга 1");
     await tap(a, cup.name, "устгах");

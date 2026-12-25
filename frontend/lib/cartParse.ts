@@ -123,6 +123,29 @@ export function applyCartQuotes(lines: CartLine[], quotes: CartQuote[]): CartLin
   });
 }
 
+/** Барааны хамгийн сүүлд мэдсэн үнэ, үлдэгдэл. Сагсны жагсаалтаас тусдаа хадгална (`cart.tsx`). */
+export type KnownPrices = Record<string, { price: number; stock: number }>;
+
+/** Серверийн хариунд байгаа мөрүүдийн үнэ. Захиалах боломжгүй барааны үнэ ирдэггүй. */
+export function pricesOf(lines: CartLine[], quotes: CartQuote[]): KnownPrices {
+  const quoted = new Set(quotes.filter((quote) => quote.available !== false).map(goodsKey));
+  return Object.fromEntries(lines.filter((line) => quoted.has(goodsKey(line))).map(({ price, stock, ...line }) => [goodsKey(line), { price, stock }]));
+}
+
+export const withPrices = (lines: CartLine[], known: KnownPrices): CartLine[] =>
+  lines.map((line) => ({ ...line, ...known[goodsKey(line)] }));
+
+/** Эвдэрсэн, өөр хэлбэртэй хадгалалтыг тоохгүй. */
+export function parsePrices(raw: string | null): KnownPrices {
+  try {
+    const parsed = JSON.parse(raw ?? "{}") as Record<string, { price?: unknown; stock?: unknown } | null> | null;
+    return Object.fromEntries(Object.entries(parsed ?? {}).flatMap(([key, row]) =>
+      typeof row?.price === "number" && typeof row.stock === "number" ? [[key, { price: row.price, stock: row.stock }]] : []));
+  } catch {
+    return {};
+  }
+}
+
 /**
  * Хадгалсан сагсыг дэлгэц дээр гаргахад энэ хуудсанд л мэддэг зүйл алдагдахгүй: үнэ нь өөрчлөгдсөн, захиалах боломжгүй
  * гэсэн тэмдэг. Нөгөө цонх үнийг нь шинэчилсэн бол энэ хуудсанд харагдаж байсан нь «өмнөх үнэ» болно.

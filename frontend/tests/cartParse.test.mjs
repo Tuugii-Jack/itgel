@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyCartQuotes, keepShown, mergeCartLine, parseCartJson, sameCartLine, subtractOrdered } from "../lib/cartParse.ts";
+import { applyCartQuotes, keepShown, mergeCartLine, parseCartJson, parsePrices, pricesOf, sameCartLine, subtractOrdered, withPrices } from "../lib/cartParse.ts";
 
 test("keeps a valid v2 cart and drops broken rows", () => {
   const lines = parseCartJson(
@@ -137,4 +137,17 @@ test("the cart from another window keeps what this page already told the person"
   assert.equal(second.unavailable, true);
   assert.deepEqual(rest.map((line) => line.productId), ["new"], "хассан бараа буцаж ирэхгүй");
   assert.equal(keepShown([row({ price: 1500 })], [row({ price: 1200 })])[0].priceWas, 1200, "нөгөө цонхонд өөрчлөгдсөн үнэ чимээгүй солигдохгүй");
+});
+
+test("a price reply is remembered apart from the cart and laid over whatever the cart holds by then", () => {
+  const shown = [row({ price: 1500, stock: 3 }), row({ productId: "p2", unavailable: true }), row({ productId: "p3" })];
+  const quotes = [{ productId: "p1", selections: { Өнгө: "Хар", Хэмжээ: "M" }, price: 1500, stock: 3 }, { productId: "p2", selections: row().selections, price: null, available: false }];
+  const known = pricesOf(shown, quotes);
+  assert.equal(Object.keys(known).length, 1, "асуугаагүй, боломжгүй барааны үнийг мэдсэн гэж тооцохгүй");
+  const [line, other] = withPrices([row({ qty: 7 }), row({ productId: "p3", qty: 2 })], parsePrices(JSON.stringify(known)));
+  assert.deepEqual([line.qty, line.price, line.stock, other.qty, other.price], [7, 1500, 3, 2, 1000]);
+});
+
+test("broken saved prices are ignored", () => {
+  for (const raw of [null, "{", "null", "[]", '{"a":null,"b":{"price":"1"},"c":{"price":5}}']) assert.deepEqual(parsePrices(raw), {}, String(raw));
 });

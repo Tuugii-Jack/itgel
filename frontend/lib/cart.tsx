@@ -16,11 +16,15 @@ import {
   keepShown,
   mergeCartLine,
   parseCartJson,
+  parsePrices,
+  pricesOf,
   sameCartLine,
   type CartLine,
   subtractOrdered,
   type CartQuote,
+  type KnownPrices,
   type OrderedGoods,
+  withPrices,
 } from "./cartParse";
 import { doublePress } from "./doublePress";
 
@@ -32,6 +36,10 @@ export type { CartLine };
  *
  * Нэг хөтчийн бүх цонхонд нэг сагс: өөрчлөлт бүр хадгалсан сүүлийн сагс дээр хийгдэж (`change`), нөгөө цонхных
  * `storage` event-ээр энд гарна. Дэлгэц дээрх хуулбарыг буцааж хадгалбал нөгөө цонхны өөрчлөлт алга болно.
+ *
+ * localStorage цонх хооронд шууд нийлдэггүй (100 мс хүртэл): жагсаалтыг зөвхөн хүний үйлдэл, төлөгдсөн захиалга бичнэ.
+ * Хуудас нээх, үнийн хариу өөрөө ирдэг тул бичихгүй: үнэ, үлдэгдэл `PRICES_KEY`-д тусдаа. Тэнд хоцорсон бичилт бараа,
+ * тоог дарахгүй, үнэ нь серверээс дахин ирнэ.
  */
 interface CartContext {
   lines: CartLine[];
@@ -62,13 +70,27 @@ function emit(next: CartSnapshot) {
 /** Хадгалж чадахгүй хөтөч (private mode, зай дууссан): сагс энэ хуудасны санах ойд л байна. */
 let memoryOnly = false;
 
-function persist(lines: CartLine[]) {
+function store(key: string, value: unknown): boolean {
   try {
-    window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(lines));
-    memoryOnly = false;
+    window.localStorage.setItem(key, JSON.stringify(value));
+    return true;
   } catch {
-    memoryOnly = true;
+    return false;
   }
+}
+
+const PRICES_KEY = "itgel.cart.prices";
+
+function savePrices(prices: KnownPrices) {
+  let known: KnownPrices = {};
+  try {
+    known = parsePrices(window.localStorage.getItem(PRICES_KEY));
+  } catch {
+    /* хаалттай storage */
+  }
+  const older = Object.entries(known).filter(([key]) => !(key in prices));
+  // Жижиг бичилт багтсан нь сагс өөрөө хадгалагдсан гэсэн үг биш: `memoryOnly`-г эндээс арилгахгүй.
+  if (!store(PRICES_KEY, Object.fromEntries([...older, ...Object.entries(prices)].slice(-100)))) memoryOnly = true;
 }
 
 function readStoredLines(): CartLine[] {
@@ -76,25 +98,21 @@ function readStoredLines(): CartLine[] {
     const raw =
       window.localStorage.getItem(CART_STORAGE_KEY) ??
       window.localStorage.getItem(CART_LEGACY_KEY);
-    return parseCartJson(raw);
+    return withPrices(parseCartJson(raw), parsePrices(window.localStorage.getItem(PRICES_KEY)));
   } catch {
     return [];
   }
 }
 
 function hydrateCart() {
-  if (snapshot.ready) return;
-  const lines = readStoredLines();
-  persist(lines);
-  emit({ lines, ready: true });
+  if (!snapshot.ready) emit({ lines: readStoredLines(), ready: true });
 }
 
 /** Бүх цонхны хамгийн сүүлийн сагс. */
 function latestLines(): CartLine[] {
   if (memoryOnly) return snapshot.lines;
   try {
-    const raw = window.localStorage.getItem(CART_STORAGE_KEY);
-    return raw === null ? snapshot.lines : keepShown(parseCartJson(raw), snapshot.lines);
+    return window.localStorage.getItem(CART_STORAGE_KEY) === null ? snapshot.lines : keepShown(readStoredLines(), snapshot.lines);
   } catch {
     return snapshot.lines;
   }
@@ -103,7 +121,7 @@ function latestLines(): CartLine[] {
 function change(next: (latest: CartLine[]) => CartLine[]) {
   hydrateCart();
   const lines = next(latestLines());
-  persist(lines);
+  memoryOnly = !store(CART_STORAGE_KEY, lines);
   emit({ lines, ready: true });
 }
 
@@ -113,7 +131,7 @@ function watchOtherTabs(): () => void {
     if (snapshot.ready) emit({ lines: latestLines(), ready: true });
   };
   const onStorage = (event: StorageEvent) => {
-    if (event.key === CART_STORAGE_KEY) show();
+    if (event.key === CART_STORAGE_KEY || event.key === PRICES_KEY) show();
   };
   window.addEventListener("storage", onStorage);
   // Back/forward cache-аас сэргэсэн хуудас storage event авдаггүй.
@@ -173,7 +191,11 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   const add = useCallback((line: CartLine) => {
     if (repeated(`${line.productId} ${JSON.stringify(line.selections)} ${line.qty}`)) return false;
-    change((latest) => mergeCartLine(latest, line));
+    change((latest) => {
+      // Шинэ мөрийн үнэ барааны хуудаснаас дөнгөж ирсэн: өмнө нь хассан үеийнх нь үнэ буцаж гарахгүй.
+      if (!latest.some((row) => sameCartLine(row, line))) savePrices(pricesOf([line], [line]));
+      return mergeCartLine(latest, line);
+    });
     return true;
   }, []);
 
@@ -186,7 +208,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const applyQuotes = useCallback((quotes: CartQuote[]) => {
-    change((latest) => applyCartQuotes(latest, quotes));
+    hydrateCart();
+    const lines = applyCartQuotes(latestLines(), quotes);
+    savePrices(pricesOf(lines, quotes));
+    emit({ lines, ready: true });
   }, []);
 
   const removeOrdered = useCallback((code: string, items: OrderedGoods[]) => {
