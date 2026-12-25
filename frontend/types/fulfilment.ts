@@ -114,6 +114,8 @@ export interface HandoverHistory {
 
 export interface AdminDeliveryItem {
   name: string;
+  /** Сонгосон өнгө, кодынх нь зураг. */
+  image?: string | null;
   qty: number;
   selections: Record<string, string>;
   size: string | null;

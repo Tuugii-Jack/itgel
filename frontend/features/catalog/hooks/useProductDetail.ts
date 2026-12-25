@@ -6,6 +6,7 @@ import {
   priceForSelections,
   productSoldOut,
   selectedSkuStock,
+  selectionImage,
 } from "@/lib/options";
 import { isClosed } from "@/lib/closing";
 import { useToast } from "@/lib/toast";
@@ -84,7 +85,7 @@ export function useProductDetail(id: string, initial: Product | null) {
       productId: product.id,
       name: product.name,
       price: unitPrice,
-      image: product.images[0] ?? null,
+      image: selectionImage(product, selections),
       type: product.type,
       selections: { ...selections },
       size: selections["Хэмжээ"] ?? null,

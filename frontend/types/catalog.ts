@@ -19,6 +19,8 @@ export interface SizeChartRow {
 export interface ProductOption {
   name: string;
   values: string[];
+  /** Утга → түүний зураг (барааны `images`-ийн нэг). Зурагтай утгагүй бол байхгүй. */
+  images?: Record<string, string>;
 }
 
 export interface OptionPrice {

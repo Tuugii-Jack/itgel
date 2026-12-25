@@ -2,6 +2,7 @@
 
 import { memo, useState } from "react";
 import { CallButton } from "@/components/admin/shared";
+import { ProductImage } from "@/components/ProductImage";
 import { Button, Confirm, ErrorNote } from "@/components/ui";
 import { CheckIcon } from "@/components/ui/icons";
 import { customerNameLabel, dayLabel, money, phoneLabel, weekdayShort } from "@/lib/format";
@@ -23,7 +24,17 @@ type Shared = {
 };
 type RowProps = Shared & { row: AdminDelivery; draft?: string; failure?: string };
 
-const goodsOf = (row: AdminDelivery) => (row.order.items ?? []).map((item) => `${[item.name, selectionValues(item.selections, item.size, item.color)].filter(Boolean).join(" ")}, ${item.qty} ш`);
+/** Барааны жижиг зураг нь ижил төстэй өнгө, кодыг андуурахаас хамгаална. */
+const Goods = ({ row }: { row: AdminDelivery }) => (
+  <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+    {(row.order.items ?? []).map((item, i) => (
+      <li key={i} className="flex items-center gap-2.5">
+        <ProductImage src={item.image} alt="" sizes="44px" className="size-11 shrink-0 rounded-[8px]" />
+        <span className="tnum min-w-0 wrap-anywhere">{[item.name, selectionValues(item.selections, item.size, item.color)].filter(Boolean).join(" ")}, {item.qty} ш</span>
+      </li>
+    ))}
+  </ul>
+);
 
 /** Хүргэх хүний нэр: бичсэн нь хадгалагдаагүй бол «Хадгалах» гарна. */
 function useCourier({ row, draft, locked, onDraft, onSave }: RowProps) {
@@ -68,7 +79,7 @@ const TableRow = memo(function TableRow(props: RowProps) {
           <span className="font-semibold">{formatPlaceLine(row.district, row.khoroo)}.</span> {row.addressText}
           <Extra row={row} />
         </td>
-        <td className={`${cell} wrap-anywhere`}>{goodsOf(row).map((text, i) => <div key={i}>{text}</div>)}</td>
+        <td className={cell}><Goods row={row} /></td>
         <td className={cell}>{canWrite && !done ? <div className="flex items-center gap-2">{courier.field}{courier.button}</div> : row.courierName || <span className="text-ink-2">Сонгоогүй</span>}</td>
         <td className={`${cell} pr-5 text-right`}>
           {done ? <span className="font-semibold text-ok">Хүргэсэн</span> : canWrite ? <Button size="sm" variant="soft" disabled={locked || asking} onClick={() => setAsking(true)}>Хүргэсэн</Button> : <span className="text-ink-2">Хүргээгүй</span>}
@@ -107,7 +118,7 @@ const Card = memo(function Card(props: RowProps) {
           </div>
           <CallButton name={row.order.customer.name} phone={row.order.customer.phone} className="size-[52px]" />
         </div>
-        <div className="tnum mt-2 text-[15px] leading-[1.45] wrap-anywhere text-ink-2">{goodsOf(row).map((text, i) => <div key={i}>{text}</div>)}<div>{row.order.code}</div></div>
+        <div className="mt-2 text-[15px] leading-[1.45] text-ink-2"><Goods row={row} /><div className="tnum mt-1">{row.order.code}</div></div>
         <div className="text-[15px] wrap-anywhere"><Extra row={row} /></div>
         {canWrite && !done ? (
           <details className="group mt-1.5" open={courier.button ? true : undefined}>

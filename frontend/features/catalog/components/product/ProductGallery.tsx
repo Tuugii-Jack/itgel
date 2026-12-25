@@ -1,11 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ProductImage } from "@/components/ProductImage";
 import { Pressable } from "@/components/ui";
 
-/** Утсанд хажуу тийш гүйлгэнэ, компьютерт доорх жижиг зургаар солино. Зураг бүр нэг л удаа татагдана. */
-export function ProductGallery({ images, alt }: { images: readonly string[]; alt: string }) {
+/**
+ * Утсанд хажуу тийш гүйлгэнэ, компьютерт доорх жижиг зургаар солино. Зураг бүр нэг л удаа татагдана.
+ * `wanted` — сонгосон өнгө, кодын зураг: солигдох бүрд түүнийг харуулна. Зөвхөн зургийн мөр гүйнэ, хуудас хөдлөхгүй.
+ */
+export function ProductGallery({ images, alt, wanted }: { images: readonly string[]; alt: string; wanted?: { url: string } | null }) {
   const list = images.length > 0 ? images : [null];
   const [active, setActive] = useState(0);
   const strip = useRef<HTMLDivElement>(null);
@@ -14,6 +17,10 @@ export function ProductGallery({ images, alt }: { images: readonly string[]; alt
     el?.scrollTo({ left: index * el.clientWidth });
     setActive(index);
   };
+  useEffect(() => {
+    const el = strip.current, index = wanted ? images.indexOf(wanted.url) : -1;
+    if (el && index >= 0) el.scrollTo({ left: index * el.clientWidth });
+  }, [wanted, images]);
   return (
     <div className="min-w-0">
       <div className="relative">

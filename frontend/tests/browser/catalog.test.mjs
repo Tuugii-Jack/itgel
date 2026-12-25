@@ -252,7 +252,7 @@ test("шинэ барааны зураг: бие, дараалал хуучин�
   await open(catalogServer(), "/products?edit=new");
   await set("Барааны нэр", "Зурагтай");
   await files(2);
-  await page.text("2 / 12");
+  await page.text("2 / 30");
   await page.waitFor("дууссан", () => ![...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "Хадгалах" && e.disabled));
   await page.press("Хадгалах");
   await page.text("Бараа хадгалагдлаа.");
@@ -281,7 +281,7 @@ test("зураг оруулж байхад сүлжээ тасарвал: бич
   assert.equal(sent("PATCH", "/admin/products/made1").length, 0, "ороогүй зурагтай хадгалахгүй");
   server.uploads = () => null;
   await click("Дахин оролдох");
-  await page.text("3 / 12");
+  await page.text("3 / 30");
   await until("жагсаалт хадгалагдсан", () => server.products[0].images.length === 3);
   assert.equal(sent("POST", "/admin/products").length, 1, "бараа ганц үүснэ");
   assert.equal(server.uploaded, 4, "1 орсон, 1 тасарсан, 2 дахин: орсныг давтахгүй");
@@ -293,9 +293,9 @@ test("зураг оруулж байхад сүлжээ тасарвал: бич
 
 test("нэг файл муу байхад бусад зураг нь орно, муу файлаа хасаад хадгална", async () => {
   await open(catalogServer(), "/products?edit=p5");
-  await page.text("2 / 12");
+  await page.text("2 / 30");
   await files(3, 2);
-  await page.text("4 / 12");
+  await page.text("4 / 30");
   await page.text("Орсонгүй.");
   await click("f2.heic файлыг болих");
   await page.press("Хадгалах");
@@ -306,7 +306,7 @@ test("нэг файл муу байхад бусад зураг нь орно, �
 test("зургийн дараалал: хурдан даралт сүүлийнхээрээ хадгалагдана, хасахын өмнө асууна, алдвал дахин оролдоно", async () => {
   const server = catalogServer();
   await open(server, "/products?edit=p1");
-  await page.text("5 / 12");
+  await page.text("5 / 30");
   server.delay = 400;
   await click("5-р зургийг урагш");
   await click("4-р зургийг урагш");
@@ -337,7 +337,7 @@ test("зураг оруулахын өмнөх үүсгэх хариу таса�
   await nearby("Сервертэй холбогдож чадсангүй");
   server.net = "ok";
   await click("Дахин оролдох");
-  await page.text("2 / 12");
+  await page.text("2 / 30");
   await until("зураг холбогдсон", () => server.products[0].images.length === 2);
   await click("1-р зургийг хойш");
   await until("дараалал хадгалагдсан", () => IMG(server.products[0].images[0]) === "up2");

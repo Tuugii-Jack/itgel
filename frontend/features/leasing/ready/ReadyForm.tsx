@@ -10,6 +10,7 @@ import { ProductImages } from "@/features/catalog/components/ProductImages";
 import { ProductOptionsEditor } from "@/features/catalog/components/ProductOptionsEditor";
 import { StockSection } from "@/features/catalog/components/RoundFields";
 import { useProductImages } from "@/features/catalog/hooks/useProductImages";
+import { valuesWith, withRename, type Renaming } from "@/features/catalog/optionImages";
 import { productProblem, seedProduct, withTyped, type ProductDraft } from "@/features/catalog/productDraft";
 import { countedBySku, draftProblem, MAX_OPTION_COMBOS, rebaseStock, reseedStock, seedDraft, seenAfter, seenStock, unknownOptions, type RoundDraft, type SeenStock } from "@/features/catalog/roundDraft";
 import { ApiError, leasingApi } from "@/lib/api";
@@ -20,6 +21,8 @@ import { changedOnly, madeByLost, onSale, readyTemplate, stockBody, type LostCre
 
 export type ReadyOwner = { id: string; name: string; email: string };
 type Goods = ProductDraft & { round: RoundDraft };
+/** Үлдэгдлийн хослолд нөлөөлөх хэсэг: зураг холбоход тоо ширхэг илгээхгүй. */
+const combosOf = (options: ProductDraft["options"]) => JSON.stringify(options.map(({ name, values }) => [name, values]));
 
 /** Лизингийн бэлэн бараа: нэр, үнэ, тоо, зураг нэг дор. `owners` өгвөл OWNER шинэ барааны эзэмшигчийг сонгоно. `known` — жагсаалтад байсан бараа. */
 export function ReadyForm({ product, round, categories, owners, known, onClose, onSaved }: {
@@ -38,7 +41,7 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
   const [status, setStatus] = useState<ProductStatus>(round?.status ?? "ACTIVE");
   const [owner, setOwner] = useState("");
   /** Маягт нээхэд байсан хэлбэр: зөвхөн үүнээс өөрчлөгдсөн нь илгээгдэнэ. */
-  const [opened] = useState(() => ({ form: JSON.stringify([draft, status]), options: JSON.stringify(draft.options), template: readyTemplate(draft, product?.images ?? [], Boolean(product?.description)), sell: parseMoneyInput(draft.round.sell), stock: JSON.stringify(stockBody(draft.round, bySku)) }));
+  const [opened] = useState(() => ({ form: JSON.stringify([draft, status]), options: combosOf(draft.options), template: readyTemplate(draft, product?.images ?? [], Boolean(product?.description)), sell: parseMoneyInput(draft.round.sell), stock: JSON.stringify(stockBody(draft.round, bySku)) }));
   /** Дэлгэц дээр харсан үлдэгдэл. Энэ хооронд зарагдсаныг сервер үүгээр мэднэ. */
   const [seen, setSeen] = useState(() => seenStock(round ?? { stock: 0 }));
   const [saving, setSaving] = useState(false);
@@ -50,6 +53,7 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
   const creating = useRef<Promise<string> | null>(null);
   const lost = useRef<LostCreate | null>(null);
   const typed = useRef<Record<number, string>>({});
+  const renaming = useRef<Renaming | null>(null);
   const sent = useRef(new Set<string>());
   const mark = <T extends object>(body: T): T => { for (const key of Object.keys(body)) sent.current.add(key); return body; };
 
@@ -93,9 +97,10 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
   const stop = (message: string) => { locked.current = false; setSaving(false); setError(message); };
   const save = async (as: ProductStatus = status) => {
     if (locked.current || gallery.uploading) return;
-    const options = withTyped(draft.options, Object.assign([], typed.current));
+    const options = withRename(withTyped(draft.options, Object.assign([], typed.current)), renaming.current);
     if (JSON.stringify(options) !== JSON.stringify(draft.options)) {
       typed.current = {};
+      renaming.current = null;
       setOptions(options);
       return setError("Бичсэн сонголтыг нэмлээ. Үлдэгдлийг нь шалгаад дахин хадгална уу.");
     }
@@ -113,7 +118,7 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
       if (product && round) {
         const goods = changedOnly(opened.template, template, sent.current);
         if (Object.keys(goods).length > 0) { await leasingApi.updateProduct(product.id, mark(goods)); setStored(true); }
-        const counts = JSON.stringify(amounts) !== opened.stock || JSON.stringify(draft.options) !== opened.options || sent.current.has("stock") ? { ...amounts, seen } : {};
+        const counts = JSON.stringify(amounts) !== opened.stock || combosOf(draft.options) !== opened.options || sent.current.has("stock") ? { ...amounts, seen } : {};
         const sale = { ...((sellPrice !== opened.sell || sent.current.has("sellPrice")) && { sellPrice }), ...counts, ...((as !== round.status || sent.current.has("status")) && { status: as }) };
         if (Object.keys(sale).length > 0) await leasingApi.updateRound(round.id, mark(sale));
       } else {
@@ -161,8 +166,8 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
             {!hasOptions && (round?.reserved ?? 0) > 0 && <p className="tnum mt-3 mb-0 text-[15px] text-ink-2">{round!.reserved} ш нь захиалгад түр баригдсан: үүнээс бага тоо тавих боломжгүй.</p>}
           </Section>
           {hasOptions && <StockSection product={draft} draft={draft.round} onChange={editRound} reserved={round?.reserved} bySku={counted} onBySku={() => { setError(null); setBySku(true); }} />}
-          <ProductImages gallery={gallery} locked={saving} />
-          <ProductOptionsEditor options={draft.options} onChange={setOptions} onTyped={(index, text) => { typed.current[index] = text; }} />
+          <ProductImages gallery={gallery} locked={saving} usedBy={(url) => valuesWith(draft.options, url)} />
+          <ProductOptionsEditor options={draft.options} onChange={setOptions} onTyped={(index, text) => { typed.current[index] = text; }} onRenaming={(edit) => { renaming.current = edit; }} gallery={gallery} renamed="Нэр солигдлоо. Энэ утгын тоо ширхгийг дахин бичнэ үү." />
         </fieldset>
         <Section title="Дэлгүүрт" className="lg:sticky lg:top-[95px]">
           <label className="flex min-h-[74px] cursor-pointer items-center justify-between gap-4 border-y border-line py-3">

@@ -49,8 +49,10 @@ export function useProductImages(initial: string[], ensureId: () => Promise<stri
     }
   };
 
-  const upload = async () => {
-    if (running.current) return;
+  /** Орсон зургийн хаягууд, файлын `key`-ээр. */
+  const upload = async (): Promise<ReadonlyMap<number, string>> => {
+    const done = new Map<number, string>();
+    if (running.current) return done;
     running.current = true;
     setUploading(true);
     setError(null);
@@ -62,6 +64,7 @@ export function useProductImages(initial: string[], ensureId: () => Promise<stri
           const file = await prepareAdminImage(item.file).then((ready) => { assertImageUnderLimit(ready); return ready; }).catch((e: unknown) => { throw new BadFile(e instanceof Error ? e.message : "Зургийг уншиж чадсангүй."); });
           const { publicUrl } = await api.uploadImage(id, file);
           show([...latest.current, publicUrl]);
+          done.set(item.key, publicUrl);
           URL.revokeObjectURL(item.preview);
           line(queue.current.filter((entry) => entry !== item));
         } catch (e) {
@@ -81,16 +84,22 @@ export function useProductImages(initial: string[], ensureId: () => Promise<stri
     setError(failure);
     running.current = false;
     setUploading(false);
+    return done;
   };
 
-  const add = (files: FileList | File[]) => {
+  /** Энэ удаа сонгосон файлуудаас орсон зургийн хаягууд. */
+  const add = async (files: FileList | File[]): Promise<string[]> => {
     const all = Array.from(files), pictures = all.filter(isImage);
     const room = IMAGE_COUNT_MAX - latest.current.length - queue.current.length;
-    if (pictures.length === 0) return setError("Зөвхөн зургийн файл сонгоно уу.");
-    if (room <= 0) return setError(`Нэг бараанд дээд тал нь ${IMAGE_COUNT_MAX} зураг орно.`);
-    line([...queue.current, ...pictures.slice(0, room).map((file) => ({ key: nextKey.current++, name: file.name, file, preview: URL.createObjectURL(file) }))]);
-    const left = pictures.length - room;
-    return upload().then(() => { if (left > 0) setError((old) => old ?? `Дээд тал нь ${IMAGE_COUNT_MAX} зураг тул ${left} зураг орсонгүй.`); });
+    if (pictures.length === 0 || room <= 0) {
+      setError(pictures.length === 0 ? "Зөвхөн зургийн файл сонгоно уу." : `Нэг бараанд дээд тал нь ${IMAGE_COUNT_MAX} зураг орно.`);
+      return [];
+    }
+    const items = pictures.slice(0, room).map((file) => ({ key: nextKey.current++, name: file.name, file, preview: URL.createObjectURL(file) }));
+    line([...queue.current, ...items]);
+    const left = pictures.length - room, done = await upload();
+    if (left > 0) setError((old) => old ?? `Дээд тал нь ${IMAGE_COUNT_MAX} зураг тул ${left} зураг орсонгүй.`);
+    return items.flatMap(({ key }) => done.get(key) ?? []);
   };
 
   const change = async (next: string[]) => {

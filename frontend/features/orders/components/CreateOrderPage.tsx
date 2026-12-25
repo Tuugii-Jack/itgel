@@ -11,7 +11,7 @@ import { useAdminSession } from "@/lib/admin-session";
 import { adminOrderPaymentChoice, parseWholeQuantity, validCustomerContact } from "@/lib/adminWorkflow";
 import { doublePress } from "@/lib/doublePress";
 import { dayLabel, money, phoneLabel } from "@/lib/format";
-import { formatSelections, priceForSelections, selectedSkuStock } from "@/lib/options";
+import { formatSelections, priceForSelections, selectedSkuStock, selectionImage } from "@/lib/options";
 import { ORDER_REPLY_LOST, orderAttempts, orderReplyLost } from "@/lib/orderAttempt";
 import { useNavigate } from "@/lib/useNavigate";
 import { useToast } from "@/lib/toast";
@@ -285,7 +285,7 @@ function LineRow({ line, problem, onChange, onRemove }: { line: Line; problem: s
   return (
     <li className="py-3.5">
       <div className="flex items-start gap-3">
-        <ProductImage src={product.images[0]} alt="" className="size-[52px] shrink-0 rounded-[10px]" />
+        <ProductImage src={selectionImage(product, line.selections)} alt="" className="size-[52px] shrink-0 rounded-[10px]" />
         <div className="min-w-0 flex-1"><div className="text-[16px] leading-[1.3] font-semibold wrap-break-word">{product.name}</div><div className="tnum text-[15px] text-ink-2">{round.type === "ready" ? "Бэлэн бараа" : "Урьдчилсан"}, {round.roundNo}-р гаргалт</div></div>
         <IconButton label={`${product.name} хасах`} onClick={onRemove} className="-mt-1.5 -mr-2"><Trash2 className="size-5" aria-hidden /></IconButton>
       </div>
