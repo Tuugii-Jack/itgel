@@ -686,6 +686,9 @@ test("бараа ирсэн SMS: дууссаны дараа явсан, ява�
   await open(poor, "/batches?batch=b2&tab=orders", PHONE);
   await nearby("verify.mn-ийн үлдэгдэл дууссан байна");
   assert.equal(await page.eval(() => document.querySelector('[role="alert"] a').href), "https://verify.mn/");
+  await page.press("Бүгдэд илгээх, 12 SMS");
+  await page.text("10 хүнд 12 SMS илгээх үү?");
+  await nearby("verify.mn-ийн үлдэгдэл дууссан байна");
 });
 
 test("бараа ирсэн SMS: хариу тасарвал явсан гэж ч, яваагүй гэж ч хэлэхгүй", async () => {

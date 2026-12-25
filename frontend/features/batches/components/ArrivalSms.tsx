@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { LowBalance } from "@/components/admin/LowBalance";
 import { Panel } from "@/components/admin/shared";
 import { Button, Confirm, ErrorNote, Field, Skeleton, Textarea } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
@@ -110,6 +111,7 @@ export function ArrivalSms({ batch, onSent }: { batch: AdminBatchDetail; onSent:
       {preview && !ask && (recipients.length > 0 || skipped.length > 0) && <div className="border-b border-line"><SmsPlan preview={preview} /></div>}
       {(outcome || error || ask || progress) && (
         <div className="flex flex-col gap-3 p-4 lg:px-6">
+          {ask && preview?.lowBalance && <LowBalance />}
           {outcome && <SmsResult outcome={outcome} priceEach={preview?.priceEach} />}
           {error && <ErrorNote>{error}</ErrorNote>}
           {progress && <div role="status" className="tnum text-[15px] font-semibold">SMS илгээж байна: {progress.completed} / {progress.total}</div>}
