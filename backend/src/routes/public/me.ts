@@ -14,7 +14,7 @@ import {
   publicLeasingContactOf,
   serializeOrderContact,
 } from "../../lib/leasingContact.js";
-import { customerNextActionOf } from "../../modules/orders/customerNextAction.js";
+import { customerNextActionOf, isReadyStockOrder } from "../../modules/orders/customerNextAction.js";
 import { customerTimeline } from "../../modules/orders/timeline.js";
 import {
   customerFacingStatusLabel,
@@ -432,7 +432,7 @@ publicMeRouter.get(
             canChooseFulfilment: orderCanChooseFulfilment(order),
             batchEtaFrom: order.batch?.etaFrom,
             batchEtaTo: order.batch?.etaTo,
-            readyStock: !order.batch && order.items.every((item) => !item.arriveFrom),
+            readyStock: isReadyStockOrder(order),
           }),
           createdAt: order.createdAt.toISOString(),
           handedOverAt: toIso(order.handedOverAt),

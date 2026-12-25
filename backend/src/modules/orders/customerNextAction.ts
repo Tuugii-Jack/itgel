@@ -65,6 +65,18 @@ function qtyLine(item: ItemLike) {
   };
 }
 
+/**
+ * Бүх бараа нь бэлэн (хаалтгүй) гаргалтаас: замд гардаггүй. Багцгүй, огноогүй байх нь үүний шинж биш:
+ * захиалгын бараа хаалтаас багцад орох хүртлээ мөн тийм байдаг.
+ */
+export function isReadyStockOrder(order: {
+  batch?: unknown;
+  items: { cancelledAt?: Date | null; round: { closeAt: Date | null } }[];
+}): boolean {
+  const active = order.items.filter((item) => !item.cancelledAt);
+  return !order.batch && (active.length ? active : order.items).every((item) => item.round.closeAt === null);
+}
+
 export function customerOrderProgress(input: {
   status: string;
   items: ItemLike[];
@@ -177,6 +189,18 @@ export function customerNextActionOf(input: {
       pickupQr: null,
     };
   }
+  const waitingNote = waitingPieces > 0 ? ' Зарим бараа хараахан ирээгүй.' : '';
+  // Ирсэн лизингийн бараа: ерөнхий «төлбөр дутуу»-гаас түрүүлж, яагаад авч болохгүйг нь хэлнэ. Олголтын QR ажиллахгүй.
+  if (pickablePieces > 0 && holdsGoods) {
+    return {
+      key: 'pay_then_pickup',
+      title: 'Одоо юу хийх вэ?',
+      detail: `Бараа ирсэн. Лизингийн үлдэгдлээ бүрэн төлсний дараа бараагаа авна.${waitingNote}${qtyNote}`,
+      cta: 'pay',
+      ...base,
+      pickupQr: null,
+    };
+  }
   if (pay === 'UNPAID' || pay === 'PARTIAL') {
     const overdue = Boolean(input.payPlan?.overdue);
     return {
@@ -193,16 +217,6 @@ export function customerNextActionOf(input: {
     return { key: 'done', title: 'Бараа олгосон', detail: 'Энэ захиалгын барааг хүлээлгэн өгсөн.', cta: 'contact', ...base, pickupQr: null };
   }
   if (pickablePieces > 0) {
-    const waitingNote = waitingPieces > 0 ? ' Зарим бараа хараахан ирээгүй.' : '';
-    if (holdsGoods) {
-      return {
-        key: 'pay_then_pickup',
-        title: 'Одоо юу хийх вэ?',
-        detail: `Ирсэн бараа байна. Лизингийн үлдэгдэл төлөгдөх хүртэл дэлгүүрээс авахгүй.${waitingNote}${qtyNote}`,
-        cta: 'pay',
-        ...base,
-      };
-    }
     if (input.canChooseFulfilment) {
       return {
         key: 'choose_fulfilment',

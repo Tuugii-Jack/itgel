@@ -23,7 +23,7 @@ import { requireCustomer, actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
 import { reserveReadyStock } from '../../services/readyStock.js';
 import { releaseExpiredReadyHoldsForRounds } from '../../services/stockHold.js';
-import { customerNextActionOf } from '../../modules/orders/customerNextAction.js';
+import { customerNextActionOf, isReadyStockOrder } from '../../modules/orders/customerNextAction.js';
 import { explainOwnHold } from '../../modules/orders/ownHold.js';
 import { customerTimeline } from '../../modules/orders/timeline.js';
 import { batchSummary, CUSTOMER_REFUNDS, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
@@ -401,7 +401,7 @@ publicOrdersRouter.get(
           canChooseFulfilment: orderCanChooseFulfilment(order),
           batchEtaFrom: order.batch?.etaFrom,
           batchEtaTo: order.batch?.etaTo,
-          readyStock: !order.batch && order.items.every((item) => !item.arriveFrom),
+          readyStock: isReadyStockOrder(order),
         }),
       },
     });

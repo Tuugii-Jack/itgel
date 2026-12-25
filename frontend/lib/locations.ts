@@ -71,6 +71,15 @@ export function inferDeliveryZone(
   return null;
 }
 
+/**
+ * Дүүрэг, аймаг солиход бичсэн хороо, сум хэвээр үлдэх үү. Хотын дүүрэг хооронд үлдэнэ; аймагт орох, гарах,
+ * өөр аймаг руу шилжихэд «3-р хороо» сум болж хадгалагдахгүйн тулд арилна.
+ */
+export function khorooFor(from: string | null, to: string | null, khoroo: string, cityDistricts: readonly string[]): string {
+  const city = (place: string | null) => inferDeliveryZone(place, cityDistricts) === "city";
+  return !from || from === to || (city(from) && city(to)) ? khoroo : "";
+}
+
 /** Хоосон биш, аймаг биш бол хот (тохиргооны нэмэлт дүүрэг ороод). */
 export function placeZone(stored: string | null | undefined): DeliveryZone | "other" {
   const trimmed = stored?.trim() ?? "";
