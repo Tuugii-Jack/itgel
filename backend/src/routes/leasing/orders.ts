@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { OrderStatus, type Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { priceInput } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -946,7 +947,7 @@ const transferBody = z.object({
       z.object({
         orderItemId: z.string().min(1),
         qty: z.coerce.number().int().min(1).max(1000),
-        resaleUnitPrice: z.coerce.number().int().min(0).max(100_000_000),
+        resaleUnitPrice: priceInput('Дахин борлуулах үнэ', 100_000_000),
       }),
     )
     .min(1)

@@ -59,6 +59,9 @@ export const tooManyRequests = (message: string, details?: unknown) =>
 export const qpayTimeout = (message: string, details?: unknown) =>
   new AppError(504, 'QPAY_TIMEOUT', message, details);
 
+/** Холбогдож чадаагүй: хүсэлт QPay-д хүрээгүй нь тодорхой. */
+export const qpayUnreachable = (message: string) => new AppError(503, 'QPAY_UNREACHABLE', message);
+
 export function isQpayTimeoutError(error: unknown): boolean {
   if (error instanceof AppError && error.code === 'QPAY_TIMEOUT') return true;
   if (typeof error === 'object' && error !== null && 'code' in error && (error as { code?: string }).code === 'QPAY_TIMEOUT') {

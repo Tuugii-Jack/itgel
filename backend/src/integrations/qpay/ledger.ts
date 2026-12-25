@@ -90,7 +90,7 @@ export async function closeReplacedInvoices(
       closed.push(id);
     } catch (error) {
       // QPay хариу өгөөгүй бол дахин хүлээлгэхгүй: үлдсэн QR-ыг «Төлбөр шалгах», цаг тутмын cron шалгана.
-      if (error instanceof AppError && error.status === 504) return;
+      if (error instanceof AppError && error.status >= 500) return;
       const check = await checkQpayInvoice(id, kind, { deadlineMs: opts.deadlineMs }).catch(() => null);
       if (check?.paid && check.paidAmount > 0) {
         await applyQpayPayment(orderId, id, check.paidAmount, check.paymentIds[0], kind === 'leasing' ? 'system:leasing-qpay' : 'system:qpay');
