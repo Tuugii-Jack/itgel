@@ -133,7 +133,9 @@ vi.mock('../src/prisma.js', () => {
         return { count };
       }),
     },
+    $executeRaw: vi.fn(async () => 1),
     moneyException: {
+      updateMany: vi.fn(async () => ({ count: 0 })),
       findFirst: vi.fn(async () => null),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         state.exceptions.push(data);

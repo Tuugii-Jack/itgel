@@ -958,7 +958,7 @@ model ItgelSettlementPaymentLine {
 /// Хоцорсон төлбөр, илүү мөнгө, зөрсөн дүн — чимээгүй алдахгүй.
 model MoneyException {
   id                   String   @id @default(cuid())
-  /// LATE_AFTER_CANCEL | STOCK_SHORTFALL | SETTLEMENT_OVERPAY | SETTLEMENT_MISMATCH | SETTLEMENT_OWNER_MISSING | SETTLEMENT_UNMATCHED
+  /// LATE_AFTER_CANCEL | QPAY_UNRECORDED | QPAY_OVERPAID | STOCK_SHORTFALL | SETTLEMENT_OVERPAY | SETTLEMENT_MISMATCH | SETTLEMENT_OWNER_MISSING | SETTLEMENT_UNMATCHED
   kind                 String
   orderId              String?
   settlementPaymentId  String?

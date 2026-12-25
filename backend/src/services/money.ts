@@ -272,6 +272,23 @@ export function shopDueAmount(input: ShopDueInput): number {
   return Math.max(0, storageFee + cargoFee - shopPaid - leftoverToShop);
 }
 
+/**
+ * Төлөх ёстойгоос илүү орсон дүн. Лизингийн захиалгад дэлгүүрийн данс (карго, хураамж) тусдаа: үндсэн төлбөр
+ * үлдсэн ч карго хоёр төлөгдсөн бол илүү. Хаасан өрийг дараа нь төлсөн нь илүү төлөлт биш.
+ */
+export function overpaidAmount(input: ShopDueInput, payeeKind: 'SHOP' | 'LEASING' | null): number {
+  const total = Math.max(0, -computeTotals({
+    subtotal: input.subtotal,
+    storageFee: input.storageFee ?? 0,
+    cargoFee: input.cargoFee ?? 0,
+    leasingFee: input.leasingFee ?? 0,
+    paidAmount: input.paidAmount,
+    refundedAmount: input.refundedAmount,
+  }).dueAmount);
+  if (!input.isLeasing || payeeKind !== 'SHOP') return total;
+  return Math.max(total, (input.shopPaidAmount ?? 0) - Math.max(0, input.storageFee ?? 0) - Math.max(0, input.cargoFee ?? 0));
+}
+
 /** Лизингийн дансны үлдэгдэл (шимтгэл + үндсэн). Дэлгүүрийн кассанд оруулахгүй. */
 export function leasingAccountDue(input: ShopDueInput): number {
   if (input.payeeKind === 'LEASING' && !Boolean(input.isLeasing) && !(input.leasingFee ?? 0)) {
