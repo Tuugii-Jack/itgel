@@ -4,16 +4,15 @@
  */
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
-import { createServer } from "node:http";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { copyBuild, freePort, startNext } from "../helpers/nextServer.mjs";
+import { copyBuild, startApi, startNext } from "../helpers/nextServer.mjs";
 
 const PAGES = ["/cart", "/profile", "/t"];
 const TEN_MINUTES = 10 * 60_000;
 const store = { storeName: "itgel", phone: "70000000", address: "Хаяг", workHours: "10-19", facebookUrl: "" };
 
-let api, build, port;
+let api, build;
 let price = 199_000;
 let mode = "up";
 let seen = [];
@@ -40,8 +39,7 @@ const product = () => ({
 const list = (rows) => ({ data: rows, meta: { total: rows.length, page: 1, pageSize: 20, pages: 1 } });
 
 before(async () => {
-  port = await freePort();
-  api = createServer((req, res) => {
+  api = await startApi((req, res) => {
     seen.push(req.url);
     if (mode === "hang") return;
     if (mode === "down") return void req.socket.destroy();
@@ -51,15 +49,14 @@ before(async () => {
     }[req.url] ?? list([product()]);
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify(body));
-  }).listen(port, "127.0.0.1");
+  });
   build = copyBuild({ forget: ["index", "order"] });
 });
 after(() => {
-  api?.closeAllConnections();
-  api?.close();
+  api?.stop();
   build?.remove();
 });
-const start = () => startNext({ cwd: build.dir, env: { CATALOG_API_URL: `http://127.0.0.1:${port}/api` } });
+const start = () => startNext({ cwd: build.dir, env: { CATALOG_API_URL: api.url } });
 
 for (const down of ["hang", "down"]) {
   test(`after ten idle minutes with the API ${down === "hang" ? "hanging" : "down"}, account pages open at once`, async () => {
