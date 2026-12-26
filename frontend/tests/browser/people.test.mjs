@@ -141,7 +141,7 @@ test("дүүргийг аймаг болгоход өмнөх хороо нь с
   await page.waitFor("сумын нүд хоосон", () => [...document.querySelectorAll("label")].find((e) => e.innerText.trim().startsWith("Сум"))?.querySelector("input")?.value === "");
   await field("Сум", "Тариат сум");
   await page.press("Хадгалах");
-  await page.waitFor("хадгалсан", () => !document.body.innerText.includes("Хадгалж"));
+  await page.text("Хэрэглэгч хадгалагдлаа.");
   assert.deepEqual(writes().map((r) => r.body), [{ district: "Архангай аймаг", khoroo: "Тариат сум", addressText: "12-р байр, 40 тоот" }]);
 });
 
