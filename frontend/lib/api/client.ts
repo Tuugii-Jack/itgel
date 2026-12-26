@@ -106,6 +106,8 @@ const inflightGets = new Map<string, Reading>();
 const memoGets = new Map<string, { at: number; value: Envelope<unknown> }>();
 /** Бичих хүсэлт эхлэх, дуусах бүрд нэмэгдэнэ. Өөр тоотой үед эхэлсэн уншилтын хариуг дахин ашиглахгүй. */
 let writeMark = 0;
+/** Уншилтаа өөрөө нийлүүлдэг газар (`lib/trackedOrders.ts`) бичсэнийг эндээс мэднэ. */
+export const writesSoFar = (): number => writeMark;
 
 function forgetReads(): void {
   writeMark += 1;

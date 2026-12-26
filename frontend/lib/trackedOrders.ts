@@ -1,33 +1,40 @@
 import type { MyOrder, PublicOrder } from "@/types";
 
-/** One cache per mounted customer scope; never share it between accounts. */
-export function createTrackedOrderCache(loadOrder: (code: string) => Promise<PublicOrder>) {
+/**
+ * One cache per mounted customer scope; never share it between accounts.
+ * `writes` — хэдэн бичих хүсэлт гарсан: төлбөр шалгасны дараах уншилт түүнээс өмнөх автомат шалгалтад нийлэхгүй.
+ */
+export function createTrackedOrderCache(loadOrder: (code: string) => Promise<PublicOrder>, writes: () => number = () => 0) {
   const orders = new Map<string, PublicOrder>();
-  const inflight = new Map<string, Promise<PublicOrder>>();
+  /** Захиалга бүрийн сүүлийн уншилт. `open` — хариу нь ирээгүй. */
+  const reads = new Map<string, { writes: number; open: boolean; request: Promise<PublicOrder> }>();
   const normalize = (code: string) => code.trim().toUpperCase();
 
   const peek = (code: string): PublicOrder | null => orders.get(normalize(code)) ?? null;
 
   const fetch = (code: string): Promise<PublicOrder> => {
     const key = normalize(code);
-    const pending = inflight.get(key);
-    if (pending) return pending;
-    const request = loadOrder(key)
+    const pending = reads.get(key);
+    if (pending?.open && pending.writes === writes()) return pending.request;
+    const read = { writes: writes(), open: true, request: loadOrder(key) };
+    // Энэ хооронд шинээр асуусан бол хоцорсон хариу, алдаа нь шинийг хөндөхгүй.
+    const newest = () => reads.get(key) === read;
+    read.request = read.request
       .then((order) => {
-        orders.set(key, order);
+        if (newest()) orders.set(key, order);
         return order;
       })
       .catch((error: unknown) => {
-        orders.delete(key);
+        if (newest()) orders.delete(key);
         throw error;
       })
-      .finally(() => inflight.delete(key));
-    inflight.set(key, request);
-    return request;
+      .finally(() => { read.open = false; });
+    reads.set(key, read);
+    return read.request;
   };
 
   const prefetch = (code: string): void => {
-    if (peek(code) || inflight.has(normalize(code))) return;
+    if (peek(code) || reads.get(normalize(code))?.open) return;
     void fetch(code).catch(() => undefined);
   };
 

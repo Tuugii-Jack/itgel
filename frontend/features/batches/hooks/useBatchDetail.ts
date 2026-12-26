@@ -18,10 +18,13 @@ export function useBatchDetail(batchId: string, { withOrders, visible, onListCha
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
   const requests = useRef(0);
   const got = useRef<"slim" | "full" | null>(null);
+  /** Захиалгыг нь нэг удаа асуусан: хариу нь ирээгүй байхад үйлдэл хийсэн ч дараагийн шинэчлэлт захиалгатайгаа ирнэ. */
+  const wantsOrders = useRef(false);
 
   /** `quiet` — үйлдлийн алдааны дараах шинэчлэл: өөрөө алдаа гаргахгүй. Шинэ мэдээлэл ирсэн бол `true`. */
-  const load = useCallback(async (orders = got.current === "full", quiet = false): Promise<boolean> => {
+  const load = useCallback(async (orders = wantsOrders.current, quiet = false): Promise<boolean> => {
     const request = ++requests.current;
+    if (orders) wantsOrders.current = true;
     setLoading(true);
     setError(null);
     try {
