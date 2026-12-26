@@ -34,6 +34,8 @@ const nearby = (text) => page.waitFor(`«${text}» алдаа`, (t) => [...docum
 const field = (label, value) => page.waitFor(`талбар «${label}»`, ([name, text]) => {
   const input = [...document.querySelectorAll("label")].find((e) => e.getClientRects().length && e.innerText.trim().startsWith(name))?.querySelector("input, textarea, select");
   if (!input || input.disabled) return false;
+  // Жагсаалтын хариу ирээгүй бол хүн сонгож чадахгүй: сонголт нь гарч ирэхийг хүлээнэ.
+  if (input.tagName === "SELECT" && ![...input.options].some((o) => o.value === text)) return false;
   Object.getOwnPropertyDescriptor(input.constructor.prototype, "value").set.call(input, text);
   input.dispatchEvent(new Event(input.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
   return true;
@@ -196,6 +198,7 @@ test("итгэл: төлбөрийн хариу тасарвал жагсаал�
   await nearby("холбогдож чадсангүй");
   await qr();
   await picked("0 захиалга сонгосон");
+  await page.settled();
   assert.equal(await enabled("QPay-ээр төлөх"), false);
   assert.equal(writes().length, 1);
   // Хэсэгчилсэн төлөлт ч мөн адил: цонх хаагдаж, алдаа, үүссэн нэхэмжлэл нь хуудсан дээр.
@@ -240,6 +243,7 @@ test("итгэл: нэхэмжлэл цуцлахаас өмнө асууна; �
   await page.press("Цуцлах");
   await page.press("Тийм, цуцлах", 5);
   await noQr();
+  await page.settled();
   assert.deepEqual(writes().map((r) => [r.path, r.body]), Array(2).fill([`${ITGEL}/payments/q7/cancel`, null]));
   assert.deepEqual(await boxes(), { "PH-000ABC": [false, false], "PH-001ABC": [false, false], "PH-002ABC": [false, false], "PH-003ABC": [false, false] });
 
@@ -359,7 +363,11 @@ test("итгэл: олон бараатай захиалга мөр мөрөөр
   await picked("1 захиалга сонгосон");
   await page.press("Бүгдийг сонгох");
   await picked("49 захиалга, 50 мөр сонгосон");
-  for (let i = 0; i < 4; i += 1) await page.press("Дараагийн мөрүүд").then(() => page.waitFor("мөр", (n) => document.querySelectorAll('main input[type="checkbox"]').length >= n, Math.min(210, 50 * (i + 2))));
+  for (let i = 0; i < 4; i += 1) {
+    await page.ready("Дараагийн мөрүүд");
+    await page.press("Дараагийн мөрүүд");
+    await page.waitFor("мөр", (n) => document.querySelectorAll('main input[type="checkbox"]').length >= n, Math.min(210, 50 * (i + 2)));
+  }
   assert.equal((await boxes())["PH-150ABC"][1], true, "50 дүүрсэн");
   await page.press("Цэвэрлэх");
   await picked("0 захиалга сонгосон");
@@ -426,6 +434,7 @@ test("бэлэн бараа: зарагдаж байгаа, нуусан хоё�
   const server = leasingServer();
   await open(server, "/ready");
   await page.text("Ус буцалгагч");
+  await page.settled();
   assert.deepEqual(page.requests.map((r) => r.path).filter((path) => path !== "/admin/auth/me").sort(), ["/leasing/finance/ready/stock", GOODS]);
   await page.waitFor("таб", () => [...document.querySelectorAll("main nav button")].map((e) => e.innerText.replace(/\s+/g, " ").trim()).join() === "Зарагдаж байгаа 3,Нуусан 1");
   const text = (await body()).replace(/\s+/g, " ");

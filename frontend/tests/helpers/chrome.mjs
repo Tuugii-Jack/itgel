@@ -90,6 +90,9 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   const call = (method, params) => send(method, params, sessionId);
   const page = { context: browserContextId, requests: [], errors: [], slowPages: 0, slowScripts: 0 };
+  /** Хариу нь ирээгүй хүсэлтийн тоо, сүүлд хүсэлт эсвэл хариу гарсан цаг: `page.settled`. */
+  let open = 0;
+  let quietSince = Date.now();
 
   const reply = (requestId, headers, status, body) => call("Fetch.fulfillRequest", {
     requestId, responseCode: status, responseHeaders: Object.entries(headers).map(([name, value]) => ({ name, value })),
@@ -123,7 +126,11 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
     return call("Fetch.continueRequest", { requestId });
   };
   listeners.set(sessionId, (method, params) => {
-    if (method === "Fetch.requestPaused") answer(params).catch(() => undefined);
+    if (method === "Fetch.requestPaused") {
+      open += 1;
+      quietSince = Date.now();
+      answer(params).catch(() => undefined).finally(() => { open -= 1; quietSince = Date.now(); });
+    }
     if (method === "Runtime.exceptionThrown") page.errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
   });
   await Promise.all([
@@ -153,12 +160,27 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
     const text = await page.eval(() => document.body.innerText.slice(0, 600)).catch(() => "");
     throw new Error(`Хүлээгээд гарсангүй: ${what}\n--- хуудас ---\n${text}\n${page.errors.join("\n")}`);
   };
+  /**
+   * Хуудас бүрэн ачаалсан: хүлээж буй хүсэлтгүй, 0.3 секунд шинэ хүсэлт гараагүй. «Үүнээс хойш юу ч өөрчлөгдөхгүй»
+   * гэж хэмжихийн өмнө дуудна: нэг бичвэр гарсан нь бусад хариу ирсэн гэсэн үг биш.
+   */
+  page.settled = async () => {
+    for (const end = Date.now() + 8_000; Date.now() < end; await sleep(40)) {
+      if (open === 0 && Date.now() - quietSince > 300 && (await page.eval(() => document.readyState === "complete").catch(() => false))) return;
+    }
+    throw new Error(`Хуудас бүрэн ачаалсангүй: ${open} хүсэлт хариугаа хүлээж байна.`);
+  };
   page.text = (text) => page.waitFor(`«${text}»`, (t) => document.body.innerText.includes(t), text);
   /** Хуудсыг дахин ачаалахгүйгээр дэлгэцийн өргөнийг солино. */
   page.resize = (next, tall = height) => call("Emulation.setDeviceMetricsOverride", { width: next, height: tall, deviceScaleFactor: 1, mobile: next < 768 });
   /** Хуудас нээгдэх бүрд сайтын кодоос өмнө ажиллана. */
   page.beforeLoad = (source) => call("Page.addScriptToEvaluateOnNewDocument", { source });
   page.goto = (path) => call("Page.navigate", { url: origin + path });
+  /**
+   * Энэ нэртэй товч өмнөх үйлдлээ дуусгатал (эргэлдэгч алга болтол) хүлээнэ: тэр хүртэл даралт авдаггүй.
+   * `press` үүнийг өөрөө хийхгүй: түгжээтэй агшинд дарсан даралтыг шалгадаг тестүүд бий.
+   */
+  page.ready = (name) => page.waitFor(`товч «${name}» чөлөөлөгдөх`, (n) => [...document.querySelectorAll("button")].some((e) => e.getClientRects().length && e.innerText.trim() === n && !e.disabled && !e.getAttribute("aria-busy")), name);
   /** Нэрээр нь олсон товчны төв дээр жинхэнэ хулганаар дарна: дээр нь юм давхарлавал тэр нь дарагдана. */
   page.press = async (name, times = 1) => {
     const find = () => page.waitFor(`товч «${name}»`, (n) => {

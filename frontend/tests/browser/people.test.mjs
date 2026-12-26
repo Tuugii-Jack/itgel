@@ -36,6 +36,8 @@ const press = (label) => page.waitFor(label, (name) => { const found = document.
 const field = (label, value) => page.waitFor(`талбар «${label}»`, ([name, text]) => {
   const input = [...document.querySelectorAll("label")].find((e) => e.getClientRects().length && e.innerText.trim().startsWith(name))?.querySelector("input, textarea, select");
   if (!input || input.disabled) return false;
+  // Жагсаалтын хариу ирээгүй бол хүн сонгож чадахгүй: сонголт нь гарч ирэхийг хүлээнэ.
+  if (input.tagName === "SELECT" && ![...input.options].some((o) => o.value === text)) return false;
   Object.getOwnPropertyDescriptor(input.constructor.prototype, "value").set.call(input, text);
   input.dispatchEvent(new Event(input.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
   return true;
@@ -113,6 +115,7 @@ test("100-аас олон хэрэглэгчийг цааш үзнэ, тоо н�
   assert.ok(!(await body()).includes("9910-0100"));
   await page.press("Цааш үзэх, 140 үлдсэн");
   await page.text("9910-0199");
+  await page.ready("Цааш үзэх, 40 үлдсэн");
   await page.press("Цааш үзэх, 40 үлдсэн");
   await page.text("9910-0239");
   assert.deepEqual(sent("GET", "/admin/customers").map((r) => new URLSearchParams(r.query).get("page") ?? "1"), ["1", "2", "3"]);
@@ -270,7 +273,7 @@ test("нэг хэрэглэгч бүх өргөнд: урт нэртэй ч ху
 /* --- Тайлан --- */
 const REPORT = ["/admin/products", "/admin/reports/products", "/admin/reports/revenue"];
 const enabled = (name) => page.eval((n) => { const e = [...document.querySelectorAll("main button")].find((b) => b.innerText.trim() === n); return e ? !e.disabled : null; }, name);
-const choose = (label, value) => page.waitFor(label, ([name, next]) => { const e = document.querySelector(`main select[aria-label="${name}"]`); if (!e) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(e, next); e.dispatchEvent(new Event("change", { bubbles: true })); return true; }, [label, value]);
+const choose = (label, value) => page.waitFor(label, ([name, next]) => { const e = document.querySelector(`main select[aria-label="${name}"]`); if (!e || ![...e.options].some((o) => o.value === next)) return false; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value").set.call(e, next); e.dispatchEvent(new Event("change", { bubbles: true })); return true; }, [label, value]);
 
 test("тайлан: хугацаа солигдож байхад хуучин тоог шинэ нэрээр татаж болохгүй, хожуу хариу дарж бичихгүй", async () => {
   const server = peopleServer();
