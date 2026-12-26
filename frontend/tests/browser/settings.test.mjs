@@ -49,6 +49,8 @@ const labelled = (labels, scope = "main") => page.waitFor(`талбар «${labe
 const set = (selector, value) => page.waitFor(selector, ([s, text]) => {
   const field = [...document.querySelectorAll(s)].filter((e) => e.getClientRects().length).at(-1);
   if (!field || field.disabled) return false;
+  // Жагсаалтын хариу ирээгүй бол хүн сонгож чадахгүй: сонголт нь гарч ирэхийг хүлээнэ.
+  if (field.tagName === "SELECT" && ![...field.options].some((o) => o.value === text)) return false;
   Object.getOwnPropertyDescriptor(field.constructor.prototype, "value").set.call(field, text);
   field.dispatchEvent(new Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
   return true;

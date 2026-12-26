@@ -35,6 +35,8 @@ const tab = (nav, name) => page.waitFor(`таб «${name}»`, ([label, start]) =
 const set = (selector, value) => page.waitFor(selector, ([where, text]) => {
   const input = [...document.querySelectorAll(where)].find((e) => e.getClientRects().length && !e.disabled);
   if (!input) return false;
+  // Жагсаалтын хариу ирээгүй бол хүн сонгож чадахгүй: сонголт нь гарч ирэхийг хүлээнэ.
+  if (input.tagName === "SELECT" && ![...input.options].some((o) => o.value === text)) return false;
   Object.getOwnPropertyDescriptor(input.constructor.prototype, "value").set.call(input, text);
   input.dispatchEvent(new Event(input.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
   return true;
@@ -43,6 +45,7 @@ const set = (selector, value) => page.waitFor(selector, ([where, text]) => {
 const field = (label, value) => page.waitFor(`талбар «${label}»`, ([name, text]) => {
   const input = [...document.querySelectorAll("label")].find((e) => e.getClientRects().length && e.innerText.trim().startsWith(name))?.querySelector("input, textarea, select");
   if (!input || input.matches(":disabled")) return false;
+  if (input.tagName === "SELECT" && ![...input.options].some((o) => o.value === text)) return false;
   Object.getOwnPropertyDescriptor(input.constructor.prototype, "value").set.call(input, text);
   input.dispatchEvent(new Event(input.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
   return true;
@@ -117,7 +120,7 @@ test("шүүлт, хайлт, захиалга URL-д; буцахад жагса
 test("захиалгыг шууд нээхэд зөвхөн түүний хүсэлт явна", async () => {
   await open(leasingServer(), "?order=l1");
   await page.text("Төлөлтийн хуваарь");
-  await sleep(300);
+  await page.settled();
   assert.deepEqual(asked(), ["/leasing/orders/l1", "/leasing/orders/l1/payments", "/leasing/orders/l1/qpay", "/leasing/orders/l1/qpay/payments"]);
 });
 
@@ -157,6 +160,7 @@ test("30-аас олон: цааш үзэхэд хассан хүн буцаж �
   await page.text("29 хүнд илгээх");
   await page.press("Цааш үзэх, 35 үлдсэн");
   await page.text("59 хүнд илгээх");
+  await page.ready("Цааш үзэх, 5 үлдсэн");
   await page.press("Цааш үзэх, 5 үлдсэн");
   await page.text("64 хүнд илгээх");
   await page.text("Өнөөдөр төлөх, 65 хүн");
@@ -665,6 +669,7 @@ test("борлуулалт: алдаанд дахин оролдоно, бүх �
 test("цэс: гол товч нь бэлэн бараа гаргах, доод цэсэнд өнөөдөр төлөх тоо, хүсэлт гаргахгүй", async () => {
   await open(leasingServer(), "", PHONE);
   await page.text("5 хүнд илгээх");
+  await page.settled();
   assert.equal(await page.eval(() => document.querySelector('.bottom-nav a[href="/workspace/leasing/today"]').innerText.replace(/\s+/g, " ")), "Өнөөдөр 5");
   await page.eval(() => document.querySelector('.bottom-nav a[href="/workspace/leasing/menu"]').click());
   await page.waitFor("цэс", () => document.querySelector("main h1")?.innerText === "Цэс");

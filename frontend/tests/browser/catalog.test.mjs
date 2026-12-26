@@ -55,6 +55,8 @@ const set = (label, value) => page.waitFor(`талбар «${label}»`, ([name, 
   const field = shown([...document.querySelectorAll("input, select, textarea")].find((e) => shown(e) && e.getAttribute("aria-label")?.startsWith(name)))
     || shown([...document.querySelectorAll("label")].filter((e) => shown(e) && e.textContent.trim().startsWith(name)).map((e) => e.querySelector("input, select, textarea")).find(shown));
   if (!field) return false;
+  // Жагсаалтын хариу ирээгүй бол хүн сонгож чадахгүй: сонголт нь гарч ирэхийг хүлээнэ.
+  if (field.tagName === "SELECT" && ![...field.options].some((o) => o.value === text)) return false;
   if (field.type === "checkbox") { field.click(); return true; }
   Object.getOwnPropertyDescriptor(field.constructor.prototype, "value").set.call(field, text);
   field.dispatchEvent(new Event(field.tagName === "SELECT" ? "change" : "input", { bubbles: true }));

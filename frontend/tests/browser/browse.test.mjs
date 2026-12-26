@@ -1,9 +1,8 @@
 /** Бараа үзэх урсгал жинхэнэ хөтөч дээр. Эхлээд `npm run build`. */
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
-import { copyBuild, freePort, startNext } from "../helpers/nextServer.mjs";
+import { copyBuild, startApi, startNext } from "../helpers/nextServer.mjs";
 import { cartOf, COAT, CUP, products, shopApi, store } from "./shop.mjs";
 
 /** Сервер зөвхөн энэ барааг мэднэ: HTML-д нь бэлэн ирнэ. Бусад өгөгдлийг хөтөч өөрөө татна. */
@@ -12,17 +11,16 @@ const READY_HTML = { ...products[1], id: "c000000000000000000000009", name: "С�
 let build, web, chrome, page, catalogServer;
 before(async () => {
   build = copyBuild();
-  const port = await freePort();
-  catalogServer = createServer((req, res) => {
+  catalogServer = await startApi((req, res) => {
     const known = req.url === `/api/products/${READY_HTML.id}`;
     res.writeHead(known ? 200 : 503, { "content-type": "application/json" });
     res.end(JSON.stringify(known ? { data: READY_HTML } : { error: { code: "DOWN", message: "" } }));
-  }).listen(port, "127.0.0.1");
-  [web, chrome] = await Promise.all([startNext({ cwd: build.dir, env: { CATALOG_API_URL: `http://127.0.0.1:${port}/api` } }), launchChrome()]);
+  });
+  [web, chrome] = await Promise.all([startNext({ cwd: build.dir, env: { CATALOG_API_URL: catalogServer.url } }), launchChrome()]);
 });
 after(async () => {
   web?.stop();
-  catalogServer?.close();
+  catalogServer?.stop();
   await chrome?.close();
   build?.remove();
 });
@@ -80,6 +78,8 @@ test("ангилал URL-д үлдэж, солих үед хуучин жагс�
 test("тоолуур картуудыг секунд тутам дахин зурахгүй", async () => {
   await open("/order", { api: catalog() });
   await page.text("өдөр үлдлээ");
+  await page.settled();
+  assert.ok(await page.eval(() => document.body.innerText.includes("Хувцас")), "ангиллын товч ч ирсэн байх ёстой");
   await page.eval(() => { window.changes = 0; new MutationObserver((list) => { window.changes += list.length; }).observe(document.querySelector("main"), { subtree: true, childList: true, characterData: true, attributes: true }); });
   await sleep(2_300);
   assert.equal(await page.eval(() => window.changes), 0);
