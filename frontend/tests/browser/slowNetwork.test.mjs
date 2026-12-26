@@ -40,11 +40,6 @@ const staff = async (api, path, size = DESK) => {
 };
 const body = () => page.eval(() => document.body.innerText.replace(/\s+/g, " "));
 const count = (method, path) => page.requests.filter((r) => r.method === method && r.path === path).length;
-/** Хуудаснаас ийм хүсэлт `n` удаа явсныг хүлээнэ. */
-const asks = async (method, path, n) => {
-  for (const end = Date.now() + 8_000; Date.now() < end; await sleep(20)) if (count(method, path) >= n) return;
-  assert.fail(`${method} ${path}: ${n} удаа явах ёстой, ${count(method, path)} явсан`);
-};
 const click = (selector) => page.waitFor(selector, (s) => { const e = document.querySelector(s); if (!e || e.disabled) return false; e.click(); return true; }, selector);
 const tab = (nav, name) => page.waitFor(`таб «${name}»`, ([label, start]) => { const found = [...document.querySelectorAll(`nav[aria-label="${label}"] button`)].find((e) => e.innerText.replace(/\s+/g, " ").trim().startsWith(start)); found?.click(); return Boolean(found); }, [nav, name]);
 const row = (code, button) => page.waitFor(`${code}: ${button}`, ([c, b]) => { const found = [...(([...document.querySelectorAll("tbody tr")].find((e) => e.innerText.includes(c)))?.querySelectorAll("button") ?? [])].find((e) => e.innerText.trim() === b && !e.disabled); found?.click(); return Boolean(found); }, [code, button]);
@@ -87,7 +82,7 @@ test("шалгах төлбөр: эхнийхийг шийдээд шинэчл�
       return true;
     }, card);
     await page.waitFor(`${id} батлах`, (label) => { const found = [...document.querySelectorAll(`article[aria-label="${label}"] button[data-yes]`)].find((e) => !e.disabled); found?.click(); return Boolean(found); }, card);
-    await asks("POST", `/admin/payment-alerts/${id}/resolve`, 1);
+    await page.sends("POST", `/admin/payment-alerts/${id}/resolve`, 1);
   }
   await page.text("Шалгах төлбөр алга.");
   await page.settled();
@@ -125,7 +120,7 @@ for (const [name, path] of [["төлбөрийн хуудас", `/success/${CODE
     await page.settled();
     assert.equal(count("GET", ORDER), 1);
     await recheck();
-    await asks("GET", ORDER, 2);
+    await page.sends("GET", ORDER, 2);
     server.pay();
     const from = Date.now();
     await page.press("Төлбөр шалгах");
@@ -143,7 +138,7 @@ test("«Төлбөр шалгах», хоёр захиалга хамт: нэг�
   await page.waitFor("хоёр төлбөр", () => [...document.querySelectorAll("button")].filter((e) => e.innerText.trim() === "Төлбөр шалгах").length === 2);
   await page.settled();
   await recheck();
-  await asks("GET", `/orders/${OTHER}`, 2);
+  await page.sends("GET", `/orders/${OTHER}`, 2);
   first.pay();
   second.pay();
   await page.press("Төлбөр шалгах");
@@ -169,7 +164,7 @@ test("хүргэлт: сарын тоо ачаалж байхад хүргэсэ
   await staff(late(server.api, "/admin/deliveries/history"), "/shop/deliveries");
   await row("PH-000DEL", "Хүргэсэн");
   await page.press("Тийм, хүргэсэн");
-  await asks("PATCH", "/admin/deliveries/d0", 1);
+  await page.sends("PATCH", "/admin/deliveries/d0", 1);
   await sleep(LATE);
   await page.settled();
   assert.equal(delivered(), was + 1);
@@ -199,7 +194,7 @@ test("багц: захиалга хассаны дараах шинэчлэлт 
   await staff(late(server.api, BATCH, 2), "/shop/batches?batch=b1&tab=orders");
   await row("PH-001ABC", "Хасах");
   await page.press("Тийм, хасах");
-  await asks("GET", BATCH, 2);
+  await page.sends("GET", BATCH, 2);
   await page.press("«Агуулахад» болгох");
   await page.press("Тийм, шилжүүлэх");
   await page.text("Шат буцаах");
@@ -214,7 +209,7 @@ test("багц: захиалгын жагсаалт ачаалж байхад ш
   await staff(late(server.api, BATCH, 2), "/shop/batches?batch=b1");
   await page.text("«Агуулахад» болгох");
   await tab("Ачааны ажлууд", "Захиалга");
-  await asks("GET", BATCH, 2);
+  await page.sends("GET", BATCH, 2);
   await page.press("«Агуулахад» болгох");
   await page.press("Тийм, шилжүүлэх");
   await page.text("Шат буцаах");

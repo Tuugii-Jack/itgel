@@ -233,6 +233,7 @@ test("хүргэлт: «Хүргэсэн» асууна, 5 даралт нэг �
   assert.ok(await page.eval(() => [...document.querySelectorAll("tbody input")].some((e) => e.value === "Т. Жолооч")), "өөр мөрд бичсэн нэр арилаагүй");
   await page.press("Хадгалах", 5);
   await page.waitFor("хадгалагдсан", () => ![...document.querySelectorAll("tbody button")].some((e) => e.innerText.trim() === "Хадгалах"));
+  await page.settled();
   assert.deepEqual(writes().slice(2).map((r) => [r.path, r.body]), [["/admin/deliveries/d2", { courierName: "Т. Жолооч", status: "ASSIGNED" }]]);
 });
 
@@ -445,6 +446,7 @@ test("хариу ирсэн ч дэлгэц шинэчлэгдээгүй агш�
   const previews = () => sent("POST", "/admin/batches/b2/arrivals/preview").length;
   await page.press("Хэнд оногдохыг харах");
   await sleep(250);
+  await page.sends("POST", "/admin/batches/b2/arrivals/preview");
   assert.equal(previews(), 1);
   await page.press("Хэнд оногдохыг харах");
   await page.text("PH-002ABC");

@@ -68,7 +68,8 @@ test("захиалга үүсээгүй бол товч идэвхжиж, алд
   await page.waitFor("товч буцаж идэвхжих", () => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "Захиалаад төлөх" && !e.disabled && !e.getAttribute("aria-busy")));
   assert.equal(await page.eval(() => document.body.innerText.split("Аяга дууссан байна.").length - 1), 1);
   await page.press("Захиалаад төлөх");
-  await sleep(200);
+  await page.sends("POST", "/orders", 2);
+  await page.settled();
   assert.equal(writes().length, 2);
 });
 

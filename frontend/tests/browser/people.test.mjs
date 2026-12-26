@@ -301,6 +301,7 @@ test("тайлан: барааны шүүлт URL-д, дараалан чагт�
   await page.press("Бараагаар шүүх");
   await page.eval(() => { for (const name of ["Модон ор", "Ус буцалгагч", "Итали хос ширээ"]) [...document.querySelectorAll('[aria-label="Бараагаар шүүх"] label')].find((e) => e.innerText.includes(name)).querySelector("input").click(); });
   await page.text("3 бараа сонгосон");
+  await page.sends("GET", "/admin/reports/revenue", 2);
   await sleep(700);
   assert.deepEqual(sent("GET", "/admin/reports/revenue").map((r) => new URLSearchParams(r.query).get("productIds")), [null, "p1,p3,p4"]);
   const listed = () => page.eval(() => [...document.querySelectorAll("tbody tr td:first-child span.font-semibold")].map((e) => e.innerText));
