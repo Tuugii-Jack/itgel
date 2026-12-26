@@ -175,6 +175,7 @@ test("илгээж чадахгүй хүнд юу шалгахыг хэлж, н�
   await field();
   await page.type("000000");
   await page.text("Код буруу байна.");
+  await page.ready("Нэвтрэх");
   await page.eval(() => document.querySelector("input").select());
   await page.type("123456");
   await greeting();
@@ -246,6 +247,7 @@ test("ажилтан өөрийн хуудсаар кодоор нэвтэрч, 
   await field();
   await page.type("000000");
   await page.text("Код буруу эсвэл хугацаа нь дууссан байна.");
+  await page.ready("Нэвтрэх");
   await page.eval(() => { document.cookie = "itgel_admin_session=1; path=/"; document.querySelector("input").select(); });
   await page.type("123456");
   await page.waitFor("хүссэн хуудас", () => location.pathname === "/workspace/shop/account");

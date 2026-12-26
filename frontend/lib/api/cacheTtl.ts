@@ -9,18 +9,3 @@ export function catalogCacheTtlMs(path: string, auth?: string): number {
 export function adminMemoGetKey(session: string, path: string, query = ""): string {
   return `GET:admin:${session}:${path}${query}`;
 }
-
-/** Гаргалтын үнэ, үлдэгдэл, төлөв барааны жагсаалтад ордог: `/admin/rounds/:id` ч жагсаалтыг хуучруулна. */
-export function isAdminCatalogWritePath(path: string): boolean {
-  return path.includes("/products") || path.includes("/categories") || path.includes("/rounds");
-}
-
-export function isAdminCatalogMemoKey(key: string): boolean {
-  if (!key.startsWith("GET:admin:")) return false;
-  return (
-    key.includes("/leasing/products") ||
-    key.includes("/admin/products") ||
-    key.includes("/leasing/products/categories") ||
-    key.includes("/admin/categories")
-  );
-}

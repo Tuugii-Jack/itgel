@@ -170,6 +170,12 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
     }
     throw new Error(`Хуудас бүрэн ачаалсангүй: ${open} хүсэлт хариугаа хүлээж байна.`);
   };
+  /** Ийм хүсэлт дор хаяж `n` удаа явсныг хүлээнэ. Мэдэгдэл гарсан нь хүсэлт явсан гэсэн үг биш. Яг тоог дараа нь шалгана. */
+  page.sends = async (method, path, n = 1) => {
+    const count = () => page.requests.filter((r) => r.method === method && r.path === path).length;
+    for (const end = Date.now() + 8_000; Date.now() < end; await sleep(20)) if (count() >= n) return;
+    throw new Error(`${method} ${path}: ${n} удаа явах ёстой, ${count()} явсан.`);
+  };
   page.text = (text) => page.waitFor(`«${text}»`, (t) => document.body.innerText.includes(t), text);
   /** Хуудсыг дахин ачаалахгүйгээр дэлгэцийн өргөнийг солино. */
   page.resize = (next, tall = height) => call("Emulation.setDeviceMetricsOverride", { width: next, height: tall, deviceScaleFactor: 1, mobile: next < 768 });

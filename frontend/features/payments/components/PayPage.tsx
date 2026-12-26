@@ -33,17 +33,22 @@ export function PayPage({ code }: { code: string }) {
   const [stopped, setStopped] = useState<PollStopReason | null>(null);
   const [restart, setRestart] = useState(0);
   const loaded = useRef(false);
+  const asked = useRef(0);
   const me = session.me;
 
   const load = useCallback(async () => {
     if (!me) return;
+    const request = ++asked.current;
     try {
       const [first, extras] = await Promise.all([api.order(code), Promise.all(alsoCodes.map((row) => api.order(row).catch(() => null)))]);
+      // Төлбөр шалгасны дараах уншилт түрүүлсэн: хоёр захиалгын нэгнийх нь хуучин хариу түүнийг дарахгүй.
+      if (request !== asked.current) return;
       loaded.current = true;
       setOrders([first, ...extras.filter((row): row is PublicOrder => row != null)]);
       setError(null);
     } catch (e) {
       // Төлөөгүй захиалга хугацаа нь дуусахад устдаг: ажиллахгүй QR-ыг үлдээхгүй.
+      if (request !== asked.current) throw e;
       const gone = e instanceof ApiError && e.status === 404;
       if (gone) setOrders([]);
       if (gone) setError("Захиалга олдсонгүй. Төлбөр нь хугацаандаа ороогүй захиалга цуцлагддаг тул хуучин QR-аар бүү төлөөрэй.");

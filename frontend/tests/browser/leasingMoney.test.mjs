@@ -445,6 +445,8 @@ test("бэлэн бараа: зарагдаж байгаа, нуусан хоё�
   await nearby("Төлөв өөрчлөгдсөн байна.");
   server.fail = null;
   server.delay = 250;
+  // Алдаа гарсны дараа ч эргэлдэгч нь 0.4 секунд үлдэж, тэр хооронд даралт авахгүй.
+  await page.waitFor("товч чөлөөлөгдөх", () => { const b = document.querySelector('[aria-label="Модон ор: нуух"]'); return Boolean(b) && !b.disabled && !b.getAttribute("aria-busy"); });
   await page.eval(() => { const b = document.querySelector('[aria-label="Модон ор: нуух"]'); for (let i = 0; i < 5; i += 1) b.click(); });
   await gone("Модон ор");
   await tab("Нуусан");

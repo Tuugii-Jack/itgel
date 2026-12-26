@@ -30,8 +30,9 @@ export function ItgelPage() {
   const [orderId] = useWorkspaceQuery("order");
   const orderChanged = useDeferredReload(page.reload, !orderId);
   // Ачаалахад нээлттэй байсан нэхэмжлэл рүү хуудас үсрэхгүй: зөвхөн сая үүсгэсэн, сонгож нээсэн рүү.
+  // Жагсаалт ирэхээс өмнө төлсөн бол эхний нэхэмжлэл нь аль хэдийн сая үүсгэснийх.
   const [atOpen, setAtOpen] = useState<string | null | undefined>(undefined);
-  if (atOpen === undefined && pending.data) setAtOpen(active?.id ?? null);
+  if (atOpen === undefined && (pending.data || page.acted)) setAtOpen(page.acted ? null : active?.id ?? null);
 
   const rows = lines.list?.rows ?? [];
   const filtered = isFiltered(page);
