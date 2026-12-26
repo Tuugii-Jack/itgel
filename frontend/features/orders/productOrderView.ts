@@ -37,3 +37,13 @@ export async function mapProductOrderExport<T, U>(rows: T[], load: (row: T) => P
   for (let start = 0; start < rows.length; start += 4) result.push(...await Promise.all(rows.slice(start, start + 4).map(load)));
   return result;
 }
+
+/** Захиалга хаагдах хугацааг богино өгүүлбэрээр: «12-р сарын 20-нд хаагдсан», «5 өдрийн дараа хаагдана». `label` — өдрийн нэр. */
+export function closingText(row: { closed: boolean; closeAt: string | null }, label: (iso: string) => string, now: Date = new Date()): string {
+  if (!row.closeAt) return "Бэлэн бараа";
+  if (row.closed) return `${label(row.closeAt)}-нд хаагдсан`;
+  const hours = Math.floor((new Date(row.closeAt).getTime() - now.getTime()) / 3_600_000);
+  if (hours < 0) return `${label(row.closeAt)}-нд хаагдах хугацаа болсон`;
+  if (hours < 1) return "Нэг цаг хүрэхгүй хугацаанд хаагдана";
+  return hours < 24 ? `${hours} цагийн дараа хаагдана` : `${Math.floor(hours / 24)} өдрийн дараа хаагдана`;
+}

@@ -3,9 +3,8 @@
  * API-ийн оронд хуурамч сервер ажиллана: хэвийн, унасан, гацсан, буруу хариутай.
  */
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
 import { after, before, beforeEach, test } from "node:test";
-import { copyBuild, freePort, startNext } from "../helpers/nextServer.mjs";
+import { copyBuild, startApi, startNext } from "../helpers/nextServer.mjs";
 
 const id = (n) => `c${String(n).padStart(24, "0")}`;
 const COAT = id(1);
@@ -62,14 +61,12 @@ const get = (path, options) => web.get(path, options);
 const paths = () => seen.map((r) => r.url.split("?")[0]);
 
 before(async () => {
-  const port = await freePort();
-  api = createServer((req, res) => {
+  api = await startApi((req, res) => {
     seen.push({ url: req.url, headers: req.headers });
     answer(req, res);
   });
-  await new Promise((resolve) => api.listen(port, "127.0.0.1", resolve));
   build = copyBuild({ forget: ["index", "order"] });
-  web = await startNext({ cwd: build.dir, env: { CATALOG_API_URL: `http://127.0.0.1:${port}/api` } });
+  web = await startNext({ cwd: build.dir, env: { CATALOG_API_URL: api.url } });
 });
 beforeEach(() => {
   mode = "up";
@@ -78,8 +75,7 @@ beforeEach(() => {
 after(() => {
   web?.stop();
   build?.remove();
-  api?.closeAllConnections();
-  api?.close();
+  api?.stop();
 });
 
 /** Хоосон хуудас нэг секунд л хадгалагдах тул API сэргэмэгц өгөгдөлтэй болно. */

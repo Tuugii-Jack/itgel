@@ -1,6 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startFakeVerify, VERIFY_KEY } from './helpers/fakeVerify.js';
 
+/** Хариуны ард явдаг ажлууд: тест тэднийг цагаар таахгүй, дуустал нь хүлээнэ. */
+const background = vi.hoisted(() => [] as Promise<unknown>[]);
+vi.mock('@vercel/functions', () => ({ waitUntil: (task: Promise<unknown>) => { background.push(task); } }));
+
 let verify: Awaited<ReturnType<typeof startFakeVerify>>;
 let app: { url: string; close: () => Promise<void> };
 let prisma: typeof import('../src/prisma.js').prisma;
@@ -21,6 +25,7 @@ beforeAll(async () => {
   ({ prisma } = await import('../src/prisma.js'));
   service = await import('../src/services/phoneVerification.js');
   seed = await import('./helpers/seedAdmin.js');
+  phoneOf = await (await import('./helpers/phones.js')).phonePool();
   helpers = await import('./helpers/httpApp.js');
   app = await helpers.startApp();
 });
@@ -31,7 +36,7 @@ afterEach(async () => {
   await prisma.phoneVerification.updateMany({ data: { createdAt: new Date(Date.now() - 2 * 60 * 60_000) } });
 });
 
-const phoneOf = () => `99${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`;
+let phoneOf: () => string;
 
 /** Cookie-гоо санадаг нэг хөтөч. */
 function browser(ip = helpers.randomIp()) {
@@ -77,8 +82,8 @@ describe('мессеж илгээж нэвтрэх', () => {
     const phone = phoneOf();
     const started = await b.start(phone);
     expect(started).toMatchObject({ phone, shortcode: '144773', operatorFee: 150 });
-    expect(started.text).toMatch(/^ITGEL NEVTREH [A-HJ-NP-Z2-9]{6}$/);
-    expect(started.smsUri).toContain('sms:144773');
+    expect(started.text).toMatch(/^itgelshop \d{6}$/);
+    expect(decodeURIComponent(started.smsUri)).toBe(`sms:144773?body=${started.text}`);
     expect(new Date(started.expiresAt).getTime()).toBeGreaterThan(Date.now());
 
     expect((await b.finish(started.id)).data).toEqual({ status: 'PENDING' });
@@ -207,6 +212,13 @@ describe('мессеж илгээж нэвтрэх', () => {
       expect((await b.post(path, body)).status, path).toBe(404);
     }
     expect(verify.calls).toEqual([]);
+  });
+});
+
+describe('илгээх бичвэр', () => {
+  it('жижиг үсэг, нэг зай, үргэлж 6 орон: 0-ээр эхэлсэн тоо богиносохгүй', () => {
+    expect([0, 42, 482_913, 999_999].map((code) => service.messageText('LOGIN', code))).toEqual(['itgelshop 000000', 'itgelshop 000042', 'itgelshop 482913', 'itgelshop 999999']);
+    expect(service.messageText('CHANGE_PHONE', 42)).toBe('itgelshop dugaar 000042');
   });
 });
 
@@ -343,7 +355,63 @@ describe('ажилтан', () => {
   const minutePassed = (phone: string) => prisma.phoneOtp.updateMany({ where: { phone, createdAt: { gt: new Date(Date.now() - 60_000) } }, data: { createdAt: new Date(Date.now() - 2 * 60_000) } });
   const ask = async (phone: string, b = browser()) => { const reply = await b.post('/auth/staff/otp', { phone }); await settled(); await minutePassed(phone); return reply; };
   /** Код хариуны ард явдаг тул дуусахыг нь хүлээнэ. */
-  const settled = () => new Promise((resolve) => setTimeout(resolve, 60));
+  const settled = async () => { while (background.length) await Promise.all(background.splice(0)); };
+
+  /** Нэг хөтчид ажилтан, хэрэглэгч хоёулаа. */
+  const both = async () => {
+    const phone = await staffPhone();
+    const b = await familiar(phone);
+    const started = await b.start(phoneOf());
+    verify.receive(started.sessionId);
+    expect((await b.finish(started.id)).data.status).toBe('VERIFIED');
+    return { b, phone, adminMe: async () => (await b.get('/admin/auth/me')).status, me: async () => (await b.get('/me')).status };
+  };
+
+  it('нэг хөтчид дэлгүүр, админ зэрэг нэвтэрсэн үлдэнэ, аль нь түрүүлсэн ч', async () => {
+    const first = await both();
+    expect([await first.adminMe(), await first.me()]).toEqual([200, 200]);
+    // Дараа нь ажилтан дахин нэвтрэхэд хэрэглэгч хэвээр.
+    await minutePassed(first.phone);
+    await first.b.post('/auth/staff/otp', { phone: first.phone });
+    const { data } = await sentTo(first.phone);
+    expect((await first.b.post('/auth/staff/verify', { phone: first.phone, code: data.code })).status).toBe(200);
+    expect([await first.adminMe(), await first.me()]).toEqual([200, 200]);
+    // Эрх холилдохгүй: хэрэглэгчийн cookie дангаараа админд орохгүй, админынх хэрэглэгч болохгүй.
+    const [customerOnly, adminOnly] = [browser(), browser()];
+    customerOnly.jar.set('itgel_c', first.b.jar.get('itgel_c')!);
+    adminOnly.jar.set('itgel_a', first.b.jar.get('itgel_a')!);
+    expect([(await customerOnly.get('/admin/auth/me')).status, (await adminOnly.get('/me')).status]).toEqual([401, 401]);
+  });
+
+  it('дэлгүүрээс гарахад зөвхөн хэрэглэгч гарна; бүх төхөөрөмжөөс гарахад ч ажилтан үлдэнэ', async () => {
+    for (const path of ['/auth/logout', '/me/logout-all']) {
+      const { b, adminMe, me } = await both();
+      const copied = b.jar.get('itgel_a')!;
+      expect((await b.post(path, { scope: 'customer' })).status).toBe(200);
+      expect([await adminMe(), await me()], path).toEqual([200, 401]);
+      expect([b.jar.has('itgel_c'), b.jar.has('itgel_v'), b.jar.get('itgel_a')], path).toEqual([false, false, copied]);
+    }
+  });
+
+  it('ажилтан гарахад бүх төхөөрөмжөөсөө гарч, дэлгүүрийн нэвтрэлт үлдэнэ', async () => {
+    const { b, phone, adminMe, me } = await both();
+    await minutePassed(phone);
+    const phoneDevice = await familiar(phone);
+    expect((await phoneDevice.get('/admin/auth/me')).status).toBe(200);
+    expect((await b.post('/admin/auth/logout')).status).toBe(200);
+    expect([await adminMe(), await me()]).toEqual([401, 200]);
+    expect((await phoneDevice.get('/admin/auth/me')).status, 'нөгөө төхөөрөмж').toBe(401);
+    expect([b.jar.has('itgel_a'), b.jar.has('itgel_c')]).toEqual([false, true]);
+    // Хугацаа нь дууссан, аль хэдийн гарсан хуудсаас дахин дарахад алдаа өгөхгүй, cookie-г арилгана.
+    expect((await phoneDevice.post('/admin/auth/logout')).status).toBe(200);
+    expect(phoneDevice.jar.has('itgel_a')).toBe(false);
+  });
+
+  it('шинэчлэлээс өмнө нээсэн хуудасны «Гарах» өмнөх шигээ хоёуланг гаргана', async () => {
+    const { b, adminMe, me } = await both();
+    expect((await b.post('/auth/logout')).status).toBe(200);
+    expect([await adminMe(), await me()]).toEqual([401, 401]);
+  });
 
   it('хэн ч ажилтны танил хөтчийг түгжиж чадахгүй; танихгүй хүсэлт өөрийн хязгаартай', async () => {
     const phone = await staffPhone();
@@ -480,7 +548,7 @@ describe('дугаар солих', () => {
     const again = await other.start(me.phone); verify.receive(again.sessionId); await other.finish(again.id);
     const next = phoneOf();
     const started = (await me.post('/me/phone/start', { phone: next })).data;
-    expect(started.text).toMatch(/^ITGEL DUGAAR [A-HJ-NP-Z2-9]{6}$/);
+    expect(started.text).toMatch(/^itgelshop dugaar \d{6}$/);
     expect((await me.post('/me/phone/finish', { id: started.id })).data).toEqual({ status: 'PENDING' });
     verify.receive(started.sessionId);
     // Дугаар солих баталгаагаар нэвтэрч болохгүй.

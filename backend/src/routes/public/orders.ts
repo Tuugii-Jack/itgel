@@ -5,6 +5,7 @@ import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { createOrderWithUniqueCode } from '../../modules/orders/createWithCode.js';
 import { assertExpectedPrices, checkOrderable, loadCheckout } from '../../modules/orders/checkoutLines.js';
+import { assertCancelStillSafe, closeInvoicesToSwitch } from '../../modules/orders/cancel.js';
 import { snapshotOrderLines } from '../../modules/orders/lineSnapshots.js';
 import { startOfUbDay } from '../../lib/date.js';
 import {
@@ -16,16 +17,17 @@ import {
 } from '../../lib/checkoutIdempotency.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { subtotalOf } from '../../lib/money.js';
-import { ipRateLimit } from '../../lib/rateLimit.js';
+import { lockOrder } from '../../lib/orderLock.js';
+import { customerRateLimit } from '../../lib/rateLimit.js';
 import { requireCustomer, actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
 import { reserveReadyStock } from '../../services/readyStock.js';
 import { releaseExpiredReadyHoldsForRounds } from '../../services/stockHold.js';
-import { customerNextActionOf } from '../../modules/orders/customerNextAction.js';
+import { customerNextActionOf, isReadyStockOrder } from '../../modules/orders/customerNextAction.js';
 import { explainOwnHold } from '../../modules/orders/ownHold.js';
 import { customerTimeline } from '../../modules/orders/timeline.js';
-import { batchSummary, publicDelivery, publicOrderItem, customerFacingStatusLabel, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
-import { paidPayoutDaySet } from '../../services/returns.js';
+import { batchSummary, CUSTOMER_REFUNDS, LINE_PRODUCT, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
+import { paidRefundIds } from '../../services/returns.js';
 import { computeTotals, paymentState, recalcOrderTotals, unpaidCargoFee } from '../../services/money.js';
 import { syncOrderCargoFee, lineCargoFee } from '../../services/cargoFee.js';
 import { getSettings, getSettingsCached, districtNames, leasingFeeFromSettings, leasingTiersOf, leasingPayGapsOf } from '../../services/settings.js';
@@ -41,12 +43,6 @@ import {
   serializeOrderContact,
 } from '../../lib/leasingContact.js';
 import { checkoutFlagsForGroup, splitCheckoutGroups } from '../../lib/inventoryOwner.js';
-import {
-  cancelQpayInvoice,
-  markQpayInvoicesCancelled,
-  qpayAccountForOrder,
-  rememberQpayInvoice,
-} from '../../services/qpay.js';
 
 export const publicOrdersRouter = Router();
 
@@ -84,11 +80,11 @@ const createBody = z.object({
     .max(MAX_CHECKOUT_LINES),
 });
 
-/** POST /api/orders — нэвтэрсэн хэрэглэгч. IP-ээр 10 минутад 10 захиалга. */
+/** POST /api/orders — нэвтэрсэн хэрэглэгч. Нэг хэрэглэгч 10 минутад 10 захиалга. */
 publicOrdersRouter.post(
   '/',
   requireCustomer,
-  ipRateLimit(10, 10 * 60 * 1000),
+  customerRateLimit(10, 10 * 60 * 1000),
   validate({ body: createBody }),
   asyncHandler(async (req, res) => {
     const body = req.body as z.infer<typeof createBody>;
@@ -286,11 +282,11 @@ publicOrdersRouter.get(
     const order = await prisma.order.findFirst({
       where: { code, deletedAt: null, customerId: req.auth!.sub },
       include: {
-        items: { include: { product: true, round: { include: { cargoFees: true } } } },
+        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: { include: { cargoFees: true } } } },
         batch: true,
         delivery: true,
         customer: true,
-        payments: { where: { kind: 'REFUND' }, select: { createdAt: true } },
+        payments: CUSTOMER_REFUNDS,
       },
     });
 
@@ -336,9 +332,9 @@ publicOrdersRouter.get(
       });
     }
 
-    const dates = refundPayoutDatesFor({ items: order.items, refunds: order.payments });
-    const paidDays = await paidPayoutDaySet(order.customerId, dates);
-    const refund = refundPayoutStatus(dates, paidDays);
+    const dates = refundPayoutDatesFor(order.payments);
+    const paidIds = await paidRefundIds(order.customerId, dates);
+    const refund = refundPayoutStatus(dates, paidDaysOf(order.payments, paidIds));
 
     res.json({
       data: {
@@ -380,7 +376,7 @@ publicOrdersRouter.get(
           phone: maskPhone(order.customer.phone),
           email: order.customer.email,
         },
-        items: order.items.map((item) => publicOrderItem(item, paidDays)),
+        items: order.items.map((item) => publicOrderItem(item, { rows: order.payments, paidIds })),
         refundPayoutOn: refund.refundPayoutOn,
         refundPaid: refund.refundPaid,
         batch: batchSummary(order.batch),
@@ -405,7 +401,7 @@ publicOrdersRouter.get(
           canChooseFulfilment: orderCanChooseFulfilment(order),
           batchEtaFrom: order.batch?.etaFrom,
           batchEtaTo: order.batch?.etaTo,
-          readyStock: !order.batch && order.items.every((item) => !item.arriveFrom),
+          readyStock: isReadyStockOrder(order),
         }),
       },
     });
@@ -422,7 +418,7 @@ publicOrdersRouter.get(
 publicOrdersRouter.post(
   '/:code/payment-claim',
   requireCustomer,
-  ipRateLimit(20, 10 * 60 * 1000),
+  customerRateLimit(20, 10 * 60 * 1000),
   validate({ params: z.object({ code: z.string().min(3).max(20) }) }),
   asyncHandler(async () => {
     throw conflict('Хэрэглэгчийн төлбөрийг зөвхөн QPay-ээр авна. QPay төлбөрөө шалгана уу.');
@@ -436,7 +432,7 @@ publicOrdersRouter.post(
 publicOrdersRouter.patch(
   '/:code/pay-method',
   requireCustomer,
-  ipRateLimit(30, 10 * 60 * 1000),
+  customerRateLimit(30, 10 * 60 * 1000),
   validate({
     params: z.object({ code: z.string().min(3).max(20) }),
     body: z.object({ leasing: z.boolean() }),
@@ -479,17 +475,11 @@ publicOrdersRouter.patch(
       return;
     }
 
-    if (order.qpayInvoiceId) {
-      await rememberQpayInvoice(order.id, order.qpayInvoiceId, qpayAccountForOrder(order));
-      const closed = await cancelQpayInvoice(order.qpayInvoiceId, {
-        silent: true,
-        kind: qpayAccountForOrder(order),
-        deadlineMs: 4_000,
-      });
-      if (closed) await markQpayInvoicesCancelled(order.id, [order.qpayInvoiceId]);
-    }
+    const closed = await closeInvoicesToSwitch(order.id);
 
     const totals = await prisma.$transaction(async (tx) => {
+      await lockOrder(tx, order.id);
+      await assertCancelStillSafe(tx, order.id, closed, { doing: 'Сольж', again: 'Дахин оролдоно уу.' });
       await tx.order.update({
         where: { id: order.id },
         data: {

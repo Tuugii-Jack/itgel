@@ -150,9 +150,9 @@ export function payoutWindow(payoutDay: string): { gte: Date; lte: Date } {
   if (day === 10) {
     const prev = addUbMonths(startOfUbMonth(parsed), -1);
     const { year: py, month: pm } = ubYmd(prev);
-    const fromDay = Math.min(30, ubDaysInMonth(py, pm));
     return {
-      gte: parseUbDay(`${py}-${pad2(pm)}-${pad2(fromDay)}`),
+      // 30 хоногтой, түүнээс урт сарын 30, 31-н буцаалт энд орно. 2 сарынх сүүлийн өдрийнхөө цонхонд бүгд орсон.
+      gte: ubDaysInMonth(py, pm) >= 30 ? parseUbDay(`${py}-${pad2(pm)}-30`) : startOfUbMonth(parsed),
       lte: endOfUbDay(parseUbDay(`${year}-${pad2(month)}-09`)),
     };
   }

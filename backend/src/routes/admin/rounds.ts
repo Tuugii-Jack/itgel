@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { MAX_INT } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -16,7 +17,8 @@ import {
 import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { adminRound } from '../../services/serialize.js';
 import { replaceRoundOptionPrices } from '../../lib/optionPrices.js';
-import { replaceRoundSkuStocks, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
+import { lockRounds } from '../../lib/orderLock.js';
+import { keepSoldStock, replaceRoundSkuStocks, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
 import { selectionsOf, sizeColorFromSelections, tallyVariants } from '../../lib/options.js';
 import { diffUbDays } from '../../lib/date.js';
 import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
@@ -171,7 +173,7 @@ const patchBody = z
   .object({
     costPrice: roundFields.costPrice.optional(),
     sellPrice: roundFields.sellPrice.optional(),
-    stock: z.coerce.number().int().min(0).optional(),
+    stock: z.coerce.number().int().min(0).max(MAX_INT, 'Үлдэгдэл хэт их байна.').optional(),
     closeAt: roundFields.closeAt,
     leadMinDays: roundFields.leadMinDays,
     leadMaxDays: roundFields.leadMaxDays,
@@ -181,6 +183,8 @@ const patchBody = z
     batchId: z.string().min(1).nullable().optional(),
     optionPrices: roundFields.optionPrices,
     skuStocks: roundFields.skuStocks,
+    /** Маягт нээхэд харсан үлдэгдэл: энэ хооронд зарагдсан тоог буцааж нэмэхгүй. */
+    seen: z.object({ stock: z.number().int().min(0), skuStocks: roundFields.skuStocks }).optional(),
   })
   .partial();
 
@@ -229,12 +233,18 @@ adminRoundsRouter.patch(
     }
 
     const after = await prisma.$transaction(async (tx) => {
+      let { stock, skuStocks } = body;
+      if (body.seen) {
+        await lockRounds(tx, [before.id]);
+        const current = await tx.productRound.findUniqueOrThrow({ where: { id: before.id }, select: { stock: true, skuStocks: true } });
+        ({ stock, skuStocks } = keepSoldStock(current, { stock, skuStocks }, body.seen));
+      }
       const updated = await tx.productRound.update({
         where: { id: before.id },
         data: {
           costPrice: body.costPrice,
           sellPrice: body.sellPrice,
-          stock: skuStockSum(body.skuStocks) ?? body.stock,
+          stock: skuStockSum(skuStocks) ?? stock,
           closeAt: body.closeAt === undefined ? undefined : body.closeAt,
           leadMinDays: body.leadMinDays,
           leadMaxDays: body.leadMaxDays,
@@ -246,9 +256,10 @@ adminRoundsRouter.patch(
       });
 
       await replaceRoundOptionPrices(tx, updated.id, body.optionPrices);
-      await replaceRoundSkuStocks(tx, updated.id, body.skuStocks);
-      if (body.skuStocks === undefined && body.stock != null) {
-        await syncRoundAvailable(tx, updated.id, body.stock);
+      await replaceRoundSkuStocks(tx, updated.id, skuStocks);
+      // Сонголтгүй бэлэн бараа `skuStocks: []`-тэй ирдэг: зарагдах тоо (`available`) нь ч шинэ үлдэгдлээ дагана.
+      if (stock != null && (skuStocks === undefined || (skuStocks.length === 0 && updated.closeAt === null))) {
+        await syncRoundAvailable(tx, updated.id, stock);
       }
 
       if (batchId !== undefined) {

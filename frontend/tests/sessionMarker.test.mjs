@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { beforeEach, test } from "node:test";
 import {
   dropLegacyTokens,
-  endSessions,
+  endSession,
   readSession,
   startSession,
   watchOtherTabs,
@@ -24,7 +24,8 @@ globalThis.window = {
 globalThis.document = { set cookie(value) { cookies.push(value); } };
 
 beforeEach(() => {
-  endSessions();
+  endSession("admin");
+  endSession("customer");
   store.clear();
   listeners.clear();
   cookies = [];
@@ -39,23 +40,28 @@ test("each sign-in gets a new marker, so cached data of the previous person is n
   assert.notEqual(first, second);
 });
 
-test("sign-out clears both markers and the workspace cookie", () => {
+test("each sign-out clears only its own marker: shop and staff stay signed in side by side", () => {
   startSession("customer");
   startSession("admin");
-  endSessions();
+  endSession("customer");
   assert.equal(readSession("customer"), null);
+  assert.ok(readSession("admin"));
+  assert.match(cookies.at(-1), /^itgel_admin_session=1; /);
+  startSession("customer");
+  endSession("admin");
+  assert.ok(readSession("customer"));
   assert.equal(readSession("admin"), null);
   assert.match(cookies.at(-1), /^itgel_admin_session=; Path=\/; Max-Age=0;/);
 });
 
-test("the workspace cookie and the admin marker last 12 hours", (t) => {
+test("the workspace cookie and the admin marker last seven days", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
   startSession("admin");
   startSession("customer");
-  assert.equal(cookies[0], "itgel_admin_session=1; Path=/; Max-Age=43200; SameSite=Lax; Secure");
-  t.mock.timers.setTime(1_800_000_000_000 + 12 * 60 * 60 * 1000 - 1);
+  assert.equal(cookies[0], "itgel_admin_session=1; Path=/; Max-Age=604800; SameSite=Lax; Secure");
+  t.mock.timers.setTime(1_800_000_000_000 + 7 * 24 * 60 * 60 * 1000 - 1);
   assert.ok(readSession("admin"));
-  t.mock.timers.setTime(1_800_000_000_000 + 12 * 60 * 60 * 1000);
+  t.mock.timers.setTime(1_800_000_000_000 + 7 * 24 * 60 * 60 * 1000);
   assert.equal(readSession("admin"), null);
   assert.ok(readSession("customer"));
 });

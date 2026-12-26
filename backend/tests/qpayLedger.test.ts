@@ -17,6 +17,7 @@ import { recordPayment } from '../src/services/payments.js';
 let order: Record<string, any>;
 let payments: Record<string, any>[];
 let invoices: Map<string, Record<string, any>>;
+let alerts: Record<string, any>[];
 let tail: Promise<void>;
 
 beforeEach(() => {
@@ -26,6 +27,7 @@ beforeEach(() => {
     storageFee: 0, cargoFee: 0, leasingFee: 0, paidAmount: 0, refundedAmount: 0,
     writtenOffAmount: 0, debtClosedAt: null, dueAmount: 100000, deletedAt: null, qpayInvoiceId: 'i1' };
   payments = [];
+  alerts = [];
   invoices = new Map();
   tail = Promise.resolve();
   const matches = (p: Record<string, any>, w: Record<string, any>) => Object.entries(w).every(([k,v]) =>
@@ -34,6 +36,7 @@ beforeEach(() => {
     order: {
       findFirst: vi.fn(async ({ where }) => matches(order, where) ? { ...order } : null),
       findUnique: vi.fn(async () => ({ ...order })),
+      findUniqueOrThrow: vi.fn(async () => ({ ...order })),
       update: vi.fn(async ({ data }) => Object.assign(order, data)),
     },
     orderItem: { findMany: vi.fn(async () => [{ qty: 1, unitPrice: order.subtotal }]) },
@@ -63,6 +66,16 @@ beforeEach(() => {
         return invoice ? { ...invoice, ...(include ? { order: { ...order } } : {}) } : null;
       }),
     },
+    moneyException: {
+      findFirst: vi.fn(async ({ where }) => alerts.find(a => matches(a, where)) ?? null),
+      create: vi.fn(async ({ data }) => { alerts.push({ status: 'OPEN', ...data }); return data; }),
+      updateMany: vi.fn(async ({ where, data }) => {
+        const found = alerts.filter(a => matches(a, where));
+        found.forEach(a => Object.assign(a, data));
+        return { count: found.length };
+      }),
+    },
+    $executeRaw: vi.fn(async () => 1),
     $transaction: async (work: (tx: any) => Promise<unknown>) => {
       let release: (() => void) | undefined;
       const tx = { ...client, $queryRaw: async () => {
@@ -101,6 +114,7 @@ describe('QPay ledger reconciliation', () => {
     await applyQpayPayment('o1', 'i1', 50000, 'p1');
     expect(order.paidAmount).toBe(150000);
     expect(order.dueAmount).toBe(-50000);
+    expect(alerts).toMatchObject([{ kind: 'QPAY_OVERPAID', amount: 50000, qpayInvoiceId: 'i1' }]);
   });
 
   it('records only the increase of a cumulative check, regardless of first reference', async () => {

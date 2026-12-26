@@ -1,6 +1,6 @@
 "use client";
 
-import type { KeyboardEvent, ReactNode } from "react";
+import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Pressable } from "./press";
 
 const PICKED = "border-secondary bg-primary-soft";
@@ -106,6 +106,14 @@ export function Tabs<T extends string>({
   chips?: boolean;
   className?: string;
 }) {
+  const nav = useRef<HTMLElement>(null);
+  // Утсанд гүйдэг мөр: URL-аас нээсэн сонголт дэлгэцийн гадна үлдэхгүй. Хуудас өөрөө хөдлөхгүй.
+  useEffect(() => {
+    const row = nav.current, on = row?.querySelector('[aria-pressed="true"]');
+    if (!row || !on || row.scrollWidth <= row.clientWidth) return;
+    const a = row.getBoundingClientRect(), b = on.getBoundingClientRect();
+    if (b.left < a.left || b.right > a.right) row.scrollLeft += b.left - a.left - (a.width - b.width) / 2;
+  }, [value]);
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
     const all = [...(event.currentTarget.parentElement?.children ?? [])] as HTMLElement[];
@@ -118,6 +126,7 @@ export function Tabs<T extends string>({
   };
   return (
     <nav
+      ref={nav}
       aria-label={label}
       className={`no-scrollbar flex gap-2 overflow-x-auto ${chips ? "" : "md:gap-0.5 md:border-b md:border-line"} ${className}`}
     >

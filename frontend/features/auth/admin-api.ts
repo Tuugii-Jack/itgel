@@ -1,6 +1,9 @@
 import { adminAuth, request } from "@/lib/api/client";
 
 export const adminAuthApi = {
+  /** Ажилтан бүх төхөөрөмжөөсөө гарна. */
+  logout: () => request<{ ok: boolean }>("/admin/auth/logout", { ...adminAuth, method: "POST" }).then((r) => r.data),
+
   me: () =>
     request<{
       id: string;

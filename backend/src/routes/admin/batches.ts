@@ -1,5 +1,9 @@
+import { Prisma } from '@prisma/client';
+import { lockRounds } from '../../lib/orderLock.js';
+import { BatchStage } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
+import { dateInput } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -29,7 +33,7 @@ import { confirmBatchArrivalAdds, previewBatchArrivalAdds, registerBatchArrivals
 import { roundStats } from '../../services/roundStats.js';
 import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { batchSummary } from '../../services/serialize.js';
-import { syncCargoFeesForRounds } from '../../services/cargoFee.js';
+import { syncCargoFeesForRounds, unitCargoFee } from '../../services/cargoFee.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
 
 export const adminBatchesRouter = Router();
@@ -40,8 +44,8 @@ const listQuery = z.object({
   stage: z.enum(['IN_TRANSIT', 'AT_WAREHOUSE', 'DONE']).optional(),
   progress: z.enum(['in_transit', 'partial', 'complete', 'mismatch']).optional(),
   q: z.string().trim().max(80).optional(),
-  from: z.coerce.date().optional(),
-  to: z.coerce.date().optional(),
+  from: dateInput.optional(),
+  to: dateInput.optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -211,11 +215,11 @@ adminBatchesRouter.post(
     body: z.object({
       name: z.string().trim().min(1).max(80),
       cargoRef: z.string().trim().max(80).nullable().optional(),
-      deadline: z.coerce.date().nullable().optional(),
+      deadline: dateInput.nullable().optional(),
       orderIds: z.array(z.string().min(1)).max(500).optional(),
       weightKg: z.coerce.number().int().min(0).max(100000).optional(),
-      etaFrom: z.coerce.date().optional(),
-      etaTo: z.coerce.date().optional(),
+      etaFrom: dateInput.optional(),
+      etaTo: dateInput.optional(),
     }),
   }),
   asyncHandler(async (req, res) => {
@@ -286,10 +290,10 @@ adminBatchesRouter.patch(
     body: z.object({
       name: z.string().trim().min(1).max(80).optional(),
       cargoRef: z.string().trim().max(80).nullable().optional(),
-      deadline: z.coerce.date().nullable().optional(),
+      deadline: dateInput.nullable().optional(),
       weightKg: z.coerce.number().int().min(0).max(100000).nullable().optional(),
-      etaFrom: z.coerce.date().nullable().optional(),
-      etaTo: z.coerce.date().nullable().optional(),
+      etaFrom: dateInput.nullable().optional(),
+      etaTo: dateInput.nullable().optional(),
     }),
   }),
   asyncHandler(async (req, res) => {
@@ -347,11 +351,14 @@ adminBatchesRouter.post(
           z.object({
             roundId: z.string().min(1),
             cargoFee: z.coerce.number().int().min(0).max(10_000_000),
+            /** Хуудас нээхэд харагдаж байсан үнэ. Энэ хооронд өөрчлөгдсөн бол дарж бичихгүй. */
+            seen: z.number().int().min(0).optional(),
             variants: z
               .array(
                 z.object({
                   selections: z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(40)),
                   cargoFee: z.coerce.number().int().min(0).max(10_000_000),
+                  seen: z.number().int().min(0).optional(),
                 }),
               )
               .max(200)
@@ -368,7 +375,8 @@ adminBatchesRouter.post(
       items: {
         roundId: string;
         cargoFee: number;
-        variants?: { selections: Record<string, string>; cargoFee: number }[];
+        seen?: number;
+        variants?: { selections: Record<string, string>; cargoFee: number; seen?: number }[];
       }[];
     };
     const batch = await prisma.batch.findFirst({
@@ -390,7 +398,16 @@ adminBatchesRouter.post(
     }
 
     await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "ProductRound" WHERE id IN (${Prisma.join([...uniqueIds].sort())}) ORDER BY id FOR UPDATE`;
+      const saved = new Map((await tx.productRound.findMany({
+        where: { id: { in: uniqueIds } }, select: { id: true, cargoFee: true, cargoFees: true },
+      })).map((round) => [round.id, round]));
       for (const item of items) {
+        const round = saved.get(item.roundId);
+        const lines = item.variants?.length ? item.variants : [{ selections: {}, seen: item.seen }];
+        if (lines.some((line) => line.seen !== undefined && line.seen !== unitCargoFee(round, line.selections))) {
+          throw conflict('Карго үнийг энэ хооронд өөр хүн өөрчилсөн байна. Шинэ үнийг шалгаад дахин хадгална уу.', { code: 'CARGO_CHANGED' });
+        }
         await tx.productRound.update({
           where: { id: item.roundId },
           data: { cargoFee: item.cargoFee },
@@ -469,6 +486,8 @@ adminBatchesRouter.post(
     }
 
     const linked = await prisma.$transaction(async (tx) => {
+      // Хоёр ажилтан нэг гаргалтыг зэрэг холбоход хоёр дахь нь эхнийх дуустал хүлээгээд «өөр багцад» гэсэн хариу авна.
+      await lockRounds(tx, ids);
       const rounds = await tx.productRound.findMany({
         where: { id: { in: ids }, deletedAt: null },
         include: { product: { select: { id: true, name: true, images: true } } },
@@ -648,6 +667,17 @@ adminBatchesRouter.post(
         )
         .max(200)
         .optional(),
+      /** Нийт тоог засах: дэлгэц дээр харсан тоо. */
+      seen: z
+        .array(
+          z.object({
+            roundId: z.string().min(1),
+            selections: z.record(z.string(), z.string()).default({}),
+            arrivedQty: z.coerce.number().int().min(0).max(100_000),
+          }),
+        )
+        .max(200)
+        .optional(),
       notes: z
         .array(
           z.object({
@@ -677,6 +707,7 @@ adminBatchesRouter.post(
     const body = req.body as {
       reason?: string;
       expected?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
+      seen?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
       notes?: {
         roundId: string;
         selections: Record<string, string>;
@@ -720,7 +751,7 @@ adminBatchesRouter.post(
             })),
             actorOf(req),
             new Date(),
-            { expected: body.expected, reason: body.reason, notes: body.notes },
+            { expected: body.expected, seen: body.seen, reason: body.reason, notes: body.notes },
           );
     res.json({
       data: {
@@ -734,15 +765,18 @@ adminBatchesRouter.post(
   }),
 );
 
+/** `from` — дэлгэц дээр харсан шат. Хуучин нээлттэй хуудас илгээдэггүй. */
+const stepBody = z.object({ from: z.nativeEnum(BatchStage).optional() }).optional();
+
 /**
  * POST /batches/:id/advance — дараагийн шат руу.
  * Дотор байгаа захиалгууд шатны дагуу автоматаар шилжинэ.
  */
 adminBatchesRouter.post(
   '/:id/advance',
-  validate({ params: idParams }),
+  validate({ params: idParams, body: stepBody }),
   asyncHandler(async (req, res) => {
-    const result = await advanceBatch(param(req, 'id'), actorOf(req));
+    const result = await advanceBatch(param(req, 'id'), actorOf(req), (req.body as z.infer<typeof stepBody>)?.from);
 
     res.json({
       data: {
@@ -761,9 +795,9 @@ adminBatchesRouter.post(
  */
 adminBatchesRouter.post(
   '/:id/stage/revert',
-  validate({ params: idParams }),
+  validate({ params: idParams, body: stepBody }),
   asyncHandler(async (req, res) => {
-    const result = await revertBatch(param(req, 'id'), actorOf(req));
+    const result = await revertBatch(param(req, 'id'), actorOf(req), (req.body as z.infer<typeof stepBody>)?.from);
 
     res.json({
       data: {

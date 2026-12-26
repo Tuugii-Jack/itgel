@@ -14,6 +14,7 @@ import {
 } from '../cron/index.js';
 import { runJobs, type Job, type JobsReport } from '../cron/jobs.js';
 import { purgePhoneVerifications } from '../services/phoneVerification.js';
+import { releaseFinishedSettlementLocks } from '../services/itgelSettlementPay.js';
 
 export const cronRouter = Router();
 
@@ -58,7 +59,8 @@ const resultOf = (report: JobsReport, name: string) => report.jobs.find((job) =>
 
 /**
  * GET/POST /api/cron/unpaid-cancel — цаг тутам (`vercel.json`-д өдөрт нэг удаагийн 24 бүртгэл).
- * Хугацаа дууссан тойрог хаах → төлөөгүй захиалга цуцлах → төлсөн ч баталгаажаагүйг гүйцээх → нээлттэй үлдсэн QR хаах.
+ * Хугацаа дууссан тойрог хаах → төлөөгүй захиалга цуцлах → төлсөн ч баталгаажаагүйг гүйцээх → нээлттэй үлдсэн QR хаах →
+ * дууссан төлбөрт түгжээтэй үлдсэн Итгэлийн тооцоог чөлөөлөх.
  * Мөнгө, үлдэгдэлтэй тул зочны хүсэлтийн араас биш, зөвхөн эндээс ажиллана.
  */
 const unpaidCancel = asyncHandler((req, res) => respond(req, res, [
@@ -66,6 +68,7 @@ const unpaidCancel = asyncHandler((req, res) => respond(req, res, [
   { name: 'unpaid-cancel', run: () => cancelUnpaidOrders() },
   { name: 'confirm-paid', run: () => confirmPaidOrders() },
   { name: 'close-invoices', run: () => closeCancelledOrderInvoices() },
+  { name: 'release-settlements', run: () => releaseFinishedSettlementLocks() },
 ], (report) => ({
   cancelled: resultOf(report, 'unpaid-cancel'),
   confirmed: resultOf(report, 'confirm-paid'),

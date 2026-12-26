@@ -55,6 +55,8 @@ export function aimagDisplayName(stored: string): string {
 
 export function isAimagPlace(stored: string | null | undefined): boolean {
   if (!stored) return false;
+  // «Сүхбаатар» гэдэг дүүрэг ч, аймаг ч бий. Аймаг нь «Сүхбаатар аймаг» гэж хадгалагддаг.
+  if ((UB_DISTRICTS as readonly string[]).includes(stored.trim())) return false;
   const display = aimagDisplayName(stored);
   return (AIMAGS as readonly string[]).includes(display);
 }
@@ -67,6 +69,15 @@ export function inferDeliveryZone(
   if (isAimagPlace(stored)) return "aimag";
   if (cityDistricts.includes(stored)) return "city";
   return null;
+}
+
+/**
+ * Дүүрэг, аймаг солиход бичсэн хороо, сум хэвээр үлдэх үү. Хотын дүүрэг хооронд үлдэнэ; аймагт орох, гарах,
+ * өөр аймаг руу шилжихэд «3-р хороо» сум болж хадгалагдахгүйн тулд арилна.
+ */
+export function khorooFor(from: string | null, to: string | null, khoroo: string, cityDistricts: readonly string[]): string {
+  const city = (place: string | null) => inferDeliveryZone(place, cityDistricts) === "city";
+  return !from || from === to || (city(from) && city(to)) ? khoroo : "";
 }
 
 /** Хоосон биш, аймаг биш бол хот (тохиргооны нэмэлт дүүрэг ороод). */

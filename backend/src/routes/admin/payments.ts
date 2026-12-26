@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { MAX_INT } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
+import { readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
 import { forbidden, notFound } from '../../lib/errors.js';
 import { leasingPayeeSums } from '../../lib/money.js';
 import { isOwnerRole } from '../../lib/adminRoles.js';
@@ -139,7 +141,7 @@ adminPaymentsRouter.post(
   validate({
     params: idParams,
     body: z.object({
-      amount: z.coerce.number().int().min(1),
+      amount: z.coerce.number().int().min(1).max(MAX_INT, 'Дүн хэт их байна.'),
       method: methodEnum.optional(),
       reference: z.string().trim().max(120).optional(),
       note: z.string().trim().max(300).optional(),
@@ -180,7 +182,7 @@ adminPaymentsRouter.post(
   validate({
     params: idParams,
     body: z.object({
-      amount: z.coerce.number().int().min(1),
+      amount: z.coerce.number().int().min(1).max(MAX_INT, 'Дүн хэт их байна.'),
       method: methodEnum.optional(),
       reference: z.string().trim().max(120).optional(),
       note: z.string().trim().max(300).optional(),
@@ -199,6 +201,8 @@ adminPaymentsRouter.post(
       role: req.auth?.role,
     });
 
+    // Түлхүүргүй бол хуучин нээлттэй хуудас: өмнөхөөрөө.
+    const key = readCheckoutIdempotencyKey(req.headers['idempotency-key']);
     const { payment, totals } = await recordManualRefund({
       orderId: order.id,
       amount: body.amount,
@@ -207,7 +211,7 @@ adminPaymentsRouter.post(
       note: body.note ?? null,
       actor: actorOf(req),
       payeeKind: order.isLeasing || order.payeeKind === 'LEASING' ? 'LEASING' : 'SHOP',
-    }, req.auth?.role);
+    }, req.auth?.role, key ? { actorId: req.auth!.sub, key } : undefined);
 
     res.status(201).json({
       data: { payment: serializePayment(payment), totals },

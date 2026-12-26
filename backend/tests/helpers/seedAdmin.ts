@@ -1,29 +1,23 @@
-import { randomInt, randomUUID } from 'node:crypto';
-import { Prisma } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
 import { prisma } from '../../src/prisma.js';
 import { signAdminToken } from '../../src/lib/jwt.js';
 import type { AdminRoleName } from '../../src/lib/adminRoles.js';
+import { phonePool } from './phones.js';
 
 function token(): string {
   return randomUUID().replace(/-/g, '').slice(0, 10);
 }
 
-async function createWithPhone<T>(prefix: string, create: (phone: string) => Promise<T>): Promise<T> {
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const phone = `${prefix}${String(randomInt(0, 10_000_000)).padStart(7, '0')}`;
-    try {
-      return await create(phone);
-    } catch (error) {
-      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2002' ||
-          !Array.isArray(error.meta?.target) || !error.meta.target.includes('phone')) throw error;
-    }
-  }
-  throw new Error('Тестийн давхцахгүй утасны дугаар үүсгэж чадсангүй.');
+const pools = new Map<'8' | '9', Promise<() => string>>();
+async function nextPhone(prefix: '8' | '9'): Promise<string> {
+  if (!pools.has(prefix)) pools.set(prefix, phonePool(prefix));
+  return (await pools.get(prefix)!)();
 }
 
 export async function seedAdmin(role: AdminRoleName = 'STAFF') {
   const t = token();
-  const admin = await createWithPhone('8', (phone) => prisma.adminUser.create({
+  const phone = await nextPhone('8');
+  const admin = await prisma.adminUser.create({
     data: {
       email: `${role.toLowerCase()}-${t}@itgel.test`,
       name: `${role} ${t}`,
@@ -37,7 +31,7 @@ export async function seedAdmin(role: AdminRoleName = 'STAFF') {
         },
       },
     },
-  }));
+  });
   const jwt = signAdminToken({
     sub: admin.id,
     email: admin.email,
@@ -62,8 +56,8 @@ export async function seedCatalog() {
       status: 'ACTIVE',
     },
   });
-  const customer = await createWithPhone('9', (phone) => prisma.customer.create({
-    data: { phone, name: `Cust ${t}` },
-  }));
+  const customer = await prisma.customer.create({
+    data: { phone: await nextPhone('9'), name: `Cust ${t}` },
+  });
   return { category, product, round, customer, t };
 }

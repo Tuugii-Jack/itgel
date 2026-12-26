@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -5,7 +6,8 @@ import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { endOfUbDay, parseUbDay, startOfUbDay } from '../../lib/date.js';
 import { conflict, notFound } from '../../lib/errors.js';
-import { selectionsOf } from '../../lib/options.js';
+import { itemSelections, selectionImage, selectionsOf } from '../../lib/options.js';
+import { LINE_PRODUCT } from '../../services/serialize.js';
 import { pickableQtyOf, handedQtyOf } from '../../lib/itemQty.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
@@ -34,6 +36,7 @@ const deliveryInclude = {
           size: true,
           color: true,
           fulfilment: true,
+          product: { select: { images: true, ...LINE_PRODUCT.include } },
         },
       },
     },
@@ -72,6 +75,7 @@ function serializeDelivery(d: DeliveryWithOrder) {
         selections: selectionsOf(item.selections),
         size: item.size,
         color: item.color,
+        image: selectionImage(item.product, itemSelections(item)),
       })),
     },
   };
@@ -218,18 +222,20 @@ adminDeliveriesRouter.patch(
       const payNote = `Хүргэлтээр авсан${after.courierName ? ` — ${after.courierName}` : before.courierName ? ` — ${before.courierName}` : ''}`;
       try {
         if (toHand.length > 0) {
+          const lines = toHand.map((itemId) => {
+            const item = before.order.items.find((row) => row.id === itemId)!;
+            return {
+              itemId,
+              qty: pickableQtyOf(item),
+              expectedHandedQty: handedQtyOf(item),
+            };
+          });
           await handOverItems({
-            lines: toHand.map((itemId) => {
-              const item = before.order.items.find((row) => row.id === itemId)!;
-              return {
-                itemId,
-                qty: pickableQtyOf(item),
-                expectedHandedQty: handedQtyOf(item),
-              };
-            }),
+            lines,
             actor,
             note: payNote,
-            idempotencyKey: `delivery-${before.id}`,
+            // Нэг хүргэлтийн мөрийг захиалга дахин ашигладаг: үлдсэн бараа дараа өдөр хүргэгдэхэд түлхүүр нь өөр байна.
+            idempotencyKey: `delivery-${before.id}-${createHash('sha256').update(JSON.stringify(lines)).digest('hex').slice(0, 16)}`,
             collection: {
               qpayOnly: true,
             },

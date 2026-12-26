@@ -43,7 +43,11 @@ export function PayPage({ code }: { code: string }) {
       setOrders([first, ...extras.filter((row): row is PublicOrder => row != null)]);
       setError(null);
     } catch (e) {
-      if (!loaded.current) setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
+      // Төлөөгүй захиалга хугацаа нь дуусахад устдаг: ажиллахгүй QR-ыг үлдээхгүй.
+      const gone = e instanceof ApiError && e.status === 404;
+      if (gone) setOrders([]);
+      if (gone) setError("Захиалга олдсонгүй. Төлбөр нь хугацаандаа ороогүй захиалга цуцлагддаг тул хуучин QR-аар бүү төлөөрэй.");
+      else if (!loaded.current) setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
       throw e;
     }
   }, [code, alsoCodes, me]);

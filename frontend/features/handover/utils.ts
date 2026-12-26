@@ -1,13 +1,5 @@
 import { printHandoverReceipt, type HandoverReceiptStore } from "@/lib/printing/handoverReceipt";
-import { leasingAccountDue, shopDueOf } from "@/lib/leasing";
-import type {
-  AdminOrderDetail,
-  HandoverCustomer,
-  HandoverCustomerItem,
-  HandoverHistoryDay,
-  HandoverPayMethod,
-} from "@/types";
-import { PAY_METHOD_KEY } from "./constants";
+import type { AdminOrderDetail, HandoverCustomer, HandoverCustomerItem, HandoverHistoryDay } from "@/types";
 
 export type Found = AdminOrderDetail & {
   canHandOver: boolean;
@@ -15,17 +7,7 @@ export type Found = AdminOrderDetail & {
   pickableItemIds?: string[];
 };
 
-export function readPayMethod(): HandoverPayMethod | null {
-  if (typeof window === "undefined") return null;
-  const v = window.sessionStorage.getItem(PAY_METHOD_KEY);
-  if (v === "CASH" || v === "CARD" || v === "BANK_TRANSFER") return v;
-  return null;
-}
-
-export function writePayMethod(value: HandoverPayMethod) {
-  window.sessionStorage.setItem(PAY_METHOD_KEY, value);
-}
-
+/** Баримтад орох мөр: ирсэн эсвэл аль хэдийн өгсөн, хүргэлтээр явахгүй. */
 export function isReceiptItem(item: {
   cancelled?: boolean;
   canPick?: boolean;
@@ -35,16 +17,6 @@ export function isReceiptItem(item: {
   if (item.cancelled) return false;
   if (item.fulfilment === "DELIVERY" && item.itemStatus !== "handed_over") return false;
   return item.canPick === true || item.itemStatus === "arrived" || item.itemStatus === "handed_over";
-}
-
-export function isCheckableItem(item: HandoverCustomerItem): boolean {
-  return item.canPick || item.itemStatus === "handed_over";
-}
-
-export function selectableItemIds(items: HandoverCustomerItem[]): string[] {
-  const pickable = items.filter((i) => i.canPick).map((i) => i.id);
-  if (pickable.length > 0) return pickable;
-  return items.filter((i) => i.itemStatus === "handed_over").map((i) => i.id);
 }
 
 export type DueOrderLine = {
@@ -60,40 +32,13 @@ export type DueOrderLine = {
   paidAmount: number;
 };
 
-export function lineShopDue(o: DueOrderLine): number {
-  return shopDueOf(o);
-}
-
-export function lineLeasingDue(o: DueOrderLine): number {
-  return leasingAccountDue(o);
-}
-
-export function paySub(method: HandoverPayMethod | null): string {
-  if (method === "CARD") return "картаар авч, хүлээлгэн өгөх";
-  if (method === "BANK_TRANSFER") return "дансаар авч, хүлээлгэн өгөх";
-  if (method === "CASH") return "бэлэн авч, хүлээлгэн өгөх";
-  return "авч, хүлээлгэн өгөх";
-}
-
-export function printHistoryRow(
-  row: HandoverHistoryDay["rows"][number],
-  store?: HandoverReceiptStore,
-) {
-  if (row.items.length === 0) {
-    throw new Error("Хэвлэх бараа байхгүй.");
-  }
+export function printHistoryRow(row: HandoverHistoryDay["rows"][number], store?: HandoverReceiptStore) {
+  if (row.items.length === 0) throw new Error("Хэвлэх бараа байхгүй.");
   printHandoverReceipt({
     customerName: row.name,
     customerPhone: row.phone,
     orderCodes: row.orderCodes,
-    items: row.items.map((item) => ({
-      orderCode: row.orderCodes[0] ?? "",
-      name: item.name,
-      selections: item.selections,
-      size: item.size,
-      color: item.color,
-      qty: item.qty,
-    })),
+    items: row.items.map((item) => ({ orderCode: row.orderCodes[0] ?? "", name: item.name, selections: item.selections, size: item.size, color: item.color, qty: item.qty })),
     cashTaken: row.cash,
     cardTaken: row.card,
     bankTaken: row.bank,
@@ -102,51 +47,16 @@ export function printHistoryRow(
   });
 }
 
-export function printCustomerReceipt(
-  customer: HandoverCustomer,
-  items: HandoverCustomerItem[],
-  dueForSelected: number,
-  payMethod: HandoverPayMethod | null,
-  store?: HandoverReceiptStore,
-) {
+type ReceiptItem = Pick<HandoverCustomerItem, "name" | "selections" | "size" | "color" | "qty" | "unitPrice"> & { orderCode: string };
+
+/** `due` — дэлгүүрт авах дүн. Мөнгийг QPay-ээр авдаг тул төлөхөөс өмнө хэвлэсэн баримтад л гарна. */
+export function printReceipt(customer: Pick<HandoverCustomer, "name" | "phone">, items: ReceiptItem[], due: number, store?: HandoverReceiptStore) {
+  if (items.length === 0) throw new Error("Хэвлэх бараа байхгүй.");
   printHandoverReceipt({
     customerName: customer.name,
     customerPhone: customer.phone,
-    items: items.map((item) => ({
-      orderCode: item.orderCode,
-      name: item.name,
-      selections: item.selections,
-      size: item.size,
-      color: item.color,
-      qty: item.qty,
-      unitPrice: item.unitPrice,
-    })),
-    collectedAmount: dueForSelected > 0 ? dueForSelected : 0,
-    collectedMethod: payMethod ?? undefined,
-    store,
-  });
-}
-
-export function printFoundOrderReceipt(
-  found: Found,
-  items: Found["items"],
-  payMethod: HandoverPayMethod | null,
-  store?: HandoverReceiptStore,
-) {
-  printHandoverReceipt({
-    customerName: found.customer.name,
-    customerPhone: found.customer.phone,
-    items: items.map((item) => ({
-      orderCode: found.code,
-      name: item.name,
-      selections: item.selections,
-      size: item.size,
-      color: item.color,
-      qty: item.qty,
-      unitPrice: item.unitPrice,
-    })),
-    collectedAmount: shopDueOf(found) > 0 ? shopDueOf(found) : 0,
-    collectedMethod: payMethod ?? undefined,
+    items: items.map(({ orderCode, name, selections, size, color, qty, unitPrice }) => ({ orderCode, name, selections, size, color, qty, unitPrice })),
+    collectedAmount: Math.max(0, due),
     store,
   });
 }

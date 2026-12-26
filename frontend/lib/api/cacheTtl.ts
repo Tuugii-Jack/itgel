@@ -10,8 +10,9 @@ export function adminMemoGetKey(session: string, path: string, query = ""): stri
   return `GET:admin:${session}:${path}${query}`;
 }
 
+/** Гаргалтын үнэ, үлдэгдэл, төлөв барааны жагсаалтад ордог: `/admin/rounds/:id` ч жагсаалтыг хуучруулна. */
 export function isAdminCatalogWritePath(path: string): boolean {
-  return path.includes("/products") || path.includes("/categories");
+  return path.includes("/products") || path.includes("/categories") || path.includes("/rounds");
 }
 
 export function isAdminCatalogMemoKey(key: string): boolean {

@@ -11,6 +11,18 @@ function isDatabaseBusy(error: Prisma.PrismaClientKnownRequestError): boolean {
   );
 }
 
+/** Express, body-parser-ийн 4xx алдаа (`status` талбартай). Бусад нь null. */
+function requestErrorStatus(error: unknown): number | null {
+  const status = error instanceof Error && 'status' in error ? Number(error.status) : 0;
+  return status >= 400 && status < 500 ? status : null;
+}
+
+/** Талбар бүрд нь багтсан ч үржүүлж, нийлүүлсний дараа INTEGER-т багтаагүй тоо. */
+function isTooLargeForDatabase(error: unknown): boolean {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2020', 'P2033'].includes(error.code)) return true;
+  return error instanceof Error && error.name.startsWith('PrismaClient') && /INT4|integer out of range|fit integer/i.test(error.message);
+}
+
 export function notFoundHandler(req: Request, res: Response): void {
   res.status(404).json({
     error: { code: 'NOT_FOUND', message: `${req.method} ${req.path} — ийм зам байхгүй.` },
@@ -31,15 +43,22 @@ export function errorHandler(
     return;
   }
 
-  if (
-    typeof error === 'object' &&
-    error !== null &&
-    'status' in error &&
-    (error as { status?: number }).status === 413
-  ) {
+  const status = requestErrorStatus(error);
+  if (status === 413) {
     res.status(413).json({
       error: { code: 'PAYLOAD_TOO_LARGE', message: 'Зураг хэт том байна (дээд тал нь 5MB).' },
     });
+    return;
+  }
+  if (status) {
+    // Эвдэрхий JSON, эвдэрхий хаяг, танихгүй шахалт: илгээгчийн алдаа тул серверийн алдаа гэж бүртгэхгүй.
+    res.status(status).json({
+      error: { code: 'BAD_REQUEST', message: 'Илгээсэн өгөгдөл эвдэрхий байна. Хуудсаа шинэчлээд дахин оролдоно уу.' },
+    });
+    return;
+  }
+  if (isTooLargeForDatabase(error)) {
+    res.status(400).json({ error: { code: 'BAD_REQUEST', message: 'Тоо хэт их байна. Дүн, тоо ширхэгээ шалгана уу.' } });
     return;
   }
 

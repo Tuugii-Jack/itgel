@@ -24,6 +24,8 @@ import {
   invoiceFromPayload,
   SETTLEMENT_LIVE_INCLUDE,
 } from './itgelSettlementView.js';
+import { moneyText } from '../lib/money.js';
+import { resolveUnrecordedQpay } from './paymentAlertKinds.js';
 
 type Tx = Prisma.TransactionClient;
 const LOCKED_STATUSES = ['INVOICED', 'PENDING_BANK'] as const;
@@ -606,6 +608,8 @@ export async function applySettlementQpayPayment(
       include: { lines: true },
     });
     if (!payment) return false;
+    // Эзэн нь тодорхойгүй байхад гарсан анхааруулга: одоо тооцооны дүрмээр шийдэгдэнэ.
+    await resolveUnrecordedQpay(tx, invoiceId, actor);
     if (payment.status === 'CONFIRMED') {
       if (amount > payment.amount) {
         await recordOpenMoneyException(tx, {
@@ -627,7 +631,7 @@ export async function applySettlementQpayPayment(
         qpayInvoiceId: invoiceId,
         reference,
         amount,
-        note: `Тооцооны төлбөр ${payment.status} байхад QPay орсон. Invoice ${invoiceId}, гүйлгээ ${reference}, дүн ${amount}₮. Өрийг автоматаар хаагаагүй.`,
+        note: `Тооцооны төлбөр ${payment.status} байхад QPay орсон. Invoice ${invoiceId}, гүйлгээ ${reference}, дүн ${moneyText(amount)}. Өрийг автоматаар хаагаагүй.`,
         actor,
       });
       return false;
@@ -639,7 +643,7 @@ export async function applySettlementQpayPayment(
         qpayInvoiceId: invoiceId,
         reference,
         amount,
-        note: `Нэхэмжлэл ${payment.amount}₮, орсон ${amount}₮. Invoice ${invoiceId}, гүйлгээ ${reference}.`,
+        note: `Нэхэмжлэл ${moneyText(payment.amount)}, орсон ${moneyText(amount)}. Invoice ${invoiceId}, гүйлгээ ${reference}.`,
         actor,
       });
       return false;
@@ -660,7 +664,7 @@ export async function applySettlementQpayPayment(
           qpayInvoiceId: invoiceId,
           reference,
           amount,
-          note: `Тооцооны төлбөр ${current.status} байхад QPay орсон. Invoice ${invoiceId}, гүйлгээ ${reference}, дүн ${amount}₮. Өрийг автоматаар хаагаагүй.`,
+          note: `Тооцооны төлбөр ${current.status} байхад QPay орсон. Invoice ${invoiceId}, гүйлгээ ${reference}, дүн ${moneyText(amount)}. Өрийг автоматаар хаагаагүй.`,
           actor,
         });
         return false;
@@ -734,6 +738,13 @@ async function confirmSettlementPaymentTx(tx: Tx, paymentId: string, actor: stri
       });
     }
   }
+
+  // Хэд хэдэн тооцоо сонгоод дутуу дүн төлөхөд бүгд түгжигддэг ч мөнгө нь эхнийхэд л хуваарилагдана. Үлдсэнийг чөлөөлнө:
+  // энэ төлбөр дууссан тул өөр юу ч тэднийг чөлөөлөхгүй, дахин төлөх боломжгүй болно.
+  await tx.itgelSettlement.updateMany({
+    where: { lockPaymentId: payment.id, status: { in: [...LOCKED_STATUSES] } },
+    data: { status: 'OPEN', lockPaymentId: null },
+  });
 
   await audit(
     {
@@ -965,4 +976,22 @@ export async function listSettlementPayments(input: {
 
 export async function resumeSettlementPayment(paymentId: string, actor: string) {
   return attachQpayInvoice(paymentId, actor);
+}
+
+/**
+ * Дууссан (батлагдсан, буцаасан, цуцалсан) төлбөрт түгжээтэй үлдсэн тооцоог чөлөөлнө. Өмнө нь дутуу дүнтэй төлөлт бүр ийм мөр
+ * үлдээдэг байсан: тэднийг төлөх ч, цуцлах ч боломжгүй. Дүн, төлөлтийг өөрчлөхгүй; хүлээгдэж буй төлбөрт хүрэхгүй.
+ */
+export async function releaseFinishedSettlementLocks(): Promise<number> {
+  const released = await prisma.$queryRaw<{ id: string }[]>`
+    UPDATE "ItgelSettlement" s
+    SET status = 'OPEN', "lockPaymentId" = NULL, "updatedAt" = (now() AT TIME ZONE 'UTC')
+    FROM "ItgelSettlementPayment" p
+    WHERE p.id = s."lockPaymentId" AND p.status IN ('CONFIRMED', 'REJECTED', 'SUPERSEDED') AND s.status IN ('INVOICED', 'PENDING_BANK')
+    RETURNING s.id
+  `;
+  if (released.length > 0) {
+    await audit({ actor: 'system', action: 'ITGEL_SETTLEMENT_UNLOCKED', entity: 'ItgelSettlement', entityId: released[0]!.id, after: { settlementIds: released.map((row) => row.id) } });
+  }
+  return released.length;
 }

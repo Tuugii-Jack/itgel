@@ -1,410 +1,135 @@
 "use client";
-import { money } from "@/lib/format";
-import { parseMoneyInput } from "@/lib/moneyInput";
-import { parseWholeQuantity } from "@/lib/adminWorkflow";
 
-import { useEffect, useState } from "react";
-import { deferEffect } from "@/lib/deferEffect";
-import { PageHead, Select } from "@/components/admin/shared";
-import { OptionPriceEditor, seedOptionPriceDrafts } from "./OptionPriceEditor";
-import { SkuStockEditor, seedSkuStockDrafts } from "./SkuStockEditor";
-import { ProductImage } from "@/components/ProductImage";
-import { Button, Card, Field, Input, Pressable, Tabs, Textarea, ActionBar } from "@/components/ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Section } from "@/components/admin/Section";
+import { Button, ErrorNote, LinkButton, Skeleton, Textarea } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
-import { useToast } from "@/lib/toast";
+import { deferEffect } from "@/lib/deferEffect";
 import { fromDatetimeLocal } from "@/lib/format";
-import { skuStockSum } from "@/lib/options";
-import type { AdminProduct, ProductStatus } from "@/types";
-
-const STATUSES: { value: ProductStatus; label: string }[] = [
-  { value: "DRAFT", label: "Ноорог" },
-  { value: "ACTIVE", label: "Идэвхтэй" },
-  { value: "HIDDEN", label: "Нуусан" },
-];
+import { useToast } from "@/lib/toast";
+import type { AdminProduct } from "@/types";
+import { createRoundOnce, REPLY_LOST, replyLost } from "../createOnce";
+import { draftProblem, roundAmounts, seedDraft, shownPrice } from "../roundDraft";
+import { FormHead, KindSwitch } from "./FormParts";
+import { ProductPicker } from "./ProductPicker";
+import { CLOSE_TIME, CloseSection, closeText, joinClose, PriceSection, ProductSummary, ShopPreview, StockSection, stockTotal, type CloseAt } from "./RoundFields";
 
 export type ReleaseKind = "preorder" | "ready";
+/** Сервер тэмдэглэлийг 300 тэмдэгтээр хязгаарладаг. */
+export const NOTE_MAX = 300;
 
-/**
- * Каталогийн бараанаас шинэ гаргалт үүсгэнэ.
- * Урьдчилсан: хаах огноо заавал. Бэлэн: үлдэгдэл. Багцтай дараа холбоно.
- */
-export function ReleaseForm({
-  kind,
-  initialProductId,
-  onClose,
-  onSaved,
-}: {
+/** Каталогийн бараанаас шинэ гаргалт үүсгэнэ. Урьдчилсан: хаах өдөр заавал. Бэлэн: үлдэгдэл. Багцтай дараа холбоно. */
+export function ReleaseForm({ kind, initialProductId, backLabel = "Буцах", onClose, onSaved }: {
   kind: ReleaseKind;
   initialProductId?: string;
+  backLabel?: string;
   onClose: () => void;
-  onSaved: () => void | Promise<void>;
+  onSaved: (kind: ReleaseKind) => void | Promise<void>;
 }) {
-  const [section, setSection] = useState("sale");
-  const [product, setProduct] = useState<AdminProduct | null>(null);
-  const [loading, setLoading] = useState(Boolean(initialProductId));
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<AdminProduct[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [pickerOpen, setPickerOpen] = useState(!initialProductId);
-  const productId = product?.id ?? "";
-
-  const [sellPrice, setSellPrice] = useState("");
-  const [optionRows, setOptionRows] = useState<
-    ReturnType<typeof seedOptionPriceDrafts>
-  >([]);
-  const [skuRows, setSkuRows] = useState<ReturnType<typeof seedSkuStockDrafts>>(
-    [],
-  );
-  const [stock, setStock] = useState("0");
-  const [closeAt, setCloseAt] = useState("");
-  const [status, setStatus] = useState<ProductStatus>("ACTIVE");
-  const [note, setNote] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
+  const [ready, setReady] = useState(kind === "ready");
+  const [product, setProduct] = useState<AdminProduct | null>(null);
+  const [picking, setPicking] = useState(!initialProductId);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [draft, setDraft] = useState(() => seedDraft(undefined, null, false));
+  const [close, setClose] = useState<CloseAt>({ day: "", time: CLOSE_TIME });
+  const [note, setNote] = useState("");
+  const [touched, setTouched] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const locked = useRef(false);
+  /** Хариу нь ирээгүй оролдлого: дахин илгээхээс өмнө сервер дээр үүссэнийг шалгана. */
+  const uncertain = useRef(false);
 
-  const applyProduct = (picked: AdminProduct | null | undefined) => {
-    if (!picked) {
-      setSellPrice("");
-      setOptionRows([]);
-      setSkuRows([]);
-      return;
-    }
-    const next = picked.currentRound;
-    setSellPrice(next ? String(next.sellPrice) : "");
-    setOptionRows(
-      seedOptionPriceDrafts(picked.options, next?.optionPrices, {
-        sell: next ? String(next.sellPrice) : "",
-      }),
-    );
-    setSkuRows(seedSkuStockDrafts(picked.options, next?.skuStocks));
-  };
-
-  useEffect(() => {
-    const timer = setTimeout(() => setQuery(search.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  useEffect(() => {
-    if (!pickerOpen) return;
-    let cancelled = false;
-    const stop = deferEffect(() => {
-      setSearching(true);
-      void adminApi
-        .products({ q: query || undefined, page: 1, pageSize: 30 })
-        .then((list) => {
-          if (!cancelled) setHits(list.data);
-        })
-        .catch((e) => {
-          if (cancelled) return;
-          const message = e instanceof ApiError ? e.message : "Бараа ачаалж чадсангүй.";
-          setError(message);
-          toast.error(message);
-        })
-        .finally(() => {
-          if (!cancelled) setSearching(false);
-        });
-    });
-    return () => {
-      cancelled = true;
-      stop();
-    };
-  }, [pickerOpen, query, toast]);
-
-  useEffect(() => {
-    if (!initialProductId) return;
-    let cancelled = false;
-    const stop = deferEffect(() => {
-      setLoading(true);
-      void adminApi
-        .product(initialProductId)
-        .then((picked) => {
-          if (cancelled) return;
-          setProduct(picked);
-          applyProduct(picked);
-          setPickerOpen(false);
-        })
-        .catch((e) => {
-          if (cancelled) return;
-          const message = e instanceof ApiError ? e.message : "Бараа ачаалж чадсангүй.";
-          setError(message);
-          toast.error(message);
-          setPickerOpen(true);
-        })
-        .finally(() => {
-          if (!cancelled) setLoading(false);
-        });
-    });
-    return () => {
-      cancelled = true;
-      stop();
-    };
-  }, [initialProductId, toast]);
-
-  const sell = parseMoneyInput(sellPrice) ?? 0;
-  const hasOptions = (product?.options?.length ?? 0) > 0;
-  const optionPrices = optionRows
-    .filter((r) => (parseMoneyInput(r.sell) ?? 0) > 0)
-    .map((r) => ({
-      selections: r.selections,
-      sellPrice: parseMoneyInput(r.sell) ?? sell,
-      costPrice: 0,
-    }));
-  const skuStocks = skuRows.map((r) => ({
-    selections: r.selections,
-    stock: Number(r.stock) || 0,
-  }));
-
-  const title = kind === "preorder" ? "Урьдчилсан захиалга үүсгэх" : "Бэлэн бараа гаргах";
-  const hint =
-    kind === "preorder"
-      ? "Каталогоос бараа сонгоод хаах огноо, үнэ тавина. Багцтай дараа холбоно."
-      : "Каталогоос бараа сонгоод үнэ, хослол бүрийн үлдэгдэл тавина.";
-
-  const canSave =
-    Boolean(productId) &&
-    (sell > 0 || optionPrices.length > 0) &&
-    (kind === "ready" || Boolean(closeAt));
-
-  const pickProduct = (picked: AdminProduct) => {
+  const pick = useCallback((picked: AdminProduct) => {
+    uncertain.current = false;
     setProduct(picked);
-    applyProduct(picked);
-    setPickerOpen(false);
-    setSearch("");
+    setDraft((old) => ({ ...seedDraft(picked.options, picked.currentRound, false), stock: old.stock }));
+    setPicking(false);
     setError(null);
-  };
+  }, []);
 
-  const save = async () => {
-    if (busy) return;
-    if ((sellPrice.trim() && parseMoneyInput(sellPrice) === null) || optionRows.some((r) => r.sell.trim() && parseMoneyInput(r.sell) === null) || skuRows.some((r) => parseWholeQuantity(r.stock || "0") === null) || parseWholeQuantity(stock || "0") === null) {
-      setError("Үнэ болон үлдэгдлийг бүхэл тоогоор зөв оруулна уу."); return;
+  const loadInitial = useCallback(async () => {
+    if (!initialProductId) return;
+    setLoadError(null);
+    try {
+      pick(await adminApi.product(initialProductId));
+    } catch (e) {
+      setLoadError(e instanceof ApiError ? e.message : "Бараа ачаалж чадсангүй.");
     }
-    if (!productId) return;
-    setBusy(true);
+  }, [initialProductId, pick]);
+  useEffect(() => deferEffect(() => { void loadInitial(); }), [loadInitial]);
+
+  const edit = <T,>(set: (value: T) => void) => (value: T) => { setTouched(true); setError(null); set(value); };
+  const hasOptions = (product?.options.length ?? 0) > 0;
+  const amounts = roundAmounts(draft, ready, hasOptions);
+  const closeLocal = ready ? "" : joinClose(close);
+  const closeAt = closeLocal ? fromDatetimeLocal(closeLocal) : null;
+  const missing = !product || picking ? "Бараагаа сонгоно уу." : amounts.sellPrice <= 0 ? "Зарах үнээ бичнэ үү." : !ready && !closeAt ? "Захиалга хаах өдрөө сонгоно уу." : null;
+
+  const unlock = () => { locked.current = false; setSaving(false); };
+  const save = async (status: "ACTIVE" | "DRAFT" | "HIDDEN") => {
+    if (locked.current || !product || missing) return;
+    const problem = draftProblem(draft, ready, hasOptions) ?? (note.trim().length > NOTE_MAX ? `Тэмдэглэл ${NOTE_MAX} тэмдэгтээс урт байна.` : null);
+    if (problem) return setError(problem);
+    locked.current = true;
+    setSaving(true);
     setError(null);
     try {
-      const derivedSell =
-        sell > 0
-          ? sell
-          : optionPrices.length
-            ? Math.min(...optionPrices.map((p) => p.sellPrice))
-            : 0;
-      await adminApi.createRound(productId, {
-        costPrice: 0,
-        sellPrice: derivedSell,
-        stock: kind === "ready"
-          ? hasOptions
-            ? skuStockSum(skuStocks) ?? 0
-            : Number(stock) || 0
-          : 0,
-        closeAt:
-          kind === "preorder" && closeAt ? fromDatetimeLocal(closeAt) : null,
-        status,
-        note: note.trim() || undefined,
-        optionPrices: hasOptions ? optionPrices : [],
-        skuStocks: kind === "ready" && hasOptions ? skuStocks : [],
-      });
-      toast.success(kind === "preorder" ? "Урьдчилсан захиалга үүслээ." : "Бэлэн бараа гарлаа.");
-      await onSaved();
+      const result = await createRoundOnce(product, { ...amounts, closeAt, status, note: note.trim() || undefined }, uncertain.current);
+      uncertain.current = false;
+      if (typeof result === "object") {
+        // Өмнөх оролдлого өөр үнэ, өдрөөр үүссэн: далд хоёр дахийг нь үүсгэхгүй, дахин дарвал л үүснэ.
+        setProduct(await adminApi.product(product.id));
+        setError(`Өмнөх даралтаар ${result.other}-р гаргалт аль хэдийн үүссэн байна. Түүнийг жагсаалтаас засна уу. Дахин дарвал өөр нэг гаргалт үүснэ.`);
+        return unlock();
+      }
+      toast.success(status !== "ACTIVE" ? "Хадгаллаа. Дэлгүүрт харагдахгүй." : ready ? "Бэлэн бараа гарлаа." : "Урьдчилсан захиалга үүслээ.");
+      // Амжилттай бол түгжээг тайлахгүй: маягт хаагдах хооронд дахин дарсан нь хоёр дахь гаргалт үүсгэнэ.
+      await onSaved(ready ? "ready" : "preorder");
+      return;
     } catch (e) {
-      const message = e instanceof ApiError ? e.message : "Үүсгэж чадсангүй.";
-      setError(message);
-      toast.error(message);
-      setBusy(false);
+      if (replyLost(e)) uncertain.current = true;
+      setError(replyLost(e) ? REPLY_LOST : e instanceof ApiError ? e.message : "Үүсгэж чадсангүй.");
     }
+    unlock();
   };
 
   return (
-    <div className="max-w-[640px]">
-      <PageHead
-        title={title}
-        hint={hint}
-        actions={
-          <>
-            <Button variant="ghost" onClick={onClose}>
-              Болих
-            </Button>
-            <Button onClick={save} loading={busy} disabled={!canSave || loading}>
-              Гаргах
-            </Button>
-          </>
-        }
-      />
-
-      <Tabs className="mb-5" label="Ажлын хэсэг" value={section} onChange={setSection} items={[{ id: "sale", label: "Үнэ, огноо ба үлдэгдэл" }, { id: "variants", label: "Сонголт тус бүрээр" }, { id: "more", label: "Төлөв ба тэмдэглэл" }]} />
-      <div className="flex flex-col gap-4">
-
-        <Card className="flex flex-col gap-3 p-4">
-          <Field label="Бараа" hint="Каталогоос нэрээр хайна">
-            {product && !pickerOpen ? (
-              <div className="flex items-center gap-3 rounded-[8px] border border-line bg-surface px-3 py-2.5">
-                {product.images[0] ? (
-                  <ProductImage
-                    src={product.images[0]}
-                    alt=""
-                    className="h-10 w-10 shrink-0 rounded-[6px] object-cover"
-                  />
-                ) : null}
-                <div className="min-w-0 flex-1">
-                  <div className="truncate text-[15px]">{product.name}</div>
-                  {product.category?.name && (
-                    <div className="truncate text-[13px] text-ink-2">{product.category.name}</div>
-                  )}
-                </div>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => {
-                    setPickerOpen(true);
-                    setSearch("");
-                  }}
-                >
-                  Өөр бараа
-                </Button>
-              </div>
-            ) : (
-              <Input
-                value={search}
-                onChange={setSearch}
-                placeholder={loading ? "Ачаалж байна…" : "Барааны нэрээр хайх"}
-                autoFocus={!initialProductId}
-                disabled={loading}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && hits[0]) {
-                    e.preventDefault();
-                    pickProduct(hits[0]);
-                  }
-                }}
-              />
-            )}
-          </Field>
-
-          {pickerOpen && (
-            <div className="overflow-hidden rounded-[8px] border border-line">
-              {hits.length === 0 ? (
-                <div className="px-3 py-3 text-[13px] text-muted">
-                  {searching
-                    ? "Хайж байна…"
-                    : query
-                      ? `"${query}" нэртэй бараа олдсонгүй.`
-                      : "Эхлээд каталогт бараа нэмнэ үү."}
-                </div>
-              ) : (
-                <ul className="m-0 max-h-[280px] list-none overflow-y-auto p-0">
-                  {hits.map((hit) => (
-                    <li key={hit.id} className="border-b border-line last:border-b-0">
-                      <Pressable
-                        onClick={() => pickProduct(hit)}
-                        className={`flex w-full items-center gap-3 border-0 bg-transparent px-3 py-2.5 text-left hover:bg-surface ${
-                          hit.id === productId ? "bg-primary-soft" : ""
-                        }`}
-                      >
-                        {hit.images[0] ? (
-                          <ProductImage
-                            src={hit.images[0]}
-                            alt=""
-                            className="h-9 w-9 shrink-0 rounded-[6px] object-cover"
-                          />
-                        ) : (
-                          <span className="h-9 w-9 shrink-0 rounded-[6px] bg-surface-2" />
-                        )}
-                        <span className="min-w-0">
-                          <span className="block truncate text-[14px] text-ink">{hit.name}</span>
-                          {hit.category?.name && (
-                            <span className="block truncate text-[12px] text-ink-2">
-                              {hit.category.name}
-                            </span>
-                          )}
-                        </span>
-                      </Pressable>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </Card>
-
-        <Card className="flex flex-col gap-3 p-4">
-          <div className="text-[15px] font-medium">Үнэ</div>
-          <Field label="Зарах үнэ">
-            <Input
-              value={sellPrice}
-              onChange={(v) => setSellPrice(v)}
-              inputMode="numeric"
-            />
-          </Field>
-            {hasOptions && product && (
-              <div hidden={section !== "variants"}><OptionPriceEditor
-                options={product.options}
-                rows={optionRows}
-                onChange={setOptionRows}
-                onFillAll={() =>
-                  setOptionRows((prev) =>
-                    prev.map((r) => ({ ...r, sell: sellPrice, cost: "0" })),
-                  )
-                }
-              /></div>
-            )}
-        </Card>
-
-        <Card className="flex flex-col gap-3 p-4">
-          {kind === "preorder" ? (
-            <>
-              <Field
-                label="Захиалга хаагдах огноо, цаг"
-                hint="UB цагаар. Жишээ: 8-р сарын 15, 18:00"
-              >
-                <input
-                  type="datetime-local"
-                  value={closeAt}
-                  onChange={(e) => setCloseAt(e.target.value)}
-                  className="h-11 w-full rounded-[8px] border border-line bg-bg px-3 text-[15px]"
-                />
-              </Field>
-            </>
-          ) : hasOptions && product ? (
-            <div><div hidden={section !== "variants"}><SkuStockEditor
-              options={product.options}
-              rows={skuRows}
-              onChange={setSkuRows}
-            /></div>{section === "sale" && <div className="flex items-center justify-between gap-3"><span className="text-[13px]">{skuRows.reduce((sum, row) => sum + (parseWholeQuantity(row.stock || "0") ?? 0), 0)} ширхэг · {skuRows.length} сонголт</span><Button size="sm" variant="outline" onClick={() => setSection("variants")}>Үлдэгдэл бөглөх</Button></div>}</div>
-          ) : (
-            <Field label="Үлдэгдэл">
-              <Input
-                value={stock}
-                onChange={(v) => setStock(v)}
-                inputMode="numeric"
-              />
-            </Field>
-          )}
-        </Card>
-
-        <Card className={section === "more" ? "flex flex-col gap-3 p-4" : "hidden"}>
-          <Field label="Статус">
-            <Select
-              value={status}
-              onChange={(v) => setStatus(v as ProductStatus)}
-              options={STATUSES}
-              className="w-full"
-            />
-          </Field>
-          <Field label="Дотоод тэмдэглэл" hint="Зөвхөн админд харагдана">
-            <Textarea
-              value={note}
-              onChange={setNote}
-              rows={4}
-              resize="y"
-              className="min-h-[120px] max-h-[70vh]"
-            />
-          </Field>
-        </Card>
+    <div>
+      <FormHead title="Худалдаанд гаргах" back={backLabel} dirty={touched} busy={saving} onClose={onClose} actions={<KindSwitch ready={ready} onChange={edit(setReady)} disabled={saving} />} />
+      <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.55fr)_minmax(300px,1fr)] lg:gap-5">
+        <fieldset disabled={saving} className="m-0 flex min-w-0 flex-col gap-3.5 border-0 p-0 lg:gap-5">
+          <Section title="Бараа" aside={product && picking && <LinkButton className="text-[15px]" onClick={() => setPicking(false)}>Солихгүй</LinkButton>}>
+            {picking ? <ProductPicker selectedId={product?.id} onPick={pick} />
+              : product ? <ProductSummary product={product}><Button size="sm" variant="outline" onClick={() => setPicking(true)}>Солих</Button></ProductSummary>
+              : loadError ? <><ErrorNote onRetry={loadInitial}>{loadError}</ErrorNote><Button size="sm" variant="outline" className="mt-3" onClick={() => setPicking(true)}>Өөр бараа сонгох</Button></>
+              : <Skeleton className="h-[76px] rounded-[11px]" />}
+          </Section>
+          <PriceSection product={product ?? { options: [] }} draft={draft} onChange={edit(setDraft)} />
+          {ready ? <StockSection product={product ?? { options: [] }} draft={draft} onChange={edit(setDraft)} /> : <CloseSection value={close} onChange={edit(setClose)} closeAt={closeAt} />}
+          <NoteField value={note} onChange={edit(setNote)} />
+        </fieldset>
+        <Section title="Дэлгүүрт ингэж харагдана" className="lg:sticky lg:top-[95px]">
+          <ShopPreview product={product} price={shownPrice(amounts)} closeAt={closeAt} stock={ready ? stockTotal(draft, hasOptions) : null} />
+          <p className="mt-4 mb-4 text-[16px] leading-[1.5] text-ink-2">{ready ? "Гармагц шууд зарагдана. Үлдэгдэл дуусахад өөрөө зогсоно." : closeAt ? <>Захиалга <strong className="text-ink">{closeText(close)}</strong> цагт өөрөө хаагдана. Дараа нь ачааны багцад холбоно.</> : "Хаах өдөр болоход захиалга өөрөө хаагдана. Дараа нь ачааны багцад холбоно."}</p>
+          {error && <div className="mb-3"><ErrorNote>{error}</ErrorNote></div>}
+          <Button size="bar" full disabled={Boolean(missing) || saving} busyText="Гаргаж байна…" onClick={() => save("ACTIVE")}>Худалдаанд гаргах</Button>
+          {missing && <p className="mt-2 mb-0 text-center text-[15px] text-ink-2">{missing}</p>}
+          <div className="mt-2 flex flex-wrap justify-center gap-x-2">
+            <Button size="sm" variant="ghost" disabled={Boolean(missing) || saving} busyText="Хадгалж байна…" onClick={() => save("DRAFT")}>Ноорог хадгалах</Button>
+            <Button size="sm" variant="ghost" disabled={Boolean(missing) || saving} busyText="Хадгалж байна…" onClick={() => save("HIDDEN")}>Нуугаад хадгалах</Button>
+          </div>
+        </Section>
       </div>
-      <ActionBar error={error} className="mt-4 justify-between">
-        <span className="text-[14px]">{product?.name ?? "Бараа сонгоно уу"} · {money(sell)} · {status === "ACTIVE" ? "Худалдаанд гарна" : "Нуугдсан / ноорог"}</span>
-        <Button loading={busy} disabled={!canSave || loading} onClick={save}>Худалдаанд гаргах</Button>
-      </ActionBar>
     </div>
+  );
+}
+
+export function NoteField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <section className="rounded-[14px] border border-line bg-bg p-4 lg:px-6 lg:pt-5 lg:pb-[22px]">
+      <label className="flex flex-col gap-1.5"><span className="text-[16px] font-semibold">Дотоод тэмдэглэл <span className="font-normal text-ink-2">(зөвхөн админд харагдана)</span></span><Textarea value={value} onChange={onChange} rows={2} resize="y" /></label>
+    </section>
   );
 }

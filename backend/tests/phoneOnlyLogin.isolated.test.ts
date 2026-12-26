@@ -1,4 +1,4 @@
-import { generateKeyPairSync, randomInt, randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import jwt from 'jsonwebtoken';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -36,16 +36,9 @@ async function call(method: string, path: string, opts: { token?: string; body?:
 
 const mail = () => `${randomUUID()}@login.itgel.test`;
 
-async function freePhone(): Promise<string> {
-  for (;;) {
-    const phone = `9${String(randomInt(0, 10_000_000)).padStart(7, '0')}`;
-    const [customer, admin] = await Promise.all([
-      prisma.customer.findUnique({ where: { phone } }),
-      prisma.adminLoginPhone.findUnique({ where: { phone } }),
-    ]);
-    if (!customer && !admin) return phone;
-  }
-}
+/** Туслах нь санг ачаалдаг: орчны хувьсагч тавигдсаны дараа л импортолно. */
+let pool: Promise<() => string> | undefined;
+const freePhone = async () => (await (pool ??= import('./helpers/phones.js').then((m) => m.phonePool())))();
 
 async function customerWithToken(data: Record<string, unknown> = {}) {
   const customer = await prisma.customer.create({

@@ -26,7 +26,8 @@ export async function recordManualBankPayment(input: {
   payeeKind?: Payee; role: string; actorAdminId: string;
 }): Promise<{ payment: Payment; totals: OrderTotals; replayed: boolean }> {
   if (input.role !== 'ADMIN') throw forbidden('Дансны орлогыг зөвхөн үндсэн ADMIN бүртгэнэ.');
-  const reference = input.reference.trim().toUpperCase();
+  // Хуулгаас хуулахад зай нь өөр ирж болно: нэг гүйлгээ хоёр бүртгэгдэхгүй.
+  const reference = input.reference.trim().replace(/\s+/g, ' ').toUpperCase();
   if (!reference || reference.length > 120) throw badRequest('Банкны гүйлгээний давтагдашгүй дугаар оруулна уу.');
   if (!Number.isSafeInteger(input.amount) || input.amount <= 0 || input.amount > 2_147_483_647) throw badRequest('Дүнг бүхэл төгрөгөөр зөв оруулна уу.');
   const result = await prisma.$transaction(async (tx) => {

@@ -44,6 +44,7 @@ beforeAll(async () => {
   ({ dispatchSms } = await import('../src/services/smsDispatch.js'));
   ({ pollSmsDeliveries: poll } = await import('../src/services/smsDeliveryJob.js'));
   seed = await import('./helpers/seedAdmin.js');
+  phoneOf = await (await import('./helpers/phones.js')).phonePool();
   helpers = await import('./helpers/httpApp.js');
   app = await helpers.startApp();
   admin = await seed.seedAdmin('ADMIN');
@@ -54,7 +55,7 @@ afterAll(async () => {
 });
 afterEach(() => { verify.reset(); callpro.seen.length = 0; });
 
-const phoneOf = () => `99${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`;
+let phoneOf: () => string;
 async function post(path: string, body: unknown, headers: Record<string, string> = {}) {
   const res = await fetch(`${app.url}/api${path}`, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': helpers.randomIp(), ...headers }, body: JSON.stringify(body),
@@ -158,7 +159,7 @@ describe('давталт', () => {
     const { orders, preview, send } = await arrivedBatch(1);
     const { phone, id } = orders[0]!;
     verify.state.always = { status: 502 };
-    expect((await send()).data).toMatchObject({ sent: 0, failedCount: 1 });
+    expect((await send()).data).toMatchObject({ sent: 0, failedCount: 0, unknown: 1 });
     expect(await lastDispatch(phone)).toMatchObject({ status: 'unknown', providerMessageId: null });
     verify.state.always = null;
     expect((await preview()).recipients.map((row) => row.orderId)).toEqual([id]);

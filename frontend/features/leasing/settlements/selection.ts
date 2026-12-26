@@ -93,7 +93,8 @@ export function historyDateLabel(row: {
   confirmedAtSource?: string | null;
 }): string {
   if (!row.confirmedAt) return "огноо тодорхойгүй";
-  const day = row.confirmedAt.slice(0, 10);
+  // Улаанбаатарын өдөр: өглөөний 8 цагаас өмнөх нь UTC-гээр өчигдөр болдог.
+  const day = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ulaanbaatar" }).format(new Date(row.confirmedAt));
   return row.confirmedAtSource === "AUDIT" ? `${day} · нөхсөн огноо` : day;
 }
 

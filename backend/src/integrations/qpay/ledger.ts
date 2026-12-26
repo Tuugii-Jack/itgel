@@ -2,15 +2,18 @@ import { audit } from '../../lib/audit.js';
 import { AppError, conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { prisma } from '../../prisma.js';
-import { qpayInvoiceMoney } from '../../services/money.js';
+import { overpaidAmount, qpayInvoiceMoney } from '../../services/money.js';
 import { confirmPaidOrder } from '../../modules/orders/autoConfirm.js';
+import { flagUnrecordedQpay, recordOverpaidQpay, resolveUnrecordedQpay } from '../../services/paymentAlertKinds.js';
 import { recordPaymentWithTotals } from '../../services/payments.js';
 import { applySettlementQpayPayment } from '../../services/itgelSettlementPay.js';
 import {
   cancelQpayInvoice,
   cancelQpayPayment,
+  checkQpayInvoice,
   getQpayPayment,
   qpayAccountForOrder,
+  qpayErrorCodeOf,
   refundQpayPayment,
   type QpayAccountKind,
   type QpayPaymentDetail,
@@ -61,6 +64,47 @@ export async function markQpayInvoicesCancelled(orderId: string, invoiceIds: str
   });
 }
 
+const RECORDED = 'Таны төлбөр орсон байна. Хуудсаа шинэчилж захиалгаа шалгана уу.';
+
+/**
+ * Шинэ QR гаргахын өмнө захиалгын хаагдаагүй хуучин QR-уудыг хаана (`keep`-ээс бусдыг).
+ * QPay хаахаас татгалзвал төлөгдсөн байж болно: мөнгийг бүртгээд 409, эс бөгөөс хэрэглэгч хоёр төлнө.
+ */
+export async function closeReplacedInvoices(
+  orderId: string,
+  purpose: 'ORDER' | 'CARGO',
+  opts: { deadlineMs: number; keep?: string },
+): Promise<void> {
+  const open = await prisma.qpayInvoice.findMany({
+    where: { orderId, purpose, cancelledAt: null, id: { not: opts.keep }, payments: { none: { kind: 'PAYMENT' } } },
+    orderBy: { createdAt: 'desc' },
+    take: 5,
+  });
+  const closed: string[] = [];
+  let recorded = false;
+  let disputed = false;
+  await Promise.all(open.map(async ({ id, account }) => {
+    const kind = account as QpayAccountKind;
+    try {
+      await cancelQpayInvoice(id, { kind, deadlineMs: opts.deadlineMs });
+      closed.push(id);
+    } catch (error) {
+      // QPay хариу өгөөгүй бол дахин хүлээлгэхгүй: үлдсэн QR-ыг «Төлбөр шалгах», цаг тутмын cron шалгана.
+      if (error instanceof AppError && error.status >= 500) return;
+      const check = await checkQpayInvoice(id, kind, { deadlineMs: opts.deadlineMs }).catch(() => null);
+      if (check?.paid && check.paidAmount > 0) {
+        await applyQpayPayment(orderId, id, check.paidAmount, check.paymentIds[0], kind === 'leasing' ? 'system:leasing-qpay' : 'system:qpay');
+        recorded = true;
+      } else if (qpayErrorCodeOf(error) === 'INVOICE_PAID') disputed = true;
+    }
+  }));
+  await markQpayInvoicesCancelled(orderId, closed);
+  if (recorded) throw conflict(RECORDED, { code: 'QPAY_PAYMENT_RECORDED' });
+  if (disputed) {
+    throw conflict('Таны төлбөр QPay дээр шалгагдаж байна. Хэдэн минутын дараа «Төлбөр шалгах» дарна уу.', { code: 'QPAY_PAYMENT_PENDING' });
+  }
+}
+
 /** amount is QPay's cumulative paid amount for this invoice, never the order balance. */
 export async function applyQpayPayment(
   orderId: string,
@@ -76,13 +120,17 @@ export async function applyQpayPayment(
   if (invoiceMeta?.purpose === 'ITGEL_SETTLEMENT') {
     return applySettlementQpayPayment(invoiceId, amount, actor, paymentRef);
   }
+  // QPay мөнгө орсныг баталсан: бүртгэж чадаагүй шалтгаан юу ч байсан хүнд харагдана. Дахин мэдэгдэл бүрд давтагдахгүй.
+  const flag = (reason: string, owner: string | null = orderId) =>
+    flagUnrecordedQpay({ orderId: owner, invoiceId, amount, reference: paymentRef, reason, actor })
+      .catch((error: unknown) => console.error(`[qpay] ${invoiceId} төлөгдсөн ч анхааруулга үүссэнгүй:`, error));
   const recorded = await prisma.$transaction(async (tx) => {
     await lockOrder(tx, orderId);
     const order = await tx.order.findFirst({
       where: { id: orderId },
       select: { id: true, isLeasing: true, payeeKind: true, status: true, deletedAt: true },
     });
-    if (!order) return false;
+    if (!order) return null;
     const invoice = await tx.qpayInvoice.findUnique({ where: { id: invoiceId } });
     if (invoice && invoice.orderId && invoice.orderId !== orderId) {
       throw conflict('QPay нэхэмжлэлийн захиалга зөрсөн.');
@@ -124,8 +172,28 @@ export async function applyQpayPayment(
       actor, action: 'QPAY_PAID', entity: 'Order', entityId: orderId,
       after: { invoiceId, amount: payAmount, reference, purpose, payeeKind },
     }, tx);
+    await resolveUnrecordedQpay(tx, invoiceId, actor);
+    // Цуцлагдсан захиалгад орсон мөнгө бүхэлдээ өөр анхааруулгатай (`recordLatePaymentAlert`).
+    if (order.status !== 'CANCELLED' && !order.deletedAt) {
+      const now = await tx.order.findUniqueOrThrow({
+        where: { id: orderId },
+        select: {
+          isLeasing: true, payeeKind: true, subtotal: true, leasingFee: true, storageFee: true, cargoFee: true,
+          paidAmount: true, refundedAmount: true, shopPaidAmount: true,
+        },
+      });
+      const extra = Math.min(payAmount, overpaidAmount(now, payeeKind));
+      if (extra > 0) await recordOverpaidQpay(tx, { orderId, invoiceId, amount: extra, reference, actor });
+    }
     return true;
+  }).catch(async (error: unknown) => {
+    await flag(error instanceof AppError ? error.message : 'Систем бүртгэж чадсангүй. QPay дахин мэдэгдэхэд бүртгэгдвэл өөрөө хаагдана.');
+    throw error;
   });
+  if (recorded === null) {
+    await flag('Энэ нэхэмжлэлийн захиалга олдсонгүй.', null);
+    return false;
+  }
   if (recorded || !options.cancelling) {
     // Мөнгө аль хэдийн бүртгэгдсэн: хэрэглэгч, QPay-д алдаа өгөхгүй. Унавал цаг тутмын cron гүйцээнэ.
     await confirmPaidOrder(orderId, actor, { fresh: recorded }).catch((error: unknown) =>

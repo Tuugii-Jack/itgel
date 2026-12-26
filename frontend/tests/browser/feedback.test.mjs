@@ -148,6 +148,7 @@ test("үйлдэл явж байхад асуулт хаагдахгүй", async
     ...ADMIN, width: 1280, height: 900,
     routes: { "DELETE /admin/orders/order1/qpay/invoice": () => ({ delay: 1_200, body: { data: { ok: true } } }) },
   });
+  await page.waitFor("нэхэмжлэлийн хэсэг", () => { const found = document.querySelector("details summary"); found?.click(); return Boolean(found); });
   await page.press("Нэхэмжлэл цуцлах");
   await page.press("Тийм, цуцлах");
   await page.text("Цуцалж байна…");

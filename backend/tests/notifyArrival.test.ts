@@ -82,7 +82,7 @@ describe('notifyArrival', () => {
 
   it('хүлээн авсан үед arrivalNotifiedAt тавина, delivered гэж үзэхгүй', async () => {
     const result = await notifyArrival(arrivedOrder as never);
-    expect(result).toEqual({ ok: true, status: 'queued' });
+    expect(result).toEqual({ ok: true, status: 'queued', charged: true });
     expect(mocks.order.update).toHaveBeenCalledWith({
       where: { id: 'order-1' },
       data: { arrivalNotifiedAt: expect.any(Date) },

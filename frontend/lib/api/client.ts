@@ -13,7 +13,7 @@ import {
   UPLOAD_TIMEOUT_MS,
   type HttpResult,
 } from "./http";
-import { endSessions, readSession, type SessionKind } from "./sessionMarker";
+import { endSession, readSession, type SessionKind } from "./sessionMarker";
 
 export { ApiError, catalogCacheTtlMs };
 export { endSession, readSession, startSession, watchOtherTabs } from "./sessionMarker";
@@ -120,8 +120,9 @@ export function clearRequestCache(): void {
   memoGets.clear();
 }
 
-export function clearSessionClientState(): void {
-  endSessions();
+/** Нэг хөтчид дэлгүүр, админ зэрэг нэвтэрсэн байж болно: гарсан талынх нь л тэмдгийг арилгана. */
+export function clearSessionClientState(kind: SessionKind): void {
+  endSession(kind);
   clearRequestCache();
 }
 

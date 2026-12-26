@@ -60,7 +60,8 @@ test("workspace menus respect every role and deny unknown roles", () => {
 test("active navigation selects the closest section without prefix collisions", () => {
   const links = workspaceLinksFor("shop", "OWNER");
   assert.equal(activeWorkspaceLink("/workspace/shop", links)?.label, "Захиалга");
-  assert.equal(activeWorkspaceLink("/workspace/shop/orders/new", links)?.label, "Захиалга оруулах");
+  // Толгойн товчоор нээгддэг: цэсэнд өөрийн мөргүй тул «Захиалга» тодорно.
+  assert.equal(activeWorkspaceLink("/workspace/shop/orders/new", links)?.label, "Захиалга");
   assert.equal(activeWorkspaceLink("/workspace/shop/products/example", links)?.label, "Бараа");
   assert.equal(activeWorkspaceLink("/workspace/shop/products-other", links), undefined);
   assert.equal(activeWorkspaceLink("/workspace/shop/unknown", links), undefined);
@@ -69,7 +70,7 @@ test("active navigation selects the closest section without prefix collisions", 
 test("search matches Mongolian and transliterated words only within allowed sections", () => {
   const staff = workspaceLinksFor("shop", "STAFF");
   assert.equal(searchWorkspaceLinks(staff, " hereglegch ")[0]?.label, "Хэрэглэгчид");
-  assert.equal(searchWorkspaceLinks(staff, "АЖЛЫН zahialga")[0]?.label, "Захиалга");
+  assert.equal(searchWorkspaceLinks(staff, "АЖИЛ zahialga")[0]?.label, "Захиалга");
   assert.deepEqual(searchWorkspaceLinks(staff, "tohirgoo"), []);
   assert.deepEqual(searchWorkspaceLinks(staff, ""), staff);
 });

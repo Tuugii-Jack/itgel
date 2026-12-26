@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   clearCheckoutDraft,
+  finishCheckoutOrder,
   forgetCheckoutOrder,
   patchCheckoutDraft,
   readCheckoutDraft,
@@ -124,6 +125,17 @@ test("a finished order is forgotten once; the rest of the split order stays", ()
   assert.equal(forgetCheckoutOrder("cust-a", "PH-MAIN"), false);
   const draft = readCheckoutDraft("cust-a");
   assert.deepEqual([draft.pendingOrderCode, draft.pendingAlso, draft.note], ["PH-EXTRA", [], "x"]);
+});
+
+test("төлсөн захиалгын тэмдэглэл, лизингийн сонголт дараагийн захиалгад үлдэхгүй", () => {
+  store.clear();
+  patchCheckoutDraft("cust-a", { note: "Орой 6-аас хойш", payMethod: "leasing" });
+  rememberCheckoutOrder("cust-a", "PH-MAIN", ["PH-EXTRA"]);
+  assert.equal(finishCheckoutOrder("cust-a", "PH-OTHER"), false);
+  assert.equal(finishCheckoutOrder("cust-a", "PH-MAIN"), true);
+  assert.equal(readCheckoutDraft("cust-a").payMethod, "leasing", "хосынх нь нэг нь төлөгдөөгүй хэвээр");
+  assert.equal(finishCheckoutOrder("cust-a", "PH-EXTRA"), true);
+  assert.deepEqual(readCheckoutDraft("cust-a"), emptyDraft("cust-a"));
 });
 
 test("ordering a changed cart keeps the earlier unpaid order known", () => {

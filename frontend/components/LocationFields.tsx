@@ -1,7 +1,7 @@
 "use client";
 
 import { Field, Input, Select } from "@/components/ui";
-import { AIMAGS, aimagStoredName, inferDeliveryZone } from "@/lib/locations";
+import { AIMAGS, aimagStoredName, inferDeliveryZone, khorooFor } from "@/lib/locations";
 
 /** Хүргэлтийн байршил: дүүрэг эсвэл аймаг, дараа нь хороо эсвэл сум. */
 export function LocationFields({ cityDistricts, district, onDistrictChange, khoroo, onKhorooChange, readOnly }: {
@@ -16,10 +16,15 @@ export function LocationFields({ cityDistricts, district, onDistrictChange, khor
   const zone = district && cityDistricts.includes(district) ? "city" : inferDeliveryZone(district, cityDistricts);
   // Тохиргооноос хасагдсан дүүрэг хадгалагдсан байж болно: сонголт нь хоосон харагдахгүй.
   const known = !district || cityDistricts.includes(district) || AIMAGS.some((name) => aimagStoredName(name) === district);
+  const change = (next: string | null) => {
+    onDistrictChange(next);
+    const kept = khorooFor(district, next, khoroo, cityDistricts);
+    if (kept !== khoroo) onKhorooChange(kept);
+  };
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <Field label="Дүүрэг, аймаг">
-        <Select value={district ?? ""} disabled={readOnly} onChange={(value) => onDistrictChange(value || null)}>
+        <Select value={district ?? ""} disabled={readOnly} onChange={(value) => change(value || null)}>
           <option value="">Сонгох</option>
           {!known && <option value={district!}>{district}</option>}
           <optgroup label="Улаанбаатар">{cityDistricts.map((name) => <option key={name} value={name}>{name}</option>)}</optgroup>

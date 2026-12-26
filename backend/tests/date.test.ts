@@ -6,6 +6,7 @@ import {
   endOfUbDay,
   parseUbDay,
   payoutDateForReturn,
+  payoutDaysInMonth,
   payoutWindow,
   startOfUbDay,
   startOfUbMonth,
@@ -121,6 +122,21 @@ describe('Буцаалтын 10/20/30', () => {
     const w = payoutWindow('2026-08-10');
     expect(ubDateString(w.gte)).toBe('2026-07-30');
     expect(ubDateString(w.lte)).toBe('2026-08-09');
+  });
+
+  it('2 сарын буцаалт зөвхөн нэг жагсаалтад орно: сүүлийн өдрийнх нь 28(29)-ны, 3-р сарын 10-ны цонх 3-р сарын 1-нээс', () => {
+    for (const [year, last] of [[2027, 28], [2028, 29]] as const) {
+      expect(ubDateString(payoutWindow(`${year}-02-${last}`).lte)).toBe(`${year}-02-${last}`);
+      expect(ubDateString(payoutWindow(`${year}-03-10`).gte)).toBe(`${year}-03-01`);
+    }
+  });
+
+  it('өдөр бүрийн буцаалт яг нэг цонхонд, payoutDateForReturn-той ижил', () => {
+    const paydays = Array.from({ length: 27 }, (_, i) => [2027 + Math.floor(i / 12), (i % 12) + 1] as const).flatMap(([y, m]) => payoutDaysInMonth(y, m));
+    for (let at = new Date('2027-01-01T04:00:00Z'); at < new Date('2029-03-01T00:00:00Z'); at = new Date(at.getTime() + 86_400_000)) {
+      const inside = paydays.filter((day) => { const w = payoutWindow(day); return at >= w.gte && at <= w.lte; });
+      expect(inside, at.toISOString()).toEqual([payoutDateForReturn(at)]);
+    }
   });
 
   it('20-ны цонх 10–19', () => {

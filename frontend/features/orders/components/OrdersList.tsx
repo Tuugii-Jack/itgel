@@ -1,54 +1,122 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, ChevronRight, Package } from "lucide-react";
-import { BATCH_STAGE_LABEL, LeasingBadge, OrderBadge, Table, Td, Th } from "@/components/admin/shared";
-import { Badge, Button, Card, Pressable } from "@/components/ui";
-import { customerNameLabel, dayLabel, money, phoneLabel } from "@/lib/format";
-import { PAYMENT_LABEL_SHORT, PAYMENT_TONE } from "@/lib/payment";
+import { memo, type MouseEvent, type ReactNode } from "react";
+import { BATCH_STAGE_LABEL, LeasingBadge, OrderBadge } from "@/components/admin/shared";
+import { buttonClass, LinkPending } from "@/components/ui";
+import { PhoneIcon } from "@/components/ui/icons";
+import { customerNameLabel, money, phoneLabel, recentInline, recentLabel } from "@/lib/format";
+import { orderPayLine, PAY_TEXT } from "@/lib/orderPayLine";
+import { useWide } from "@/lib/useWide";
 import type { AdminOrderRow } from "@/types";
 
-export function OrdersList({ orders, selected, canWrite, showDeleted, onToggle, onToggleAll, onOpen }: {
-  orders: AdminOrderRow[]; selected: Set<string>; canWrite: boolean; showDeleted: boolean;
-  onToggle: (id: string) => void; onToggleAll: (checked: boolean) => void; onOpen: (id: string) => void;
-}) {
-  const payment = (order: AdminOrderRow) => <>
-    <div className="tnum font-medium text-ink">{money(order.subtotal)}</div>
-    <div className="mt-1 text-[12px] text-muted">Барааны дүн</div>
-    <div className="mt-2"><Badge tone={PAYMENT_TONE[order.paymentState]}>{PAYMENT_LABEL_SHORT[order.paymentState]}</Badge></div>
-    {order.dueAmount > 0 && <div className="mt-2 text-[13px] text-warn">Үлдэгдэл <span className="tnum font-medium">{money(order.dueAmount)}</span></div>}
-    {order.paymentClaimedAt && order.dueAmount > 0 && <div className="mt-1 text-[12px] text-info">Шилжүүлсэн гэсэн мэдэгдэлтэй</div>}
-  </>;
-  const progress = (order: AdminOrderRow) => <>
-    <OrderBadge status={order.status} />
-    {showDeleted ? <div className={`mt-2 text-[12px] ${order.daysLeft != null ? "text-warn" : "text-muted"}`}>{order.daysLeft != null ? `Үлдсэн ${order.daysLeft} хоног` : "Устахгүй — төлбөр, QPay бүртгэлтэй"}</div> : order.batch ? <div className="mt-2 max-w-[190px] text-[12px] leading-relaxed text-ink-2"><div className="truncate">{order.batch.name}</div><div className="text-muted">{BATCH_STAGE_LABEL[order.batch.stage]}</div></div> : <div className="mt-2 text-[12px] text-muted">Багцад ороогүй</div>}
-  </>;
-  const actions = (order: AdminOrderRow) => <div className="flex flex-wrap items-center gap-2">
-    <Button size="sm" variant="outline" onClick={() => onOpen(order.id)}>Нээх <ChevronRight className="ml-1 h-3.5 w-3.5" aria-hidden="true" /></Button>
-    {!showDeleted && canWrite && !order.isLeasing && !order.isResale && order.dueAmount > 0 && <Button size="sm" variant="ghost" onClick={() => onOpen(order.id)}>Төлбөр</Button>}
-    {!showDeleted && order.status === 'ARRIVED' && <Link href={`/workspace/shop/handover?code=${encodeURIComponent(order.code)}`} className="inline-flex min-h-9 items-center gap-1 rounded-lg bg-secondary-soft px-3 text-[12px] font-medium text-secondary no-underline">Олгох<ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" /></Link>}
-  </div>;
-  return <>
-    <Card className="hidden overflow-hidden p-0 md:block">
-      <div className="border-b border-line bg-surface px-5 py-3 text-[12px] text-ink-2">Код дээр дарж дэлгэрэнгүй нээнэ. Төлбөр ба барааны явц тусдаа харагдана.</div>
-      <Table><thead><tr>
-        {canWrite && <Th className="w-12"><input type="checkbox" aria-label="Бүгдийг сонгох" checked={orders.length > 0 && orders.every((order) => selected.has(order.id))} onChange={(event) => onToggleAll(event.target.checked)} className="h-4 w-4 accent-secondary" /></Th>}
-        <Th>Захиалга</Th><Th>Хэрэглэгч</Th><Th>Төлбөр</Th><Th>Барааны явц</Th><Th><span className="sr-only">Үйлдэл</span></Th>
-      </tr></thead><tbody>{orders.map((order) => <tr key={order.id} className={`transition-colors hover:bg-surface/70 ${selected.has(order.id) ? 'bg-secondary-soft/50' : ''}`}>
-        {canWrite && <Td><input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected.has(order.id)} onChange={() => onToggle(order.id)} className="h-4 w-4 accent-secondary" /></Td>}
-        <Td className="min-w-[150px]"><Pressable onClick={() => onOpen(order.id)} className="tnum text-left text-[14px] font-medium text-ink hover:text-secondary">{order.code}</Pressable><div className="mt-1.5 text-[12px] text-muted">{dayLabel(showDeleted && order.deletedAt ? order.deletedAt : order.createdAt)}</div><div className="mt-2 flex items-center gap-2 text-[12px] text-ink-2"><Package className="h-3.5 w-3.5" aria-hidden="true" />{order.itemCount} ш{order.isLeasing && <LeasingBadge />}</div></Td>
-        <Td className="min-w-[160px]"><div className="font-medium">{customerNameLabel(order.customer.name)}</div><div className="mt-1.5 tnum text-[13px] text-muted">{phoneLabel(order.customer.phone)}</div></Td>
-        <Td className="min-w-[150px]">{payment(order)}</Td><Td className="min-w-[180px]">{progress(order)}</Td><Td className="max-w-[230px]">{actions(order)}</Td>
-      </tr>)}</tbody></Table>
-    </Card>
-    <div className="flex flex-col gap-3 md:hidden">{orders.map((order) => <Card key={order.id} className={`overflow-hidden p-0 ${selected.has(order.id) ? 'border-secondary' : ''}`}>
-      <div className="flex items-start justify-between gap-3 border-b border-line px-4 py-3">
-        <div className="flex items-start gap-3">{canWrite && <input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected.has(order.id)} onChange={() => onToggle(order.id)} className="mt-1 h-4 w-4 accent-secondary" />}<div><Pressable onClick={() => onOpen(order.id)} className="tnum text-[15px] font-medium text-ink">{order.code}</Pressable><div className="mt-1 text-[11px] text-muted">{dayLabel(showDeleted && order.deletedAt ? order.deletedAt : order.createdAt)} · {order.itemCount} ш</div></div></div>
-        {order.isLeasing && <LeasingBadge />}
+type Shared = {
+  deleted: boolean;
+  /** Сонгох нүд харагдах эсэх. */
+  selectable: boolean;
+  /** Мөрүүд одоогийн шүүлтийнх биш: сонгож болохгүй. */
+  locked: boolean;
+  onToggle: (id: string) => void;
+  onOpen: (id: string) => void;
+};
+type RowProps = Shared & { order: AdminOrderRow; selected: boolean };
+
+const box = "size-5 shrink-0 cursor-pointer accent-secondary disabled:cursor-default disabled:opacity-40";
+
+function progressNote(order: AdminOrderRow, deleted: boolean): string {
+  if (deleted) return order.daysLeft != null ? `${order.daysLeft} хоногийн дараа устна` : "Устахгүй: төлбөр, QPay бүртгэлтэй";
+  if (order.status === "ARRIVED") return order.fulfilment === "DELIVERY" ? "Хүргэлт сонгосон" : order.fulfilment === "PICKUP" ? "Өөрөө ирж авна" : "Авах аргаа сонгоогүй";
+  if (order.batch) return `${order.batch.name}, ${BATCH_STAGE_LABEL[order.batch.stage].toLowerCase()}`;
+  return order.status === "CONFIRMED" ? "Багцад ороогүй" : "";
+}
+
+const when = (order: AdminOrderRow, deleted: boolean) => `${deleted && order.deletedAt ? `Устгасан ${recentInline(order.deletedAt)}` : recentLabel(order.createdAt)}, ${order.itemCount} ш`;
+
+/** Шинэ цонхонд нээж болох жинхэнэ холбоос. Энгийн даралт жагсаалтаа хадгалж нээнэ. */
+function OpenLink({ order, onOpen, className, children, label }: { order: AdminOrderRow; onOpen: (id: string) => void; className: string; children: ReactNode; label?: string }) {
+  const open = (event: MouseEvent) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+    event.preventDefault();
+    onOpen(order.id);
+  };
+  return <a href={`/workspace/shop?order=${order.id}`} aria-label={label} onClick={open} className={className}>{children}</a>;
+}
+
+function Action({ order, deleted, onOpen }: { order: AdminOrderRow; deleted: boolean; onOpen: (id: string) => void }) {
+  if (!deleted && order.status === "ARRIVED") {
+    return <Link href={`/workspace/shop/handover?code=${encodeURIComponent(order.code)}`} prefetch={false} className={buttonClass({ size: "sm" })}>Олгох<LinkPending /></Link>;
+  }
+  return <OpenLink order={order} onOpen={onOpen} className={buttonClass({ size: "sm", variant: "outline" })} label={`${order.code} нээх`}>Нээх</OpenLink>;
+}
+
+const TableRow = memo(function TableRow({ order, selected, selectable, locked, deleted, onToggle, onOpen }: RowProps) {
+  const pay = orderPayLine(order);
+  const cell = "border-b border-line p-3 align-middle";
+  return (
+    <tr className={selected ? "bg-primary-soft" : "hover:bg-surface"}>
+      {selectable && <td className={`${cell} w-12 pl-5`}><input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></td>}
+      <td className={`${cell} ${selectable ? "" : "pl-5"}`}>
+        <OpenLink order={order} onOpen={onOpen} className="tnum inline-flex min-h-7 items-center text-[17px] font-bold text-secondary no-underline hover:underline">{order.code}</OpenLink>
+        <div className="tnum flex flex-wrap items-center gap-2 text-[14px] text-ink-2">{when(order, deleted)}{order.isLeasing && <LeasingBadge />}</div>
+      </td>
+      <td className={cell}>
+        <div className="text-[16px] font-semibold">{customerNameLabel(order.customer.name)}</div>
+        <a href={`tel:${order.customer.phone}`} className="tnum text-ink-2 no-underline hover:underline">{phoneLabel(order.customer.phone)}</a>
+      </td>
+      <td className={cell}><div className="tnum text-[16px] font-bold">{money(order.subtotal)}</div><div className={`tnum font-semibold ${PAY_TEXT[pay.tone]}`}>{pay.label}</div></td>
+      <td className={cell}><OrderBadge status={order.status} /><div className="mt-1 max-w-[230px] truncate text-[14px] text-ink-2">{progressNote(order, deleted)}</div></td>
+      <td className={`${cell} pr-5 text-right`}><Action order={order} deleted={deleted} onOpen={onOpen} /></td>
+    </tr>
+  );
+});
+
+const OrderCard = memo(function OrderCard({ order, selected, selectable, locked, deleted, onToggle, onOpen }: RowProps) {
+  const pay = orderPayLine(order);
+  return (
+    <li className={`flex flex-col rounded-[14px] border bg-bg ${selected ? "border-secondary" : "border-line"}`}>
+      <div className="flex flex-1 items-center gap-3 pr-3.5 pl-3.5">
+        {selectable && <label className="-m-2 grid size-11 shrink-0 place-items-center"><input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></label>}
+        <OpenLink order={order} onOpen={onOpen} className="press min-w-0 flex-1 rounded-[10px] pt-3.5 pb-3 text-ink no-underline active:bg-primary-soft">
+          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><strong className="min-w-0 text-[17px] font-bold wrap-anywhere">{customerNameLabel(order.customer.name)}</strong><OrderBadge status={order.status} />{order.isLeasing && <LeasingBadge />}</span>
+          <span className="tnum mt-1 block text-[14px] text-ink-2">{order.code}, {when(order, deleted)}</span>
+          <span className="block truncate text-[14px] text-ink-2 empty:hidden">{progressNote(order, deleted)}</span>
+        </OpenLink>
+        {order.customer.phone && <a href={`tel:${order.customer.phone}`} aria-label={`${customerNameLabel(order.customer.name)} руу залгах`} className="press grid size-12 shrink-0 place-items-center rounded-[12px] bg-primary-soft text-secondary active:bg-primary-muted"><PhoneIcon /></a>}
       </div>
-      <div className="px-4 pt-4"><div className="text-[14px] font-medium">{customerNameLabel(order.customer.name)}</div><div className="mt-1 tnum text-[13px] text-muted">{phoneLabel(order.customer.phone)}</div></div>
-      <div className="grid grid-cols-2 gap-4 px-4 py-4"><div>{payment(order)}</div><div>{progress(order)}</div></div>
-      <div className="border-t border-line bg-surface px-4 py-3">{actions(order)}</div>
-    </Card>)}</div>
-  </>;
+      <div className="flex min-h-14 items-center justify-between gap-2.5 border-t border-line px-3.5 py-1.5">
+        <span className="tnum min-w-0"><strong className="text-[17px] font-bold">{money(order.subtotal)}</strong> <span className={`text-[14px] font-semibold ${PAY_TEXT[pay.tone]}`}>{pay.label}</span></span>
+        {!deleted && order.status === "ARRIVED" && <Action order={order} deleted={deleted} onOpen={onOpen} />}
+      </div>
+    </li>
+  );
+});
+
+/** Компьютерт хүснэгт, утас, таблетад карт. */
+export function OrdersList({ orders, selected, picking, onToggleAll, ...shared }: Omit<Shared, "selectable"> & {
+  orders: AdminOrderRow[];
+  selected: ReadonlySet<string>;
+  /** Сонгох эрхтэй. Утсанд «Сонгох» дарсны дараа л нүд гарна. */
+  picking: { allowed: boolean; onPhone: boolean };
+  onToggleAll: (checked: boolean) => void;
+}) {
+  const wide = useWide();
+  if (!wide) {
+    return (
+      <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">
+        {orders.map((order) => <OrderCard key={order.id} {...shared} order={order} selected={selected.has(order.id)} selectable={picking.allowed && picking.onPhone} />)}
+      </ul>
+    );
+  }
+  const head = "border-b border-line bg-surface p-3 text-left text-[14px] font-semibold text-ink-2";
+  return (
+    <table className="w-full border-separate border-spacing-0 text-[15px] leading-[1.4]">
+      <thead>
+        <tr>
+          {picking.allowed && <th className={`${head} pl-5`}><input type="checkbox" aria-label="Бүгдийг сонгох" disabled={shared.locked} checked={orders.length > 0 && orders.every((order) => selected.has(order.id))} onChange={(event) => onToggleAll(event.target.checked)} className={box} /></th>}
+          <th className={`${head} ${picking.allowed ? "" : "pl-5"}`}>Захиалга</th><th className={head}>Хэрэглэгч</th><th className={head}>Төлбөр</th><th className={head}>Барааны явц</th><th className={`${head} pr-5`}><span className="sr-only">Үйлдэл</span></th>
+        </tr>
+      </thead>
+      <tbody>{orders.map((order) => <TableRow key={order.id} {...shared} order={order} selected={selected.has(order.id)} selectable={picking.allowed} />)}</tbody>
+    </table>
+  );
 }

@@ -11,7 +11,7 @@ import { ORDER_STATUS_LABEL } from '../lib/orderStatus.js';
 import { lockOrder } from '../lib/orderLock.js';
 import { confirmPaidOrder } from '../modules/orders/autoConfirm.js';
 import { revertOrderStatusInTx } from '../modules/orders/lifecycle.js';
-import { qpayInvoiceMoney } from './money.js';
+import { overpaidAmount, qpayInvoiceMoney } from './money.js';
 import { alertLabel } from './paymentAlertKinds.js';
 import { recordPaymentWithTotals } from './payments.js';
 import { commitOrderReadyStock } from './stockHold.js';
@@ -25,12 +25,15 @@ function canRefund(order: AlertOrder, role: string | undefined): boolean {
   return isOwnerRole(role) || !(order.isLeasing || order.payeeKind === 'LEASING');
 }
 
+/** Буцаалтыг анхааруулгаас нь бүртгэж болох төрлүүд: мөнгө нь захиалгад бүртгэгдсэн. */
+const REFUNDABLE = new Set(['LATE_AFTER_CANCEL', 'QPAY_OVERPAID']);
+
 function actionsFor(kind: string, order: AlertOrder | null, role: string | undefined): PaymentAlertAction[] {
   // Хариуцагч сонгоход систем өөрөө хаадаг; эндээс хаавал тооцоо үүсэхгүй үлдэнэ.
   if (kind === 'SETTLEMENT_OWNER_MISSING') return [];
-  if (kind !== 'LATE_AFTER_CANCEL' || !order) return ['CLOSE'];
+  if (!order || !REFUNDABLE.has(kind)) return ['CLOSE'];
   return [
-    ...(order.status === 'CANCELLED' ? (['RESTORE'] as const) : []),
+    ...(kind === 'LATE_AFTER_CANCEL' && order.status === 'CANCELLED' ? (['RESTORE'] as const) : []),
     ...(canRefund(order, role) ? (['REFUND'] as const) : []),
     'CLOSE',
   ];
@@ -38,7 +41,8 @@ function actionsFor(kind: string, order: AlertOrder | null, role: string | undef
 
 const alertOrderSelect = {
   id: true, code: true, status: true, deletedAt: true, isLeasing: true, payeeKind: true,
-  paidAmount: true, refundedAmount: true,
+  paidAmount: true, refundedAmount: true, subtotal: true, leasingFee: true, storageFee: true, cargoFee: true,
+  shopPaidAmount: true,
   customer: { select: { name: true, phone: true } },
 } satisfies Prisma.OrderSelect;
 
@@ -102,7 +106,7 @@ export async function resolvePaymentAlert(input: {
     const { order } = alert;
 
     if (!actionsFor(alert.kind, order, input.role).includes(input.action)) {
-      if (input.action === 'REFUND' && alert.kind === 'LATE_AFTER_CANCEL' && order) {
+      if (input.action === 'REFUND' && REFUNDABLE.has(alert.kind) && order) {
         throw forbidden('Лизинг захиалгын буцаалтыг эзэмшигч бүртгэнэ.');
       }
       if (input.action === 'RESTORE' && order && order.status !== 'CANCELLED') {
@@ -124,15 +128,20 @@ export async function resolvePaymentAlert(input: {
             select: { payeeKind: true },
           })
         : null;
+      const payeeKind = paid?.payeeKind ?? (order!.isLeasing || order!.payeeKind === 'LEASING' ? 'LEASING' : 'SHOP');
+      // Захиалгын хуудаснаас буцаасан бол захиалгад мөнгө үлдсэн ч илүү нь үлдээгүй.
+      if (alert.kind === 'QPAY_OVERPAID' && overpaidAmount(order!, payeeKind) < alert.amount) {
+        throw conflict('Илүү төлсөн мөнгийг өмнө нь буцаасан байна. «Хаах» сонгож тайлбарлана уу.');
+      }
       await recordPaymentWithTotals(tx, {
         orderId: order!.id,
         kind: 'REFUND',
         amount: alert.amount,
         qpayInvoiceId: alert.qpayInvoiceId ?? undefined,
         reference: `late-refund:${alert.id}`,
-        note: note ?? 'Цуцлагдсан захиалгад орсон мөнгийг буцаасан',
+        note: note ?? (alert.kind === 'QPAY_OVERPAID' ? 'Илүү төлсөн мөнгийг буцаасан' : 'Цуцлагдсан захиалгад орсон мөнгийг буцаасан'),
         actor: input.actor,
-        payeeKind: paid?.payeeKind ?? (order!.isLeasing || order!.payeeKind === 'LEASING' ? 'LEASING' : 'SHOP'),
+        payeeKind,
       });
     }
 

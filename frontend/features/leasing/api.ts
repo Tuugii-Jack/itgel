@@ -14,6 +14,7 @@ import type {
   PaymentMethod,
   QpayCheckResult,
   QpayPaymentRow,
+  OrderStatus,
 } from "@/types";
 
 /** Лизингийн админ — зөвхөн /leasing/* URL, admin JWT. */
@@ -42,11 +43,11 @@ export const leasingApi = {
       body: { status, reason, force },
     }).then((r) => r.data),
 
-  revertOrderStatus: (id: string, reason?: string) =>
+  revertOrderStatus: (id: string, from: OrderStatus) =>
     request<AdminOrderDetail>(`/leasing/orders/${id}/status/revert`, {
       ...adminAuth,
       method: "POST",
-      body: reason ? { reason } : {},
+      body: { from },
     }).then((r) => r.data),
 
   bulkOrderStatus: (ids: string[], status: string, force?: boolean) =>
@@ -88,10 +89,11 @@ export const leasingApi = {
       reference?: string;
       note?: string;
     },
+    idempotencyKey: string,
   ) =>
     request<{ payment: Payment; totals: OrderTotals }>(
       `/leasing/orders/${orderId}/payments/refunds`,
-      { ...adminAuth, method: "POST", body },
+      { ...adminAuth, method: "POST", body, headers: { "Idempotency-Key": idempotencyKey } },
     ).then((r) => r.data),
 
   cancelOrderItem: (
@@ -472,6 +474,7 @@ export const leasingApi = {
       reason: string;
       lines: { orderItemId: string; qty: number; resaleUnitPrice: number }[];
     },
+    idempotencyKey: string,
   ) =>
     request<{
       transferId: string;
@@ -481,6 +484,7 @@ export const leasingApi = {
       ...adminAuth,
       method: "POST",
       body,
+      headers: { "Idempotency-Key": idempotencyKey },
     }).then((r) => r.data),
 
   readyStock: () =>

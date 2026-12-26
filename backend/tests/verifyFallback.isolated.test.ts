@@ -16,6 +16,7 @@ beforeAll(async () => {
   vi.stubEnv('SHOP_OTP_SMS_PROVIDER', 'verify');
   ({ prisma } = await import('../src/prisma.js'));
   seed = await import('./helpers/seedAdmin.js');
+  phoneOf = await (await import('./helpers/phones.js')).phonePool();
   helpers = await import('./helpers/httpApp.js');
   app = await helpers.startApp();
 });
@@ -26,7 +27,7 @@ beforeEach(async () => {
 });
 
 const HOUR = 60 * 60_000;
-const phoneOf = () => `99${String(Math.floor(Math.random() * 1e6)).padStart(6, '0')}`;
+let phoneOf: () => string;
 const used = (over: object) => ({ phone: phoneOf(), code: '111111', purpose: 'LOGIN', expiresAt: new Date(0), usedAt: new Date(), createdAt: new Date(Date.now() - 3 * HOUR), ...over });
 async function post(path: string, body: unknown, ip = helpers.randomIp()) {
   const res = await fetch(`${app.url}/api${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': ip }, body: JSON.stringify(body) });

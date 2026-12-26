@@ -111,6 +111,14 @@ describe('хэрэглэгчийн захиалгын явц', () => {
     expect(next.detail).toContain('Ирсэн 4, олгосон 2, одоо авах 2, ирээгүй 6');
   });
 
+  it('бүгд ирсэн, юу ч олгоогүй бол тоо жагсаахгүй: энгийн өгүүлбэр хангалттай', () => {
+    const next = customerNextActionOf({
+      code: 'PH-DDDDDD', status: 'ARRIVED', totals: paid,
+      items: [{ qty: 1, arrivedAt: new Date(), arrivedQty: 1, handedOverAt: null }],
+    });
+    expect(next.detail).not.toMatch(/олгосон 0|ирээгүй 0/);
+  });
+
   it('хэсэгчилсэн төлбөрийг барааны явцаас тусад нь заана', () => {
     const next = customerNextActionOf({
       code: 'PH-BBBBBB',
@@ -121,5 +129,22 @@ describe('хэрэглэгчийн захиалгын явц', () => {
     expect(next.cta).toBe('pay');
     expect(next.nextPayAmount).toBe(60_000);
     expect(next.pickupQr).toBe('itgel:pickup:PH-BBBBBB');
+  });
+
+  it('лизингийн ирсэн бараа: үлдэгдлээ бүрэн төлсний дараа өгнө гэж хэлж, олголтын QR харуулахгүй', () => {
+    const order = {
+      code: 'PH-LLLLLL',
+      status: 'ARRIVED',
+      isLeasing: true,
+      items: [{ qty: 1, arrivedAt: new Date(), arrivedQty: 1, handedOverAt: null }],
+      canChooseFulfilment: true,
+    };
+    const owes = { ...paid, subtotal: 100_000, leasingFee: 10_000, paidAmount: 40_000, netPaid: 40_000, dueAmount: 70_000 };
+    const next = customerNextActionOf({ ...order, totals: owes });
+    expect(next).toMatchObject({ key: 'pay_then_pickup', cta: 'pay', nextPayAmount: 70_000, pickupQr: null });
+    expect(next.detail).toMatch(/Бараа ирсэн.*үлдэгдлээ бүрэн төлсний дараа/);
+    // Бүрэн төлсөн бол өмнөх шигээ авах аргаа сонгоно, QR нь гарна.
+    const settled = customerNextActionOf({ ...order, totals: { ...owes, paidAmount: 110_000, netPaid: 110_000, dueAmount: 0 } });
+    expect(settled).toMatchObject({ key: 'choose_fulfilment', pickupQr: 'itgel:pickup:PH-LLLLLL' });
   });
 });

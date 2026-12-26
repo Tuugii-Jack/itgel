@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef } from "react";
  * Mutation үед жагсаалтыг шууд татахгүй. Жагсаалт дахин харагдахад л шинэчилнэ.
  */
 export function useDeferredReload(
-  reload: () => void | Promise<void>,
+  reload: () => void | Promise<unknown>,
   listVisible: boolean,
 ) {
   const dirty = useRef(false);

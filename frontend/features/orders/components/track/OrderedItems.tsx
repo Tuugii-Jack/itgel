@@ -1,18 +1,19 @@
 import { OrderThumb } from "@/components/shop/OrderThumb";
 import { Badge } from "@/components/ui";
 import { money, refundPayoutLabel } from "@/lib/format";
-import { ITEM_FULFILMENT_LABEL } from "@/lib/fulfilment";
+import { itemStateOf } from "@/features/orders/lib/trackView";
+import { leasingHoldsGoods } from "@/lib/leasing";
 import { selectionValues } from "@/lib/options";
-import type { OrderItem, PublicOrder } from "@/types";
-import type { Tone } from "@/components/ui";
+import type { PublicOrder } from "@/types";
 
 export function OrderedItems({ order }: { order: PublicOrder }) {
   const single = order.items.length === 1;
+  const hold = leasingHoldsGoods(order);
   return (
     <ul className="m-0 list-none border-b border-line p-0">
       {order.items.map((item) => {
         const off = item.cancelled || item.itemStatus === "cancelled";
-        const { tone, text } = stateOf(item);
+        const { tone, text } = itemStateOf(item, hold);
         const detail = [selectionValues(item.selections, item.size, item.color), `${item.qty} ширхэг`].filter(Boolean).join(", ");
         // Ганц бараатай, хүлээж буй захиалгад төлөв нь гарчигтаа бий: давтахгүй.
         const showState = !(single && item.itemStatus === "waiting" && !off);
@@ -31,19 +32,4 @@ export function OrderedItems({ order }: { order: PublicOrder }) {
       })}
     </ul>
   );
-}
-
-/** Хэсэгчлэн ирсэн, олгосон тоог нэг өгүүлбэрээр. */
-function stateOf(item: OrderItem): { tone: Tone; text: string } {
-  const of = (n: number) => (item.qty > 1 ? ` ${n}/${item.qty}` : "");
-  const pickable = item.pickableQty ?? 0;
-  const waiting = item.waitingQty ?? 0;
-  if (item.cancelled || item.itemStatus === "cancelled") return { tone: "danger", text: "Цуцлагдсан" };
-  if (item.itemStatus === "handed_over") return { tone: "neutral", text: `Авсан${of(item.handedOverQty ?? item.qty)}` };
-  if (pickable > 0) {
-    const how = item.fulfilment ? `Ирсэн${of(pickable)}, ${ITEM_FULFILMENT_LABEL[item.fulfilment].toLowerCase()}` : `Авахад бэлэн${of(pickable)}`;
-    return { tone: "ok", text: waiting > 0 ? `${how}, ${waiting} нь ирээгүй` : how };
-  }
-  if ((item.arrivedQty ?? 0) > 0) return { tone: "warn", text: `Авсан${of(item.handedOverQty ?? 0)}, ${waiting} нь ирээгүй` };
-  return { tone: "info", text: "Хүлээж байна" };
 }

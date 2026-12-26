@@ -35,6 +35,7 @@ export function Hero({ product, has }: { product: Product | undefined; has: { or
             src={image}
             alt=""
             eager
+            sizes="(min-width: 768px) 640px, 86vw"
             className="absolute inset-y-0 right-0 h-full w-[86%] object-cover [clip-path:polygon(19%_0,100%_0,100%_100%,0_100%)] md:w-[82%] md:[clip-path:polygon(20%_0,100%_0,100%_100%,0_100%)]"
           />
           <LinkPending />

@@ -6,6 +6,7 @@ import {
   priceForSelections,
   productSoldOut,
   selectedSkuStock,
+  selectionImage,
 } from "@/lib/options";
 import { isClosed } from "@/lib/closing";
 import { useToast } from "@/lib/toast";
@@ -80,11 +81,11 @@ export function useProductDetail(id: string, initial: Product | null) {
     if (missingOpt) return refuse(`${missingOpt.name} сонгоно уу.`, missingOpt.name);
     if (!isOrder && lineStock < qty) return refuse("Энэ сонголтын үлдэгдэл хүрэлцэхгүй байна.");
     setNotice(null);
-    cart.add({
+    const added = cart.add({
       productId: product.id,
       name: product.name,
       price: unitPrice,
-      image: product.images[0] ?? null,
+      image: selectionImage(product, selections),
       type: product.type,
       selections: { ...selections },
       size: selections["Хэмжээ"] ?? null,
@@ -95,7 +96,7 @@ export function useProductDetail(id: string, initial: Product | null) {
       stock: lineStock,
       ownerKind: product.ownerKind === "LEASING" ? "LEASING" : "SHOP",
     });
-    toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
+    if (added) toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
   };
 
   return {

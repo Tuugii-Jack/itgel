@@ -19,6 +19,8 @@ export interface SizeChartRow {
 export interface ProductOption {
   name: string;
   values: string[];
+  /** Утга → түүний зураг (барааны `images`-ийн нэг). Зурагтай утгагүй бол байхгүй. */
+  images?: Record<string, string>;
 }
 
 export interface OptionPrice {
@@ -35,6 +37,8 @@ export interface OptionPrice {
 export interface SkuStock {
   selections: Record<string, string>;
   stock: number;
+  /** Зөвхөн админд: нөөцөлснийг хассан, захиалж болох тоо. Хэрэглэгчид `stock` өөрөө энэ тоо. */
+  available?: number;
 }
 
 /**

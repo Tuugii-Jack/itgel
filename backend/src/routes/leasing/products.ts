@@ -14,8 +14,10 @@ import {
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { replaceRoundOptionPrices } from '../../lib/optionPrices.js';
-import { replaceRoundSkuStocks, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
-import { variantRowsFromOptions, type ProductOption } from '../../lib/options.js';
+import { lockRounds } from '../../lib/orderLock.js';
+import { keepSoldStock, replaceRoundSkuStocks, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
+import type { ProductOption } from '../../lib/options.js';
+import { linkedVariantRows, MAX_PRODUCT_IMAGES, saveOptionsAndImages, TOO_MANY_IMAGES } from '../../modules/catalog/optionImages.js';
 import { roundStats } from '../../services/roundStats.js';
 import { adminProduct, adminRound } from '../../services/serialize.js';
 import { presignProductImage, uploadProductImage } from '../../services/storage.js';
@@ -25,6 +27,7 @@ import {
   roundFields,
   skuStockRow,
   templateFields,
+  productImages,
 } from '../../modules/catalog/productFields.js';
 
 export const leasingProductsRouter = Router();
@@ -48,7 +51,8 @@ const createBody = z.object({
 });
 
 const updateProductBody = z.object(templateFields).partial();
-const updateRoundBody = z.object(readyRoundFields).partial();
+/** `seen` — маягт нээхэд харсан үлдэгдэл: энэ хооронд зарагдсан тоог буцааж нэмэхгүй. */
+const updateRoundBody = z.object({ ...readyRoundFields, seen: z.object({ stock: z.number().int().min(0), skuStocks: readyRoundFields.skuStocks }) }).partial();
 
 const listQuery = z.object({
   status: productStatus.optional(),
@@ -231,7 +235,7 @@ leasingProductsRouter.post(
           images: body.images,
           ownerKind: 'LEASING',
           ownerAdminId: adminId,
-          variants: { create: variantRowsFromOptions(options) },
+          variants: { create: linkedVariantRows(options, body.images) },
           sizeChart: { create: body.sizeChart.map((row, i) => ({ ...row, sortOrder: i })) },
         },
       });
@@ -281,17 +285,8 @@ leasingProductsRouter.patch(
       if (!category) throw badRequest('Ангилал олдсонгүй.');
     }
     const after = await prisma.$transaction(async (tx) => {
-      if (body.options !== undefined || body.sizes !== undefined || body.colors !== undefined) {
-        const options = resolveOptions({
-          options: body.options,
-          sizes: body.sizes,
-          colors: body.colors,
-        });
-        await tx.productVariant.deleteMany({ where: { productId: before.id } });
-        await tx.productVariant.createMany({
-          data: variantRowsFromOptions(options).map((v) => ({ ...v, productId: before.id })),
-        });
-      }
+      const givesOptions = body.options !== undefined || body.sizes !== undefined || body.colors !== undefined;
+      await saveOptionsAndImages(tx, before.id, { options: givesOptions ? resolveOptions(body) : undefined, images: body.images });
       if (body.sizeChart) {
         await tx.sizeChartRow.deleteMany({ where: { productId: before.id } });
         await tx.sizeChartRow.createMany({
@@ -304,7 +299,6 @@ leasingProductsRouter.patch(
           name: body.name,
           description: body.description,
           categoryId: body.categoryId,
-          images: body.images,
         },
         include: roundInclude,
       });
@@ -327,14 +321,19 @@ leasingProductsRouter.patch(
   asyncHandler(async (req, res) => {
     const body = req.body as z.infer<typeof updateRoundBody>;
     const before = await ownedRound(param(req, 'id'), req.auth!);
-    const skuRows = body.skuStocks;
     const after = await prisma.$transaction(async (tx) => {
+      let { stock, skuStocks: skuRows } = body;
+      if (body.seen) {
+        await lockRounds(tx, [before.id]);
+        const current = await tx.productRound.findUniqueOrThrow({ where: { id: before.id }, select: { stock: true, skuStocks: true } });
+        ({ stock, skuStocks: skuRows } = keepSoldStock(current, { stock, skuStocks: skuRows }, body.seen));
+      }
       const updated = await tx.productRound.update({
         where: { id: before.id },
         data: {
           costPrice: body.costPrice,
           sellPrice: body.sellPrice,
-          stock: skuStockSum(skuRows) ?? body.stock,
+          stock: skuStockSum(skuRows) ?? stock,
           status: body.status,
           note: body.note,
         },
@@ -352,7 +351,8 @@ leasingProductsRouter.patch(
       });
       if (body.optionPrices) await replaceRoundOptionPrices(tx, updated.id, body.optionPrices);
       if (skuRows) await replaceRoundSkuStocks(tx, updated.id, skuRows);
-      else if (body.stock != null) await syncRoundAvailable(tx, updated.id, body.stock);
+      // Сонголтгүй бараа `skuStocks: []`-тэй ирдэг: зарагдах тоо (`available`) нь ч шинэ үлдэгдлээ дагана.
+      if (!skuRows?.length && stock != null) await syncRoundAvailable(tx, updated.id, stock);
       return tx.productRound.findFirstOrThrow({
         where: { id: updated.id },
         include: {
@@ -393,7 +393,7 @@ leasingProductsRouter.post(
   validate({ params: idParams }),
   asyncHandler(async (req, res) => {
     const product = await ownedProduct(param(req, 'id'), req.auth!);
-    if (product.images.length >= 12) throw conflict('Нэг бараанд дээд тал нь 12 зураг.');
+    if (product.images.length >= MAX_PRODUCT_IMAGES) throw conflict(TOO_MANY_IMAGES);
     if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
       throw badRequest('Зураг файл илгээнэ үү.');
     }
@@ -411,7 +411,7 @@ leasingProductsRouter.post(
   }),
   asyncHandler(async (req, res) => {
     const product = await ownedProduct(param(req, 'id'), req.auth!);
-    if (product.images.length >= 12) throw conflict('Нэг бараанд дээд тал нь 12 зураг.');
+    if (product.images.length >= MAX_PRODUCT_IMAGES) throw conflict(TOO_MANY_IMAGES);
     const presigned = await presignProductImage(product.id, req.body.contentType);
     res.json({ data: presigned });
   }),
@@ -421,14 +421,12 @@ leasingProductsRouter.patch(
   '/:id/images',
   validate({
     params: idParams,
-    body: z.object({ images: z.array(z.string().url()).max(12) }),
+    body: z.object({ images: productImages }),
   }),
   asyncHandler(async (req, res) => {
     const product = await ownedProduct(param(req, 'id'), req.auth!);
-    const updated = await prisma.product.update({
-      where: { id: product.id },
-      data: { images: req.body.images },
-    });
-    res.json({ data: { images: updated.images } });
+    const { images } = req.body as { images: string[] };
+    await prisma.$transaction((tx) => saveOptionsAndImages(tx, product.id, { images }));
+    res.json({ data: { images } });
   }),
 );

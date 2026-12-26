@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../prisma.js';
+import { beginActorIdempotency, hashActorPayload, loadActorIdempotency } from '../../lib/actorIdempotency.js';
 import { audit } from '../../lib/audit.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
@@ -191,16 +192,46 @@ function buildPreview(
   };
 }
 
-export async function executeReadyTransfer(input: {
+type TransferInput = {
   orderId: string;
   ownerAdminId: string;
   reason: string;
   lines: TransferLineInput[];
   actor: string;
-}): Promise<{ preview: TransferPreview; destRoundIds: string[]; transferId: string }> {
+  /** Нэг баталгаажуулалтын түлхүүр: давтан ирсэн хүсэлт шинэ шилжүүлэг биш, анхны хариугаа авна. */
+  once?: { actorId: string; key: string };
+};
+type TransferResult = { preview: TransferPreview; destRoundIds: string[]; transferId: string };
+
+const ONCE_KIND = 'READY_TRANSFER';
+
+export async function executeReadyTransfer(input: TransferInput): Promise<TransferResult> {
+  const { once } = input;
+  if (!once) return transferOnce(input);
+  const payloadHash = hashActorPayload([input.orderId, input.reason.trim(), input.lines]);
+  const saved = async (): Promise<TransferResult | null> => {
+    const record = await loadActorIdempotency(prisma, { kind: ONCE_KIND, ...once });
+    // Өөр агуулгатай бол түгжээн дотор IDEMPOTENCY_KEY_REUSED өгнө.
+    return record?.response && record.payloadHash === payloadHash ? (record.response as unknown as TransferResult) : null;
+  };
+  try {
+    return (await saved()) ?? (await transferOnce(input, { ...once, payloadHash }));
+  } catch (error) {
+    // Зэрэг ирсэн ижил хүсэлт түрүүлсэн: бараа нь аль хэдийн шилжсэн гэсэн алдааны оронд түүний хариуг өгнө.
+    const done = await saved();
+    if (done) return done;
+    throw error;
+  }
+}
+
+async function transferOnce(
+  input: TransferInput,
+  once?: { actorId: string; key: string; payloadHash: string },
+): Promise<TransferResult> {
   const reason = input.reason.trim();
   if (reason.length < 3) throw conflict('Шилжүүлэх шалтгаанаа бичнэ үү.');
 
+  const seen = new Map((await prisma.orderItem.findMany({ where: { orderId: input.orderId }, select: { id: true, qty: true } })).map((row) => [row.id, row.qty]));
   // Бүх бараа шилжвэл захиалга цуцлагдана — QPay-ийн QR-ыг transaction-аас өмнө хаана.
   const before = await loadTransferPreview(input.orderId, input.lines);
   const closed = before.remainingActiveQty === 0
@@ -209,6 +240,8 @@ export async function executeReadyTransfer(input: {
 
   return prisma.$transaction(async (tx) => {
     await lockOrder(tx, input.orderId);
+    const attempt = once && (await beginActorIdempotency(tx, { kind: ONCE_KIND, ...once }));
+    if (attempt && !attempt.created) return attempt.record.response as TransferResult;
     const order = await tx.order.findFirst({
       where: { id: input.orderId, deletedAt: null },
       include: {
@@ -223,6 +256,10 @@ export async function executeReadyTransfer(input: {
     if (!order) throw notFound('Захиалга олдсонгүй.');
     if (!order.isLeasing) {
       throw conflict('Зөвхөн лизингийн захиалгын барааг бэлэн бараанд шилжүүлнэ.');
+    }
+    // Түлхүүргүй хуучин хуудас, эсвэл хоёр ажилтан зэрэг: хүлээж байх хооронд бараа нь шилжсэн бол дахин шилжүүлэхгүй.
+    if (input.lines.some((line) => order.items.find((item) => item.id === line.orderItemId)?.qty !== seen.get(line.orderItemId))) {
+      throw conflict('Энэ бараа энэ хооронд шилжсэн эсвэл өөрчлөгдсөн байна. Захиалгаа шинэчилж шалгаад дахин оролдоно уу.');
     }
 
     const preview = buildPreview(order, input.lines);
@@ -368,11 +405,13 @@ export async function executeReadyTransfer(input: {
       tx,
     );
 
-    return {
+    const result: TransferResult = {
       preview: { ...preview, writeOffAmount: dueClosedAmount, closeDebt: wroteOffDebt },
       destRoundIds: [...destByProduct.values()].map((row) => row.destRoundId),
       transferId: transfer.id,
     };
+    if (attempt) await tx.actorIdempotency.update({ where: { id: attempt.record.id }, data: { response: result as unknown as Prisma.InputJsonValue } });
+    return result;
   });
 }
 
@@ -491,7 +530,7 @@ async function ensureDestRound(
       description: string | null;
       categoryId: string;
       images: string[];
-      variants: { kind: string; value: string; sortOrder: number }[];
+      variants: { kind: string; value: string; sortOrder: number; imageUrl: string | null }[];
       sizeChart: { size: string; heightRange: string; chestCm: string; sortOrder: number }[];
     };
     ownerAdminId: string;
@@ -528,6 +567,7 @@ async function ensureDestRound(
           kind: row.kind,
           value: row.value,
           sortOrder: row.sortOrder,
+          imageUrl: row.imageUrl,
         })),
       },
       sizeChart: {

@@ -11,6 +11,7 @@ import {
 import { skuKeyOf } from '../lib/skuStock.js';
 import { isProductPaid } from './money.js';
 import { promoteOrdersToArrived } from './orders.js';
+import { syncDeliveriesWithArrivals } from '../lib/itemFulfilment.js';
 import { arrivedQtyOf, handedQtyOf, accountedQtyOf } from '../lib/itemQty.js';
 
 export type WaitingLine = {
@@ -271,6 +272,8 @@ async function demoteOrdersMissingArrival(
  */
 export type RegisterArrivalOpts = {
   expected?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
+  /** Засвар: ажилтны дэлгэц дээр харсан нийт тоо. Өөр хүн энэ хооронд өөрчилсөн бол дарж бичихгүй. */
+  seen?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
   reason?: string;
   notes?: ArrivalNoteInput[];
 };
@@ -316,6 +319,18 @@ export async function registerBatchArrivals(
         throw badRequest('Энэ багцад байхгүй бараа байна.', { roundId: line.roundId });
       }
       if (line.arrivedQty < 0) throw badRequest('Ирсэн тоо сөрөг байж болохгүй.');
+    }
+
+    if (opts.seen?.length) {
+      const totals = await summarizeRoundArrivals(tx, [...new Set(opts.seen.map((row) => row.roundId))]);
+      for (const row of opts.seen) {
+        const current = totals.get(row.roundId)?.find((variant) => variant.key === variantKey(row.selections))?.arrivedQty ?? 0;
+        if (current !== row.arrivedQty) {
+          throw conflict(`Өөр ажилтан энэ хооронд тоог өөрчилсөн: одоо ${current} ирсэн байна. Шалгаад дахин хадгална уу.`, {
+            code: 'ARRIVAL_CHANGED', roundId: row.roundId, selections: row.selections, seen: row.arrivedQty, current,
+          });
+        }
+      }
     }
 
     // Хүлээлгэн өгөх/цуцлахтай зэрэгцвэл шинэ төлөвийг нь уншиж тооцно.
@@ -388,7 +403,7 @@ export async function registerBatchArrivals(
             row.roundId === line.roundId && variantKey(row.selections) === variantKey(line.selections),
         );
         if (!expected || expected.arrivedQty !== current) {
-          throw conflict('Preview-ийн дараа өгөгдөл өөрчлөгдсөн. Дахин шалгана уу.', {
+          throw conflict(`Энэ хооронд ирэлт бүртгэгдсэн: одоо ${current} ирсэн байна. Дахин шалгана уу.`, {
             roundId: line.roundId,
             selections: line.selections,
             expected: expected?.arrivedQty ?? null,
@@ -516,6 +531,8 @@ export async function registerBatchArrivals(
       `Багц "${batch.name}" — ирсэн тоо зассан`,
     );
 
+    await syncDeliveriesWithArrivals(tx, [...new Set([...arrivedOrderIds, ...maybeDemote])]);
+
     await writeArrivalNotes(tx, batch.id, actor, opts.notes);
 
     await audit(
@@ -604,7 +621,10 @@ export type ArrivalPreviewLine = {
   stillWaiting: { orderId: string; code: string; remaining: number }[];
 };
 
-export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAddLine[]) {
+type ArrivedCount = { roundId: string; selections: Record<string, string>; arrivedQty: number };
+
+/** `seen` — ажилтны баталсан хуваарилалтын тоо. Зөрвөл хариу нь тасарсан хүсэлт, эсвэл өөр ажилтан түрүүлж бүртгэсэн. */
+export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAddLine[], seen: ArrivedCount[] = []) {
   if (lines.length === 0) throw badRequest('Энэ удаа ирсэн тоо оруулна уу.');
   const batch = await prisma.batch.findFirst({
     where: { id: batchId, deletedAt: null },
@@ -654,7 +674,7 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
   });
 
   const preview: ArrivalPreviewLine[] = [];
-  const expected: { roundId: string; selections: Record<string, string>; arrivedQty: number }[] = [];
+  const expected: ArrivedCount[] = [];
 
   for (const line of lines) {
     if (line.addQty === 0) continue;
@@ -666,10 +686,16 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
     );
     const orderedQty = pool.reduce((s, i) => s + i.qty, 0);
     const currentArrived = pool.reduce((s, i) => s + accountedQtyOf(i), 0);
-    if (currentArrived + line.addQty > orderedQty) {
-      throw badRequest(
-        `${formatSelectionsLabel(line.selections)}: захиалснаас илүү тоо хуваарилагдахгүй.`,
-      );
+    const missing = Math.max(0, orderedQty - currentArrived);
+    const before = seen.find((row) => row.roundId === line.roundId && variantKey(row.selections) === variantKey(line.selections));
+    if (before && before.arrivedQty !== currentArrived) {
+      throw conflict(`Энэ хооронд ирэлт бүртгэгдсэн: одоо ${currentArrived} ирсэн, ${missing} дутуу байна. Дахин шалгана уу.`, {
+        code: 'ARRIVAL_CHANGED', roundId: line.roundId, selections: line.selections, seen: before.arrivedQty, current: currentArrived,
+      });
+    }
+    if (line.addQty > missing) {
+      const label = Object.keys(line.selections).length > 0 ? `${formatSelectionsLabel(line.selections)}: ` : '';
+      throw badRequest(`${label}захиалснаас илүү тоо хуваарилагдахгүй. Одоо ${missing} ш дутуу байна.`);
     }
     const waiting = pool
       .filter((i) => accountedQtyOf(i) < i.qty)
@@ -726,7 +752,7 @@ export async function confirmBatchArrivalAdds(
   },
   actor: string,
 ) {
-  const preview = await previewBatchArrivalAdds(batchId, input.lines);
+  const preview = await previewBatchArrivalAdds(batchId, input.lines, input.expected);
   const setLines: RegisterArrivalLine[] = preview.lines.map((line) => ({
     roundId: line.roundId,
     selections: line.selections,

@@ -272,7 +272,7 @@ export function FulfilmentChooser({
                 <dd className="m-0 text-[32px] leading-tight font-extrabold tracking-[-0.03em] text-secondary">{money(needsCargoPay ? cargoDue : 0)}</dd>
               </div>
             </dl>
-            {type === "PICKUP" && cargoDue > 0 && <p className="mt-2 mb-0 text-[15px] leading-[1.5] text-ink-2">Каргогоо бараагаа авахдаа дэлгүүрт төлнө.</p>}
+            {type === "PICKUP" && cargoDue > 0 && <p className="mt-2 mb-0 text-[15px] leading-[1.5] text-ink-2">Каргогоо захиалгынхаа хуудаснаас QPay-ээр төлнө. Төлсний дараа бараагаа авна.</p>}
             <div className="mt-5 flex flex-col gap-3">
               {error && <ErrorNote>{error}</ErrorNote>}
               <Button full size="lg" onClick={submit} disabled={selectedCount === 0} busyText="Хадгалж байна…">{needsCargoPay ? "Карго төлөөд баталгаажуулах" : "Баталгаажуулах"}</Button>

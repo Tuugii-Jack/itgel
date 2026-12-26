@@ -1,5 +1,5 @@
 import { adminAuth, request } from "@/lib/api/client";
-import type { AdminStaffUser, AdminSummary, AuditLog, ProductReportRow, RevenueReport, Settings } from "@/types";
+import type { AdminStaffUser, AdminSummary, AuditLog, ProductReportRow, RevenueReport, Settings, SmsUsage } from "@/types";
 
 export const adminReportsApi = {
   summary: () =>
@@ -103,6 +103,12 @@ export const adminReportsApi = {
   settlementBankOptions: () => request<import('@/features/leasing/settlements/types').SettlementPaymentOptions>('/admin/leasing-settlements/payment-options', adminAuth).then((r) => r.data),
   registerSettlementBank: (body: { ownerAdminId: string; settlementIds: string[]; amount?: number; allocations?: { settlementId: string; amount: number }[]; bankRef: string; bankDate: string; receiptUrl?: string }) =>
     request<import('@/features/leasing/settlements/types').SettlementPayResult>('/admin/leasing-settlements/bank-payment', { ...adminAuth, method: 'POST', body }).then((r) => r.data),
+
+  /** Бүртгэл хэвээр, нэвтэрсэн төхөөрөмж бүрээс нь гарна. Зөвхөн OWNER. */
+  revokeStaffSessions: (id: string) =>
+    request<{ ok: true }>(`/admin/staff/${id}/revoke-sessions`, { ...adminAuth, method: "POST", body: {} }).then((r) => r.data),
+
+  smsUsage: () => request<SmsUsage>("/admin/settings/sms-usage", adminAuth).then((r) => r.data),
 
   checkSmsDelivery: () =>
     request<{ checked: number; delivered: number }>("/admin/settings/sms-delivery-check", {

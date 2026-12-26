@@ -6,6 +6,7 @@ import type {
   ArrivalSmsPreview,
   BatchAuditRow,
   BatchProduct,
+  BatchStage,
   BatchSummary,
 } from "@/types";
 
@@ -50,12 +51,14 @@ export const adminBatchesApi = {
       body,
     }).then((r) => r.data),
 
-  advanceBatch: (id: string) =>
+  /** `from` — дэлгэц дээр харсан шат: өөрчлөгдсөн бол сервер хоёр дахь алхам хийхгүй, 409. */
+  advanceBatch: (id: string, from: BatchStage) =>
     request<AdminBatch & { ordersMoved: number }>(
       `/admin/batches/${id}/advance`,
       {
         ...adminAuth,
         method: "POST",
+        body: { from },
       },
     ).then((r) => r.data),
 
@@ -89,6 +92,8 @@ export const adminBatchesApi = {
       delivered?: number;
       unknown?: number;
       unsent?: number;
+      /** Энэ хүсэлтээр хасагдсан дүн, ₮. Үнэ нь мэдэгдэхгүй бол null. */
+      spent?: number | null;
       /** Үйлчилгээ зогссон шалтгаан. Үлдсэнийг илгээхгүй. */
       stopped?: string | null;
       failed: { orderId: string; code: string; error: string }[];
@@ -123,6 +128,8 @@ export const adminBatchesApi = {
         addQty?: number;
       }[];
       expected?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
+      /** Засвар: дэлгэц дээр харсан нийт тоо. Өөрчлөгдсөн бол 409. */
+      seen?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
       reason?: string;
       notes?: {
         roundId: string;
@@ -148,12 +155,13 @@ export const adminBatchesApi = {
   batchAudit: (batchId: string) =>
     request<BatchAuditRow[]>(`/admin/batches/${batchId}/audit`, adminAuth).then((r) => r.data),
 
-  revertBatchStage: (id: string) =>
+  revertBatchStage: (id: string, from: BatchStage) =>
     request<AdminBatch & { ordersMoved: number }>(
       `/admin/batches/${id}/stage/revert`,
       {
         ...adminAuth,
         method: "POST",
+        body: { from },
       },
     ).then((r) => r.data),
 
@@ -173,7 +181,8 @@ export const adminBatchesApi = {
     items: {
       roundId: string;
       cargoFee: number;
-      variants?: { selections: Record<string, string>; cargoFee: number }[];
+      seen?: number;
+      variants?: { selections: Record<string, string>; cargoFee: number; seen?: number }[];
     }[],
   ) =>
     request<{ saved: number; ordersUpdated: number }>(

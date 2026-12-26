@@ -96,14 +96,13 @@ const etaOf = (line: CartLine) => (line.arriveFrom ? `${rangeLabel(line.arriveFr
 function CartLines({ checkout }: { checkout: Checkout }) {
   const cart = useCart();
   const groups = useMemo(() => {
-    const rows = cart.lines.map((line, index) => ({ line, index }));
     return [
-      { key: "order", title: "Захиалгын бараа", icon: <TruckIcon />, tone: "text-secondary", rows: rows.filter(({ line }) => line.type !== "ready") },
-      { key: "ready", title: "Бэлэн бараа", icon: <BoxIcon />, tone: "text-ok", rows: rows.filter(({ line }) => line.type === "ready") },
+      { key: "order", title: "Захиалгын бараа", icon: <TruckIcon />, tone: "text-secondary", rows: cart.lines.filter((line) => line.type !== "ready") },
+      { key: "ready", title: "Бэлэн бараа", icon: <BoxIcon />, tone: "text-ok", rows: cart.lines.filter((line) => line.type === "ready") },
     ].filter((group) => group.rows.length > 0);
   }, [cart.lines]);
   return groups.map((group) => {
-    const etas = group.key === "order" ? [...new Set(group.rows.map(({ line }) => etaOf(line)))] : ["Төлсний дараа шууд авч болно"];
+    const etas = group.key === "order" ? [...new Set(group.rows.map(etaOf))] : ["Төлсний дараа шууд авч болно"];
     return (
       <section key={group.key} className={`${SECTION} pb-1! lg:pb-2!`}>
         <div className={`flex items-center gap-2.5 ${group.tone}`}>
@@ -114,15 +113,15 @@ function CartLines({ checkout }: { checkout: Checkout }) {
           </div>
         </div>
         <ul className="m-0 list-none p-0">
-          {group.rows.map(({ line, index }) => (
+          {group.rows.map((line) => (
             <CartRow
               key={`${line.productId}-${JSON.stringify(line.selections)}`}
               line={line}
               note={etas.length > 1 ? etaOf(line) : undefined}
               held={heldBy(line, checkout.unpaid)}
               mine={checkout.same}
-              onQty={(qty) => { checkout.clearNote(); cart.setQty(index, qty); }}
-              onRemove={() => { checkout.clearNote(); cart.remove(index); }}
+              onQty={(qty) => { checkout.clearNote(); cart.setQty(line, qty); }}
+              onRemove={() => { checkout.clearNote(); cart.remove(line); }}
             />
           ))}
         </ul>
@@ -161,6 +160,23 @@ const showPayMethod = () => {
   section?.focus({ preventScroll: true });
 };
 
+const SETTLE_MS = 600;
+/**
+ * Хариу ирэхэд товч яг байрандаа өөр товчоор солигддог: хурууны дараагийн товшилт түүнийг уншаагүй байхад дарна.
+ * Солигдсоны дараа хором хүлээлгэнэ. Хуудас анх нээгдэхэд хүлээхгүй.
+ */
+function useSettled(shown: string): boolean {
+  const [now, setNow] = useState({ shown, settled: true });
+  // Солигдох бүрд шинээр тоолно: А → Б → А хурдан солигдсон ч.
+  if (now.shown !== shown) setNow({ shown, settled: false });
+  useEffect(() => {
+    if (now.settled) return;
+    const timer = setTimeout(() => setNow({ ...now, settled: true }), SETTLE_MS);
+    return () => clearTimeout(timer);
+  }, [now]);
+  return now.settled && now.shown === shown;
+}
+
 function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
   const cart = useCart();
   const { busy, note, canChooseLeasing, unpaid, same, ready, submit } = checkout;
@@ -194,6 +210,8 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
   const showsFee = leasing && fee > 0;
   const press = (intent: CheckoutIntent) => () => submit(intent, wantLeasing);
   const codes = unpaid.map((order) => order.code).join(", ");
+  // Ижил сагсны «үргэлжлүүлэх» нь хүний дарсан зүйлтэй нэг утгатай тул хүлээлгэхгүй.
+  const settled = useSettled(unpaid.length === 0 ? "order" : same ? "pay" : "choose");
   const cancelNote = store && store.unpaidCancelHours > 0 ? ` Төлөхгүй бол захиалснаас хойш ${store.unpaidCancelHours} цагийн дараа өөрөө цуцлагдана.` : "";
 
   return (
@@ -241,13 +259,13 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
           </div>
         </dl>
         {unpaid.length === 0 ? (
-          <Button full size="bar" disabled={!ready} busyText="Захиалга үүсгэж байна…" onClick={press("order")}>Захиалаад төлөх</Button>
+          <Button full size="bar" disabled={!ready || !settled} busyText="Захиалга үүсгэж байна…" onClick={press("order")}>Захиалаад төлөх</Button>
         ) : same ? (
           <Button full size="bar" busyText="Төлбөр рүү орж байна…" onClick={press("pay")}>Төлбөрөө үргэлжлүүлэх</Button>
         ) : (
           <>
-            <Button full size="bar" disabled={busy} busyText="Захиалга үүсгэж байна…" onClick={press("new")}>Өөрчилсөн сагсаараа захиалах</Button>
-            <Button full variant="outline" disabled={busy} busyText="Төлбөр рүү орж байна…" onClick={press("pay")} className="tnum">
+            <Button full size="bar" disabled={busy || !settled} busyText="Захиалга үүсгэж байна…" onClick={press("new")}>Өөрчилсөн сагсаараа захиалах</Button>
+            <Button full variant="outline" disabled={busy || !settled} busyText="Төлбөр рүү орж байна…" onClick={press("pay")} className="tnum">
               {codes} захиалгаа төлөх, {money(unpaid.reduce((sum, order) => sum + order.dueAmount, 0))}
             </Button>
           </>

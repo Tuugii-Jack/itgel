@@ -7,6 +7,8 @@ const db = vi.hoisted(() => {
     batch: { findFirst: vi.fn() },
     order: { findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     orderItem: { findMany: vi.fn(), update: vi.fn() },
+    // Хүргэлтийн жагсаалттай уялдахыг secondDelivery.isolated шалгана.
+    delivery: { findMany: vi.fn(async () => []) },
     batchArrivalNote: { create: vi.fn() },
   };
   return { tx, transaction: vi.fn(), notify: vi.fn(), promote: vi.fn() };
@@ -292,7 +294,8 @@ describe('Cumulative batch arrival service', () => {
         },
         'test',
       ),
-    ).rejects.toMatchObject({ status: expect.any(Number) });
+      // 2 нэмэхэд захиалснаас илүү гарах ч шалтгаан нь илүү биш: өмнөх нь бүртгэгдсэн байна.
+    ).rejects.toMatchObject({ status: 409, message: 'Энэ хооронд ирэлт бүртгэгдсэн: одоо 2 ирсэн, 1 дутуу байна. Дахин шалгана уу.' });
     expect(items.map((row) => row.arrivedQty)).toEqual([1, 1, 0]);
   });
 

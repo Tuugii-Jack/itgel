@@ -1,16 +1,20 @@
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
-import { isArrivalSmsEligible } from '../../lib/arrivalSms.js';
+import { arrivalSmsEligibility, isArrivalSmsEligible } from '../../lib/arrivalSms.js';
 import { env } from '../../env.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { assertSmsText, smsPreviewToken, smsSegmentOf } from '../../lib/smsCompose.js';
 import { findOrderIdsForBatch } from '../../services/batches.js';
 import { arrivalUsesTemplate, smsTemplates } from '../../services/sms.js';
+import { isVerifyBalanceOut } from '../../services/smsCosts.js';
 import { refreshQueuedSms } from '../../services/smsDeliveryJob.js';
 import { canContinueSms } from '../../services/smsDispatch.js';
 import { isVerifyBlocked, VERIFY_SMS_PRICE } from '../../services/verifyMn.js';
 import { notifyArrival } from '../orders/notify.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
+
+/** Яагаад алгассан: илгээх хэсэгт шалтгаан бүрээр хүнийг тоолно. `waiting` — өмнөх нь явсан эсэх тодорхойгүй. */
+export type ArrivalSkipKind = 'no_phone' | 'already_sent' | 'waiting' | 'not_arrived' | 'handed_over' | 'closed';
 
 function arrivalTextOf(code: string, commonText?: string, override?: string) {
   if (arrivalUsesTemplate) return smsTemplates.arrivedTemplate(code);
@@ -69,31 +73,33 @@ export async function previewBatchArrivalSms(
   const recipients: {
     orderId: string;
     code: string;
+    customerId: string;
     name: string | null;
     phone: string;
     text: string;
     chars: number;
     segments: number;
   }[] = [];
-  const skipped: { orderId: string; code: string; reason: string; status: string | null; error: string | null }[] = [];
+  const skipped: { orderId: string; code: string; customerId: string; name: string | null; kind: ArrivalSkipKind; reason: string; status: string | null; error: string | null }[] = [];
   for (const order of orders) {
     const last = latestByOrder.get(order.id);
-    const skip = (reason: string) => skipped.push({ orderId: order.id, code: order.code, reason, status: last?.status ?? null, error: last?.error ?? null });
-    if (!isArrivalSmsEligible(order)) {
-      skip('Бараа ирээгүй эсвэл олгосон');
+    const skip = (kind: ArrivalSkipKind, reason: string) => skipped.push({ orderId: order.id, code: order.code, customerId: order.customerId, name: order.customer.name, kind, reason, status: last?.status ?? null, error: last?.error ?? null });
+    const eligible = arrivalSmsEligibility(order);
+    if (!eligible.ok) {
+      skip(eligible.kind, eligible.reason.replace(/\.$/, ''));
       continue;
     }
     if (!order.customer.phone) {
-      skip('Утас алга');
+      skip('no_phone', 'Утас алга');
       continue;
     }
     if (order.arrivalNotifiedAt) {
-      skip('Аль хэдийн илгээсэн');
+      skip('already_sent', 'Аль хэдийн илгээсэн');
       continue;
     }
     const unfinished = Boolean(last && arrivalUsesTemplate && canContinueSms(last));
     if (last && !unfinished && ['queued', 'pending', 'sent', 'unknown'].includes(last.status)) {
-      skip('Хүргэлт хүлээгдэж байна');
+      skip('waiting', 'Хүргэлт хүлээгдэж байна');
       continue;
     }
     const text = arrivalTextOf(order.code, opts.commonText, overrideMap.get(order.id));
@@ -101,6 +107,7 @@ export async function previewBatchArrivalSms(
     recipients.push({
       orderId: order.id,
       code: order.code,
+      customerId: order.customerId,
       name: order.customer.name,
       phone: order.customer.phone,
       text,
@@ -114,6 +121,8 @@ export async function previewBatchArrivalSms(
     /** Бэлэн загвар: бичвэр засахгүй, нэг мессежийн үнэ тодорхой. */
     template: arrivalUsesTemplate,
     priceEach: arrivalUsesTemplate ? VERIFY_SMS_PRICE : null,
+    /** Сүүлийн SMS үлдэгдэл хүрэлцээгүйгээс унасан: илгээвэл дахин унана. */
+    lowBalance: arrivalUsesTemplate && await isVerifyBalanceOut(),
     recipients,
     skipped,
     previewToken: smsPreviewToken(
@@ -200,6 +209,7 @@ export async function sendBatchArrivalSms(opts: {
   let failedCount = 0;
   let unknown = 0;
   let unsent = 0;
+  let charged = 0;
 
   // Хязгаарт хүрсэн, данс хаагдсан бол дараагийн мессеж бүр мөн унана: үлдсэнийг хөндөхгүй.
   let stopped: string | null = null;
@@ -219,19 +229,24 @@ export async function sendBatchArrivalSms(opts: {
   for (const [index, outcome] of results.entries()) {
     const order = orders[index]!;
     if (outcome.status === 'rejected') {
-      failed.push({ orderId: order.id, code: order.code, error: 'SMS-ийн хариуг баталгаажуулж чадсангүй. Илгээлтийн төлөвийг шалгана уу.' });
-      failedCount += 1;
+      // Бүртгэлээ хадгалж чадаагүй: илгээсэн байж болно.
+      console.error(`[sms] ${order.code} илгээлтийн үр дүн тодорхойгүй`, outcome.reason);
+      unknown += 1;
       continue;
     }
     const result = outcome.value;
     if (result.skipped) skipped.push(order.id);
     else if (result.ok) {
       sent.push(order.id);
+      if (result.charged && result.status !== 'unknown') charged += 1;
       if (result.status === 'delivered') delivered += 1;
       else if (result.status === 'unknown') unknown += 1;
       else pending += 1;
     } else if (result.status === 'unsent') {
       unsent += 1;
+    } else if (result.status === 'unknown') {
+      // Хариу ирээгүй: явсан байж болно. «Яваагүй» гэж хэлэхгүй, ижил түлхүүрээр дахин асуухад давхар явахгүй.
+      unknown += 1;
     } else {
       failed.push({ orderId: order.id, code: order.code, error: result.error ?? 'Алдаа' });
       failedCount += 1;
@@ -251,6 +266,7 @@ export async function sendBatchArrivalSms(opts: {
       delivered,
       unknown,
       ...(unsent ? { unsent } : {}),
+      ...(arrivalUsesTemplate ? { spent: charged * VERIFY_SMS_PRICE } : {}),
       orderId: orderId ?? null,
     },
   });
@@ -264,6 +280,8 @@ export async function sendBatchArrivalSms(opts: {
     failedCount,
     unknown,
     unsent,
+    /** Энэ илгээлтэд хасагдсан дүн, ₮. Үнэ нь мэдэгдэхгүй үйлчилгээнд `null`. */
+    spent: arrivalUsesTemplate ? charged * VERIFY_SMS_PRICE : null,
     stopped,
   };
 }

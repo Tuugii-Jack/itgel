@@ -23,8 +23,6 @@ import {
   watchOtherTabs,
 } from "./api";
 import { deferEffect } from "./deferEffect";
-import { clearCheckoutDraft } from "./checkoutDraft";
-import { clearCheckoutIdempotencyKey } from "./checkoutIdempotency";
 import { canAccessLeasingPortal, canAccessShopPortal, isAdminRole } from "./admin-role";
 import { profileLoginPath, staffLoginPath, workspaceHome } from "./safeNext";
 import { useToast } from "./toast";
@@ -129,15 +127,13 @@ export function AdminSessionProvider({
 
   const signOut = useCallback(async () => {
     try {
-      // /auth/logout хэрэглэгч, админы хоёр cookie-г хамт арилгаж, админы токеныг хүчингүй болгоно.
-      await api.logout();
+      // Ажилтан бүх төхөөрөмжөөсөө гарна. Энэ хөтчийн дэлгүүрийн нэвтрэлт, сагс үлдэнэ.
+      await adminApi.logout();
     } catch {
       toast.error("Гарч чадсангүй. Интернэтээ шалгаад дахин оролдоно уу.");
       return;
     }
-    clearSessionClientState();
-    clearCheckoutDraft();
-    clearCheckoutIdempotencyKey();
+    clearSessionClientState("admin");
     setUser(null);
     router.replace(await loginPath(null));
   }, [router, toast]);

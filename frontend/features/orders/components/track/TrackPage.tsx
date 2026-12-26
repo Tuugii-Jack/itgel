@@ -58,6 +58,8 @@ function TrackDetail({ code }: { code: string }) {
   const [restart, setRestart] = useState(0);
   /** Хугацаа нь болоогүй төлөлтийг хэрэглэгч өөрөө төлж эхэлсэн үеийн дүн: түүнээс хойш л автоматаар шалгана. */
   const [attemptAtPaid, setAttemptAtPaid] = useState<number | null>(null);
+  /** Өөрөө авах хүн каргогоо төлөхөөр товч дарсан. Түүнээс өмнө нэхэмжлэл үүсгэхгүй. */
+  const [payingPickup, setPayingPickup] = useState(false);
   const mounted = useRef(false);
 
   const load = useCallback(async () => {
@@ -126,7 +128,16 @@ function TrackDetail({ code }: { code: string }) {
     );
   }
 
-  const payment = (unpaid || hold) && store && (
+  const pickupDue = unpaid && !hold && !order.isLeasing && order.fulfilment === "PICKUP" && order.paidAmount - order.refundedAmount >= order.subtotal;
+  const payment = pickupDue && !payingPickup ? (
+    <section className="flex flex-wrap items-center justify-between gap-4 rounded-[18px] border border-warn-bd bg-warn-bg p-[18px]">
+      <div className="min-w-0 flex-[1_1_260px]">
+        <div className="tnum text-[19px] leading-tight font-bold text-warn">Үлдэгдэл {money(order.dueAmount)}</div>
+        <div className="mt-1 text-[16px]">Карго, хураамжаа төлсний дараа бараагаа авна. Дэлгүүрт очоод ч эндээс төлж болно.</div>
+      </div>
+      <Button size="bar" onClick={() => setPayingPickup(true)} className="w-full sm:w-auto">QPay-ээр төлөх</Button>
+    </section>
+  ) : (unpaid || hold) && store && (
     <PaymentPanel
       order={order}
       store={store}

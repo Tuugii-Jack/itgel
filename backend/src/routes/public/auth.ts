@@ -98,7 +98,8 @@ publicAuthRouter.post(
     });
     // Мессежээр нэвтрэх горимд ажилтан зөвхөн /auth/staff-аар нэвтэрнэ.
     const workspace = customer.phone && !verifyLoginEnabled() ? await openWorkspaceSession(customer.phone) : null;
-    setSessionCookies(req, res, { customer: token, admin: workspace?.token ?? null });
+    // Нэг хөтчид дэлгүүр, админ зэрэг нэвтэрсэн байж болно: ажилтны cookie-г арилгахгүй.
+    setSessionCookies(req, res, { customer: token, admin: workspace?.token });
     await audit({
       actor: `customer:${customer.id}`,
       action: 'AUTH_PHONE_LOGIN',
@@ -152,7 +153,6 @@ publicAuthRouter.post(
     const { customer } = result;
     setSessionCookies(req, res, {
       customer: signCustomerToken({ sub: customer.id, email: customer.email, phone: customer.phone, tv: customer.tokenVersion }),
-      admin: null,
     });
     await audit({
       actor: `customer:${customer.id}`,
@@ -191,15 +191,21 @@ publicAuthRouter.post(
   }),
 );
 
+/**
+ * POST /api/auth/logout — дэлгүүр `scope: 'customer'` илгээж зөвхөн хэрэглэгчийг гаргана; ажилтан /admin/auth/logout-аар гарна.
+ * `scope`-гүй бол шинэчлэлээс өмнө нээсэн хуудас: ажилтны «Гарах» чимээгүй болохгүйн тулд хоёуланг гаргана.
+ */
 publicAuthRouter.post(
   '/logout',
+  validate({ body: z.object({ scope: z.literal('customer').optional() }).optional() }),
   asyncHandler(async (req, res) => {
     const customer = await resolveAuth(req, 'customer');
-    const admin = await resolveAuth(req, 'admin');
+    const everyone = (req.body as { scope?: 'customer' } | undefined)?.scope !== 'customer';
+    const admin = everyone ? await resolveAuth(req, 'admin') : null;
     if (admin) {
       await endStaffSession(req, res, admin);
     }
-    setSessionCookies(req, res, { customer: null, admin: null });
+    setSessionCookies(req, res, { customer: null, ...(everyone ? { admin: null } : {}) });
     clearPhoneVerifyCookie(req, res);
     if (customer) {
       await audit({

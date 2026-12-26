@@ -1,10 +1,12 @@
 import { Router } from 'express';
-import type { Prisma } from '@prisma/client';
+import { OrderStatus, type Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { priceInput } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
+import { readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors.js';
-import { profitOf, leasingPayeeSums } from '../../lib/money.js';
+import { profitOf, leasingPayeeSums, moneyText } from '../../lib/money.js';
 import { serializeLeasing, leasingGoodsWhere, buildLeasingPayPlan, LEASING_STAFF_ORDER_WHERE, LEASING_INSTALLMENT_WHERE, SMS_TEMPLATE_MAX } from '../../lib/leasing.js';
 import {
   assertCanMutateScopedLeasingOrder,
@@ -35,10 +37,10 @@ import {
   paymentState,
 } from '../../services/money.js';
 import { buildTimeline, changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
-import { batchSummary, orderStatusLabel } from '../../services/serialize.js';
+import { batchSummary, LINE_PRODUCT, orderStatusLabel } from '../../services/serialize.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { getSettingsCached, leasingPayGapsOf } from '../../services/settings.js';
-import { dispatchSms } from '../../services/smsDispatch.js';
+import { dispatchSms, EARLIER_SMS_OPEN } from '../../services/smsDispatch.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
 import { env } from '../../env.js';
 import { smsPreviewToken, smsSegmentOf } from '../../lib/smsCompose.js';
@@ -141,7 +143,7 @@ function filterLeasingDetailItems<T extends { id: string }>(
 
 const leasingOrderDetailInclude = {
   customer: true,
-  items: { include: { product: true, round: true } },
+  items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: true } },
   payments: { select: { kind: true, payeeKind: true, amount: true } },
   batch: true,
   delivery: true,
@@ -421,7 +423,7 @@ leasingOrdersRouter.get(
         customer: true,
         items: {
           include: {
-            product: true,
+            product: LINE_PRODUCT,
             round: true,
           },
         },
@@ -490,7 +492,7 @@ leasingOrdersRouter.patch(
       if (!fullyPaid(totals)) {
         const need = confirmThreshold(totals);
         throw conflict(
-          `Лизингийн шимтгэл ороогүй байна. ${need}₮-с ${totals.netPaid}₮ орсон. Төлбөрийг эхлээд бүртгэнэ үү.`,
+          `Лизингийн шимтгэл ороогүй байна. ${moneyText(need)}-с ${moneyText(totals.netPaid)} орсон. Төлбөрийг эхлээд бүртгэнэ үү.`,
           {
             subtotal: totals.subtotal,
             leasingFee: totals.leasingFee,
@@ -510,17 +512,14 @@ leasingOrdersRouter.post(
   '/:id/status/revert',
   validate({
     params: z.object({ id: z.string().min(1) }),
-    body: z.object({ reason: z.string().trim().max(300).optional() }).optional(),
+    body: z.object({ reason: z.string().trim().max(300).optional(), from: z.nativeEnum(OrderStatus).optional() }).optional(),
   }),
   asyncHandler(async (req, res) => {
     const orderId = param(req, 'id');
     await assertLeasingOrderMutation(orderId, req.auth!);
-    const reason =
-      req.body && typeof req.body === 'object' && 'reason' in req.body
-        ? (req.body as { reason?: string }).reason
-        : undefined;
+    const { reason, from } = (req.body ?? {}) as { reason?: string; from?: OrderStatus };
 
-    await revertOrderStatus(orderId, { actor: actorOf(req), reason });
+    await revertOrderStatus(orderId, { actor: actorOf(req), reason, from });
     res.json({ data: await scopedLeasingOrderResponse(req.auth!, orderId) });
   }),
 );
@@ -580,7 +579,7 @@ leasingOrdersRouter.post(
         if (status === 'CONFIRMED' && !force) {
           const totals = computeTotals(order);
           if (!fullyPaid(totals)) {
-            throw conflict(`Төлбөр дутуу: ${confirmThreshold(totals) - totals.netPaid}₮ ороогүй байна.`);
+            throw conflict(`Төлбөр дутуу: ${moneyText(confirmThreshold(totals) - totals.netPaid)} ороогүй байна.`);
           }
         }
         await changeOrderStatus(id, status, { actor, reason, requirePayment: !force, cancelRun });
@@ -772,7 +771,7 @@ leasingOrdersRouter.post(
     let unknown = 0;
 
     const results = await mapConcurrent(draft.recipients, 4, async (row) => {
-      const { send } = await dispatchSms({
+      const { send, blockedByEarlier } = await dispatchSms({
         channel: 'leasing',
         purpose: 'leasing_schedule',
         phone: row.phone,
@@ -781,7 +780,8 @@ leasingOrdersRouter.post(
         relatedId: row.orderId,
         confirmKey: body.sendKey,
       });
-      return send;
+      // Явуулаагүйг «илгээсэн» гэж тоолохгүй.
+      return blockedByEarlier ? { ...send, accepted: false, error: EARLIER_SMS_OPEN } : send;
     });
     for (const [index, result] of results.entries()) {
       const row = draft.recipients[index]!;
@@ -905,7 +905,7 @@ leasingOrdersRouter.post(
     if (body.previewToken !== expected) {
       throw conflict('Preview-ийн дараа мессеж өөрчлөгдсөн. Дахин шалгана уу.');
     }
-    const { send } = await dispatchSms({
+    const { send, blockedByEarlier } = await dispatchSms({
       channel: 'leasing',
       purpose: 'leasing_pay',
       phone: preview.order.customer.phone!,
@@ -914,6 +914,7 @@ leasingOrdersRouter.post(
       relatedId: preview.order.id,
       confirmKey: body.sendKey,
     });
+    if (blockedByEarlier) throw conflict(EARLIER_SMS_OPEN);
     if (!send.accepted) throw badRequest(send.error ?? 'SMS илгээгдсэнгүй.');
 
     await audit({
@@ -947,7 +948,7 @@ const transferBody = z.object({
       z.object({
         orderItemId: z.string().min(1),
         qty: z.coerce.number().int().min(1).max(1000),
-        resaleUnitPrice: z.coerce.number().int().min(0).max(100_000_000),
+        resaleUnitPrice: priceInput('Дахин борлуулах үнэ', 100_000_000),
       }),
     )
     .min(1)
@@ -1037,12 +1038,15 @@ leasingOrdersRouter.post(
     await assertLeasingOrderMutation(orderId, req.auth!);
     const body = req.body as z.infer<typeof transferBody>;
     const ownerAdminId = await resolveReadyTransferOwner(orderId);
+    // Түлхүүргүй бол шинэчлэлээс өмнө нээсэн хуудас: өмнөхөөрөө.
+    const key = readCheckoutIdempotencyKey(req.headers['idempotency-key']);
     const result = await executeReadyTransfer({
       orderId,
       ownerAdminId,
       reason: body.reason,
       lines: body.lines,
       actor: actorOf(req),
+      once: key ? { actorId: req.auth!.sub, key } : undefined,
     });
     res.status(201).json({
       data: {

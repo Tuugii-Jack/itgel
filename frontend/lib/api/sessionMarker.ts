@@ -10,10 +10,10 @@ const MARKER_KEYS: Record<SessionKind, string> = {
   admin: "itgel.admin.session",
 };
 
-/** Серверийн cookie-ийн хугацаатай ижил. */
-const MAX_AGE_SEC: Record<SessionKind, number> = {
+/** Серверийн токен, cookie-ийн хугацаатай ижил: backend/tests/staffWeek.isolated.test.ts тулгана. */
+export const SESSION_MAX_AGE_SEC: Record<SessionKind, number> = {
   customer: 30 * 24 * 60 * 60,
-  admin: 12 * 60 * 60,
+  admin: 7 * 24 * 60 * 60,
 };
 
 /** Өмнөх хувилбар токеныг энд хадгалдаг байсан. */
@@ -42,23 +42,18 @@ function writeSession(kind: SessionKind, marker: string | null): void {
 
 function writeAdminCookie(active: boolean): void {
   const secure = window.location.protocol === "https:" ? "; Secure" : "";
-  const maxAge = active ? MAX_AGE_SEC.admin : 0;
+  const maxAge = active ? SESSION_MAX_AGE_SEC.admin : 0;
   document.cookie = `${ADMIN_SESSION_COOKIE}=${active ? "1" : ""}; Path=/; Max-Age=${maxAge}; SameSite=Lax${secure}`;
 }
 
 /** Амжилттай нэвтрэх бүрд дуудна. */
 export function startSession(kind: SessionKind): void {
   const id = [...crypto.getRandomValues(new Uint32Array(4))].map((n) => n.toString(36)).join("");
-  writeSession(kind, `${Date.now() + MAX_AGE_SEC[kind] * 1000}.${id}`);
+  writeSession(kind, `${Date.now() + SESSION_MAX_AGE_SEC[kind] * 1000}.${id}`);
 }
 
 export function endSession(kind: SessionKind): void {
   writeSession(kind, null);
-}
-
-export function endSessions(): void {
-  endSession("admin");
-  endSession("customer");
 }
 
 export function dropLegacyTokens(): void {

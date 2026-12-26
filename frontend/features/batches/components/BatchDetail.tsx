@@ -1,356 +1,96 @@
 "use client";
 
 import { useState } from "react";
-import { ProductImage } from "@/components/ProductImage";
-import { ArrivalRegister } from "@/components/admin/ArrivalRegister";
-import { CargoFeeEditor } from "@/components/admin/CargoFeeEditor";
-import {
-  BATCH_STAGE_LABEL,
-  Metric,
-  ProductStatusBadge,
-  Table,
-  Td,
-  Th,
-} from "@/components/admin/shared";
-import { Badge, Button, Card, Empty, ErrorNote, Skeleton, Tabs } from "@/components/ui";
-import { useToast } from "@/lib/toast";
+import { BATCH_STAGE_LABEL, PageHead, Panel } from "@/components/admin/shared";
+import { AskButton, Badge, Button, ErrorNote, Notice, ProgressStrip, Skeleton, Stale, Tabs } from "@/components/ui";
+import { OrderDetail } from "@/features/orders/components/OrderDetail";
+import { adminApi } from "@/lib/api";
 import { dayLabel, rangeLabel } from "@/lib/format";
-import type { BatchProgress } from "@/types";
+import { useToast } from "@/lib/toast";
+import { useDeferredReload } from "@/lib/useDeferredReload";
+import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { useBatchDetail } from "../hooks/useBatchDetail";
-import { ClosedRoundPicker } from "./ClosedRoundPicker";
-import { EditBatchForm } from "./EditBatchForm";
-import { BatchHistoryPanel } from "./BatchHistoryPanel";
-import { BatchOrdersPanel } from "./BatchOrdersPanel";
-import { STAGES } from "./StageBar";
+import { progressLine, STAGES, unpaidQty } from "../stage";
+import { BatchHistory } from "./BatchHistory";
+import { BatchOrders } from "./BatchOrders";
+import { BatchProducts } from "./BatchProducts";
+import { Cargo } from "./Cargo";
+import { EditBatch } from "./BatchForms";
+import { Receive } from "./Receive";
 
-const TABS = [
-  { id: "receive", label: "Ачаа хүлээн авах" },
-  { id: "products", label: "Бараа" },
-  { id: "cargo", label: "Карго тооцоо" },
-  { id: "orders", label: "Холбогдох захиалга" },
-  { id: "history", label: "Үйлдлийн түүх" },
-] as const;
+const TABS = ["receive", "cargo", "products", "orders", "history"] as const;
+type TabId = (typeof TABS)[number];
 
-type TabId = (typeof TABS)[number]["id"];
-
-const PROGRESS_TONE: Record<BatchProgress, "info" | "warn" | "ok" | "danger"> = {
-  in_transit: "info",
-  partial: "warn",
-  complete: "ok",
-  mismatch: "danger",
-};
-
-/** Нэг багцын дэлгэрэнгүй — бараа, захиалга, шат бүгд нэг дор. */
-export function BatchDetail({
-  batchId,
-  onBack,
-  onOpenOrder,
-  onListChanged,
-}: {
-  batchId: string;
-  onBack: () => void;
-  onOpenOrder: (orderId: string) => void;
-  onListChanged: () => void;
-}) {
+/** Нэг багц: ирэлт, карго, бараа, захиалга, түүх. Таб нь URL-д; ирэлт, каргод бичсэн тоо таб солиход арилахгүй. */
+export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: string; onBack: () => void; onListChanged: () => void }) {
   const toast = useToast();
-  const [picking, setPicking] = useState(false);
+  const [tabRaw, setTab] = useWorkspaceQuery("tab", "receive");
+  const [orderId, setOrderId] = useWorkspaceQuery("order");
+  const tab: TabId = (TABS as readonly string[]).includes(tabRaw) ? (tabRaw as TabId) : "receive";
+  const { batch, setBatch, hasOrders, loading, error, load, run, failureOf } = useBatchDetail(batchId, { withOrders: tab === "orders", visible: !orderId, onListChanged });
+  const orderChanged = useDeferredReload(load, !orderId);
   const [editing, setEditing] = useState(false);
-  const [tab, setTab] = useState<TabId>("receive");
-  const {
-    batch,
-    setBatch,
-    loading,
-    error,
-    busyKey,
-    load,
-    loadOrders,
-    advance,
-    revert,
-    removeProduct,
-    omitOrder,
-    reinstateOrder,
-  } = useBatchDetail(batchId, onListChanged);
+  const [picking, setPicking] = useState(false);
+  const [cargoUnsaved, setCargoUnsaved] = useState(false);
+  const [cargoFirst, setCargoFirst] = useState(false);
+  const back = { label: "Ачааны багц", onClick: onBack };
+  const order = orderId && <OrderDetail orderId={orderId} workspace="shop" backLabel="Ачааны багц руу" onClose={() => setOrderId(null)} onChanged={() => { orderChanged(); onListChanged(); }} />;
 
-  if (loading) {
-    return (
-      <div>
-        <Skeleton className="mb-4 h-9 w-40" />
-        <Skeleton className="mb-3 h-[120px]" />
-        <Skeleton className="mb-3 h-[200px]" />
-        <Skeleton className="h-[200px]" />
-      </div>
-    );
-  }
+  if (!batch) return order || (error ? <><PageHead title="Ачааны багц" back={back} /><ErrorNote onRetry={() => load(tab === "orders")}>{error}</ErrorNote></>
+    : <div aria-hidden><Skeleton className="mb-3 h-6 w-32" /><Skeleton className="mb-5 h-9 w-64" /><Skeleton className="mb-4 h-[230px] rounded-[14px] lg:mb-5" /><Skeleton className="h-[420px] rounded-[14px]" /></div>);
 
-  if (!batch) {
-    return (
-      <div>
-        <Button variant="outline" size="sm" onClick={onBack}>
-          ← Буцах
-        </Button>
-        <div className="mt-4">
-          <ErrorNote>{error ?? "Багц олдсонгүй."}</ErrorNote>
-        </div>
-      </div>
-    );
-  }
-
-  const editable = batch.stage === "IN_TRANSIT";
+  const line = progressLine(batch);
+  const unlinked = batch.unlinkedQty ?? 0;
+  const unpaid = unpaidQty(batch);
+  const numbers = [["Захиалсан", batch.orderedQty ?? 0, "text-ink"], ...(unlinked > 0 ? [["Багцад холбосон", batch.linkedQty ?? 0, "text-ink"]] : []), ["Ирсэн", batch.arrivedQty ?? 0, "text-ok"], ["Дутуу", batch.remainingQty ?? 0, (batch.remainingQty ?? 0) > 0 ? "text-warn" : "text-ok"]] as [string, number, string][];
+  const facts = [batch.cargoRef && `Карго ${batch.cargoRef}`, `${dayLabel(batch.createdAt)}-нд үүссэн`, batch.etaFrom && batch.etaTo && `${rangeLabel(batch.etaFrom, batch.etaTo)}-нд ирэх`, batch.deadline && `${dayLabel(batch.deadline)}-нд захиалга хаагдах`, batch.weightKg != null && `${batch.weightKg} кг`].filter(Boolean).join(", ");
+  const move = (next: boolean) => async () => {
+    // Агуулахад орсны дараа карго өөрчлөгдөхгүй: бичээд хадгалаагүй үнэ чимээгүй алга болох ёсгүй.
+    setCargoFirst(next && cargoUnsaved);
+    if (next && cargoUnsaved) return setTab("cargo");
+    const target = BATCH_STAGE_LABEL[(next ? batch.nextStage : batch.previousStage)!];
+    if (await run("stage", () => (next ? adminApi.advanceBatch(batch.id, batch.stage) : adminApi.revertBatchStage(batch.id, batch.stage)))) toast.success(`Багц «${target}» шатанд орлоо.`);
+  };
+  const addProducts = () => { setTab("products"); setPicking(true); };
 
   return (
-    <div>
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <Button variant="outline" size="sm" onClick={onBack}>
-          ← Багцууд
-        </Button>
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" onClick={() => setEditing((v) => !v)}>
-            {editing ? "Болих" : "Засах"}
-          </Button>
-          {batch.previousStage && (
-            <Button size="sm" variant="outline" onClick={revert} loading={busyKey === "revert"}>
-              «{BATCH_STAGE_LABEL[batch.previousStage]}» руу буцаах
-            </Button>
-          )}
-          {batch.nextStage && (
-            <Button size="sm" onClick={advance} loading={busyKey === "advance"}>
-              {BATCH_STAGE_LABEL[batch.nextStage]} рүү шилжүүлэх
-            </Button>
-          )}
-        </div>
-      </div>
+    <>
+      {order}
+      <div hidden={Boolean(orderId)}>
+        <PageHead title={batch.name} hint={facts} back={back} actions={<Button size="sm" variant="outline" aria-expanded={editing} onClick={() => setEditing(!editing)}>Мэдээлэл засах</Button>} />
+        {editing && <Panel title="Багцын мэдээлэл" className="mb-4 lg:mb-5"><EditBatch batch={batch} onClose={() => setEditing(false)} onSaved={(updated) => { setBatch((current) => current && { ...current, ...updated }); setEditing(false); onListChanged(); toast.success("Багцын мэдээлэл хадгалагдлаа."); }} /></Panel>}
+        {error && <div className="mb-4"><ErrorNote onRetry={() => load()}>{error}</ErrorNote></div>}
 
-      <div className="mb-4">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="m-0 text-[20px] font-medium">{batch.name}</h1>
-          {batch.progress && (
-            <Badge tone={PROGRESS_TONE[batch.progress]}>
-              {batch.progressLabel ?? batch.progress}
-            </Badge>
-          )}
-          <Badge tone={batch.stage === "DONE" ? "ok" : "info"}>
-            {BATCH_STAGE_LABEL[batch.stage]}
-          </Badge>
-        </div>
-        <div className="mt-1 flex flex-wrap gap-x-6 gap-y-1 text-[13px] text-ink-2">
-          {batch.cargoRef && <span>Карго: {batch.cargoRef}</span>}
-          <span className="tnum">Үүссэн: {dayLabel(batch.createdAt)}</span>
-          {batch.deadline && (
-            <span className="tnum">Захиалга хаагдах: {dayLabel(batch.deadline)}</span>
-          )}
-          {batch.etaFrom && batch.etaTo && (
-            <span className="tnum">Ирэх: {rangeLabel(batch.etaFrom, batch.etaTo)}</span>
-          )}
-          {batch.weightKg != null && <span className="tnum">{batch.weightKg} кг</span>}
-        </div>
-      </div>
-
-      {editing && (
-        <EditBatchForm
-          batch={batch}
-          onSaved={(updated) => {
-            setBatch((prev) => (prev ? { ...prev, ...updated } : prev));
-            setEditing(false);
-            onListChanged();
-            toast.success("Багцын мэдээлэл хадгалагдлаа.");
-          }}
-        />
-      )}
-
-      <Card className="mb-4 p-4">
-        <div className="flex items-center">
-          {STAGES.map((stage, i) => {
-            const index = Math.max(STAGES.indexOf(batch.stage), 0);
-            const passed = STAGES.includes(batch.stage) && i < index;
-            const current = stage === batch.stage;
-            return (
-              <div key={stage} className="flex flex-1 flex-col items-center gap-1.5">
-                <div className="flex w-full items-center">
-                  <span
-                    className={`h-[2px] flex-1 ${i === 0 ? "opacity-0" : passed || current ? "bg-ink" : "bg-line"}`}
-                  />
-                  <span
-                    className={`h-3 w-3 shrink-0 rounded-full border-2
-                      ${current ? "border-ink bg-ink" : passed ? "border-ink bg-ink" : "border-line bg-bg"}`}
-                  />
-                  <span
-                    className={`h-[2px] flex-1 ${i === STAGES.length - 1 ? "opacity-0" : passed ? "bg-ink" : "bg-line"}`}
-                  />
-                </div>
-                <span
-                  className={`px-1 text-center text-[11px] leading-tight ${current ? "font-medium text-ink" : "text-muted"}`}
-                >
-                  {BATCH_STAGE_LABEL[stage]}
-                </span>
-              </div>
-            );
-          })}
-        </div>
-      </Card>
-
-      {(batch.unlinkedQty ?? 0) > 0 && (
-        <div className="mb-4">
-          <ErrorNote>
-            Холбоос дутуу: {batch.unlinkedQty} ш захиалсан барааны тойрог энэ багцад холбогдоогүй.
-            Ирсэн/дутууг 0 эсвэл бүрэн гэж тооцохгүй. Таамгаар тойрог холбохгүй. Ирэлт бүртгэхийн
-            өмнө «Бараа нэмэх»-ээр тойрог сонгоно.
-          </ErrorNote>
-        </div>
-      )}
-
-      <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Metric label="Захиалсан ширхэг" value={`${batch.orderedQty ?? 0} ш`} />
-        <Metric label="Багцад холбосон" value={`${batch.linkedQty ?? 0} ш`} />
-        <Metric label="Ирсэн" value={`${batch.arrivedQty ?? 0} ш`} />
-        {(batch.unlinkedQty ?? 0) > 0 ? (
-          <Metric label="Холбоос дутуу" value={`${batch.unlinkedQty} ш`} tone="warn" />
-        ) : (
-          <Metric
-            label="Үлдсэн"
-            value={`${batch.remainingQty ?? 0} ш`}
-            tone={(batch.remainingQty ?? 0) > 0 ? "warn" : "ok"}
-          />
-        )}
-      </div>
-
-      {error && (
-        <div className="mb-4">
-          <ErrorNote>{error}</ErrorNote>
-        </div>
-      )}
-
-      <Tabs className="mb-5" items={TABS} value={tab} onChange={(next) => {
-        setTab(next); if (next === "orders") void loadOrders();
-      }} label="Ачааны ажлууд" />
-      <div hidden={tab !== "receive"}>
-        {batch.products.length === 0 ? <Card className="space-y-3 p-5"><div>Эхлээд ачаанд бараагаа холбоно.</div><Button onClick={() => { setTab("products"); setPicking(true); }}>Бараа нэмэх</Button></Card> : <ArrivalRegister batch={batch} onSaved={() => { void load(true); onListChanged(); }} />}
-      </div>
-      <div hidden={tab !== "cargo"}>
-        <CargoFeeEditor batch={batch} onSaved={async () => { await load(true); onListChanged(); }} />
-      </div>
-
-      {tab === "products" && (
-        <>
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="m-0 text-[16px] font-medium">Багцын бараа</h2>
-            {editable && (
-              <Button size="sm" onClick={() => setPicking((v) => !v)}>
-                {picking ? "Болих" : "Бараа нэмэх"}
-              </Button>
-            )}
+        <Panel className="mb-4 lg:mb-5">
+          <div className="px-4 pt-4 pb-4 lg:px-6 lg:pt-5"><ProgressStrip label="Багцын явц" steps={STAGES.map((stage) => BATCH_STAGE_LABEL[stage])} current={STAGES.indexOf(batch.stage)} /></div>
+          <div className="flex flex-wrap items-end gap-x-12 gap-y-3 border-t border-line px-4 py-3.5 lg:px-6 lg:py-4">
+            {numbers.map(([label, value, color]) => <div key={label}><div className="text-[15px] text-ink-2">{label}</div><div className={`tnum text-[21px] leading-tight font-extrabold tracking-[-0.02em] lg:text-[26px] ${color}`}>{value} ш</div></div>)}
+            {(batch.progress === "mismatch" || batch.progress === "complete") && <Badge tone={line.tone} className="mb-1">{line.text}</Badge>}
+            <div className="flex flex-wrap items-center gap-2 max-lg:w-full lg:ml-auto lg:has-[[role=alertdialog]]:w-full">
+              {batch.nextStage && <AskButton size="sm" variant="soft" question={`Багцыг «${BATCH_STAGE_LABEL[batch.nextStage]}» шат руу шилжүүлэх үү?`} yes="Тийм, шилжүүлэх" busyText="Шилжүүлж байна…" detail={batch.nextStage === "AT_WAREHOUSE" ? "Дотор нь байгаа захиалгууд дагаж шилжинэ. Дараа нь бараа нэмэх, хасах, карго үнэ өөрчлөх боломжгүй." : "Багцын ажил дууссанд тооцогдоно."} onYes={move(true)}>{`«${BATCH_STAGE_LABEL[batch.nextStage]}» болгох`}</AskButton>}
+              {batch.previousStage && <AskButton size="sm" variant="ghost" question={`Багцыг «${BATCH_STAGE_LABEL[batch.previousStage]}» шат руу буцаах уу?`} yes="Тийм, буцаах" busyText="Буцааж байна…" detail="Дотор нь байгаа захиалгууд дагаж буцна." onYes={move(false)}>Шат буцаах</AskButton>}
+              {failureOf("stage") && <div className="w-full"><ErrorNote>{failureOf("stage")}</ErrorNote></div>}
+              {cargoFirst && cargoUnsaved && <div className="w-full"><ErrorNote>Карго үнийг бичсэн ч хадгалаагүй байна. Эхлээд «Карго хадгалах» дарна уу.</ErrorNote></div>}
+            </div>
           </div>
+          <Tabs className="border-t border-line px-4 py-3 md:px-4 md:py-0 md:border-b-0!" label="Ачааны ажлууд" value={tab} onChange={setTab} items={[{ id: "receive", label: "Хүлээн авах" }, { id: "cargo", label: "Карго" }, { id: "products", label: "Бараа", count: batch.products.length }, { id: "orders", label: "Захиалга", count: hasOrders ? batch.orders.length : undefined }, { id: "history", label: "Түүх" }]} />
+        </Panel>
 
-          {picking && (
-            <ClosedRoundPicker
-              batch={batch}
-              onAdded={(products) => {
-                setBatch((prev) =>
-                  prev
-                    ? {
-                        ...prev,
-                        products: [
-                          ...prev.products,
-                          ...products.filter(
-                            (p) => !prev.products.some((x) => x.roundId === p.roundId),
-                          ),
-                        ],
-                      }
-                    : prev,
-                );
-                toast.success(`${products.length} гаргалт багцад нэмэгдлээ.`);
-                void load(true);
-                onListChanged();
-              }}
-            />
-          )}
+        {unlinked > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`${unlinked} ш захиалсан бараа энэ багцад холбогдоогүй`}>Ирсэн, дутууг бүрэн гэж тооцохгүй. Ирэлт бүртгэхийн өмнө «Бараа» хэсгээс тухайн барааг нэмнэ.</Notice></div>}
 
-          {batch.products.length === 0 ? (
-            <Empty>
-              {(batch.unlinkedQty ?? 0) > 0
-                ? "Захиалгатай боловч тойрог холбогдоогүй. Холбоос дутуу тул ирэлт бүртгэхгүй."
-                : editable
-                  ? "Бараа нэмээгүй байна. «Бараа нэмэх» товчоор хаагдсан гаргалтыг сараар сонгоорой."
-                  : "Энэ багцад бараа холбогдоогүй."}
-            </Empty>
-          ) : (
-            <Table>
-              <thead>
-                <tr>
-                  <Th>Бараа</Th>
-                  <Th className="text-right">Хүлээгдэж буй</Th>
-                  <Th className="text-right">Ирсэн</Th>
-                  <Th className="text-right">Дутуу</Th>
-                  <Th>Төлөв</Th>
-                  {editable && <Th />}
-                </tr>
-              </thead>
-              <tbody>
-                {batch.products.map((p) => {
-                  const arrived = (p.variants ?? []).reduce((s, v) => s + v.arrivedQty, 0);
-                  const remaining = (p.variants ?? []).reduce((s, v) => s + v.remainingQty, 0);
-                  return (
-                    <tr key={p.roundId}>
-                      <Td>
-                        <div className="flex items-center gap-2.5">
-                          <ProductImage
-                            src={p.image}
-                            alt={p.name}
-                            className="h-10 w-10 shrink-0 rounded-[8px]"
-                          />
-                          <div className="min-w-0">
-                            <div className="truncate text-[14px]">{p.name}</div>
-                            <div className="text-[12px] text-muted">#{p.roundNo}-р гаргалт</div>
-                          </div>
-                        </div>
-                      </Td>
-                      <Td className="text-right">
-                        <span className="tnum">{(p.variants ?? []).reduce((sum, v) => sum + v.orderedQty, 0)} ш</span>
-                      </Td>
-                      <Td className="text-right">
-                        <span className="tnum">{arrived} ш</span>
-                      </Td>
-                      <Td className="text-right">
-                        <span className={`tnum ${remaining > 0 ? "text-warn" : "text-ok"}`}>
-                          {remaining} ш
-                        </span>
-                      </Td>
-                      <Td>
-                        <ProductStatusBadge status={p.status} />
-                      </Td>
-                      {editable && (
-                        <Td className="text-right">
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => removeProduct(p.roundId, p.name)}
-                            loading={busyKey === `remove:${p.roundId}`}
-                          >
-                            Хасах
-                          </Button>
-                        </Td>
-                      )}
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </Table>
-          )}
+        {unpaid > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`${unpaid} ш захиалга багцад ороогүй, төлбөр нь дутуу`}>{batch.stage === "IN_TRANSIT" ? "Барааны үнэ бүрэн төлөгдмөгц багцад өөрөө орно. «Агуулахад» шатанд шилжүүлснээс хойш нэмэгдэхгүй." : "Багц «Зам дээр» байхад барааны үнэ нь төлөгдсөн захиалга л багцад ордог."}</Notice></div>}
 
-        </>
-      )}
-
-      {tab === "orders" && (
-        <BatchOrdersPanel
-          batch={batch}
-          busyKey={busyKey}
-          onOpenOrder={onOpenOrder}
-          onOmit={omitOrder}
-          onReinstate={reinstateOrder}
-          onSmsSent={() => void load(true, { withOrders: true })}
-        />
-      )}
-
-      {tab === "history" && <BatchHistoryPanel batch={batch} />}
-    </div>
+        <Stale busy={loading}>
+          <div hidden={tab !== "receive"}>{batch.products.length === 0 ? <Panel className="p-5"><p className="mt-0 mb-3 text-[16px]">Эхлээд багцад бараагаа холбоно.</p><Button onClick={addProducts}>Бараа нэмэх</Button></Panel> : <Receive batch={batch} onSaved={() => { onListChanged(); return load(); }} />}</div>
+          <div hidden={tab !== "cargo"}>{batch.products.length === 0 ? <Panel className="p-5 text-[16px] text-ink-2">Бараа нэмсний дараа карго үнээ бичнэ.</Panel> : <Cargo batch={batch} onUnsaved={setCargoUnsaved} onSaved={() => { onListChanged(); return load(); }} />}</div>
+          {tab === "products" && <BatchProducts batch={batch} picking={picking} setPicking={setPicking} failureOf={failureOf} onRemove={(roundId) => run(`remove:${roundId}`, () => adminApi.removeBatchProduct(batch.id, roundId))} onAdded={(count) => { toast.success(`${count} бараа багцад нэмэгдлээ.`); onListChanged(); return load(); }} />}
+          {tab === "orders" && (hasOrders
+            ? <BatchOrders batch={batch} failureOf={failureOf} onOpen={setOrderId} onSmsSent={() => load()}
+                onOmit={(id) => run(`order:${id}`, () => adminApi.omitBatchOrder(batch.id, id))} onReinstate={(id) => run(`order:${id}`, () => adminApi.reinstateBatchOrder(batch.id, id))} />
+            : !error && <div aria-hidden className="flex flex-col gap-3">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-[120px] rounded-[14px] lg:h-[56px]" />)}</div>)}
+          {tab === "history" && <BatchHistory batch={batch} />}
+        </Stale>
+      </div>
+    </>
   );
 }

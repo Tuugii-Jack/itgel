@@ -70,6 +70,45 @@ export function publicSkuStocks(
   });
 }
 
+export type SeenStock = { stock: number; skuStocks?: SkuStockRow[] };
+
+/**
+ * Гаргалтын маягт үлдэгдлийг бүтнээр нь илгээдэг. Маягт нээлттэй байхад бараа зарагдаж, өөр ажилтан тоог нь засаж болно:
+ * хөндөөгүй тоо одоогийнхоороо үлдэнэ, хөндсөн тоо нь энэ хооронд өөрчлөгдсөн бол 409. Тойргийг түгжсэний дараа дуудна.
+ */
+export function keepSoldStock(
+  current: { stock: number; skuStocks: { skuKey: string; selections: unknown; stock: number }[] },
+  sent: { stock?: number; skuStocks?: SkuStockRow[] },
+  seen: SeenStock,
+): { stock?: number; skuStocks?: SkuStockRow[] } {
+  const changed: string[] = [];
+  const settle = (label: string, now: number | undefined, was: number | undefined, next: number): number => {
+    if (now === undefined || was === undefined || now === was || next === now) return next;
+    if (next !== was) changed.push(`${label && `«${label}» `}одоо ${now} ш`);
+    return now;
+  };
+  const nowBy = new Map(current.skuStocks.map((row) => [row.skuKey, row.stock]));
+  const wasBy = new Map((seen.skuStocks ?? []).map((row) => [skuKeyOf(row.selections), row.stock]));
+  const skuStocks = sent.skuStocks?.map((row) => {
+    const key = skuKeyOf(row.selections);
+    return { ...row, stock: settle(Object.values(row.selections).join(', '), nowBy.get(key), wasBy.get(key), row.stock) };
+  });
+  // Маягт нээснээс хойш өөр ажилтны нэмсэн сонголт: энэ маягт түүнийг мэдэхгүй тул хадгалбал үлдэгдэлтэй нь устгана.
+  const sentKeys = new Set((sent.skuStocks ?? []).map((row) => skuKeyOf(row.selections)));
+  if (sent.skuStocks) for (const row of current.skuStocks) {
+    if (row.stock > 0 && !sentKeys.has(row.skuKey) && !wasBy.has(row.skuKey)) changed.push(`«${Object.values(selectionsOf(row.selections)).join(', ')}» одоо ${row.stock} ш`);
+  }
+  const stock = skuStocks?.length || sent.stock === undefined ? sent.stock : settle('', current.stock, seen.stock, sent.stock);
+  if (changed.length > 0) {
+    throw conflict(`Үлдэгдэл энэ хооронд өөрчлөгдсөн: ${changed.join(', ')}. Шалгаад дахин хадгална уу.`, {
+      code: 'STOCK_CHANGED',
+      stock: current.stock,
+      skuStocks: current.skuStocks.map((row) => ({ selections: selectionsOf(row.selections), stock: row.stock })),
+    });
+  }
+  return { stock, skuStocks };
+}
+
 export async function replaceRoundSkuStocks(
   tx: Prisma.TransactionClient,
   roundId: string,
