@@ -54,14 +54,14 @@ test("each sign-out clears only its own marker: shop and staff stay signed in si
   assert.match(cookies.at(-1), /^itgel_admin_session=; Path=\/; Max-Age=0;/);
 });
 
-test("the workspace cookie and the admin marker last 12 hours", (t) => {
+test("the workspace cookie and the admin marker last seven days", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_800_000_000_000 });
   startSession("admin");
   startSession("customer");
-  assert.equal(cookies[0], "itgel_admin_session=1; Path=/; Max-Age=43200; SameSite=Lax; Secure");
-  t.mock.timers.setTime(1_800_000_000_000 + 12 * 60 * 60 * 1000 - 1);
+  assert.equal(cookies[0], "itgel_admin_session=1; Path=/; Max-Age=604800; SameSite=Lax; Secure");
+  t.mock.timers.setTime(1_800_000_000_000 + 7 * 24 * 60 * 60 * 1000 - 1);
   assert.ok(readSession("admin"));
-  t.mock.timers.setTime(1_800_000_000_000 + 12 * 60 * 60 * 1000);
+  t.mock.timers.setTime(1_800_000_000_000 + 7 * 24 * 60 * 60 * 1000);
   assert.equal(readSession("admin"), null);
   assert.ok(readSession("customer"));
 });

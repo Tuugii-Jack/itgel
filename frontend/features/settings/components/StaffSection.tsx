@@ -37,7 +37,10 @@ function StaffRow({ row, open, onPhone, put }: { row: AdminStaffUser; open: bool
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string[] | null>(null);
+  const [leaving, setLeaving] = useState(false);
   const me = user?.id === row.id;
+  /** Өөрийнхөө бүх төхөөрөмжөөс «Гарах» товчоор гарна. Зогссон хүний нэвтрэлт аль хэдийн хаагдсан. */
+  const removable = user?.role === "OWNER" && !me && row.isActive;
   const helper = row.role === "STAFF" || row.role === "LEASING";
   const change = async () => {
     setError(null);
@@ -48,6 +51,16 @@ function StaffRow({ row, open, onPhone, put }: { row: AdminStaffUser; open: bool
       setError(e instanceof ApiError ? e.message : "Шинэчилж чадсангүй.");
     }
     setAsking(false);
+  };
+  const signOut = async () => {
+    setError(null);
+    try {
+      await adminApi.revokeStaffSessions(row.id);
+      toast.success(`${row.name}: бүх төхөөрөмжөөс гаргалаа.`);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "Гаргаж чадсангүй.");
+    }
+    setLeaving(false);
   };
   const facts = row.isActive
     ? [helper && ACCESS[row.role as NewRole], row.lastLoginAt && `Сүүлд ${recentInline(row.lastLoginAt)}`].filter(Boolean).join(". ")
@@ -60,10 +73,11 @@ function StaffRow({ row, open, onPhone, put }: { row: AdminStaffUser; open: bool
           {facts && <div className="mt-0.5 text-[15px] text-ink-2">{facts}</div>}
           <div className="text-[15px] text-ink-2 wrap-anywhere">{row.email}{!row.hasLoginPhone && <span className="font-semibold text-warn">, нэвтрэх утасгүй</span>}</div>
         </div>
-        {(me || helper) && (
+        {(me || helper || removable) && (
           <div className="flex flex-wrap gap-1.5">
-            <Button size="sm" variant="outline" aria-expanded={open} onClick={onPhone}>Нэвтрэх утас</Button>
-            {helper && <Button size="sm" variant="ghost" disabled={asking} onClick={() => { setError(null); setAsking(true); }}>{row.isActive ? "Зогсоох" : "Сэргээх"}</Button>}
+            {(me || helper) && <Button size="sm" variant="outline" aria-expanded={open} onClick={onPhone}>Нэвтрэх утас</Button>}
+            {removable && <Button size="sm" variant="outline" disabled={asking || leaving} onClick={() => { setError(null); setLeaving(true); }}>Бүх төхөөрөмжөөс гаргах</Button>}
+            {helper && <Button size="sm" variant="ghost" disabled={asking || leaving} onClick={() => { setError(null); setAsking(true); }}>{row.isActive ? "Зогсоох" : "Сэргээх"}</Button>}
           </div>
         )}
       </div>
@@ -71,6 +85,13 @@ function StaffRow({ row, open, onPhone, put }: { row: AdminStaffUser; open: bool
         <div className="mt-3">
           <Confirm question={row.isActive ? `${row.name}: зогсоох уу?` : `${row.name}: сэргээх үү?`} danger={row.isActive} yes={row.isActive ? "Тийм, зогсоох" : "Тийм, сэргээх"} busyText={row.isActive ? "Зогсоож байна…" : "Сэргээж байна…"} onNo={() => setAsking(false)} onYes={change}>
             {row.isActive ? "Нээлттэй байгаа бүх төхөөрөмжөөс нь шууд гарна, дахин нэвтэрч чадахгүй. Дараа сэргээж болно." : "Өмнөх эрх, нэвтрэх утсаараа дахин нэвтэрнэ."}
+          </Confirm>
+        </div>
+      )}
+      {leaving && (
+        <div className="mt-3">
+          <Confirm question={`${row.name}: бүх төхөөрөмжөөс гаргах уу?`} danger yes="Тийм, гаргах" busyText="Гаргаж байна…" onNo={() => setLeaving(false)} onYes={signOut}>
+            Утас, компьютер бүр дээрээ шууд гарна, хадгалаагүй зүйл нь алдагдаж болно. Эрх нь хэвээр: SMS кодоор дахин нэвтэрч болно.
           </Confirm>
         </div>
       )}

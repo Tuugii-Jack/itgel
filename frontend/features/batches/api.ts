@@ -92,6 +92,8 @@ export const adminBatchesApi = {
       delivered?: number;
       unknown?: number;
       unsent?: number;
+      /** Энэ хүсэлтээр хасагдсан дүн, ₮. Үнэ нь мэдэгдэхгүй бол null. */
+      spent?: number | null;
       /** Үйлчилгээ зогссон шалтгаан. Үлдсэнийг илгээхгүй. */
       stopped?: string | null;
       failed: { orderId: string; code: string; error: string }[];

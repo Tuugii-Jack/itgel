@@ -119,12 +119,13 @@ export function LeasingSmsPage() {
             {progress && <p role="status" className="tnum m-0 text-[15px] font-semibold">SMS илгээж байна: {progress.completed} / {progress.total}</p>}
             {draft ? (
               <Confirm question={`${draft.phones.length} дугаарт SMS илгээх үү?`} yes="Тийм, илгээх" no="Болих" busyText="Илгээж байна…" onNo={sms.close} onYes={send}>
-                <span className="tnum block">Нийт {draft.phones.length * draft.segments} SMS{draft.segments > 1 && `, хүн бүрд ${draft.segments}`}. Лизингийн дугаараас{draft.sender ? ` (${draft.sender})` : ""} явна.</span>
+                <span className="tnum block">Нийт {draft.phones.length * draft.segments} SMS{draft.segments > 1 && `, дугаар бүрд ${draft.segments}`}. Үнэ нь манай системд бүртгэлгүй тул дүнг бодоогүй. Лизингийн дугаараас{draft.sender ? ` (${draft.sender})` : ""} явна.</span>
                 <span className="mt-3 block rounded-[12px] bg-bg px-3.5 py-2.5 text-[16px] leading-[1.5] wrap-anywhere whitespace-pre-line text-ink">{draft.text}</span>
                 <ul aria-label="Хүлээн авах хүмүүс" className="tnum mt-3 mb-0 max-h-52 list-none divide-y divide-line overflow-y-auto rounded-[10px] border border-line bg-bg p-0 text-ink">{draft.phones.map((phone) => <li key={phone} className="px-3 py-2 wrap-anywhere">{label(phone)}</li>)}</ul>
               </Confirm>
             ) : (
               <>
+                {phones.length > 0 && size.segments > 0 && <p className="tnum m-0 text-[16px]"><strong>{phones.length} дугаар × {size.segments} SMS = {phones.length * size.segments} SMS</strong> <span className="text-ink-2">явна. Үнэ нь манай системд бүртгэлгүй тул дүнг бодоогүй.</span></p>}
                 <Button size="bar" full disabled={missing !== null} busyText="Шалгаж байна…" onClick={() => sms.review(phones, text)}>Шалгах</Button>
                 {missing && <p className="m-0 text-center text-[15px] text-ink-2">{missing}</p>}
               </>

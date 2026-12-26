@@ -722,6 +722,7 @@ test("SMS: яг хэнд, юу очихыг харуулж нэг асууна; 
   await type("Таслалаар", "8811-2233, 99100000");
   await type("Жишээ: itgel", "itgel 1-р сарын 1-нд амарна. https://bad.test/x");
   await page.text("3 / 40 дугаар");
+  await page.text("3 дугаар × 1 SMS = 3 SMS явна. Үнэ нь манай системд бүртгэлгүй тул дүнг бодоогүй.");
   await page.press("Шалгах");
   assert.deepEqual(await asking(3), ["Б. Болор 9910-0000", "Э. Анужин 9910-0001", "8811-2233"]);
   await page.text("Нийт 3 SMS");
@@ -808,6 +809,7 @@ test("SMS: буруу, олон дугаар, урт бичвэр илгээгд
   await page.text("Мессеж 210 тэмдэгтээс урт байна");
   await type("Жишээ: itgel", "а".repeat(71));
   await page.text("71 / 210 тэмдэгт, 2 SMS");
+  await page.text("1 дугаар × 2 SMS = 2 SMS");
   await type("Таслалаар", Array.from({ length: 41 }, (_, i) => `8811${1000 + i}`).join(" "));
   await page.text("Нэг удаад 40 хүртэл дугаарт илгээнэ");
   assert.equal(await enabled("Шалгах"), false);

@@ -188,6 +188,7 @@ test("сануулга: эцсийн бичвэрийг харж батална,
   await page.press("4 хүнд илгээх", 5);
   await page.text("4 дугаарт SMS илгээх үү?");
   const shown = await page.eval(() => document.querySelector("dialog[open]").innerText);
+  assert.match(shown, /4 хүн, 4 дугаар, 4 SMS\. Үнэ нь манай системд бүртгэлгүй/);
   for (const phone of ["9920-0001", "9920-0002", "9920-0003", "9920-0005"]) assert.ok(shown.includes(phone), phone);
   assert.ok(shown.includes("itgel: Э. Анужин, 60,000₮ төлөх өдөр өнөөдөр"), shown);
   assert.deepEqual(server.sentSms, [], "батлахаас өмнө явахгүй");

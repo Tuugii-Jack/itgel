@@ -607,6 +607,35 @@ test("ажилтныг зогсоох, сэргээх: асууна, нэг хү
   assert.ok(await page.eval((s) => ![...document.querySelectorAll(`${s} button`)].some((e) => /Зогсоох|Сэргээх/.test(e.innerText)), row("ADMIN")));
 });
 
+test("бүх төхөөрөмжөөс гаргах: зөвхөн OWNER, өөрийн болон зогссон мөрөнд үгүй; асууна, нэг хүсэлт, алдаа дэргэд нь", async () => {
+  const kick = "Бүх төхөөрөмжөөс гаргах", has = (id) => page.eval(([s, name]) => [...document.querySelectorAll(`${s} button`)].some((e) => e.innerText === name), [`[data-staff="${id}"]`, kick]);
+  await open(settingsServer(), "/settings?section=account", PHONE);
+  await page.text("С. Туслах");
+  assert.ok(!(await main()).includes(kick), "ADMIN-д байхгүй");
+  await page.close();
+  const server = settingsServer({ role: "OWNER" });
+  await open(server, "/settings?section=account", PHONE);
+  await page.text("С. Туслах");
+  assert.deepEqual(await Promise.all(["OWNER", "s1", "l1", "s2"].map(has)), [false, true, true, false]);
+  await pressIn('[data-staff="s1"]', kick);
+  await page.text("С. Туслах: бүх төхөөрөмжөөс гаргах уу?");
+  assert.deepEqual(writes(), []);
+  await page.press("Үгүй");
+  await gone("гаргах уу?");
+  await pressIn('[data-staff="s1"]', kick);
+  server.delay = 250;
+  await page.press("Тийм, гаргах", 5);
+  await page.waitFor("мэдэгдэл", () => document.body.innerText.includes("С. Туслах: бүх төхөөрөмжөөс гаргалаа."));
+  assert.deepEqual([wrote(), server.revoked], [["POST /admin/staff/s1/revoke-sessions"], ["s1"]]);
+  await gone("гаргах уу?");
+  assert.ok(!(await page.eval(() => document.querySelector('[data-staff="s1"]').innerText)).includes("Зогсоосон"), "эрх нь хэвээр");
+  server.fail = REFUSED;
+  await pressIn('[data-staff="l1"]', kick);
+  await page.press("Тийм, гаргах");
+  await nearby("Төлөв өөрчлөгдсөн байна.");
+  assert.deepEqual(server.revoked, ["s1"]);
+});
+
 test("ажилтны нэвтрэх утас: тухайн хүнд нэмнэ, асууна", async () => {
   const server = settingsServer();
   await open(server, "/settings?section=account", PHONE);
@@ -640,6 +669,27 @@ test("өөрчлөлтийн түүх: нээсэн үед л татна, хэн
   await section("Өөрчлөлтийн түүх");
   await sleep(150);
   assert.equal(asked("/admin/settings/audit"), 1);
+});
+
+test("SMS зардал: энэ, өнгөрсөн сар, зориулалтаар; яваагүй, тодорхойгүй тусдаа; үлдэгдлийн тоо үгүй, дууссан бол анхааруулна", async () => {
+  const server = settingsServer();
+  await open(server, "/settings?section=sms");
+  const month = (name) => page.waitFor(name, (n) => document.querySelector(`section[aria-label="${n}"]`)?.innerText.replace(/\s+/g, " "), name);
+  assert.equal(await month("Энэ сар"), "Энэ сар, 12-р сар 142 SMS, ойролцоогоор 9,940₮ Нэвтрэх код 100 SMS, 7,000₮ Бараа ирсэн 42 SMS, 2,940₮ Яваагүй 3. Зардалд ороогүй. Тодорхойгүй 2: явсан бол 140₮ хүртэл нэмэгдэнэ. Дээрх дүнд ороогүй.");
+  assert.equal(await month("Өнгөрсөн сар"), "Өнгөрсөн сар, 11-р сар 0 SMS, ойролцоогоор 0₮ Нэвтрэх код 0 SMS, 0₮ Бараа ирсэн 0 SMS, 0₮");
+  await page.text("Нэг нь 70₮, НӨАТ ороогүй.");
+  assert.deepEqual(await page.eval(() => { const a = [...document.querySelectorAll("main a")].find((e) => e.innerText.includes("Үлдэгдлээ verify.mn дээрээс харна")); return [a.href, a.target, a.rel]; }), ["https://verify.mn/", "_blank", "noopener noreferrer"]);
+  assert.equal(await page.eval(() => document.querySelectorAll('main [role="alert"]').length), 0);
+  await page.close();
+  const poor = settingsServer();
+  poor.usage.lowBalance = true;
+  await open(poor, "/settings?section=sms", PHONE);
+  await nearby("verify.mn-ийн үлдэгдэл дууссан байна");
+  await page.close();
+  const broken = settingsServer(), { api } = broken;
+  await open({ api: (r) => (r.path.endsWith("/sms-usage") ? { status: 500, body: { error: { code: "X", message: "Түр алдаа." } } } : api(r)) }, "/settings?section=sms");
+  await nearby("Түр алдаа.");
+  await page.text("Хүргэлтийг дахин шалгах");
 });
 
 test("SMS хүргэлт шалгах: нэг хүсэлт, дахин илгээхгүй гэж хэлнэ, алдаа дэргэд нь", async () => {

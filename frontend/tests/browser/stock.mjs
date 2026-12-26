@@ -93,7 +93,7 @@ function stretch(server) {
 
 export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, deliveries = 6, payouts = 4, batches = 0, riders = 12, rounds = 9, orders = arrived(arrivedCount) } = {}) {
   return adminServer({ role, orders, more: (server, { full, refuse, write }) => {
-    Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), sms: new Set(), smsExtra: 0, slow: {} });
+    Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), sms: new Set(), smsExtra: 0, smsDraft: null, smsReply: null, slow: {} });
     if (long) stretch(server);
     const reply = (data, meta) => ({ delay: server.delay, body: { data, ...(meta && { meta }) } });
     const goodsFor = (order) => { if (!server.goods.has(order.id)) server.goods.set(order.id, goodsOf(order).map((entry) => (long ? { ...entry, name: LONG.product, selections: { Өнгө: LONG.name } } : entry))); return server.goods.get(order.id); };
@@ -121,10 +121,11 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
       return server.riders.get(batch.id);
     };
     const smsRows = (batch, text) => [...ridersOf(batch).filter((order) => !order.batchOmittedAt), ...Array.from({ length: server.smsExtra }, (_, i) => passenger(500 + i, batch.stage))].filter((order) => !server.sms.has(order.id))
-      .map((order) => ({ orderId: order.id, code: order.code, name: order.customer.name, phone: order.customer.phone, text: (text || "itgel {code} бараа ирлээ.").replaceAll("{code}", order.code), chars: 30, segments: 1 }));
+      .map((order) => ({ orderId: order.id, code: order.code, customerId: order.customer.id, name: order.customer.name, phone: order.customer.phone, text: (text || "itgel {code} бараа ирлээ.").replaceAll("{code}", order.code), chars: 30, segments: 1 }));
     const smsPreview = (batch, text) => {
       const recipients = smsRows(batch, text);
-      return { sender: "144773", channel: "shop", template: false, priceEach: 55, recipients, skipped: [...server.sms].map((id) => ({ orderId: id, code: id, reason: "Аль хэдийн илгээсэн", status: "sent" })), previewToken: smsToken(recipients) };
+      const draft = { sender: "144773", channel: "shop", template: false, priceEach: 55, lowBalance: false, recipients, skipped: [...server.sms].map((id) => ({ orderId: id, code: id, reason: "Аль хэдийн илгээсэн", status: "sent" })), previewToken: smsToken(recipients) };
+      return server.smsDraft?.(draft) ?? draft;
     };
 
     return ({ method, path, query: raw, body }) => {
@@ -239,7 +240,7 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         if (body.previewToken !== smsToken(own)) return refuse(409, "Хүлээн авагч эсвэл бичвэр өөрчлөгдсөн. Дахин шалгана уу.");
         const go = body.orderId ? own.filter((entry) => entry.orderId === body.orderId) : own;
         for (const entry of go) server.sms.add(entry.orderId);
-        return { body: { data: { sent: go.length, skipped: 0, pending: go.length, failed: [] } } };
+        return { body: { data: { sent: go.length, skipped: 0, pending: go.length, failed: [], spent: go.length * 55, ...server.smsReply?.(go) } } };
       });
       return null;
     };

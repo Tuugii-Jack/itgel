@@ -72,3 +72,7 @@ export interface AdminStaffUser {
   lastLoginAt: string | null;
   hasLoginPhone?: boolean;
 }
+
+export type SmsTally = { sent: number; spent: number; failed: number; unknown: number };
+/** verify.mn-ээр явсан SMS, шинэ сар нь эхэнд. Дүн нь НӨАТ-гүй, ойролцоо. */
+export type SmsUsage = { priceEach: number; lowBalance: boolean; months: { month: string; total: SmsTally; login: SmsTally; arrival: SmsTally }[] };
