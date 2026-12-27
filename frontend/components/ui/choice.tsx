@@ -55,7 +55,8 @@ export function ChoiceGroup({
   onChange,
   columns,
 }: {
-  options: { value: string; label: string; disabled?: boolean; note?: string }[];
+  /** `quiet` — тайлбар нь анхааруулга биш: саараар. */
+  options: { value: string; label: string; disabled?: boolean; note?: string; quiet?: boolean }[];
   value: string | null;
   onChange: (value: string) => void;
   columns?: number;
@@ -77,7 +78,7 @@ export function ChoiceGroup({
               ${option.disabled ? "border-line bg-surface text-ink-2" : active ? PICKED : UNPICKED}`}
           >
             <span>{option.label}</span>
-            {option.note && <span className={`text-[13px] font-medium ${option.disabled ? "text-danger" : "text-ink-2"}`}>{option.note}</span>}
+            {option.note && <span className={`text-[13px] font-medium ${option.disabled && !option.quiet ? "text-danger" : "text-ink-2"}`}>{option.note}</span>}
           </Pressable>
         );
       })}

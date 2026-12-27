@@ -3,7 +3,7 @@ import type { ProductVariant } from '@prisma/client';
 /** `images` — утга → түүний зураг. Зурагтай утгагүй төрөлд байхгүй. */
 export type ProductOption = { name: string; values: string[]; images?: Record<string, string> };
 
-type OptionVariant = Pick<ProductVariant, 'kind' | 'value' | 'sortOrder'> & { imageUrl?: string | null };
+export type OptionVariant = Pick<ProductVariant, 'kind' | 'value' | 'sortOrder'> & { imageUrl?: string | null };
 
 /** Variant мөрүүдийг бүлэг нэр → утгууд болгоно (sortOrder-оор). */
 export function optionsFromVariants(
@@ -20,20 +20,6 @@ export function optionsFromVariants(
   return [...map.entries()]
     .sort((a, b) => a[1].minSort - b[1].minSort || a[0].localeCompare(b[0], 'mn'))
     .map(([name, { values, images }]) => ({ name, values, ...(images.length > 0 && { images: Object.fromEntries(images) }) }));
-}
-
-/**
- * Захиалгын мөрийн зураг: сонгосон утгынх нь, хоёр төрөл зурагтай бол эхний төрлийнх. Байхгүй бол барааны эхний зураг.
- * frontend/lib/options.ts `selectionImage`-тэй ижил дүрэм: сагс, захиалга хоёр нэг зурагтай.
- */
-export function selectionImage(
-  product: { images?: string[]; variants?: OptionVariant[] } | null | undefined,
-  selections: Record<string, string>,
-): string | null {
-  const linked = (product?.variants ?? [])
-    .filter((row) => row.imageUrl && selections[row.kind] === row.value)
-    .sort((a, b) => a.sortOrder - b.sortOrder)[0];
-  return linked?.imageUrl ?? product?.images?.[0] ?? null;
 }
 
 /** Хуучин size/color API-тай нийцүүлэх — Хэмжээ/Өнгө бүлэг. */

@@ -7,6 +7,7 @@ import {
   skuExpiredKey,
   unpaidHoldCutoff,
 } from '../../lib/expiredReadyHold.js';
+import { assertComboExists } from '../../lib/combos.js';
 import { normalizeSelections, optionsFromVariants } from '../../lib/options.js';
 import { comboLabel, findSku } from '../../lib/skuStock.js';
 import { getSettingsCached } from '../../services/settings.js';
@@ -69,9 +70,11 @@ export function checkOrderable(
     }
   }
 
+  const picked = Object.fromEntries(options.map((opt) => [opt.name, selections[opt.name]!]));
+  assertComboExists(round.product, picked);
+
   if (round.closeAt !== null) return { label: `"${name}"`, stock: null };
   if (round.skuStocks.length === 0) return { label: `"${name}" барааны`, stock: roundStock };
-  const picked = Object.fromEntries(options.map((opt) => [opt.name, selections[opt.name]!]));
   const sku = findSku(round.skuStocks, picked);
   if (!sku) throw conflict(`"${name}" барааны сонголтыг сонгоно уу.`);
   return {

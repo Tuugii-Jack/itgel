@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BackLink } from "@/components/layout/BackBar";
-import { Button, buttonClass, ChoiceGroup, ErrorNote, LinkPending, Notice, Skeleton, Stepper } from "@/components/ui";
+import { Button, buttonClass, ChoiceGroup, ErrorNote, LinkButton, LinkPending, Notice, Skeleton, Stepper } from "@/components/ui";
 import { BagIcon, BoxIcon, ClockIcon, TruckIcon } from "@/components/ui/icons";
 import { useCart } from "@/lib/cart";
 import { closingClock } from "@/lib/closing";
 import { money, rangeLabel } from "@/lib/format";
-import { optionValueSoldOut, priceLabel, selectedSkuStock } from "@/lib/options";
+import { comboOf, optionValueMissing, optionValueSoldOut, priceLabel, selectedSkuStock, selectionImage, selectionValues } from "@/lib/options";
 import { LEAD_TIME, REFUND_DAYS } from "@/lib/shopFacts";
 import { useClosing } from "@/lib/useClosing";
 import type { Product } from "@/types";
@@ -22,15 +22,25 @@ const COLUMNS = "lg:grid lg:grid-cols-[1.1fr_1fr] lg:items-start lg:gap-14";
 
 export function ProductDetail({ id, initial }: { id: string; initial: Product | null }) {
   const {
-    product, selections, setSelections, qty, setQty, error, retry, notice, setNotice, addToCart,
-    isOrder, closed, blocked, options, missingOpt, unitPrice, cannotBuy, qtyMax, total, lineStock,
+    product, selections, setSelections, resetSelections, qty, setQty, error, retry, notice, setNotice, addToCart,
+    isOrder, soldOut, closed, blocked, options, missingOpt, unitPrice, cannotBuy, qtyMax, total, lineStock,
   } = useProductDetail(id, initial);
   /** Сүүлд дарсан утгын зураг. Дарах бүрд шинэ объект: гүйлгэж явсны дараа дахин дарахад ч буцаж гарна. */
   const [wanted, setWanted] = useState<{ url: string } | null>(null);
 
+  /** Энэ утгыг одоогийн сонголттой хамт авч болох уу: хослол нь огт байхгүй, эсвэл үлдэгдэл нь дууссан. */
+  const goneOf = (kind: string, value: string, picked: Record<string, string>) => {
+    if (!product) return null;
+    if (optionValueMissing(product, picked, kind, value)) return "Байхгүй" as const;
+    return !isOrder && optionValueSoldOut(product.skuStocks, picked, kind, value) ? "Дууссан" as const : null;
+  };
+
   if (error === "missing") return <ShopNotFound />;
   if (error) return <ShopError detail={error} onRetry={retry} />;
   if (!product) return <ProductSkeleton />;
+
+  /** Өмнөх сонголтоос л болж дарагдахгүй байгаа утга бий: болиулах арга заавал байна, эс тэгвэл хэрэглэгч гацна. */
+  const stuck = options.some((option) => option.values.some((value) => goneOf(option.name, value, selections) !== null && goneOf(option.name, value, {}) === null));
 
   const buy = cannotBuy ? (
     <Link href={isOrder ? "/order" : "/"} className={`${buttonClass({ variant: "outline", size: "bar" })} flex-1`}>
@@ -108,12 +118,13 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
             {!closed && options.map((option) => {
               const selected = selections[option.name] ?? null;
               const missing = notice?.option === option.name;
-              const isGone = (value: string) => !isOrder && optionValueSoldOut(product.skuStocks, selections, option.name, value);
+              const gone = (value: string) => goneOf(option.name, value, selections);
               const choose = (value: string) => {
                 const next = { ...selections, [option.name]: value };
                 setSelections(next);
                 setNotice(null);
-                const url = option.images?.[value];
+                // Хослолын зураг, эс бөгөөс дарсан утгынх. Хослолын зурагтай бараанд өмнөх хослолын зураг үлдэхгүй.
+                const url = comboOf(product, next)?.image ?? option.images?.[value] ?? (product.combos?.some((combo) => combo.image) ? selectionImage(product, next) : null);
                 if (url) setWanted({ url });
                 const cap = selectedSkuStock(product.skuStocks, next, options);
                 if (cap != null && qty > cap) setQty(Math.max(1, cap));
@@ -121,10 +132,10 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
               return (
                 <OptionGroup key={option.name} name={option.name} selected={selected} error={missing ? notice.message : null}>
                   {option.images ? (
-                    <ImageChoices options={option.values.map((value) => ({ value, image: option.images?.[value] ?? null, gone: isGone(value) }))} value={selected} onChange={choose} />
+                    <ImageChoices options={option.values.map((value) => ({ value, image: option.images?.[value] ?? null, gone: gone(value) }))} value={selected} onChange={choose} />
                   ) : (
                     <ChoiceGroup
-                      options={option.values.map((value) => (isGone(value) ? { value, label: value, disabled: true, note: "Дууссан" } : { value, label: value }))}
+                      options={option.values.map((value) => { const note = gone(value); return note ? { value, label: value, disabled: true, note, quiet: note === "Байхгүй" } : { value, label: value }; })}
                       value={selected}
                       onChange={choose}
                     />
@@ -132,6 +143,10 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
                 </OptionGroup>
               );
             })}
+
+            {!closed && !soldOut && stuck && (
+              <p className="m-0 text-[15px] leading-[1.45] text-ink-2">Саарал нь «{selectionValues(selections)}» сонголттой хамт байхгүй{isOrder ? "" : " эсвэл дууссан"}. <LinkButton className="text-[15px]" onClick={() => { resetSelections(); setNotice(null); }}>Дахин сонгох</LinkButton></p>
+            )}
 
             {!cannotBuy && (
               <div className="flex items-center justify-between gap-4 lg:hidden">

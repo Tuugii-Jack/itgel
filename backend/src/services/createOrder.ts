@@ -5,6 +5,7 @@ import { audit } from '../lib/audit.js';
 import { idempotencyKeyReused } from '../lib/checkoutIdempotency.js';
 import { createOrderWithUniqueCode } from '../modules/orders/createWithCode.js';
 import { snapshotOrderLines } from '../modules/orders/lineSnapshots.js';
+import { assertComboExists } from '../lib/combos.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { subtotalOf } from '../lib/money.js';
 import { comboLabel, findSku } from '../lib/skuStock.js';
@@ -127,8 +128,9 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
         });
       }
     }
+    const picked = Object.fromEntries(options.map((opt) => [opt.name, selections[opt.name]!]));
+    assertComboExists(round.product, picked);
     if (round.closeAt === null) {
-      const picked = Object.fromEntries(options.map((opt) => [opt.name, selections[opt.name]!]));
       if (round.skuStocks.length > 0) {
         const sku = findSku(round.skuStocks, picked);
         if (!sku) {

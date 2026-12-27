@@ -11,7 +11,7 @@ import { useAdminSession } from "@/lib/admin-session";
 import { adminOrderPaymentChoice, parseWholeQuantity, validCustomerContact } from "@/lib/adminWorkflow";
 import { doublePress } from "@/lib/doublePress";
 import { dayLabel, money, phoneLabel } from "@/lib/format";
-import { formatSelections, priceForSelections, selectedSkuStock, selectionImage } from "@/lib/options";
+import { comboOf, formatSelections, optionCombinations, optionValueMissing, priceForSelections, selectedSkuStock, selectionImage } from "@/lib/options";
 import { ORDER_REPLY_LOST, orderAttempts, orderReplyLost } from "@/lib/orderAttempt";
 import { useNavigate } from "@/lib/useNavigate";
 import { useToast } from "@/lib/toast";
@@ -36,6 +36,7 @@ const freeSkus = (rows: SkuStock[] | undefined) => rows?.map((row) => ({ ...row,
 function problemOf(line: Line, lines: Line[]): string | null {
   const missing = line.product.options.find((option) => !line.selections[option.name]);
   if (missing) return `${missing.name} сонгоно уу.`;
+  if (comboOf(line.product, line.selections)?.unavailable) return "Ийм хослол байхгүй. Өөр сонголт авна уу.";
   if (!Number.isInteger(line.qty) || line.qty < 1 || line.qty > MAX_QTY) return `Тоог 1-ээс ${MAX_QTY} хүртэл бичнэ.`;
   if (priceOf(line) <= 0) return "Энэ сонголтод үнэ тохируулаагүй байна.";
   if (line.round.type !== "ready") return null;
@@ -80,7 +81,8 @@ function CreateOrder() {
     if (repeated(row.round.id)) return;
     const added = row.product.options.length === 0 && lines.find((line) => line.round.id === row.round.id);
     if (added) return update(added.key, { qty: Math.min((added.qty || 0) + 1, MAX_QTY) });
-    const selections = row.round.skuStocks?.find((sku) => sku.stock > 0)?.selections ?? Object.fromEntries(row.product.options.map((option) => [option.name, option.values[0] ?? ""]));
+    const real = (picked: Record<string, string>) => !comboOf(row.product, picked)?.unavailable;
+    const selections = row.round.skuStocks?.find((sku) => sku.stock > 0 && real(sku.selections))?.selections ?? (row.product.combos?.some((combo) => combo.unavailable) ? optionCombinations(row.product.options).find(real) : undefined) ?? Object.fromEntries(row.product.options.map((option) => [option.name, option.values[0] ?? ""]));
     setLines((rows) => (rows.length >= MAX_LINES ? rows : [...rows, { ...row, selections: { ...selections }, key: crypto.randomUUID(), qty: 1 }]));
   };
 
@@ -294,7 +296,7 @@ function LineRow({ line, problem, onChange, onRemove }: { line: Line; problem: s
           {product.options.map((option) => (
             <label key={option.name} className="flex flex-col gap-1 text-[14px] text-ink-2">{option.name}
               <select value={line.selections[option.name] ?? ""} onChange={(event) => onChange({ selections: { ...line.selections, [option.name]: event.target.value } })} className="h-11 w-full rounded-[10px] border border-muted bg-bg px-3 text-[16px] text-ink">
-                {option.values.map((value) => <option key={value} value={value}>{value}</option>)}
+                {option.values.map((value) => <option key={value} value={value}>{value}{optionValueMissing(product, line.selections, option.name, value) ? " (байхгүй)" : ""}</option>)}
               </select>
             </label>
           ))}

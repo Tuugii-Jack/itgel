@@ -8,9 +8,11 @@ import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 import type { AdminCategory, AdminProduct } from "@/types";
 import { createProductOnce, REPLY_LOST, replyLost } from "../createOnce";
+import { carryCombos, combosWith } from "../comboDraft";
 import { useProductImages } from "../hooks/useProductImages";
 import { valuesWith, withRename, type Renaming } from "../optionImages";
 import { productBody, productProblem, seedProduct, withTyped, type ProductDraft } from "../productDraft";
+import { ComboSection } from "./ComboSection";
 import { FormHead } from "./FormParts";
 import { ProductBasicsCard } from "./ProductBasicsCard";
 import { ProductImages } from "./ProductImages";
@@ -41,9 +43,12 @@ export function ProductForm({ product, categories, backLabel = "Бараа", onC
   const lostAt = useRef<number | null>(null);
   const typed = useRef<Record<number, string>>({});
   const renaming = useRef<Renaming | null>(null);
+  /** Сервер дээр хослолын тохиргоо байж болно: бүгдийг арилгасан бол хоосноор нь илгээнэ. */
+  const hadCombos = useRef(Boolean(product?.combos?.length));
 
   const create = async (body: ReturnType<typeof productBody>) => {
     const startedAt = Date.now();
+    if (body.combos) hadCombos.current = true;
     try {
       const made = await createProductOnce(body, lostAt.current);
       lostAt.current = null;
@@ -63,11 +68,13 @@ export function ProductForm({ product, categories, backLabel = "Бараа", onC
   const gallery = useProductImages(product?.images ?? [], ensureId);
 
   const edit = (next: Partial<ProductDraft>) => { setError(null); setDraft((old) => ({ ...old, ...next })); };
+  const setOptions = (options: ProductDraft["options"]) => { setError(null); setDraft((old) => ({ ...old, options, combos: carryCombos(old.combos, old.options, options) })); };
   const dirty = JSON.stringify(draft) !== opened || gallery.pending.length > 0 || (createdId !== null && gallery.images.length > 0);
 
   const save = async (release?: ReleaseKind) => {
     if (locked.current || gallery.uploading) return;
-    const full = { ...draft, options: withRename(withTyped(draft.options, Object.assign([], typed.current)), renaming.current) };
+    const named = withRename(draft.options, renaming.current), options = withTyped(named, Object.assign([], typed.current));
+    const full = { ...draft, options, combos: carryCombos(carryCombos(draft.combos, draft.options, named), named, options) };
     const problem = productProblem(full) ?? (gallery.pending.length > 0 ? `${gallery.pending.length} зураг ороогүй байна. Дахин оролдох эсвэл зургийг нь хасаад хадгална уу.` : null);
     if (problem) return setError(problem);
     locked.current = true;
@@ -75,7 +82,7 @@ export function ProductForm({ product, categories, backLabel = "Бараа", onC
     setError(null);
     try {
       const images = await gallery.settled();
-      const body = productBody(full, images, Boolean(product?.description));
+      const body = productBody(full, images, Boolean(product?.description), hadCombos.current);
       if (id.current) await adminApi.updateProduct(id.current, body);
       else {
         const made = await create(body);
@@ -101,8 +108,9 @@ export function ProductForm({ product, categories, backLabel = "Бараа", onC
       <div className="grid items-start gap-3.5 lg:grid-cols-[minmax(0,1.62fr)_minmax(300px,1fr)] lg:gap-5">
         <fieldset disabled={saving} className="m-0 flex min-w-0 flex-col gap-3.5 border-0 p-0 lg:gap-5">
           <ProductBasicsCard name={draft.name} onName={(name) => edit({ name })} description={draft.description} onDescription={(description) => edit({ description })} categoryId={draft.categoryId} onCategory={(categoryId) => edit({ categoryId })} categories={categories} descriptionRows={4} />
-          <ProductImages gallery={gallery} locked={saving} usedBy={(url) => valuesWith(draft.options, url)} />
-          <ProductOptionsEditor options={draft.options} onChange={(options) => edit({ options })} onTyped={(index, text) => { typed.current[index] = text; }} onRenaming={(edit) => { renaming.current = edit; }} gallery={gallery} renamed={(product?.roundCount ?? 0) > 0 && "Нэр солигдлоо. Гаргалт дээрх үнэ, үлдэгдэл хуучин нэрээрээ байгаа: хадгалсны дараа гаргалтаа нээж шалгана уу."} />
+          <ProductImages gallery={gallery} locked={saving} usedBy={(url) => [...valuesWith(draft.options, url), ...combosWith(draft.options, draft.combos, url)]} />
+          <ProductOptionsEditor options={draft.options} onChange={setOptions} onTyped={(index, text) => { typed.current[index] = text; }} onRenaming={(edit) => { renaming.current = edit; }} gallery={gallery} renamed={(product?.roundCount ?? 0) > 0 && "Нэр солигдлоо. Гаргалт дээрх үнэ, үлдэгдэл хуучин нэрээрээ байгаа: хадгалсны дараа гаргалтаа нээж шалгана уу."} />
+          <ComboSection options={draft.options} rows={draft.combos} onChange={(combos) => edit({ combos })} gallery={gallery} />
           <SizeChartEditor rows={draft.sizeChart} onChange={(sizeChart) => edit({ sizeChart })} />
         </fieldset>
         <Section title="Дараа нь" className="lg:sticky lg:top-[95px]">

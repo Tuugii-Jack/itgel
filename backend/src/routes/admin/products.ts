@@ -5,6 +5,7 @@ import { MAX_INT } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { closeExpiredIfDue } from '../../cron/index.js';
 import { byName } from '../../lib/alphabet.js';
+import { combosOf, savedCombos } from '../../lib/combos.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
@@ -177,6 +178,7 @@ adminProductsRouter.post(
         images: body.images,
         ownerKind: 'SHOP',
         variants: { create: linkedVariantRows(options, body.images) },
+        combos: savedCombos(options, body.images, body.combos),
         sizeChart: { create: body.sizeChart.map((row, i) => ({ ...row, sortOrder: i })) },
       },
       include: roundInclude,
@@ -216,7 +218,7 @@ adminProductsRouter.patch(
 
     const after = await prisma.$transaction(async (tx) => {
       const givesOptions = body.options !== undefined || body.sizes !== undefined || body.colors !== undefined;
-      await saveOptionsAndImages(tx, before.id, { options: givesOptions ? resolveOptions(body) : undefined, images: body.images });
+      await saveOptionsAndImages(tx, before.id, { options: givesOptions ? resolveOptions(body) : undefined, images: body.images, combos: body.combos });
 
       if (body.sizeChart) {
         await tx.sizeChartRow.deleteMany({ where: { productId: before.id } });
@@ -352,7 +354,11 @@ adminProductsRouter.post(
           ownerAdminId: product.ownerAdminId,
         },
       });
-      const prices = body.optionPrices ?? last?.optionPrices;
+      // Дараачийн мөр ижил хослолын өмнөхийг дарна: барааны маягтын үнэ сүүлийн гаргалтынхаас түрүүлнэ.
+      const prices = body.optionPrices ?? [
+        ...(last?.optionPrices ?? []),
+        ...combosOf(product.combos).flatMap(({ selections, price }) => (price ? [{ selections, sellPrice: price, costPrice: 0 }] : [])),
+      ];
       await replaceRoundOptionPrices(tx, created.id, prices);
       await replaceRoundSkuStocks(tx, created.id, skuRows);
       return created;

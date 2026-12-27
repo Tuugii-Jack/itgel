@@ -6,7 +6,8 @@ import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { endOfUbDay, parseUbDay, startOfUbDay } from '../../lib/date.js';
 import { conflict, notFound } from '../../lib/errors.js';
-import { itemSelections, selectionImage, selectionsOf } from '../../lib/options.js';
+import { selectionImage } from '../../lib/combos.js';
+import { itemSelections, selectionsOf } from '../../lib/options.js';
 import { LINE_PRODUCT } from '../../services/serialize.js';
 import { pickableQtyOf, handedQtyOf } from '../../lib/itemQty.js';
 import { actorOf } from '../../middleware/auth.js';
@@ -36,7 +37,7 @@ const deliveryInclude = {
           size: true,
           color: true,
           fulfilment: true,
-          product: { select: { images: true, ...LINE_PRODUCT.include } },
+          product: { select: { images: true, combos: true, ...LINE_PRODUCT.include } },
         },
       },
     },

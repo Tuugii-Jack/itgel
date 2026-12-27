@@ -9,6 +9,7 @@ import { ProductBasicsCard } from "@/features/catalog/components/ProductBasicsCa
 import { ProductImages } from "@/features/catalog/components/ProductImages";
 import { ProductOptionsEditor } from "@/features/catalog/components/ProductOptionsEditor";
 import { StockSection } from "@/features/catalog/components/RoundFields";
+import { carryCombos } from "@/features/catalog/comboDraft";
 import { useProductImages } from "@/features/catalog/hooks/useProductImages";
 import { valuesWith, withRename, type Renaming } from "@/features/catalog/optionImages";
 import { productProblem, seedProduct, withTyped, type ProductDraft } from "@/features/catalog/productDraft";
@@ -41,7 +42,7 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
   const [status, setStatus] = useState<ProductStatus>(round?.status ?? "ACTIVE");
   const [owner, setOwner] = useState("");
   /** Маягт нээхэд байсан хэлбэр: зөвхөн үүнээс өөрчлөгдсөн нь илгээгдэнэ. */
-  const [opened] = useState(() => ({ form: JSON.stringify([draft, status]), options: combosOf(draft.options), template: readyTemplate(draft, product?.images ?? [], Boolean(product?.description)), sell: parseMoneyInput(draft.round.sell), stock: JSON.stringify(stockBody(draft.round, bySku)) }));
+  const [opened] = useState(() => ({ form: JSON.stringify([draft, status]), options: combosOf(draft.options), template: readyTemplate(draft, product?.images ?? [], Boolean(product?.description), Boolean(product?.combos?.length)), sell: parseMoneyInput(draft.round.sell), stock: JSON.stringify(stockBody(draft.round, bySku)) }));
   /** Дэлгэц дээр харсан үлдэгдэл. Энэ хооронд зарагдсаныг сервер үүгээр мэднэ. */
   const [seen, setSeen] = useState(() => seenStock(round ?? { stock: 0 }));
   const [saving, setSaving] = useState(false);
@@ -61,7 +62,8 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
   const editRound = (next: Partial<RoundDraft>) => { setError(null); setDraft((old) => ({ ...old, round: { ...old.round, ...next } })); };
   const setOptions = (options: ProductDraft["options"]) => {
     setError(null);
-    setDraft((old) => ({ ...old, options, round: { ...old.round, skus: reseedStock(options, old.round.skus, round?.skuStocks) } }));
+    // Дэлгүүрээс шилжсэн бараа хослолын зурагтай байж болно: нэрийг нь солиход дагана.
+    setDraft((old) => ({ ...old, options, combos: carryCombos(old.combos, old.options, options), round: { ...old.round, skus: reseedStock(options, old.round.skus, round?.skuStocks) } }));
     // Сонголтгүй байсан бараанд төрөл нэмэхэд үлдэгдлийг хослол бүрээр бичнэ.
     if (draft.options.length === 0) setBySku(true);
   };
@@ -113,7 +115,7 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
     setError(null);
     try {
       const images = await gallery.settled();
-      const template = readyTemplate(draft, images, Boolean(product?.description));
+      const template = readyTemplate(draft, images, Boolean(product?.description), Boolean(product?.combos?.length));
       const sellPrice = parseMoneyInput(draft.round.sell)!, amounts = stockBody(draft.round, counted);
       if (product && round) {
         const goods = changedOnly(opened.template, template, sent.current);

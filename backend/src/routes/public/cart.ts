@@ -31,6 +31,9 @@ publicCartRouter.post(
         }
       } catch (error) {
         if (!isAppError(error)) throw error;
+        // Бараа нь зарагдсаар байгаа, зөвхөн энэ хослол байхгүй: хэрэглэгч өөр сонголт авч болохыг мэднэ.
+        const reason = (error.details as { code?: string } | undefined)?.code === 'COMBO_UNAVAILABLE' ? { reason: 'COMBO_UNAVAILABLE' as const } : {};
+        return { ...line, available: false, price: null, stock: null, ...reason };
       }
       return { ...line, available: false, price: null, stock: null };
     });

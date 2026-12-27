@@ -59,6 +59,9 @@ const Price = ({ line }: { line: CartLine }) => <span className="tnum text-[18px
 
 function LineNotice({ line, tooMany, held, onQty }: { line: CartLine; tooMany: boolean; held?: string | null; onQty: (qty: number) => void }) {
   const box = "tnum col-span-full mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[12px] px-3.5 py-2.5 text-[15px] leading-[1.4] font-medium";
+  if (line.unavailable && line.noCombo) {
+    return <div role="status" className={`${box} bg-danger-bg text-danger`}>Энэ хослол байхгүй болсон. Сагснаас хасаад өөр сонголт авна уу.</div>;
+  }
   if (line.unavailable && held) {
     return <div role="status" className={`${box} bg-warn-bg text-warn`}>{held} захиалгад тань нөөцлөгдсөн. Тэр захиалгаа төлөхөд сагснаас өөрөө хасагдана.</div>;
   }

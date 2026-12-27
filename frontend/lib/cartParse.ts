@@ -18,6 +18,8 @@ export interface CartLine {
   priceWas?: number;
   /** Сервер энэ барааг одоо захиалах боломжгүй гэсэн. Хуудас дахин ачаалахад дахин асууна. */
   unavailable?: boolean;
+  /** Бараа нь байгаа, харин энэ хослол байхгүй болсон. */
+  noCombo?: boolean;
 }
 
 /** Сагсны мөрийн одоогийн үнэ — `/cart/quote`, эсвэл 409 PRICE_CHANGED. */
@@ -27,6 +29,7 @@ export interface CartQuote {
   price: number | null;
   available?: boolean;
   stock?: number | null;
+  reason?: string;
 }
 
 export const CART_STORAGE_KEY = "itgel.cart.v2";
@@ -116,8 +119,8 @@ export function applyCartQuotes(lines: CartLine[], quotes: CartQuote[]): CartLin
   return lines.map((line) => {
     const quote = byKey.get(goodsKey(line));
     if (!quote) return line;
-    if (quote.available === false) return { ...line, unavailable: true };
-    const next = { ...line, unavailable: false, stock: quote.stock ?? line.stock };
+    if (quote.available === false) return { ...line, unavailable: true, noCombo: quote.reason === "COMBO_UNAVAILABLE" };
+    const next = { ...line, unavailable: false, noCombo: false, stock: quote.stock ?? line.stock };
     if (quote.price === null || quote.price === line.price) return next;
     return { ...next, price: quote.price, priceWas: line.price };
   });
@@ -155,6 +158,6 @@ export function keepShown(stored: CartLine[], shown: CartLine[]): CartLine[] {
     const seen = shown.find((row) => sameCartLine(row, line));
     if (!seen) return line;
     const priceWas = seen.price === line.price ? seen.priceWas : seen.price;
-    return { ...line, ...(priceWas !== undefined && { priceWas }), ...(seen.unavailable !== undefined && { unavailable: seen.unavailable }) };
+    return { ...line, ...(priceWas !== undefined && { priceWas }), ...(seen.unavailable !== undefined && { unavailable: seen.unavailable }), ...(seen.noCombo !== undefined && { noCombo: seen.noCombo }) };
   });
 }

@@ -1,15 +1,18 @@
 import { parseWholeQuantity } from "@/lib/adminWorkflow";
 import { parseMoneyInput } from "@/lib/moneyInput";
 import { optionCombinations, priceForSelections, skuKeyOf, skuStockSum } from "@/lib/options";
-import type { OptionPrice, ProductOption, SkuStock } from "@/types";
+import type { OptionPrice, ProductCombo, ProductOption, SkuStock } from "@/types";
 
 /** Гаргалтын маягтын үнэ, үлдэгдэл: дэлгэц дээр бичсэнээс сервер рүү явах хэлбэр. React-гүй, тестлэгдэнэ. */
+
+const amount = (raw: string): number => parseMoneyInput(raw) ?? 0;
 
 /** Сервер нэг гаргалтад 400 хослол хүлээж авна. */
 export const MAX_OPTION_COMBOS = 400;
 
-export type PriceRow = { key: string; selections: Record<string, string>; sell: string };
-export type StockRow = { key: string; selections: Record<string, string>; stock: string };
+/** `off` — барааны маягтад «Байхгүй» гэж тэмдэглэсэн хослол: бөглөх шаардлагагүй. */
+export type PriceRow = { key: string; selections: Record<string, string>; sell: string; off?: true };
+export type StockRow = { key: string; selections: Record<string, string>; stock: string; off?: true };
 
 /** Үнэ юунаас хамаарах вэ: "" бүгд нэг үнэтэй, сонголтын нэр (жишээ нь «Урт»), эсвэл хослол бүр. */
 export const EVERY_COMBO = "*";
@@ -35,16 +38,33 @@ export function seedSkuStockDrafts(options: ProductOption[] | undefined, existin
 }
 
 /** Өмнөх үнүүдээс: бүгд ижил бол "", ганц сонголтоос хамаарсан бол түүний нэр, эс бөгөөс хослол бүр. */
-export function priceByOf(options: ProductOption[] | undefined, rows: PriceRow[], sell: string): string {
+export function priceByOf(options: ProductOption[] | undefined, all: PriceRow[], sell: string): string {
+  const rows = all.filter((row) => !row.off);
   if (rows.every((row) => row.sell === sell || !row.sell.trim())) return "";
   const single = (options ?? []).find((option) => option.values.every((value) => new Set(rows.filter((row) => row.selections[option.name] === value).map((row) => row.sell)).size <= 1));
   return single?.name ?? EVERY_COMBO;
 }
 
-export function seedDraft(options: ProductOption[] | undefined, from: { sellPrice?: number; stock?: number; optionPrices?: OptionPrice[]; skuStocks?: SkuStock[] } | null | undefined, copyStock: boolean): RoundDraft {
-  const sell = from?.sellPrice == null ? "" : String(from.sellPrice);
-  const prices = seedPriceRows(options, from?.optionPrices, sell);
-  return { sell, prices, priceBy: priceByOf(options, prices, sell), skus: seedSkuStockDrafts(options, from?.skuStocks, copyStock), stock: copyStock ? String(from?.stock ?? 0) : "0" };
+/**
+ * `combos` — барааны маягтын хослолууд. `fill` — шинэ гаргалт: тэндхийн үнэ өмнөх гаргалтынхаас түрүүлж бөглөгдөнө. Нээлттэй
+ * гаргалтыг засахад үнийг нь хөндөхгүй, зөвхөн «Байхгүй»-г тэмдэглэнэ.
+ */
+export function seedDraft(options: ProductOption[] | undefined, from: { sellPrice?: number; stock?: number; optionPrices?: OptionPrice[]; skuStocks?: SkuStock[] } | null | undefined, copyStock: boolean, combos: ProductCombo[] = [], fill = false): RoundDraft {
+  const own = new Map(combos.map((combo) => [skuKeyOf(combo.selections), combo]));
+  const off = (key: string) => (own.get(key)?.unavailable ? { off: true as const } : {});
+  const last = from?.sellPrice == null ? "" : String(from.sellPrice);
+  const seeded = seedPriceRows(options, from?.optionPrices, last).map((row) => ({ ...row, ...off(row.key), ...(fill && own.get(row.key)?.price && { sell: String(own.get(row.key)!.price) }) }));
+  // Бүх хослол барааны маягтад нэг үнэтэй бол тэр нь үндсэн үнэ.
+  const shown = seeded.filter((row) => !row.off), whole = fill && shown.length > 0 && shown.every((row) => own.get(row.key)?.price && row.sell === shown[0]!.sell);
+  const sell = whole ? shown[0]!.sell : last;
+  return { sell, prices: seeded, priceBy: priceByOf(options, seeded, sell), skus: seedSkuStockDrafts(options, from?.skuStocks, copyStock).map((row) => ({ ...row, ...off(row.key) })), stock: copyStock ? String(from?.stock ?? 0) : "0" };
+}
+
+/** Үндсэн үнэгүй байхад үнэ нь хоосон хослол: тэгвэл хамгийн хямд үнээр зарагдана. Байхгүй бол null. */
+export function unpriced(draft: RoundDraft, hasOptions: boolean): string | null {
+  if (!hasOptions || amount(draft.sell) > 0) return null;
+  const rows = effectivePrices(draft), row = rows.some((entry) => amount(entry.sell) > 0) ? rows.find((entry) => !entry.off && !entry.sell.trim()) : undefined;
+  return row ? `«${Object.values(row.selections).join(", ")}» үнэгүй байна. Үнийг нь эсвэл дээр зарах үнээ бичнэ үү.` : null;
 }
 
 /** «Бүгд нэг үнэтэй» үед сонголтын мөр бүр үндсэн үнээ дагана: далд үлдсэн хуучин үнээр зарагдахгүй. */
@@ -52,8 +72,6 @@ export const effectivePrices = ({ sell, priceBy, prices }: RoundDraft): PriceRow
 
 /** Сонголтоор өөр үнэтэй болгоход хоосон нүд үндсэн үнээр эхэлнэ. */
 export const splitPrices = (draft: RoundDraft, priceBy: string): RoundDraft => ({ ...draft, priceBy, prices: priceBy ? draft.prices.map((row) => (row.sell.trim() ? row : { ...row, sell: draft.sell })) : draft.prices });
-
-const amount = (raw: string): number => parseMoneyInput(raw) ?? 0;
 
 /** Гаргасны дараа сонголт нэмэгдсэн бараа нийт тоогоор зарагддаг: хослол бүрийн хоосон нүдээр хадгалбал үлдэгдэл 0 болно. */
 export const countedBySku = (options: ProductOption[], round: { stock: number; skuStocks?: SkuStock[] } | null): boolean => options.length > 0 && (!round || Boolean(round.skuStocks?.length) || round.stock === 0);
@@ -71,7 +89,10 @@ export function draftProblem(draft: RoundDraft, ready: boolean, hasOptions: bool
 /** Сервер рүү явах үнэ, үлдэгдэл. */
 export function roundAmounts(draft: RoundDraft, ready: boolean, hasOptions: boolean, bySku = hasOptions) {
   const base = amount(draft.sell);
-  const optionPrices = hasOptions ? effectivePrices(draft).filter((row) => amount(row.sell) > 0).map((row) => ({ selections: row.selections, sellPrice: amount(row.sell), costPrice: 0 })) : [];
+  const rows = hasOptions ? effectivePrices(draft).map((row) => ({ ...row, sellPrice: amount(row.sell) })) : [];
+  // Үндсэн үнэгүй, үнэ нь бичигдээгүй «Байхгүй» хослол: дараа нь буцаж байдаг болбол хамгийн хямд үнээр зарагдахгүй.
+  const top = base > 0 ? 0 : Math.max(0, ...rows.map((row) => row.sellPrice));
+  const optionPrices = rows.map((row) => ({ selections: row.selections, sellPrice: row.sellPrice || (row.off ? top : 0), costPrice: 0 })).filter((row) => row.sellPrice > 0);
   const skuStocks = ready && bySku ? draft.skus.map((row) => ({ selections: row.selections, stock: Number(row.stock) || 0 })) : [];
   return {
     costPrice: 0,
@@ -112,9 +133,10 @@ export function reseedStock(options: ProductOption[], rows: StockRow[], saved?: 
   return seedSkuStockDrafts(options, saved, true).map((row) => ({ ...row, stock: typed.get(row.key) ?? row.stock }));
 }
 
-/** Дэлгүүрт харагдах үнэ: backend/src/lib/optionPrices.ts `displayPriceRange`-тай ижил. */
-export function shownPrice({ sellPrice, optionPrices }: Pick<ReturnType<typeof roundAmounts>, "sellPrice" | "optionPrices">): { price: number; priceMax: number } {
-  const all = optionPrices.length ? optionPrices.map((row) => row.sellPrice) : [sellPrice];
+/** Дэлгүүрт харагдах үнэ: backend/src/services/serialize.ts `publicProduct`-тай ижил. Байхгүй хослолын үнэ орохгүй. */
+export function shownPrice({ sellPrice, optionPrices }: Pick<ReturnType<typeof roundAmounts>, "sellPrice" | "optionPrices">, draft?: RoundDraft): { price: number; priceMax: number } {
+  const off = new Set(draft?.prices.filter((row) => row.off).map((row) => row.key)), shown = optionPrices.filter((row) => !off.has(skuKeyOf(row.selections)));
+  const all = shown.length ? shown.map((row) => row.sellPrice) : [sellPrice];
   return { price: Math.min(...all), priceMax: Math.max(...all) };
 }
 

@@ -14,6 +14,9 @@ export function LabelledInput({ label, children }: { label: string; children: Re
   return <label className="flex min-w-0 flex-col justify-end gap-1.5"><span className="text-[16px] font-semibold wrap-anywhere">{label}</span>{children}</label>;
 }
 
+/** Барааны маягтад «Байхгүй» гэж тэмдэглэсэн хослол: нүдний оронд. */
+export const Missing = () => <span className="flex h-[52px] items-center text-[16px] text-ink-2">Байхгүй</span>;
+
 /** Хослол бүрд нэг талбар. Хажуу тийш гүйдэггүй: утсанд хоёр, компьютерт гурав, дөрвөөр эгнэнэ. */
 export function ComboInputs({ options, rows, render }: { options: ProductOption[]; rows: Row[]; render: (row: Row) => ReactNode }) {
   const first = options[0];

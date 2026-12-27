@@ -3,6 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { byName } from '../../lib/alphabet.js';
+import { savedCombos } from '../../lib/combos.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { isOwnerRole } from '../../lib/adminRoles.js';
@@ -236,6 +237,7 @@ leasingProductsRouter.post(
           ownerKind: 'LEASING',
           ownerAdminId: adminId,
           variants: { create: linkedVariantRows(options, body.images) },
+          combos: savedCombos(options, body.images, body.combos),
           sizeChart: { create: body.sizeChart.map((row, i) => ({ ...row, sortOrder: i })) },
         },
       });
@@ -286,7 +288,7 @@ leasingProductsRouter.patch(
     }
     const after = await prisma.$transaction(async (tx) => {
       const givesOptions = body.options !== undefined || body.sizes !== undefined || body.colors !== undefined;
-      await saveOptionsAndImages(tx, before.id, { options: givesOptions ? resolveOptions(body) : undefined, images: body.images });
+      await saveOptionsAndImages(tx, before.id, { options: givesOptions ? resolveOptions(body) : undefined, images: body.images, combos: body.combos });
       if (body.sizeChart) {
         await tx.sizeChartRow.deleteMany({ where: { productId: before.id } });
         await tx.sizeChartRow.createMany({
