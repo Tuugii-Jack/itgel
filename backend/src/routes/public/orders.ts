@@ -612,6 +612,12 @@ publicOrdersRouter.post(
     const updated = await prisma.$transaction(async (tx) => {
       // Хамгийн түрүүнд: админ яг энэ агшинд дүүргийн хүргэгчийг солиход хуучин хүн дээр үлдэхгүй.
       if (body.type === 'DELIVERY') await readAreas(tx);
+      // Ажилтан яг энэ хооронд барааг нь сольсон, цуцалсан байж болно: ирээгүй бараа хүргэлтэд орохгүй.
+      await lockOrder(tx, order.id);
+      const fresh = await tx.orderItem.findMany({ where: { id: { in: itemIds } } });
+      if (fresh.length !== itemIds.length || fresh.some((item) => !itemNeedsFulfilment({ ...item, fulfilment: null }))) {
+        throw conflict('Захиалга энэ хооронд өөрчлөгдсөн байна. Хуудсаа шинэчлээд дахин сонгоно уу.', { code: 'ORDER_CHANGED' });
+      }
       await tx.orderItem.updateMany({
         where: { id: { in: itemIds } },
         data: { fulfilment: body.type },

@@ -62,6 +62,8 @@ export async function qtyByBatchIds(batchIds: string[]): Promise<Map<string, Bat
       AND o."batchOmittedAt" IS NULL
       AND o.status <> 'CANCELLED'
       AND i."cancelledAt" IS NULL
+      -- Бэлэн бараа багцаар явдаггүй: урьдчилсан бараатай нэг захиалгад байвал «холбоос дутуу» болохгүй.
+      AND NOT (r.id IS NOT NULL AND r."closeAt" IS NULL AND r."batchId" IS DISTINCT FROM o."batchId")
     GROUP BY o."batchId"
   `;
   for (const row of rows) {

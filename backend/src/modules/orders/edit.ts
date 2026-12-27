@@ -1,0 +1,333 @@
+/**
+ * Захиалга засах: сонголт солих, тоо өөрчлөх, өөр бараагаар солих, бараа нэмэх. Зөвхөн ADMIN.
+ *
+ * - Хөндөөгүй мөр захиалсан үнээрээ үлдэнэ. Сольсон, нэмсэн бараа, нэмсэн ширхэг одоогийн үнээр орно.
+ * - Төлбөрийн бичлэгийг (`Payment`) хөндөхгүй. Дүн өөрчлөгдвөл үлдэгдэл эсвэл илүү төлөлт болж харагдана.
+ * - Урьдчилж харах, хадгалах хоёр нэг `applyEdit`-ээр бодогдоно: урьдчилсан нь бүгдийг буцаадаг тул зөрөхгүй.
+ * - Төлөх дүн өөрчлөгдөх бол нээлттэй QR-ыг QPay дээр эхэлж хаана. QPay-ийн дуудлага transaction-ы гадна.
+ */
+import type { Order, Prisma } from '@prisma/client';
+import { prisma } from '../../prisma.js';
+import { beginActorIdempotency, hashActorPayload, loadActorIdempotency } from '../../lib/actorIdempotency.js';
+import { audit } from '../../lib/audit.js';
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { unpaidHoldCutoff } from '../../lib/expiredReadyHold.js';
+import { isLeasingOwned } from '../../lib/inventoryOwner.js';
+import { syncDeliveriesWithArrivals, syncOrderFulfilment } from '../../lib/itemFulfilment.js';
+import { lockOrder, lockRounds } from '../../lib/orderLock.js';
+import { retryDeadlock } from '../../lib/retryDeadlock.js';
+import { skuKeyOf } from '../../lib/skuStock.js';
+import { syncOrderCargoFee } from '../../services/cargoFee.js';
+import { isProductPaid, recalcOrderTotals, type OrderTotals } from '../../services/money.js';
+import { consumeReadyStock, releaseReadyStock, reserveReadyStock, restoreReadyStock, selectionsFromItem } from '../../services/readyStock.js';
+import { getSettingsCached } from '../../services/settings.js';
+import { releaseExpiredReadyHoldsForRounds, setItemHold } from '../../services/stockHold.js';
+import { syncOrderStorageFee } from '../../services/storageFee.js';
+import { confirmPaidOrder, joinClosedRound } from './autoConfirm.js';
+import { assertCancelStillSafe, closeOrderInvoices, type ClosedInvoices } from './cancel.js';
+import { pickSelections } from './checkoutLines.js';
+import { addBlock, editVersion, isReady, lineEditBlock, orderEditBlock } from './editRules.js';
+import { advanceOrderInTx, batchForOrder, markReadyItemsArrived } from './lifecycle.js';
+import { snapshotOrderLines } from './lineSnapshots.js';
+
+type Tx = Prisma.TransactionClient;
+
+/** `itemId`-тай бол байгаа мөр, үгүй бол шинэ бараа. `productId` нь тойргийн id; байхгүй бол зөвхөн тоо солигдоно. */
+export type EditLine = { itemId?: string; productId?: string; selections?: Record<string, string>; qty: number };
+export type EditRequest = { orderId: string; role: string | undefined; version: string; lines: EditLine[] };
+export type EditSave = EditRequest & {
+  actorId: string;
+  key: string;
+  reason?: string;
+  /** Баталгаажуулах цонхонд харсан дүн. */
+  expected: { total: number; dueAmount: number };
+};
+
+export type LineView = { name: string; selections: Record<string, string>; qty: number; unitPrice: number };
+export type EditChange = { from: LineView | null; to: LineView[] };
+type Money = Pick<OrderTotals, 'subtotal' | 'cargoFee' | 'storageFee' | 'total' | 'netPaid' | 'dueAmount'>;
+export type EditOutcome = { changes: EditChange[]; before: Money; after: Money };
+
+export const ORDER_EDIT = 'ORDER_EDIT';
+const WITH_ITEMS = { items: { orderBy: { id: 'asc' }, include: { round: true } } } satisfies Prisma.OrderInclude;
+const ROUND = {
+  product: { include: { variants: true } }, optionPrices: true, skuStocks: true, batch: { select: { etaFrom: true, etaTo: true } },
+} satisfies Prisma.ProductRoundInclude;
+type Round = Prisma.ProductRoundGetPayload<{ include: typeof ROUND }>;
+type Item = Prisma.OrderGetPayload<{ include: typeof WITH_ITEMS }>['items'][number];
+
+const changed = (message = 'Захиалга энэ хооронд өөрчлөгдсөн байна. Шинэ байдлыг нь хараад дахин засна уу.') => conflict(message, { code: 'ORDER_CHANGED' });
+const moneyOf = ({ subtotal, cargoFee, storageFee, total, netPaid, dueAmount }: OrderTotals): Money => ({ subtotal, cargoFee, storageFee, total, netPaid, dueAmount });
+const viewOf = (line: { nameSnapshot: string; selections: unknown; size: string | null; color: string | null; qty: number; unitPrice: number }, qty = line.qty): LineView =>
+  ({ name: line.nameSnapshot, selections: selectionsFromItem(line), qty, unitPrice: line.unitPrice });
+
+function assertMayEdit(role: string | undefined): void {
+  if (role !== 'ADMIN') throw forbidden('Захиалгыг зөвхөн үндсэн ADMIN засна.');
+}
+
+/** Ажилтны гараар оруулах захиалгатай ижил: хаагдсан гаргалтаас ч нэмж болно. */
+function assertSellable(round: Round): void {
+  const name = round.product.name;
+  if (isLeasingOwned(round.ownerKind)) throw conflict(`"${name}" нь лизингийн эзэмшлийн бараа. Дэлгүүрийн захиалгад оруулах боломжгүй.`);
+  const open = round.status === 'ACTIVE' || round.status === 'CLOSED' || (round.closeAt === null && round.status === 'SOLD_OUT');
+  if (!open) throw conflict(`"${name}" одоогоор захиалах боломжгүй байна.`);
+}
+
+type Step =
+  | { kind: 'less'; item: Item; qty: number }
+  | { kind: 'more' | 'swap'; item: Item; round: Round; selections: Record<string, string>; qty: number }
+  | { kind: 'add'; item: null; round: Round; selections: Record<string, string>; qty: number };
+
+/** Хүсэлтийг алхам болгоно. Юу ч бичихгүй. Өөрчлөгдөөгүй мөрийг алгасна. */
+function planSteps(items: Item[], lines: EditLine[], rounds: Map<string, Round>, noAdd: string | null): Step[] {
+  const seen = new Set<string>();
+  return lines.flatMap((line): Step[] => {
+    const item = line.itemId ? items.find((row) => row.id === line.itemId) : null;
+    if (item === undefined) throw changed();
+    if (!item) {
+      if (noAdd) throw conflict(noAdd);
+      const round = rounds.get(line.productId ?? '');
+      if (!round) throw badRequest('Нэмэх бараагаа сонгоно уу.');
+      assertSellable(round);
+      return [{ item: null, round, selections: pickSelections(round.product, line), qty: line.qty, kind: 'add' }];
+    }
+    if (seen.has(item.id)) throw badRequest('Нэг барааг хоёр удаа илгээсэн байна.');
+    seen.add(item.id);
+    const own = selectionsFromItem(item);
+    const other = (line.productId ?? item.roundId) !== item.roundId || (line.selections !== undefined && skuKeyOf(line.selections) !== skuKeyOf(own));
+    if (!other && line.qty === item.qty) return [];
+    const blocked = lineEditBlock(item);
+    if (blocked) throw conflict(`"${item.nameSnapshot}": ${blocked}`);
+    // Устгасан барааны тоог ч багасгаж болно: шинэ бараа авахгүй.
+    if (!other && line.qty < item.qty) return [{ kind: 'less', item, qty: line.qty }];
+    const round = rounds.get(line.productId ?? item.roundId);
+    if (!round) throw conflict(`"${item.nameSnapshot}" олдсонгүй.`);
+    if (round.id !== item.roundId) assertSellable(round);
+    // Хүргэлтийн хуудсанд гарсан барааны оронд ирээгүй бараа орохгүй.
+    if (item.fulfilment === 'DELIVERY' && round.closeAt !== null) throw conflict(`"${item.nameSnapshot}" хүргэлтээр явах бараа тул урьдчилсан захиалгын бараагаар солихгүй.`);
+    return [{ item, round, selections: pickSelections(round.product, other ? line : { selections: own }), qty: line.qty, kind: other ? 'swap' : 'more' }];
+  });
+}
+
+/** Мөрийн эзэлсэн бэлэн барааны `qty` ширхгийг суллана. Хугацаа нь дуусаж аль хэдийн сулларсан бол хөдлөхгүй. */
+async function giveBack(tx: Tx, item: Item, qty: number): Promise<void> {
+  if (item.stockHold === 'RELEASED') return;
+  const round = await tx.productRound.findUniqueOrThrow({ where: { id: item.roundId }, include: ROUND });
+  await (item.stockHold === 'RESERVED' ? releaseReadyStock : restoreReadyStock)(tx, round, qty, selectionsFromItem(item));
+}
+
+/** Гаргалт солигдсоны дараах багц: хуучин багцын бараа үлдээгүй бол шинээр тодорхойлно. */
+async function settleBatch(tx: Tx, order: Order): Promise<void> {
+  if (order.batchId && (await tx.orderItem.count({ where: { orderId: order.id, cancelledAt: null, round: { batchId: order.batchId } } })) > 0) return;
+  const batchId = order.status === 'NEW' ? null : await batchForOrder(tx, order.id);
+  if (batchId !== order.batchId) await tx.order.update({ where: { id: order.id }, data: { batchId, batchOmittedAt: null } });
+}
+
+/** Бараа нь солигдсон захиалгын төлөв: бэлэн бараа орсон бол «Ирсэн», ирсэн бараа үлдээгүй бол буцна. */
+async function settleStatus(tx: Tx, order: Order, options: { actor: string; now: Date }): Promise<void> {
+  if (order.status === 'NEW') return;
+  const items = await tx.orderItem.findMany({ where: { orderId: order.id, cancelledAt: null }, select: { arrivedQty: true, round: { select: { closeAt: true, status: true, batchId: true } } } });
+  if (items.some((item) => item.round.closeAt === null)) {
+    await advanceOrderInTx(tx, order, 'ARRIVED', { ...options, reason: 'Захиалга засахад бэлэн бараа орсон' });
+    return;
+  }
+  if (items.some((item) => item.arrivedQty > 0)) return;
+  const onTheWay = items.some(({ round }) => round.status === 'CLOSED' || round.batchId !== null || (round.closeAt !== null && round.closeAt <= options.now));
+  const status = onTheWay && order.status !== 'CONFIRMED' ? 'IN_TRANSIT' : 'CONFIRMED';
+  const fresh = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
+  if (status === order.status || (status === 'IN_TRANSIT' && order.status === 'IN_BATCH')) {
+    if (status === 'CONFIRMED' && isProductPaid(fresh)) await joinClosedRound(tx, fresh, options);
+    return;
+  }
+  await tx.order.update({
+    where: { id: order.id },
+    data: { status, arrivedAt: null, arrivalNotifiedAt: null, ...(status === 'CONFIRMED' && { inTransitAt: null, inBatchAt: null }) },
+  });
+  await audit({
+    actor: options.actor, action: 'STATUS_REVERT', entity: 'Order', entityId: order.id,
+    before: { status: order.status }, after: { status, reason: 'Захиалга засахад ирээгүй бараагаар солигдсон' },
+  }, tx);
+}
+
+/** Түгжээн дотор бүгдийг бичнэ. Дуудагч нь хадгалах, эсвэл бүтнээр нь буцаахаа шийднэ. */
+async function applyEdit(tx: Tx, input: EditRequest, actor: string, now: Date): Promise<EditOutcome> {
+  await lockOrder(tx, input.orderId);
+  // Карго, хураамжийг эхэлж шинэчилнэ (карго нь хэрэглэгч захиалгаа нээхэд л нэмэгддэг): зөрүүд зөвхөн засвар орно.
+  await syncOrderCargoFee(tx, input.orderId);
+  await syncOrderStorageFee(input.orderId, now, tx);
+  const order = await tx.order.findFirst({ where: { id: input.orderId, deletedAt: null }, include: WITH_ITEMS });
+  if (!order) throw notFound('Захиалга олдсонгүй.');
+  const blocked = orderEditBlock(order);
+  if (blocked) throw conflict(blocked, { code: 'ORDER_EDIT_BLOCKED' });
+  if (editVersion(order) !== input.version) throw changed();
+  const before = await recalcOrderTotals(tx, order.id);
+  const items = order.items.filter((item) => !item.cancelledAt);
+
+  const roundIds = [...new Set(input.lines.flatMap((line) => [line.productId, items.find((item) => item.id === line.itemId)?.roundId]).filter((id): id is string => Boolean(id)))];
+  const readRounds = async (ids: string[]) => new Map((await tx.productRound.findMany({ where: { id: { in: ids }, deletedAt: null, product: { deletedAt: null } }, include: ROUND })).map((round) => [round.id, round]));
+  const steps = planSteps(items, input.lines, await readRounds(roundIds), addBlock(order));
+  if (steps.length === 0) throw badRequest('Өөрчилсөн зүйл алга.');
+
+  const ready = [...new Set(steps.flatMap((step) => [step.kind === 'less' ? null : step.round, step.item?.round]).filter((round) => round?.closeAt === null).map((round) => round!.id))];
+  if (ready.length > 0) {
+    await lockRounds(tx, ready);
+    await releaseExpiredReadyHoldsForRounds(tx, ready, unpaidHoldCutoff((await getSettingsCached()).unpaidCancelHours, now), 'system:order-edit', order.id);
+  }
+  const paid = (await tx.payment.count({ where: { orderId: order.id, kind: 'PAYMENT' } })) > 0;
+  const hold = paid ? 'CONSUMED' : 'RESERVED';
+
+  // Эхлээд хуучныг бүгдийг суллана: хоёр мөр сонголтоо хооронд нь сольж болно.
+  for (const { item, kind, qty } of steps) {
+    if (item && kind !== 'more' && isReady(item)) await giveBack(tx, item, kind === 'less' ? item.qty - qty : item.qty);
+  }
+
+  const changes: EditChange[] = [];
+  for (const step of steps) {
+    const { item, qty } = step;
+    if (step.kind === 'less') {
+      await tx.orderItem.update({ where: { id: step.item.id }, data: { qty, arrivedQty: Math.min(step.item.arrivedQty, qty) } });
+      changes.push({ from: viewOf(step.item), to: [viewOf(step.item, qty)] });
+      continue;
+    }
+    const { round, selections, kind } = step;
+    const isReadyRound = round.closeAt === null;
+    const take = async (itemId: string, count: number) => {
+      if (!isReadyRound) return;
+      await (paid ? consumeReadyStock : reserveReadyStock)(tx, round, count, selections);
+      await setItemHold(tx, itemId, hold);
+    };
+    const extra = item && kind === 'more' ? qty - item.qty : qty;
+    const [snapshot] = snapshotOrderLines([{ productId: round.id, qty: extra, selections }], new Map([[round.id, round]]));
+    const line = {
+      ...snapshot!,
+      arriveFrom: isReadyRound ? null : (round.batch?.etaFrom ?? round.batch?.etaTo ?? null),
+      arriveTo: isReadyRound ? null : (round.batch?.etaTo ?? round.batch?.etaFrom ?? null),
+    };
+    if (item && kind === 'more') {
+      // Үнэ, өртөг, ирсэн өдөр нь ижил бол нэг мөрөнд нэмэгдэнэ. Үгүй бол нэмсэн ширхэг тусдаа мөр: хуучин нь үнээрээ үлдэнэ.
+      if (line.unitPrice === item.unitPrice && line.costPriceSnapshot === item.costPriceSnapshot && !item.arrivedAt && (!isReadyRound || item.stockHold === hold)) {
+        await tx.orderItem.update({ where: { id: item.id }, data: { qty } });
+        await take(item.id, extra);
+        changes.push({ from: viewOf(item), to: [viewOf(item, qty)] });
+        continue;
+      }
+      const row = await tx.orderItem.create({ data: { ...line, orderId: order.id, fulfilment: item.fulfilment } });
+      await take(row.id, extra);
+      changes.push({ from: viewOf(item), to: [viewOf(item), viewOf(row)] });
+      continue;
+    }
+    const row = item
+      ? await tx.orderItem.update({
+          where: { id: item.id },
+          data: { ...line, arrivedAt: null, arrivedQty: 0, stockHold: 'NONE', stockShortfall: false, fulfilment: isReadyRound ? item.fulfilment : null },
+        })
+      : await tx.orderItem.create({ data: { ...line, orderId: order.id } });
+    await take(row.id, qty);
+    changes.push({ from: item ? viewOf(item) : null, to: [viewOf(row)] });
+  }
+
+  await syncOrderCargoFee(tx, order.id);
+  if (order.status !== 'NEW') await markReadyItemsArrived(tx, order.id, now);
+  const moved = steps.some((step) => step.kind !== 'less' && step.round.id !== step.item?.roundId);
+  if (moved) {
+    await settleBatch(tx, order);
+    await settleStatus(tx, order, { actor, now });
+  }
+  if (steps.some((step) => step.kind === 'swap' && step.item.fulfilment && step.round.closeAt !== null)) await syncOrderFulfilment(tx, order.id);
+  await syncDeliveriesWithArrivals(tx, [order.id]);
+  await syncOrderStorageFee(order.id, now, tx);
+  return { changes, before: moneyOf(before), after: moneyOf(await recalcOrderTotals(tx, order.id)) };
+}
+
+class Rollback extends Error {
+  constructor(readonly outcome: EditOutcome) { super('preview'); }
+}
+
+/** Хадгалахад яг ямар болохыг бодоод бүгдийг буцаана. */
+export async function previewOrderEdit(input: EditRequest, actor: string, now = new Date()): Promise<EditOutcome> {
+  assertMayEdit(input.role);
+  try {
+    return await retryDeadlock(() => prisma.$transaction(async (tx): Promise<EditOutcome> => { throw new Rollback(await applyEdit(tx, input, actor, now)); }));
+  } catch (error) {
+    if (error instanceof Rollback) return error.outcome;
+    throw error;
+  }
+}
+
+/** Хуучин дүнтэй QR-аар төлүүлэхгүй. Нэг нь ч хаагдаагүй бол засвар хадгалагдахгүй. */
+async function closeOldInvoices(orderId: string): Promise<ClosedInvoices> {
+  const closed = await closeOrderInvoices(orderId, { mode: 'auto' });
+  if (closed.paid) throw changed('Энэ захиалгад яг одоо QPay төлбөр орж, бүртгэгдлээ. Засвар хадгалагдаагүй. Захиалгаа шинээр хараад дахин засна уу.');
+  if (closed.disputed || closed.unresolved.length > 0) {
+    throw conflict('Өмнөх QR-ыг QPay дээр хааж чадсангүй. Засвар хадгалагдаагүй. Хэдэн минутын дараа дахин оролдоно уу.', { code: 'QPAY_OLD_INVOICE_OPEN' });
+  }
+  return closed;
+}
+
+export async function saveOrderEdit(input: EditSave, now = new Date()): Promise<void> {
+  assertMayEdit(input.role);
+  const actor = `admin:${input.actorId}`;
+  const once = { kind: ORDER_EDIT, actorId: input.actorId, key: input.key, payloadHash: hashActorPayload([input.orderId, input.version, input.lines, input.reason ?? null, input.expected]) };
+  const saved = async () => {
+    const row = await loadActorIdempotency(prisma, once);
+    return row?.payloadHash === once.payloadHash && row.response !== null;
+  };
+  if (!(await saved())) {
+    try {
+      const expect = (outcome: EditOutcome) => {
+        if (outcome.after.total === input.expected.total && outcome.after.dueAmount === input.expected.dueAmount) return outcome;
+        throw changed('Барааны үнэ эсвэл дүн энэ хооронд өөрчлөгдсөн байна. Шинэ дүнг хараад дахин хадгална уу.');
+      };
+      // Хадгалагдахгүй засвараас болж хэрэглэгчийн QR хаагдахгүй: эхлээд болох эсэхийг нь үзнэ.
+      const seen = expect(await previewOrderEdit(input, actor, now));
+      const closed = seen.before.dueAmount === seen.after.dueAmount ? null : await closeOldInvoices(input.orderId);
+      await retryDeadlock(() => prisma.$transaction(async (tx) => {
+        await lockOrder(tx, input.orderId);
+        const { record, created } = await beginActorIdempotency(tx, once);
+        if (!created) return;
+        const outcome = expect(await applyEdit(tx, input, actor, now));
+        if (closed) await assertCancelStillSafe(tx, input.orderId, closed, { doing: 'Засаж', again: 'Дахин хадгална уу.' });
+        else if (outcome.before.dueAmount !== outcome.after.dueAmount) throw changed();
+        await audit({
+          actor, action: ORDER_EDIT, entity: 'Order', entityId: input.orderId,
+          before: { total: outcome.before.total, dueAmount: outcome.before.dueAmount },
+          after: { total: outcome.after.total, dueAmount: outcome.after.dueAmount, reason: input.reason || null, changes: outcome.changes },
+        }, tx);
+        await tx.actorIdempotency.update({ where: { id: record.id }, data: { response: { orderId: input.orderId } } });
+      }));
+    } catch (error) {
+      // Зэрэг дарсан хоёр дахь нь түрүүлснийхээ үр дүнг авна.
+      if (!(await saved())) throw error;
+    }
+  }
+  // Дүн нь багасаж, орсон мөнгө нь бүрэн хүрсэн шинэ захиалга ердийн дүрмээрээ баталгаажна.
+  await confirmPaidOrder(input.orderId, actor, { fresh: true });
+}
+
+/** Дэлгэцэд: засаж болох эсэх, өмнөх засварууд. */
+export async function orderEditInfo(orderId: string, role: string | undefined) {
+  const [order, logs] = await Promise.all([
+    prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: WITH_ITEMS }),
+    prisma.auditLog.findMany({ where: { entity: 'Order', entityId: orderId, action: ORDER_EDIT }, orderBy: { createdAt: 'desc' }, take: 50 }),
+  ]);
+  const names = logs.length === 0 ? new Map<string, string>() : new Map((await prisma.adminUser.findMany({
+    where: { id: { in: logs.map((log) => log.actor.replace('admin:', '')) } }, select: { id: true, name: true },
+  })).map((admin) => [admin.id, admin.name]));
+  return {
+    /** Зөвхөн ADMIN засна: бусдад `null`. */
+    edit: role !== 'ADMIN' ? null : {
+      version: editVersion(order),
+      blocked: orderEditBlock(order),
+      addBlocked: addBlock(order),
+      lines: Object.fromEntries(order.items.map((item) => [item.id, lineEditBlock(item)])),
+    },
+    edits: logs.map((log) => {
+      const before = log.before as { total: number; dueAmount: number };
+      const after = log.after as { total: number; dueAmount: number; reason: string | null; changes: EditChange[] };
+      return {
+        id: log.id, at: log.createdAt.toISOString(), by: names.get(log.actor.replace('admin:', '')) ?? null,
+        reason: after.reason, changes: after.changes, totalFrom: before.total, totalTo: after.total, dueTo: after.dueAmount,
+      };
+    }),
+  };
+}

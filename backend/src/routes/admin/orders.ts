@@ -4,13 +4,14 @@ import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { normalizePhone, PHONE_RE } from '../../lib/code.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
-import { hashActorPayload } from '../../lib/actorIdempotency.js';
+import { hashActorPayload, readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
 import { canonicalCheckoutPayload, isUniqueConstraintError, readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
 import { AppError, conflict, notFound } from '../../lib/errors.js';
 import { profitOf, moneyText } from '../../lib/money.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
+import { orderEditInfo, previewOrderEdit, saveOrderEdit } from '../../modules/orders/edit.js';
 import { createOrder, createOrderOnce } from '../../services/createOrder.js';
 import { adminPaymentsRouter } from './payments.js';
 import { adminOrderQpayRouter } from './orderQpay.js';
@@ -422,25 +423,62 @@ adminOrdersRouter.get(
   asyncHandler(async (req, res) => {
     const orderId = param(req, 'id');
     await syncOrderStorageFee(orderId);
+    res.json({ data: await openOrder(orderId, req.auth?.role) });
+  }),
+);
 
-    const order = await prisma.order.findUnique({
-      where: { id: orderId },
-      include: {
-        customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
-        batch: true,
-        delivery: true,
-      },
-    });
-    if (!order) throw notFound('Захиалга олдсонгүй.');
+/** Захиалгын хуудас: дүн, мөр, засаж болох эсэх, засварын түүх. */
+async function openOrder(orderId: string, role: string | undefined) {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: {
+      customer: true,
+      items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
+      batch: true,
+      delivery: true,
+    },
+  });
+  if (!order) throw notFound('Захиалга олдсонгүй.');
+  const detail = adminOrderDetail(order, leasingPayGapsOf(await getSettingsCached()));
+  const [items, edits] = await Promise.all([attachItgelToItems(detail.items, order.id), orderEditInfo(order.id, role)]);
+  return { ...detail, items, ...edits };
+}
 
-    const detail = adminOrderDetail(order, leasingPayGapsOf(await getSettingsCached()));
-    res.json({
-      data: {
-        ...detail,
-        items: await attachItgelToItems(detail.items, order.id),
-      },
-    });
+const editBody = z.object({
+  /** `edit.version`: ажилтны дэлгэц дээрх захиалга. */
+  version: z.string().min(1).max(64),
+  lines: z.array(z.object({
+    itemId: z.string().min(1).optional(),
+    productId: z.string().min(1).optional(),
+    selections: z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(40)).optional(),
+    qty: z.coerce.number().int().min(1).max(200),
+  })).min(1).max(30),
+});
+
+/** POST /orders/:id/edit/preview — хадгалахад юу болохыг харуулна. Юу ч бичихгүй. Зөвхөн ADMIN. */
+adminOrdersRouter.post(
+  '/:id/edit/preview',
+  validate({ params: z.object({ id: z.string().min(1) }), body: editBody }),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof editBody>;
+    res.json({ data: await previewOrderEdit({ ...body, orderId: param(req, 'id'), role: req.auth?.role }, actorOf(req)) });
+  }),
+);
+
+const saveEditBody = editBody.extend({
+  reason: z.string().trim().max(300).optional(),
+  expected: z.object({ total: z.number().int(), dueAmount: z.number().int() }),
+});
+
+/** POST /orders/:id/edit — урьдчилж харсан засварыг хадгална. `Idempotency-Key` заавал. Зөвхөн ADMIN. */
+adminOrdersRouter.post(
+  '/:id/edit',
+  validate({ params: z.object({ id: z.string().min(1) }), body: saveEditBody }),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof saveEditBody>;
+    const orderId = param(req, 'id');
+    await saveOrderEdit({ ...body, orderId, role: req.auth?.role, actorId: req.auth!.sub, key: readActorIdempotencyKey(req.headers['idempotency-key']) });
+    res.json({ data: await openOrder(orderId, req.auth?.role) });
   }),
 );
 

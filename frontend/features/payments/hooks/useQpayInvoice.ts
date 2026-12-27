@@ -56,9 +56,9 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
     } catch (e) {
       if (generation !== invoiceRequest.current) return;
       setError(e instanceof ApiError ? e.message : "QPay нэхэмжлэл үүсгэж чадсангүй.");
-      // Өмнөх QR-аар төлсөн нь одоо бүртгэгдсэн, эсвэл төлбөрийн хэлбэр солигдсон: захиалгаа шинэчилнэ.
+      // Өмнөх QR-аар төлсөн нь одоо бүртгэгдсэн, төлбөрийн хэлбэр солигдсон, эсвэл ажилтан захиалгыг зассан: захиалгаа шинэчилнэ.
       const code = e instanceof ApiError ? (e.details as { code?: string } | undefined)?.code : undefined;
-      if (code === "QPAY_PAYMENT_RECORDED" || code === "PAY_METHOD_CHANGED") onPaid?.();
+      if (code === "QPAY_PAYMENT_RECORDED" || code === "PAY_METHOD_CHANGED" || code === "ORDER_CHANGED") onPaid?.();
     } finally {
       if (generation === invoiceRequest.current) setBusy(false);
     }
@@ -91,6 +91,7 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
     });
   }, [ready, autoKind, autoAmount, cargo, cargoDue, order.code, issue]);
 
+  const shownInvoice = invoice?.invoiceId;
   const verify = useCallback(async (source: "auto" | "user" = "auto") => {
     if (source === "user") attempt.current?.();
     setNotYet(false);
@@ -100,20 +101,23 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
       if (status.paid || status.paidAmount > order.paidAmount) {
         toast.success(cargo ? "Карго төлбөр орлоо." : fee ? "Шимтгэл төлөгдлөө. Захиалга үүслээ." : "Төлбөр орлоо.");
         onPaid?.();
-      } else if (source === "user") setNotYet(true);
+      } else {
+        if (source === "user") setNotYet(true);
+        // Нээлттэй байсан QR хаагдсан (ажилтан захиалгыг зассан): шинэ дүнгээр нь дахин үзүүлнэ.
+        if (!cargo && shownInvoice && status.invoiceId !== shownInvoice) onPaid?.();
+      }
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Төлбөр шалгаж чадсангүй.");
     }
-  }, [cargo, fee, onPaid, order.code, order.paidAmount, toast]);
+  }, [cargo, fee, onPaid, order.code, order.paidAmount, shownInvoice, toast]);
 
   // Банкны аппаас буцаж ирмэгц өөрөө шалгана.
-  const invoiceId = invoice?.invoiceId;
   useEffect(() => {
-    if (!ready || !invoiceId) return;
+    if (!ready || !shownInvoice) return;
     const onFocus = () => void verify();
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [ready, invoiceId, verify]);
+  }, [ready, shownInvoice, verify]);
 
   return { invoice, busy, error, notYet, amount, cargo, fee, split, issue, reset, verify };
 }

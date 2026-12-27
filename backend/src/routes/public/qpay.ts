@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
@@ -5,6 +6,7 @@ import { audit } from '../../lib/audit.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { closeOrderInvoices } from '../../modules/orders/cancel.js';
+import { ORDER_EDIT } from '../../modules/orders/edit.js';
 import { customerRateLimit } from '../../lib/rateLimit.js';
 import { requireCustomer } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
@@ -87,6 +89,10 @@ publicQpayRouter.post(
   }),
 );
 
+/** Сервер хоорондын цагийн зөрүүд 5 секундийн зай. */
+const editedSince = async (tx: Prisma.TransactionClient, orderId: string, since: Date) =>
+  (await tx.auditLog.count({ where: { entity: 'Order', entityId: orderId, action: ORDER_EDIT, createdAt: { gte: new Date(since.getTime() - 5_000) } } })) > 0;
+
 function serializeInvoice(input: {
   invoiceId: string;
   qrText: string;
@@ -125,6 +131,7 @@ publicQpayRouter.post(
       .optional(),
   }),
   asyncHandler(async (req, res) => {
+    const startedAt = new Date();
     const code = param(req, 'code').toUpperCase();
     const order = await prisma.order.findFirst({
       where: { code, deletedAt: null, customerId: req.auth!.sub },
@@ -248,12 +255,14 @@ publicQpayRouter.post(
       });
       const current = await tx.order.findFirst({
         where: { id: order.id, deletedAt: null, status: { not: 'CANCELLED' } },
-        select: { qpayInvoiceId: true, qpayCargoInvoiceId: true, isLeasing: true, payeeKind: true, paidAmount: true, refundedAmount: true },
+        select: { qpayInvoiceId: true, qpayCargoInvoiceId: true, isLeasing: true, payeeKind: true, paidAmount: true, refundedAmount: true, dueAmount: true, subtotal: true },
       });
       if (!current) return 'GONE' as const;
       // Энэ QR нь өмнөх хэлбэр, данс, үлдэгдлээр үүссэн: хооронд нь өөрчлөгдсөн бол захиалгад холбохгүй.
       if (current.isLeasing !== order.isLeasing || current.payeeKind !== order.payeeKind) return 'PAY_METHOD_CHANGED' as const;
       if (current.paidAmount - current.refundedAmount !== order.paidAmount - order.refundedAmount) return 'QPAY_PAYMENT_RECORDED' as const;
+      // Ажилтан захиалгыг яг энэ хооронд зассан: хуучин дүнтэй QR төлүүлэхгүй. Карго, хураамж өөрөө шинэчлэгдсэнийг засвар гэж үзэхгүй.
+      if (current.subtotal !== order.subtotal || (current.dueAmount !== order.dueAmount && (await editedSince(tx, order.id, startedAt)))) return 'ORDER_CHANGED' as const;
       const active = invoicePurpose === 'CARGO' ? current.qpayCargoInvoiceId : current.qpayInvoiceId;
       raced = Boolean(active && active !== replacedId);
       await tx.order.update({
@@ -279,7 +288,9 @@ publicQpayRouter.post(
       throw conflict(
         state === 'PAY_METHOD_CHANGED'
           ? 'Төлбөрийн хэлбэр энэ хооронд солигдсон. Захиалгаа шинэчлээд дахин төлнө үү.'
-          : 'Энэ хооронд төлбөр орсон байна. Захиалгаа шинэчлээд үлдэгдлээ шалгана уу.',
+          : state === 'ORDER_CHANGED'
+            ? 'Захиалгын дүн энэ хооронд өөрчлөгдсөн. Захиалгаа шинэчлээд дахин төлнө үү.'
+            : 'Энэ хооронд төлбөр орсон байна. Захиалгаа шинэчлээд үлдэгдлээ шалгана уу.',
         { code: state },
       );
     }
