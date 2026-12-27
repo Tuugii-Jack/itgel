@@ -49,6 +49,9 @@ export function productProblem(draft: ProductDraft): string | null {
   const { options, sizeChart } = productBody(draft, []);
   const unnamed = draft.options.find((option) => !option.name.trim() && option.values.length > 0);
   if (unnamed) return `«${unnamed.values[0]}» утгатай төрөлдөө нэр өгнө үү.`;
+  // `productBody` утгагүй төрлийг илгээдэггүй: хэлэхгүй бол бичсэн төрөл нь чимээгүй алга болно.
+  const empty = draft.options.find((option) => option.name.trim() && !option.values.some((value) => value.trim()));
+  if (empty) return `«${empty.name.trim()}» төрөлд утга нэмнэ үү эсвэл хасна уу.`;
   if (new Set(options.map((option) => option.name)).size < options.length) return "Ижил нэртэй хоёр төрөл байна.";
   if (options.length > OPTIONS_MAX) return `Төрөл ${OPTIONS_MAX}-оос олон байна.`;
   const long = options.flatMap((option) => [option.name, ...option.values]).find((word) => word.length > WORD_MAX);

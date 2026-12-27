@@ -26,7 +26,7 @@ export function useAdminProducts(visible: boolean) {
 
   const fetchPage = useCallback((page: number) => {
     const [text, wanted] = JSON.parse(key) as [string, string];
-    return adminApi.products({ category: wanted || undefined, q: text || undefined, page, pageSize: PAGE_SIZE, view: "templates" });
+    return adminApi.products({ category: wanted || undefined, q: text || undefined, page, pageSize: PAGE_SIZE, view: "templates", sort: "name" });
   }, [key]);
 
   const load = useCallback(async () => {

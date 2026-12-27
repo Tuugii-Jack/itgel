@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
+import { byName } from '../lib/alphabet.js';
 import { shopRoundWhere } from '../lib/roundShop.js';
 import { publicProduct } from './serialize.js';
 import { districtList, districtNames, getSettingsCached, publicLeasingOf } from './settings.js';
@@ -183,10 +184,9 @@ export async function listShopCategories(now = new Date()) {
         },
       },
     },
-    orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     select: { id: true, name: true, sortOrder: true },
   });
-  return categories.map((c) => ({
+  return categories.sort(byName).map((c) => ({
     id: c.id,
     name: c.name,
     sortOrder: c.sortOrder,

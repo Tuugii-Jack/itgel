@@ -19,7 +19,7 @@ export async function notifyOrderConfirmed(order: Order): Promise<boolean> {
     html: template.html,
   });
   if (!sent.ok) {
-    console.warn(`[mail] ${order.code} баталгаажилт илгээгдсэнгүй: ${sent.error}`);
+    console.warn(`[mail] ${order.code} баталгаажилт илгээгдсэнгүй: ${sent.code}`);
     return false;
   }
   return true;

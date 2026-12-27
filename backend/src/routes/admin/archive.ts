@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
+import { byName } from '../../lib/alphabet.js';
 import {
   addUbMonths,
   endOfUbDay,
@@ -397,8 +398,6 @@ adminArchiveRouter.get(
           deletedAt: true,
           _count: { select: { rounds: true } },
         },
-        take: 20,
-        orderBy: { name: 'asc' },
       }),
       prisma.customer.findMany({
         where: {
@@ -415,7 +414,7 @@ adminArchiveRouter.get(
 
     res.json({
       data: {
-        products: products.map((p) => ({
+        products: products.sort(byName).slice(0, 20).map((p) => ({
           id: p.id,
           name: p.name,
           image: p.images[0] ?? null,

@@ -26,7 +26,7 @@ export function ProductPicker({ selectedId, onPick }: { selectedId?: string; onP
     let live = true;
     const timer = setTimeout(() => {
       setFailed(null);
-      adminApi.products({ q: q || undefined, page: 1, pageSize: 30 })
+      adminApi.products({ q: q || undefined, page: 1, pageSize: 30, sort: "name" })
         .then((list) => { if (live) setFound({ q, rows: list.data }); })
         .catch((e) => { if (live) setFailed({ q, text: e instanceof ApiError ? e.message : "Бараа ачаалж чадсангүй." }); });
     }, q ? SEARCH_WAIT_MS : 0);

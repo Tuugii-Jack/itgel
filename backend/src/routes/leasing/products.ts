@@ -2,6 +2,7 @@ import { Router, raw as rawBody } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
+import { byName } from '../../lib/alphabet.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { isOwnerRole } from '../../lib/adminRoles.js';
@@ -128,10 +129,9 @@ leasingProductsRouter.get(
   asyncHandler(async (_req, res) => {
     const categories = await prisma.category.findMany({
       where: { deletedAt: null, isActive: true },
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     });
     res.json({
-      data: categories.map((c) => ({
+      data: categories.sort(byName).map((c) => ({
         id: c.id,
         name: c.name,
         isActive: c.isActive,

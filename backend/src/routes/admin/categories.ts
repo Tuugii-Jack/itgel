@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
+import { byName } from '../../lib/alphabet.js';
 import { audit } from '../../lib/audit.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
@@ -15,12 +16,11 @@ adminCategoriesRouter.get(
   asyncHandler(async (_req, res) => {
     const categories = await prisma.category.findMany({
       where: { deletedAt: null },
-      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
       include: { _count: { select: { products: { where: { deletedAt: null } } } } },
     });
 
     res.json({
-      data: categories.map((c) => ({
+      data: categories.sort(byName).map((c) => ({
         id: c.id,
         name: c.name,
         isActive: c.isActive,

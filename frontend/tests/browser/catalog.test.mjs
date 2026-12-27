@@ -147,6 +147,29 @@ test("бараа устгах: нэртэй нь асууна, 5 даралт н
   assert.deepEqual(wrote().slice(1), [["POST", "/admin/products/bulk-delete", { ids: ["p1", "p2"] }]]);
 });
 
+/** Монгол А-Я: Ө нь О-ийн, Ү нь У-ийн дараа. */
+const LETTERS = ["Аяга", "Жүрж шахагч", "Орны бүтээлэг", "Өлгүүр", "Пүүз", "Ус буцалгагч", "Үсний хатаагч", "Фен"];
+for (const size of [PHONE, { width: 1280, height: 900 }]) {
+  test(`бараа, ангилал А-Я дарааллаар, дараагийн хуудас ч: ${size.width}`, async () => {
+    const server = catalogServer({ count: 36 });
+    // Сүүлд зассан, эсвэл үүсгэсэн дарааллаар биш.
+    server.products.forEach((row, i) => { row.name = `${LETTERS[(i * 5) % LETTERS.length]} ${Math.floor(i / 8) + 1}`; });
+    server.categories.forEach((row, i) => { row.name = ["Үнэт эдлэл", "Өрөөний тавилга", "Цахилгаан бараа", "Орны даавуу"][i]; });
+    const wanted = LETTERS.flatMap((name) => server.products.filter((row) => row.name.startsWith(name)).map((row) => row.name).sort());
+    await open(server, "/products", size);
+    await page.text("Аяга 1");
+    const names = () => page.eval(() => [...document.querySelectorAll('main [aria-label$=" сонгох"]:not([aria-label^="Бүгдийг"])')].filter((e) => e.closest("li, tr")?.getClientRects().length).map((e) => e.getAttribute("aria-label").replace(/ сонгох$/, "")));
+    assert.deepEqual(await names(), wanted.slice(0, 30));
+    await click("Цааш үзэх");
+    await page.waitFor("бүх мөр", (n) => [...document.querySelectorAll('main [aria-label$=" сонгох"]:not([aria-label^="Бүгдийг"])')].filter((e) => e.closest("li, tr")?.getClientRects().length).length === n, wanted.length);
+    assert.deepEqual(await names(), wanted);
+    assert.ok(sent("GET", "/admin/products").every((r) => r.query.includes("sort=name")));
+    await click("Бараа нэмэх");
+    await page.text("Нэр, ангилал");
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll("select")].find((e) => e.getClientRects().length).innerText.split("\n").map((t) => t.trim()).filter(Boolean)), ["Орны даавуу", "Өрөөний тавилга", "Үнэт эдлэл", "Цахилгаан бараа"]);
+  });
+}
+
 test("бараа: 240 барааг хуудаслаж үзнэ, утсанд ч устгаж болно", async () => {
   await open(catalogServer({ count: 240 }), "/products", PHONE);
   await page.text("Бараа 001");
@@ -248,6 +271,61 @@ test("бараа засах: бие хуучинтай ижил; тайлбар�
   const second = writes()[1].body;
   assert.equal(second.description, "");
   assert.deepEqual(second.options[1].values, ["Хар", "Цагаан", "Саарал"]);
+});
+
+/** «Төрөл нэмэх» → «Өөр төрөл» → нэрийг нь бичнэ. */
+const ownType = async (name) => {
+  await click("Төрөл нэмэх");
+  await click("Өөр төрөл");
+  await set("Төрлийн нэр", name);
+  await click("Болсон");
+};
+/** Маягт дээр байгаа, утгад нэмээгүй бичвэр. */
+const typedIn = (label) => page.eval((name) => document.querySelector(`input[aria-label="${name}: шинэ утга"]`)?.value ?? null, label);
+
+for (const size of [PHONE, { width: 1280, height: 900 }]) {
+  test(`«Өөр төрөл» утгагүй бол хадгалахгүй, нэрийг нь хэлнэ, бичсэн зүйл хэвээр: ${size.width}`, async () => {
+    await open(catalogServer(), "/products?edit=p1", size);
+    await page.text("Өнгө, хэмжээ");
+    await set("Барааны нэр", "Өлгүүр 2");
+    await ownType("Материал");
+    await page.press("Хадгалах");
+    await nearby("«Материал» төрөлд утга нэмнэ үү эсвэл хасна уу.");
+    assert.deepEqual(writes(), [], "хүсэлт явахгүй");
+    assert.equal(await valueOf("Барааны нэр"), "Өлгүүр 2");
+    assert.ok((await body()).includes("Материал"), "төрөл нь маягтад үлдэнэ");
+    await set("Материал: шинэ утга", "Мод, Төмөр");
+    await page.press("Хадгалах");
+    await page.text("Бараа хадгалагдлаа.");
+    assert.deepEqual(writes()[0].body.options, [SIZE, COLOR, { name: "Материал", values: ["Мод", "Төмөр"] }]);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test("дээд төрлийг хасахад доод төрөлд бичээд нэмээгүй утга алга болохгүй", async () => {
+  await open(catalogServer(), "/products?edit=p2");
+  await page.text("Өнгө, хэмжээ");
+  await set("Өнгө: шинэ утга", "Улаан");
+  await ownType("Материал");
+  await set("Материал: шинэ утга", "Мод");
+  await click("Өнгө төрлийг хасах");
+  assert.equal(await typedIn("Материал"), "Мод", "нүдэндээ хэвээр");
+  await page.press("Хадгалах");
+  await page.text("Бараа хадгалагдлаа.");
+  assert.deepEqual(writes()[0].body.options, [{ name: "Материал", values: ["Мод"] }]);
+});
+
+test("нэрийг нь засаж байхдаа өөр төрөл хасахад хассан төрөл буцаж ирэхгүй, шинэ нэр хадгалагдана", async () => {
+  await open(catalogServer(), "/products?edit=p1");
+  await page.text("Өнгө, хэмжээ");
+  await click("Хар: нэр засах");
+  await set("Хар: шинэ нэр", "Хар мат");
+  // Жинхэнэ хулганаар: талбараас гарах, хасах хоёр дараалан болно.
+  await page.tap(await page.eval(() => { const r = document.querySelector('[aria-label="Урт төрлийг хасах"]').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }));
+  await page.waitFor("нэр солигдсон", () => Boolean(document.querySelector('[aria-label="Хар мат хасах"]')));
+  await page.press("Хадгалах");
+  await page.text("Бараа хадгалагдлаа.");
+  assert.deepEqual(writes()[0].body.options, [{ name: "Өнгө", values: ["Хар мат", "Цагаан"] }]);
 });
 
 test("шинэ барааны зураг: бие, дараалал хуучинтай ижил", async () => {
@@ -899,7 +977,13 @@ test("лизингийн бэлэн барааны маягт шинэчилсэ
   await set("Өнгө: шинэ утга", "Хар, Цагаан");
   await click("Нэмэх");
   await page.waitFor("утга", () => Boolean(document.querySelector('[aria-label="Цагаан хасах"]')));
+  // Утгагүй төрлийг чимээгүй хаяхгүй.
   await set("Зарах үнэ", "500000");
+  await ownType("Материал");
+  await page.press("Хадгалах");
+  await nearby("«Материал» төрөлд утга нэмнэ үү эсвэл хасна уу.");
+  assert.deepEqual(made, []);
+  await click("Материал төрлийг хасах");
   await set("Бүх сонголтын үлдэгдэл", "2");
   await click("Бүгдэд бөглөх");
   await set("Цагаан", "5");
