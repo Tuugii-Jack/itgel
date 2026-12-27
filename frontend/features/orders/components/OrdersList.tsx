@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { memo, type MouseEvent, type ReactNode } from "react";
 import { BATCH_STAGE_LABEL, LeasingBadge, OrderBadge } from "@/components/admin/shared";
-import { buttonClass, LinkPending } from "@/components/ui";
+import { Badge, buttonClass, LinkPending } from "@/components/ui";
 import { PhoneIcon } from "@/components/ui/icons";
 import { customerNameLabel, money, phoneLabel, recentInline, recentLabel } from "@/lib/format";
 import { orderPayLine, PAY_TEXT } from "@/lib/orderPayLine";
 import { useWide } from "@/lib/useWide";
 import type { AdminOrderRow } from "@/types";
+import { doneAt, gotBy, owes } from "../lib/stage";
 
 type Shared = {
   deleted: boolean;
@@ -25,12 +26,17 @@ const box = "size-5 shrink-0 cursor-pointer accent-secondary disabled:cursor-def
 
 function progressNote(order: AdminOrderRow, deleted: boolean): string {
   if (deleted) return order.daysLeft != null ? `${order.daysLeft} хоногийн дараа устна` : "Устахгүй: төлбөр, QPay бүртгэлтэй";
+  // Дууссан, эсвэл бүгдийг нь өгчихсөн: яаж авсан, хэн хүргэсэн.
+  if (order.completion?.handed) return gotBy(order.completion);
   if (order.status === "ARRIVED") return order.fulfilment === "DELIVERY" ? "Хүргэлт сонгосон" : order.fulfilment === "PICKUP" ? "Өөрөө ирж авна" : "Авах аргаа сонгоогүй";
   if (order.batch) return `${order.batch.name}, ${BATCH_STAGE_LABEL[order.batch.stage].toLowerCase()}`;
   return order.status === "CONFIRMED" ? "Багцад ороогүй" : "";
 }
 
-const when = (order: AdminOrderRow, deleted: boolean) => `${deleted && order.deletedAt ? `Устгасан ${recentInline(order.deletedAt)}` : recentLabel(order.createdAt)}, ${order.itemCount} ш`;
+const when = (order: AdminOrderRow, deleted: boolean) => `${deleted && order.deletedAt ? `Устгасан ${recentInline(order.deletedAt)}` : order.completion?.done ? doneAt(order.completion) : recentLabel(order.createdAt)}, ${order.itemCount} ш`;
+/** Дууссан захиалгад төлсөн дүн нь: бараа, карго, хураамж бүгд орно. */
+const sumOf = (order: AdminOrderRow) => money(order.completion?.done ? order.paidAmount - order.refundedAmount : order.subtotal);
+const StageBadge = ({ order }: { order: AdminOrderRow }) => (order.completion?.done ? <Badge tone="ok">Дууссан</Badge> : owes(order) ? <Badge tone="warn">Төлбөр дутуу</Badge> : <OrderBadge status={order.status} />);
 
 /** Шинэ цонхонд нээж болох жинхэнэ холбоос. Энгийн даралт жагсаалтаа хадгалж нээнэ. */
 function OpenLink({ order, onOpen, className, children, label }: { order: AdminOrderRow; onOpen: (id: string) => void; className: string; children: ReactNode; label?: string }) {
@@ -63,8 +69,8 @@ const TableRow = memo(function TableRow({ order, selected, selectable, locked, d
         <div className="text-[16px] font-semibold">{customerNameLabel(order.customer.name)}</div>
         <a href={`tel:${order.customer.phone}`} className="tnum text-ink-2 no-underline hover:underline">{phoneLabel(order.customer.phone)}</a>
       </td>
-      <td className={cell}><div className="tnum text-[16px] font-bold">{money(order.subtotal)}</div><div className={`tnum font-semibold ${PAY_TEXT[pay.tone]}`}>{pay.label}</div></td>
-      <td className={cell}><OrderBadge status={order.status} /><div className="mt-1 max-w-[230px] truncate text-[14px] text-ink-2">{progressNote(order, deleted)}</div></td>
+      <td className={cell}><div className="tnum text-[16px] font-bold">{sumOf(order)}</div><div className={`tnum font-semibold ${PAY_TEXT[pay.tone]}`}>{pay.label}</div></td>
+      <td className={cell}><StageBadge order={order} /><div className="mt-1 max-w-[230px] truncate text-[14px] text-ink-2">{progressNote(order, deleted)}</div></td>
       <td className={`${cell} pr-5 text-right`}><Action order={order} deleted={deleted} onOpen={onOpen} /></td>
     </tr>
   );
@@ -77,14 +83,14 @@ const OrderCard = memo(function OrderCard({ order, selected, selectable, locked,
       <div className="flex flex-1 items-center gap-3 pr-3.5 pl-3.5">
         {selectable && <label className="-m-2 grid size-11 shrink-0 place-items-center"><input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></label>}
         <OpenLink order={order} onOpen={onOpen} className="press min-w-0 flex-1 rounded-[10px] pt-3.5 pb-3 text-ink no-underline active:bg-primary-soft">
-          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><strong className="min-w-0 text-[17px] font-bold wrap-anywhere">{customerNameLabel(order.customer.name)}</strong><OrderBadge status={order.status} />{order.isLeasing && <LeasingBadge />}</span>
+          <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><strong className="min-w-0 text-[17px] font-bold wrap-anywhere">{customerNameLabel(order.customer.name)}</strong><StageBadge order={order} />{order.isLeasing && <LeasingBadge />}</span>
           <span className="tnum mt-1 block text-[14px] text-ink-2">{order.code}, {when(order, deleted)}</span>
           <span className="block truncate text-[14px] text-ink-2 empty:hidden">{progressNote(order, deleted)}</span>
         </OpenLink>
         {order.customer.phone && <a href={`tel:${order.customer.phone}`} aria-label={`${customerNameLabel(order.customer.name)} руу залгах`} className="press grid size-12 shrink-0 place-items-center rounded-[12px] bg-primary-soft text-secondary active:bg-primary-muted"><PhoneIcon /></a>}
       </div>
       <div className="flex min-h-14 items-center justify-between gap-2.5 border-t border-line px-3.5 py-1.5">
-        <span className="tnum min-w-0"><strong className="text-[17px] font-bold">{money(order.subtotal)}</strong> <span className={`text-[14px] font-semibold ${PAY_TEXT[pay.tone]}`}>{pay.label}</span></span>
+        <span className="tnum min-w-0"><strong className="text-[17px] font-bold">{sumOf(order)}</strong> <span className={`text-[14px] font-semibold ${PAY_TEXT[pay.tone]}`}>{pay.label}</span></span>
         {!deleted && order.status === "ARRIVED" && <Action order={order} deleted={deleted} onOpen={onOpen} />}
       </div>
     </li>

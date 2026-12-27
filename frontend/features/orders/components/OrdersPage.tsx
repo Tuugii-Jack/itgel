@@ -16,12 +16,13 @@ import { useDeferredReload } from "@/lib/useDeferredReload";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import type { OrderStatus } from "@/types";
 import { orderQuery, useOrderList } from "../hooks/useOrderList";
+import { STAGE_LABEL, stageOf, stageParam, type OrderStage } from "../lib/stage";
 import { OrderDetail } from "./OrderDetail";
 import { OrdersList } from "./OrdersList";
 
 type Tab = "all" | "claimed" | OrderStatus;
 type ExportMode = "print" | "excel";
-const CLEAR = { status: null, claimed: null, deleted: null };
+const CLEAR = { stage: null, status: null, claimed: null, deleted: null };
 
 export function OrdersPage() {
   const [openId, setOpenId] = useWorkspaceQuery("order");
@@ -47,7 +48,9 @@ function useOrdersState(visible: boolean) {
   const [claimed] = useWorkspaceQuery("claimed");
   const [deleted] = useWorkspaceQuery("deleted");
   const [search] = useWorkspaceQuery("q", "", true);
-  const filters = { status, batch, claimed: claimed === "1", deleted: deleted === "1", q: search.trim() };
+  const [wanted] = useWorkspaceQuery("stage");
+  const asked = { status, batch, claimed: claimed === "1", deleted: deleted === "1", q: search.trim() };
+  const filters = { ...asked, stage: stageOf({ ...asked, stage: wanted }) };
   const data = useOrderList(filters, { withSummary: canViewReports(user?.role), visible });
   return { ...data, filters, search, canWrite: isFullAdmin(user?.role), full: canViewReports(user?.role), markChanged: useDeferredReload(data.reload, visible) };
 }
@@ -58,14 +61,23 @@ function List({ list, loading, fresh, moreLoading, error, summary, batches, sele
   const [exportError, setExportError] = useState<string | null>(null);
   const [tools, setTools] = useState(false);
   const [picking, setPicking] = useState(false);
-  const { deleted } = filters;
+  const { deleted, stage } = filters;
   const rows = list?.rows ?? [];
   const tab: Tab = filters.claimed ? "claimed" : ((filters.status || "all") as Tab);
 
   // Сервер зөвхөн эдгээр тоог өгдөг. Нээлттэй табын тоо жагсаалтаасаа ирнэ.
   const counts: Partial<Record<Tab, number>> = summary ? { NEW: summary.newOrders, claimed: summary.paymentClaims, IN_TRANSIT: summary.inTransit, ARRIVED: summary.arrived } : {};
-  const tabs: TabItem<Tab>[] = ([["all", "Бүгд"], ["NEW", "Шинэ"], ...(full ? [["claimed", "Төлбөр шалгах"]] : []), ["CONFIRMED", "Баталгаажсан"], ["IN_BATCH", "Багцад"], ["IN_TRANSIT", "Зам дээр"], ["ARRIVED", "Ирсэн"], ["HANDED_OVER", "Өгсөн"], ["CANCELLED", "Цуцлагдсан"]] as [Tab, string][])
+  const tabs: TabItem<Tab>[] = ([["all", "Бүгд"], ["NEW", "Шинэ"], ...(full ? [["claimed", "Төлбөр шалгах"]] : []), ["CONFIRMED", "Баталгаажсан"], ["IN_BATCH", "Багцад"], ["IN_TRANSIT", "Зам дээр"], ["ARRIVED", "Ирсэн"], ...(stage === "all" ? [["HANDED_OVER", "Өгсөн"], ["CANCELLED", "Цуцлагдсан"]] : [["HANDED_OVER", "Өгсөн, төлбөр дутуу"]])] as [Tab, string][])
     .map(([id, label]) => ({ id, label, count: id === tab && fresh ? list?.total : counts[id] }));
+
+  const stages: TabItem<OrderStage>[] = (["all", "active", "done", "cancelled"] as const).filter((id) => id !== "all" || stage === "all")
+    .map((id) => ({ id, label: STAGE_LABEL[id], count: id === stage && fresh && (tab === "all" || stage === "cancelled") ? list?.total : undefined }));
+  const { batch, q } = filters;
+  const setStage = (next: OrderStage) => updateWorkspaceQuery({ stage: stageParam(next, { status: "", batch, q }), status: null, claimed: null });
+  const setTab = (next: Tab) => {
+    const status = next === "all" || next === "claimed" ? "" : next;
+    updateWorkspaceQuery({ stage: stageParam(stage, { status, batch, q }), status: status || null, claimed: next === "claimed" ? "1" : null });
+  };
 
   const runExport = async (columns: OrderExportSelection) => {
     if (!exportOpen) return;
@@ -119,7 +131,8 @@ function List({ list, loading, fresh, moreLoading, error, summary, batches, sele
       )}
 
       <div className="lg:overflow-clip lg:rounded-[14px] lg:border lg:border-line lg:bg-bg">
-        {!deleted && <Tabs label="Төлөв" className="max-lg:-mx-4 max-lg:mb-3.5 max-lg:px-4 lg:px-3" items={tabs} value={tab} onChange={(next) => updateWorkspaceQuery({ status: next === "all" || next === "claimed" ? null : next, claimed: next === "claimed" ? "1" : null })} />}
+        {!deleted && <Tabs label="Хэсэг" className="max-lg:-mx-4 max-lg:mb-3 max-lg:px-4 lg:px-3" items={stages} value={stage} onChange={setStage} />}
+        {!deleted && (stage === "active" || stage === "all") && <Tabs label="Төлөв" chips className="max-lg:-mx-4 max-lg:mb-3.5 max-lg:px-4 lg:border-b lg:border-line lg:px-5 lg:py-3" items={tabs} value={tab} onChange={setTab} />}
         {(filters.q || filters.batch) && (
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 text-[15px] text-ink-2 lg:border-b lg:border-line lg:px-5 lg:py-1.5">
             <span className="tnum">{fresh ? `${list!.total} захиалга олдсон` : "Хайж байна…"}</span>
@@ -130,7 +143,7 @@ function List({ list, loading, fresh, moreLoading, error, summary, batches, sele
         {error && <div className="mb-3 lg:m-4"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
         <Stale busy={list !== null && (loading || !fresh) && !error}>
           {list === null ? !error && <div aria-hidden className="flex flex-col gap-2.5 lg:gap-0">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-[131px] rounded-[14px] lg:m-3 lg:h-[53px]" />)}</div>
-            : rows.length === 0 ? <Empty>Захиалга олдсонгүй.</Empty>
+            : rows.length === 0 ? <Empty>{stage === "done" && !filters.q && !filters.batch ? "Дууссан захиалга алга. Бүх бараа нь очиж, төлбөр нь бүрэн болмогц энд өөрөө гарна." : "Захиалга олдсонгүй."}</Empty>
             : <OrdersList orders={rows} selected={selected} deleted={deleted} locked={!fresh} picking={{ allowed: canWrite && !deleted, onPhone: picking }} onToggle={toggle} onToggleAll={(checked) => pick(() => new Set(checked ? rows.map((row) => row.id) : []))} onOpen={onOpen} />}
         </Stale>
         {list && fresh && list.page < list.pages && <div className="flex justify-center pt-4 lg:py-4"><Button variant="outline" onClick={loadMore} loading={moreLoading}>Цааш үзэх, {list.total - rows.length} үлдсэн</Button></div>}

@@ -5,13 +5,15 @@ import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
 import { rememberCounts } from "@/lib/workspaceCounts";
 import type { AdminBatch, AdminOrderRow, AdminSummary } from "@/types";
+import type { OrderStage } from "../lib/stage";
 
-export type OrderFilters = { status: string; batch: string; claimed: boolean; deleted: boolean; q: string };
+export type OrderFilters = { stage: OrderStage; status: string; batch: string; claimed: boolean; deleted: boolean; q: string };
 type List = { key: string; rows: AdminOrderRow[]; page: number; pages: number; total: number };
 
 const PAGE_SIZE = 30;
 const SEARCH_WAIT_MS = 350;
-export const orderQuery = ({ status, batch, claimed, deleted, q }: OrderFilters) => ({
+export const orderQuery = ({ stage, status, batch, claimed, deleted, q }: OrderFilters) => ({
+  stage: stage === "all" ? undefined : stage,
   status: status || undefined, batch: batch || undefined, q: q || undefined, deleted: deleted || undefined, claimed: claimed || undefined,
 });
 

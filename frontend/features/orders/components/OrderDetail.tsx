@@ -16,6 +16,7 @@ import { hasCustomizedSms } from "@/lib/smsEditOnce";
 import { useToast } from "@/lib/toast";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { useOrderDetail, type OrderWorkspaceApi } from "../hooks/useOrderDetail";
+import { Completion } from "./Completion";
 import { CopyPayLink } from "./CopyPayLink";
 import { EditOrder } from "./EditOrder";
 import { OrderCustomer } from "./OrderCustomer";
@@ -140,6 +141,7 @@ export function OrderDetail({
         {order.status === "CANCELLED"
           ? <Notice tone="danger" title="Захиалга цуцлагдсан">{canWriteStatus ? "Андуурсан бол «Бусад үйлдэл» дотроос цуцлалтыг буцаана." : ""}</Notice>
           : !leasingPortal && <Panel className="px-4 py-4 lg:px-6 lg:py-5"><ProgressStrip label="Захиалгын явц" steps={ORDER_FLOW.map((key) => ORDER_STATUS_LABEL[key])} current={step} /></Panel>}
+        {!leasingPortal && order.completion && <Completion completion={order.completion} />}
         {stale && <Notice tone="warn" title={stale} />}
         {lockShopPayments && <Notice tone="info">Лизингийн QPay, буцаалтыг лизингийн админ хариуцна. Дансаар орсон мөнгийг зөвхөн үндсэн ADMIN энд бүртгэнэ.</Notice>}
         {order.mixedOwnership && !canWritePayments && <Notice tone="warn">Холимог эзэмшлийн хуучин захиалга. Төлөв, цуцлалт, төлбөр, нөөцийг эзэмшигч удирдана. Хуваарилсан дүн нь баталгаажсан эзний орлого биш, хуваарилаагүй үлдэгдэл тусдаа харагдана.</Notice>}

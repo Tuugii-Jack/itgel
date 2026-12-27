@@ -117,7 +117,7 @@ test("бөөнөөр цуцлахад кодтой нь асууж, нэг хү�
 test("шүүлт, хайлт, нээлттэй захиалга URL-д; буцахад жагсаалт хэвээр, дахин татахгүй", async () => {
   await open(adminServer({ orders: many(60) }), "/workspace/shop?status=ARRIVED&q=ABC");
   await page.waitFor("шүүсэн", () => [...document.querySelectorAll("tbody tr")].length === 8);
-  assert.equal(await page.eval(() => document.querySelector('[aria-pressed="true"]').innerText.trim().startsWith("Ирсэн")), true);
+  assert.equal(await page.eval(() => document.querySelector('nav[aria-label="Төлөв"] [aria-pressed="true"]').innerText.trim().startsWith("Ирсэн")), true);
   await page.press("Бүгд");
   await page.waitFor("бүх мөр", () => location.search === "?q=ABC" && document.querySelectorAll("tbody tr").length === 30);
   await page.eval(() => window.scrollTo(0, 900));
