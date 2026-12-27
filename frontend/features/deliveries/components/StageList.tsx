@@ -7,6 +7,7 @@ import { Button, Confirm, ErrorNote } from "@/components/ui";
 import { customerNameLabel, money, phoneLabel, recentLabel } from "@/lib/format";
 import { formatPlaceLine } from "@/lib/locations";
 import { selectionValues } from "@/lib/options";
+import { createReadGuard } from "@/lib/readGuard";
 import type { CourierBoard, StageDelivery } from "@/types";
 import { ageOf, ageText, hoursSince } from "../stages";
 import { CourierSelect } from "./CourierSelect";
@@ -50,6 +51,9 @@ export function StageList({ rows, ...shared }: Shared & { rows: StageDelivery[] 
 
 function Row({ row, now, canWrite, locked, picked, board, failures, onPick, onCourier, onDeliver, onReturn }: Shared & { row: StageDelivery }) {
   const [asking, setAsking] = useState<"deliver" | "return" | null>(null);
+  /** Давхар товшилт дөнгөж гарч ирсэн асуултыг батлахгүй. */
+  const [guard] = useState(() => createReadGuard(700));
+  const ask = (what: "deliver" | "return") => { guard.arm(); setAsking(what); };
   const { order } = row, name = customerNameLabel(order.customer.name), failure = failures[row.id];
   return (
     <article aria-label={`${name}, ${order.code}`} className="border-line p-3.5 not-first:border-t lg:px-5">
@@ -80,14 +84,14 @@ function Row({ row, now, canWrite, locked, picked, board, failures, onPick, onCo
           {row.stage === "prepare" && canWrite ? <CourierSelect row={row} board={board} locked={locked} onPick={onCourier} />
             : row.stage === "out" && canWrite ? (
               <div className="flex gap-2 lg:flex-col">
-                <Button size="sm" variant="soft" className="flex-1" disabled={locked || asking !== null} onClick={() => setAsking("deliver")}>Хүргэсэн</Button>
-                <Button size="sm" variant="ghost" className="flex-1" disabled={locked || asking !== null} onClick={() => setAsking("return")}>Буцаж ирсэн</Button>
+                <Button size="sm" variant="soft" className="flex-1" disabled={locked || asking !== null} onClick={() => ask("deliver")}>Хүргэсэн</Button>
+                <Button size="sm" variant="ghost" className="flex-1" disabled={locked || asking !== null} onClick={() => ask("return")}>Буцаж ирсэн</Button>
               </div>
             ) : <span className={`text-[15px] font-semibold ${row.courierName ? "" : "text-warn"}`}>{row.courierName ?? "Хуваарилаагүй"}</span>}
         </div>
       </div>
-      {asking === "deliver" && <div className="mt-3"><Confirm question={`${name}, ${order.code}: хүргэсэн үү?`} yes="Тийм, хүргэсэн" busyText="Тэмдэглэж байна…" onNo={() => setAsking(null)} onYes={async () => { await onDeliver(row.id); setAsking(null); }}>Захиалгыг хүлээлгэн өгсөн болгоно. Буцаах боломжгүй.</Confirm></div>}
-      {asking === "return" && <div className="mt-3"><Confirm question={`${name}, ${order.code}: буцаж ирсэн үү?`} yes="Тийм, буцаж ирсэн" busyText="Буцааж байна…" onNo={() => setAsking(null)} onYes={async () => { if (!(await onReturn(row.id))) setAsking(null); }}>Бэлдэх рүү буцна. Хүргэлт сонгосон цаг нь хэвээр.</Confirm></div>}
+      {asking === "deliver" && <div className="mt-3"><Confirm question={`${name}, ${order.code}: хүргэсэн үү?`} yes="Тийм, хүргэсэн" busyText="Тэмдэглэж байна…" onNo={() => setAsking(null)} onYes={async () => { if (!guard.ready()) return; await onDeliver(row.id); setAsking(null); }}>Захиалгыг хүлээлгэн өгсөн болгоно. Буцаах боломжгүй.</Confirm></div>}
+      {asking === "return" && <div className="mt-3"><Confirm question={`${name}, ${order.code}: буцаж ирсэн үү?`} yes="Тийм, буцаж ирсэн" busyText="Буцааж байна…" onNo={() => setAsking(null)} onYes={async () => { if (guard.ready() && !(await onReturn(row.id))) setAsking(null); }}>Бэлдэх рүү буцна. Хүргэлт сонгосон цаг нь хэвээр.</Confirm></div>}
       {failure && <div className="mt-3"><ErrorNote>{failure}</ErrorNote></div>}
     </article>
   );
