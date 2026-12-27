@@ -1,0 +1,30 @@
+import Link from "next/link";
+import { Button, buttonClass, LinkPending } from "@/components/ui";
+import { dayLabel, money } from "@/lib/format";
+import type { ChosenOrder } from "../shop-api";
+
+/** Хэд хэдэн захиалгын барааг хамт сонгоход аль нь аль захиалгынх болохыг ялгана. */
+export const OrderHeading = ({ order }: { order: { code: string; createdAt: string } }) => (
+  <h3 className="tnum m-0 border-t border-line pt-3.5 pb-1 text-[15px] font-semibold text-ink-2">{order.code}, {dayLabel(order.createdAt)}-нд захиалсан</h3>
+);
+
+/** Нэхэмжлэл захиалга бүрд тусдаа: аль захиалгад хэдийг төлөхийг харуулна. */
+export function CargoByOrder({ orders, onDone }: { orders: ChosenOrder[]; onDone: () => unknown }) {
+  return (
+    <section className="mx-auto flex max-w-[620px] flex-col gap-5">
+      <div>
+        <h1 className="m-0 text-[28px] leading-[1.15] font-extrabold tracking-[-0.03em] text-secondary lg:text-[36px]">Хүргэлт сонгогдлоо</h1>
+        <p className="mt-2 mb-0 text-[17px] leading-[1.5] text-ink-2">Каргогоо захиалга бүрээр QPay-ээр төлнө. Төлсний дараа хүргэгдэнэ.</p>
+      </div>
+      <ul className="m-0 list-none border-b border-line p-0">
+        {orders.map((order) => (
+          <li key={order.code} className="flex items-center justify-between gap-3 border-t border-line py-3.5">
+            <span className="tnum min-w-0"><span className="block text-[15px] text-ink-2">{order.code}</span><strong className="text-[20px]">{money(order.dueAmount)}</strong></span>
+            <Link href={`/t/${order.code}`} aria-label={`${order.code}: төлөх`} className={buttonClass({ size: "bar" })}>Төлөх<LinkPending /></Link>
+          </li>
+        ))}
+      </ul>
+      <Button full size="bar" variant="outline" onClick={onDone}>Дараа төлөх</Button>
+    </section>
+  );
+}

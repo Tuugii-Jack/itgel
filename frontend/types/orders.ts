@@ -30,6 +30,8 @@ export interface OrderItem {
   handedOverQty?: number;
   pickableQty?: number;
   waitingQty?: number;
+  /** Ирээгүй ширхэг нь багцаар замд гарсан. Захиалгын жагсаалтад л ирнэ. */
+  onTheWay?: boolean;
   unitPrice: number;
   total: number;
   /** Мөрийн карго — тойргийн нэгж карго × ширхэг. Хүргэлтээр авахад төлнө. */

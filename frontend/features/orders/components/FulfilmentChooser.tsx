@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { OrderThumb } from "@/components/shop/OrderThumb";
 import { LocationFields } from "@/components/LocationFields";
 import { Button, ChoiceCard, ErrorNote, IconButton, LinkButton, Notice, Textarea } from "@/components/ui";
@@ -15,9 +15,12 @@ import { selectionValues } from "@/lib/options";
 import { pruneSelectedIds } from "@/lib/selectedIds";
 import { useSession } from "@/lib/session";
 import { useToast } from "@/lib/toast";
-import type { OrderItem, PublicOrder, Store } from "@/types";
+import type { MyOrder, OrderItem, PublicOrder, Store } from "@/types";
 import { lineCargo, unpaidTowardCargo } from "../lib/cargo";
+import type { ChosenOrder } from "../shop-api";
+import { CargoByOrder, OrderHeading } from "./CargoByOrder";
 
+type AnyOrder = PublicOrder | MyOrder;
 const WRAP = "mx-auto w-full max-w-[1200px] px-4 lg:px-6";
 const TITLE = "m-0 text-[20px] leading-tight font-bold tracking-[-0.02em] text-secondary lg:text-[24px]";
 
@@ -26,18 +29,14 @@ const TITLE = "m-0 text-[20px] leading-tight font-bold tracking-[-0.02em] text-s
  *
  * Чек хийсэн бараанд доорх арга хамаарна. Карго ирж авахад ч тооцогдоно;
  * хүргэлтээр үлдсэн каргог QPay-ээр төлнө.
+ * `order` — нэг захиалга, өөрийн хуудаснаас. `orders`, `only` — жагсаалтаас сонгосон, өөр өөр захиалгын бараа.
  */
-export function FulfilmentChooser({
-  order,
-  store,
-  onBack,
-  onDone,
-}: {
-  order: PublicOrder;
+export function FulfilmentChooser({ order, orders: listed, only, store, onBack, onDone }: {
   store: Store;
   onBack: () => void;
   onDone: (more?: boolean) => unknown;
-}) {
+} & ({ order: PublicOrder; orders?: undefined; only?: undefined } | { order?: undefined; orders: MyOrder[]; only: ReadonlySet<string> })) {
+  const orders: AnyOrder[] = listed ?? [order];
   const session = useSession();
   const toast = useToast();
   const [type, setType] = useState<"PICKUP" | "DELIVERY">("PICKUP");
@@ -49,6 +48,7 @@ export function FulfilmentChooser({
   const [awaitingQpay, setAwaitingQpay] = useState<(PublicOrder & { stay?: boolean }) | null>(
     null,
   );
+  const [awaitingCargo, setAwaitingCargo] = useState<ChosenOrder[] | null>(null);
 
   const namedDistricts = store.deliveryDistricts ?? [];
   const districts =
@@ -56,8 +56,11 @@ export function FulfilmentChooser({
       ? namedDistricts
       : store.deliveryFees.map((d) => d.district);
 
-  const liveItems = order.items.filter((i) => !i.cancelled);
-  const pendingItems = liveItems.filter(itemNeedsFulfilment);
+  const liveOf = (row: AnyOrder) => row.items.filter((i) => !i.cancelled);
+  const pendingOf = (row: AnyOrder) => liveOf(row).filter((i) => itemNeedsFulfilment(i) && (!only || only.has(i.id)));
+  const pendingItems = orders.flatMap(pendingOf);
+  // Бусад мөр зөвхөн нэг захиалгын хуудсанд: жагсаалтад тус тусын хэсэгтээ байгаа.
+  const liveItems = order ? liveOf(order) : [];
   const chosenItems = liveItems.filter(
     (i) =>
       i.fulfilment &&
@@ -97,11 +100,14 @@ export function FulfilmentChooser({
 
   const selectedCount = pendingItems.filter((i) => selected.has(i.id)).length;
 
-  const allCargo = Math.max(
-    order.cargoFee ?? 0,
-    liveItems.reduce((sum, item) => sum + lineCargo(item), 0),
-  );
-  const cargoDue = unpaidTowardCargo(order, allCargo, type === "DELIVERY");
+  /** Төлбөр захиалга бүрд тусдаа: зөвхөн бараа нь сонгогдсон захиалгынх. */
+  const touched = orders.filter((row) => row === order || pendingOf(row).some((item) => selected.has(item.id)));
+  const cargo = touched.map((row) => {
+    const all = Math.max(row.cargoFee ?? 0, liveOf(row).reduce((sum, item) => sum + lineCargo(item), 0));
+    return { code: row.code, all, due: unpaidTowardCargo(row, all, type === "DELIVERY") };
+  });
+  const allCargo = cargo.reduce((sum, row) => sum + row.all, 0);
+  const cargoDue = cargo.reduce((sum, row) => sum + row.due, 0);
   const needsCargoPay = type === "DELIVERY" && cargoDue > 0;
 
   const submit = async () => {
@@ -120,7 +126,7 @@ export function FulfilmentChooser({
       return;
     }
     try {
-      const result = await api.chooseFulfilment(order.code, {
+      const saved = await api.chooseGoods({
         type,
         itemIds,
         ...(type === "DELIVERY"
@@ -142,7 +148,14 @@ export function FulfilmentChooser({
           .catch(() => undefined);
       }
 
-      if (needsCargoPay && result.dueAmount > 0) {
+      const more = saved.some((row) => row.canChooseFulfilment);
+      const unpaid = saved.filter((row) => row.dueAmount > 0);
+      if (needsCargoPay && unpaid.length > 0 && !order) {
+        setAwaitingCargo(unpaid);
+        return;
+      }
+      if (needsCargoPay && unpaid.length > 0 && order) {
+        const result = unpaid[0]!;
         const storageFee = result.storageFee ?? 0;
         setAwaitingQpay({
           ...order,
@@ -157,19 +170,19 @@ export function FulfilmentChooser({
           items: order.items.map((item) =>
             itemIds.includes(item.id) ? { ...item, fulfilment: "DELIVERY" } : item,
           ),
-          stay: result.canChooseFulfilment,
+          stay: more,
         });
         return;
       }
 
       toast.success(
-        result.canChooseFulfilment
+        more && order
           ? "Хадгаллаа. Үлдсэн бараагаа сонгоно уу."
           : type === "DELIVERY"
             ? "Хүргэлт сонгогдлоо."
             : "Авах арга хадгалагдлаа.",
       );
-      await onDone(result.canChooseFulfilment);
+      await onDone(more);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Хадгалж чадсангүй. Сонгосон зүйл хэвээр байна.");
     }
@@ -191,18 +204,27 @@ export function FulfilmentChooser({
     );
   }
 
-  const netPaid = order.paidAmount - order.refundedAmount;
-  const goodsDue = Math.max(0, order.subtotal - netPaid);
+  if (awaitingCargo) {
+    return (
+      <>
+        <StepBar title="Карго төлөх" onBack={() => onDone(false)} />
+        <div className={`${WRAP} pt-1 pb-12 lg:pt-11 lg:pb-20`}><CargoByOrder orders={awaitingCargo} onDone={() => onDone(false)} /></div>
+      </>
+    );
+  }
+
+  const goodsDue = touched.reduce((sum, row) => sum + Math.max(0, row.subtotal - (row.paidAmount - row.refundedAmount)), 0);
+  const storageFee = touched.reduce((sum, row) => sum + (row.storageFee ?? 0), 0);
   const all = selectedCount === pendingItems.length;
-  const storage = order.storage;
+  const storage = order?.storage;
 
   return (
     <>
       <StepBar title="Бараагаа авах" onBack={onBack} />
       <div className={`${WRAP} pt-1 pb-10 lg:pt-11 lg:pb-20`}>
-        <LinkButton onClick={onBack} className="mb-4 hidden text-[16px] md:inline-block">Захиалга руу буцах</LinkButton>
+        <LinkButton onClick={onBack} className="mb-4 hidden text-[16px] md:inline-block">{order ? "Захиалга руу буцах" : "Жагсаалт руу буцах"}</LinkButton>
         <h1 className="m-0 text-[30px] leading-[1.12] font-extrabold tracking-[-0.035em] text-secondary lg:text-[44px]">{pendingItems.length > 1 ? `${pendingItems.length} бараа тань ирлээ` : "Бараа тань ирлээ"}</h1>
-        <p className="tnum mt-2 mb-0 text-[17px] leading-[1.5] text-ink-2">Захиалгын код {order.code}</p>
+        <p className="tnum mt-2 mb-0 text-[17px] leading-[1.5] text-ink-2">{orders.length === 1 ? `Захиалгын код ${orders[0]!.code}` : `${orders.length} захиалгаас`}</p>
 
         <div className="mt-7 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start lg:gap-14">
           <div className="flex flex-col gap-8">
@@ -215,11 +237,16 @@ export function FulfilmentChooser({
                   </LinkButton>
                 )}
               </div>
-              {pendingItems.map((item) => (
-                <label key={item.id} className="press grid min-h-16 grid-cols-[28px_auto_minmax(0,1fr)] sm:grid-cols-[28px_auto_minmax(0,1fr)_auto] items-center gap-3.5 border-t border-line py-3.5">
-                  <input type="checkbox" className="m-0 size-7 accent-secondary" checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
-                  <ItemText item={item} />
-                </label>
+              {orders.map((row) => (
+                <Fragment key={row.code}>
+                  {orders.length > 1 && <OrderHeading order={row} />}
+                  {pendingOf(row).map((item) => (
+                    <label key={item.id} className="press grid min-h-16 grid-cols-[28px_auto_minmax(0,1fr)] sm:grid-cols-[28px_auto_minmax(0,1fr)_auto] items-center gap-3.5 border-t border-line py-3.5">
+                      <input type="checkbox" className="m-0 size-7 accent-secondary" checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
+                      <ItemText item={item} />
+                    </label>
+                  ))}
+                </Fragment>
               ))}
               {chosenItems.map((item) => (
                 <div key={item.id} className="grid min-h-16 grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.5 border-t border-line py-3.5">
@@ -269,8 +296,8 @@ export function FulfilmentChooser({
             <dl className="tnum m-0 flex flex-col gap-2.5 text-[16px]">
               <Sum label="Одоо авах" value={`${selectedCount} бараа`} />
               <Sum label="Барааны төлбөр" value={goodsDue > 0 ? money(goodsDue) : "Төлсөн"} ok={goodsDue <= 0} />
-              {allCargo > 0 && <Sum label="Карго" value={cargoDue > 0 ? money(cargoDue) : "Төлсөн"} ok={cargoDue <= 0} />}
-              {type === "PICKUP" && (order.storageFee ?? 0) > 0 && <Sum label="Агуулахын хураамж" value={money(order.storageFee)} />}
+              {allCargo > 0 && cargo.filter((row) => row.all > 0).map((row) => <Sum key={row.code} label={orders.length > 1 ? `Карго, ${row.code}` : "Карго"} value={row.due > 0 ? money(row.due) : "Төлсөн"} ok={row.due <= 0} />)}
+              {type === "PICKUP" && storageFee > 0 && <Sum label="Агуулахын хураамж" value={money(storageFee)} />}
               {type === "PICKUP" && storage && storage.feePerDay > 0 && storage.fee <= 0 && storage.freeDaysLeft != null && <Sum label="Хадгалалт" value={`${storage.freeDaysLeft} хоног үнэгүй`} />}
               <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-line pt-4">
                 <dt className="text-[17px] font-bold">Одоо төлөх</dt>

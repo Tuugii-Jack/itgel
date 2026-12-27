@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { LinkPending } from "@/components/ui";
-import { BagIcon, PhoneIcon, UserIcon } from "@/components/ui/icons";
+import { BagIcon, PhoneIcon, TruckIcon, UserIcon } from "@/components/ui/icons";
 import type { StoreContact } from "@/features/catalog/sections";
 import { useCart } from "@/lib/cart";
 import { phoneLabel } from "@/lib/format";
@@ -47,6 +47,10 @@ export function ShopHeader({ store }: { store: StoreContact | null }) {
               <span className="tnum">{phoneLabel(phone)}</span>
             </a>
           )}
+          <HeaderLink href="/t" prefetch={false} current={path === "/t" || path.startsWith("/t/")} className="hidden xl:flex">
+            <TruckIcon />
+            Захиалга
+          </HeaderLink>
           <HeaderLink href="/profile" prefetch={false} current={path === "/profile"} className="hidden md:flex">
             <UserIcon />
             <span className="max-w-[84px] truncate lg:max-w-[140px]">{me?.name?.trim() || "Профайл"}</span>

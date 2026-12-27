@@ -162,7 +162,7 @@ function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; stor
   return (
     <article>
       <header className="bg-primary-soft text-secondary">
-        <div className="flex items-center justify-between py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/profile" /><CopyCode code={order.code} /></div>
+        <div className="flex items-center justify-between py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/t" /><CopyCode code={order.code} /></div>
         <div className={`${WRAP} px-5 pt-2.5 pb-[30px] lg:pt-9 lg:pb-12`}>
           <div className="hidden md:block"><CopyCode code={order.code} /></div>
           <h1 className="m-0 text-[34px] leading-[1.1] font-extrabold tracking-[-0.03em] md:mt-5 lg:text-[56px]">{title}</h1>
@@ -271,7 +271,7 @@ export function TrackSkeleton() {
   return (
     <div role="status" aria-label="Ачаалж байна">
       <div className="bg-primary-soft">
-        <div className="flex items-center justify-between py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/profile" /><Skeleton className="h-11 w-36 rounded-full! bg-bg!" /></div>
+        <div className="flex items-center justify-between py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/t" /><Skeleton className="h-11 w-36 rounded-full! bg-bg!" /></div>
         <div className={`${WRAP} px-5 pt-2.5 pb-[30px] lg:pt-9 lg:pb-12`}>
           <Skeleton className="hidden h-11 w-36 rounded-full! bg-bg! md:block" />
           <Skeleton className="h-10 w-64 bg-bg! md:mt-5 lg:h-14 lg:w-96" />

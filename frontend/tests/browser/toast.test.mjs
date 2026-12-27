@@ -47,8 +47,6 @@ for (const width of [320, 390]) {
   test(`${width}: дэлгүүрт нэвтэрмэгц «Гарах» дарагдана`, async () => {
     const server = authServer(), outs = [];
     server.routes["POST /auth/logout"] = (sent) => { outs.push(sent); server.signedIn = false; return { body: { data: { ok: true } } }; };
-    // Захиалга нь мэдэгдлийн дараа ирж, товч тэр үед л байрандаа орно.
-    server.routes["GET /me/orders"] = () => ({ delay: 200, body: { data: [], meta: { totals: {} } } });
     await open("/profile", { width, api: shopApi(server.routes), external: server.external });
     await page.waitFor("талбар", () => { const found = document.querySelector("input[type=tel]"); found?.focus(); return Boolean(found); });
     await page.type("99112233");
@@ -56,7 +54,7 @@ for (const width of [320, 390]) {
     await page.text("Мессежээ илгээнэ үү");
     server.receive();
     await toast("Амжилттай нэвтэрлээ.");
-    await page.text("Одоогоор захиалга алга");
+    await page.text("Миний захиалга");
     await bottom();
     await clear("нэвтэрсний дараа");
     await page.press("Гарах");

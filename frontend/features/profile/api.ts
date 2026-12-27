@@ -76,9 +76,10 @@ export const shopProfileApi = {
       auth: "customer",
     }).then((r) => r.data),
 
-  myOrders: () =>
+  myOrders: (page?: number) =>
     request<MyOrder[]>("/me/orders", {
       auth: "customer",
+      ...(page && { query: { page, pageSize: 50 } }),
     }) as unknown as Promise<{
       data: MyOrder[];
       meta: PageMeta & { totalSpent: number; activeCount: number };

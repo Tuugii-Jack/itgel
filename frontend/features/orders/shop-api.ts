@@ -1,6 +1,9 @@
 import { request } from "@/lib/api/client";
 import type { CartQuote } from "@/lib/cartParse";
-import type { CreatedOrder, PublicOrder, QpayInvoice } from "@/types";
+import type { CreatedOrder, Fulfilment, PublicOrder, QpayInvoice } from "@/types";
+
+/** Авах аргаа сонгосны дараах захиалга: төлбөр нь захиалга бүрд тусдаа. */
+export type ChosenOrder = Pick<PublicOrder, "code" | "fulfilment" | "cargoPayMethod" | "deliveryFee" | "dueAmount" | "cargoFee" | "storageFee" | "delivery" | "canChooseFulfilment">;
 
 export const shopOrdersApi = {
   /** Сагсны бүх мөрийн одоогийн үнэ, үлдэгдэл нэг хүсэлтээр. */
@@ -66,32 +69,14 @@ export const shopOrdersApi = {
       { method: "POST", auth: "customer" },
     ).then((r) => r.data),
 
-  chooseFulfilment: (
-    code: string,
-    body: {
-      type: "PICKUP" | "DELIVERY";
-      payMethod?: "QPAY";
-      district?: string;
-      khoroo?: string;
-      address?: string;
-      itemIds: string[];
-    },
-  ) =>
-    request<{
-      code: string;
-      fulfilment: "PICKUP" | "DELIVERY";
-      cargoPayMethod?: "CASH" | "QPAY" | null;
-      deliveryFee: number;
-      dueAmount: number;
-      cargoFee?: number;
-      storageFee?: number;
-      delivery: PublicOrder["delivery"];
-      canChooseFulfilment: boolean;
-    }>(`/orders/${code}/fulfilment`, {
-      method: "POST",
-      body,
-      auth: "customer",
-    }).then(
-      (r) => r.data,
-    ),
+  /** Нэг эсвэл хэд хэдэн захиалгын барааг хамт. Бүгд хадгалагдана, эсвэл аль нь ч үгүй. */
+  chooseGoods: (body: {
+    type: Fulfilment;
+    payMethod?: "QPAY";
+    district?: string;
+    khoroo?: string;
+    address?: string;
+    itemIds: string[];
+  }) =>
+    request<{ orders: ChosenOrder[] }>("/me/goods/fulfilment", { method: "POST", body, auth: "customer" }).then((r) => r.data.orders),
 };
