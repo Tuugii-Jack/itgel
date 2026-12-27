@@ -15,6 +15,7 @@ import {
   serializeOrderContact,
 } from "../../lib/leasingContact.js";
 import { customerNextActionOf, isReadyStockOrder } from "../../modules/orders/customerNextAction.js";
+import { chooseFulfilment, howToGetBody, type HowToGet } from "../../modules/orders/chooseFulfilment.js";
 import { customerTimeline } from "../../modules/orders/timeline.js";
 import {
   customerFacingStatusLabel,
@@ -347,6 +348,19 @@ const ordersQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
 
+/** Багц нь гаргалтаараа холбогдсон захиалга. Хуучин захиалга багцдаа шууд холбогддог байсан. */
+const linked = (order: { items: { cancelledAt: Date | null; round: { batchId: string | null } }[] }) =>
+  order.items.some((item) => !item.cancelledAt && item.round.batchId !== null);
+
+/** POST /api/me/goods/fulfilment — өөр өөр захиалгын ирсэн барааг хамт, нэг хаягаар. Бүгд хадгалагдана, эсвэл аль нь ч үгүй. */
+publicMeRouter.post(
+  "/goods/fulfilment",
+  validate({ body: howToGetBody }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: { orders: await chooseFulfilment(req.auth!.sub, req.body as HowToGet) } });
+  }),
+);
+
 /** GET /api/me/orders */
 publicMeRouter.get(
   "/orders",
@@ -418,7 +432,11 @@ publicMeRouter.get(
           fulfilment: order.fulfilment,
           canChooseFulfilment: orderCanChooseFulfilment(order),
           itemCount: order.items.reduce((sum, i) => sum + i.qty, 0),
-          items: order.items.map((item) => publicOrderItem(item, { rows: order.payments, paidIds })),
+          items: order.items.map((item) => ({
+            ...publicOrderItem(item, { rows: order.payments, paidIds }),
+            /** Ирээгүй ширхэг нь багцаар замд гарсан. Захиалгын бусад бараа хараахан гараагүй байж болно. */
+            onTheWay: linked(order) ? item.round.batchId !== null : order.batchId !== null,
+          })),
           refundPayoutOn: refund.refundPayoutOn,
           refundPaid: refund.refundPaid,
           delivery: publicDelivery(order.delivery),

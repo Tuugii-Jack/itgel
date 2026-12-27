@@ -3,11 +3,11 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
+import { chooseFulfilment, howToGetBody, type HowToGet } from '../../modules/orders/chooseFulfilment.js';
 import { createOrderWithUniqueCode } from '../../modules/orders/createWithCode.js';
 import { assertExpectedPrices, checkOrderable, loadCheckout } from '../../modules/orders/checkoutLines.js';
 import { assertCancelStillSafe, closeInvoicesToSwitch } from '../../modules/orders/cancel.js';
 import { snapshotOrderLines } from '../../modules/orders/lineSnapshots.js';
-import { startOfUbDay } from '../../lib/date.js';
 import {
   hashCheckoutPayload,
   idempotencyInFlight,
@@ -15,7 +15,7 @@ import {
   isUniqueConstraintError,
   readCheckoutIdempotencyKey,
 } from '../../lib/checkoutIdempotency.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { conflict, notFound } from '../../lib/errors.js';
 import { subtotalOf } from '../../lib/money.js';
 import { lockOrder, lockRounds } from '../../lib/orderLock.js';
 import { customerRateLimit } from '../../lib/rateLimit.js';
@@ -29,16 +29,14 @@ import { customerTrips } from '../../modules/deliveries/trips.js';
 import { customerTimeline } from '../../modules/orders/timeline.js';
 import { batchSummary, CUSTOMER_REFUNDS, LINE_PRODUCT, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
 import { paidRefundIds } from '../../services/returns.js';
-import { computeTotals, paymentState, recalcOrderTotals, unpaidCargoFee } from '../../services/money.js';
+import { computeTotals, paymentState, recalcOrderTotals } from '../../services/money.js';
 import { syncOrderCargoFee, lineCargoFee } from '../../services/cargoFee.js';
-import { getSettings, getSettingsCached, districtNames, leasingFeeFromSettings, leasingTiersOf, leasingPayGapsOf } from '../../services/settings.js';
+import { getSettingsCached, leasingFeeFromSettings, leasingTiersOf, leasingPayGapsOf } from '../../services/settings.js';
 import { snapshotLeasingOperatorAdminId } from '../../services/itgelSettlement.js';
 import { peekStorageFee, syncOrderStorageFee } from '../../services/storageFee.js';
-import { itemNeedsFulfilment, orderCanChooseFulfilment, syncOrderFulfilment } from '../../lib/itemFulfilment.js';
-import { areaOf, normalizeDeliveryPlace } from '../../lib/locations.js';
-import { byDistrict, readAreas } from '../../modules/deliveries/couriers.js';
+import { orderCanChooseFulfilment } from '../../lib/itemFulfilment.js';
 import { itemSelections } from '../../lib/options.js';
-import { leasingFlagOf, leasingHoldsGoods, serializeLeasing } from '../../lib/leasing.js';
+import { leasingFlagOf, serializeLeasing } from '../../lib/leasing.js';
 import {
   orderContactKindOf,
   publicLeasingContactOf,
@@ -519,193 +517,14 @@ publicOrdersRouter.patch(
   }),
 );
 
-const fulfilmentBody = z
-  .object({
-    type: z.enum(['PICKUP', 'DELIVERY']),
-    payMethod: z.enum(['QPAY']).optional(),
-    district: z.string().trim().max(60).optional(),
-    khoroo: z.string().trim().max(60).optional(),
-    address: z.string().trim().max(300).optional(),
-    itemIds: z.array(z.string().min(1)).min(1).max(100),
-  })
-  .superRefine((v, ctx) => {
-    if (v.type !== 'DELIVERY') return;
-    if (!v.district) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['district'], message: 'Дүүрэг эсвэл аймаг заавал.' });
-    }
-    if (!v.khoroo) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['khoroo'], message: 'Хороо эсвэл сум заавал.' });
-    }
-    if (!v.address || v.address.length < 5) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['address'],
-        message: 'Хүргэлтийн хаяг дор хаяж 5 тэмдэгт байна.',
-      });
-    }
-  });
-
-/** POST /api/orders/:code/fulfilment — ирсэн барааг мөр бүрээр авах хэлбэрээ сонгоно. */
+/** POST /api/orders/:code/fulfilment — нэг захиалгын ирсэн барааг мөр бүрээр авах хэлбэрээ сонгоно. */
 publicOrdersRouter.post(
   '/:code/fulfilment',
   requireCustomer,
-  validate({ params: z.object({ code: z.string().min(3).max(20) }), body: fulfilmentBody }),
+  validate({ params: z.object({ code: z.string().min(3).max(20) }), body: howToGetBody }),
   asyncHandler(async (req, res) => {
-    const body = req.body as z.infer<typeof fulfilmentBody>;
-    const code = param(req, 'code').toUpperCase();
-
-    const order = await prisma.order.findFirst({
-      where: { code, deletedAt: null, customerId: req.auth!.sub },
-      include: {
-        delivery: true,
-        items: { include: { round: { include: { cargoFees: true } } } },
-      },
-    });
-    if (!order) throw notFound('Захиалга олдсонгүй.');
-
-    if (order.status !== 'ARRIVED') {
-      throw conflict('Бараа агуулахад ирсний дараа авах хэлбэрээ сонгоно.');
-    }
-    if (leasingHoldsGoods(order)) {
-      throw conflict('Лизингийн үлдэгдэл төлбөрөө эхлээд төлнө үү. Төлсний дараа бараагаа авна.', {
-        code: 'LEASING_BALANCE_DUE',
-      });
-    }
-
-    const known = new Set(order.items.map((item) => item.id));
-    if (body.itemIds.some((id) => !known.has(id))) {
-      throw badRequest('Сонгосон бараа энэ захиалгад байхгүй.');
-    }
-
-    const requested = order.items.filter((item) => body.itemIds.includes(item.id));
-    if (requested.length === 0) {
-      throw conflict('Авах арга сонгох ирсэн бараа алга.');
-    }
-    for (const item of requested) {
-      if (!itemNeedsFulfilment(item)) {
-        throw conflict(
-          `"${item.nameSnapshot}" аль хэдийн авах аргатай эсвэл ирээгүй байна.`,
-        );
-      }
-    }
-
-    const itemIds = requested.map((item) => item.id);
-    const allCargo = order.items
-      .filter((item) => item.cancelledAt == null)
-      .reduce(
-        (sum, item) => sum + lineCargoFee(item.qty, item.round, itemSelections(item)),
-        0,
-      );
-    const cargoDue = unpaidCargoFee({
-      ...order,
-      cargoFee: allCargo,
-      storageFee: body.type === 'DELIVERY' ? 0 : order.storageFee,
-    });
-    if (body.type === 'DELIVERY' && cargoDue > 0 && body.payMethod !== 'QPAY') {
-      throw badRequest('Хүргэлтээр авахад каргог зөвхөн QPay-ээр төлнө.');
-    }
-
-    const settings = await getSettings();
-    const place =
-      body.type === 'DELIVERY'
-        ? normalizeDeliveryPlace(body.district!, districtNames(settings))
-        : null;
-    if (body.type === 'DELIVERY' && !place) {
-      throw badRequest('Дүүрэг эсвэл аймаг буруу байна.');
-    }
-
-    const updated = await lockedTransaction(async (tx) => {
-      // Хамгийн түрүүнд: админ яг энэ агшинд дүүргийн хүргэгчийг солиход хуучин хүн дээр үлдэхгүй.
-      if (body.type === 'DELIVERY') await readAreas(tx);
-      // Ажилтан яг энэ хооронд барааг нь сольсон, цуцалсан байж болно: ирээгүй бараа хүргэлтэд орохгүй.
-      await lockOrder(tx, order.id);
-      const fresh = await tx.orderItem.findMany({ where: { id: { in: itemIds } } });
-      if (fresh.length !== itemIds.length || fresh.some((item) => !itemNeedsFulfilment({ ...item, fulfilment: null }))) {
-        throw conflict('Захиалга энэ хооронд өөрчлөгдсөн байна. Хуудсаа шинэчлээд дахин сонгоно уу.', { code: 'ORDER_CHANGED' });
-      }
-      await tx.orderItem.updateMany({
-        where: { id: { in: itemIds } },
-        data: { fulfilment: body.type },
-      });
-
-      if (body.type === 'DELIVERY') {
-        const current = await tx.delivery.findUnique({ where: { orderId: order.id } });
-        if (current) {
-          // Дүүрэг нь солигдсон, эсвэл хүргэсний дараа дахин нээгдсэн бол шинээр оноогдоно. Үгүй бол гараар сонгосон нь хэвээр.
-          const reopened = current.status === 'DELIVERED';
-          await tx.delivery.update({
-            where: { id: current.id },
-            data: {
-              district: place!,
-              khoroo: body.khoroo ?? null,
-              addressText: body.address ?? null,
-              ...(reopened || areaOf(current.district) !== areaOf(place!) ? await byDistrict(tx, place!) : {}),
-              ...(reopened ? { scheduledDay: startOfUbDay(new Date()) } : {}),
-            },
-          });
-        } else {
-          await tx.delivery.create({
-            data: {
-              orderId: order.id,
-              scheduledDay: startOfUbDay(new Date()),
-              district: place!,
-              khoroo: body.khoroo ?? null,
-              addressText: body.address ?? null,
-              fee: 0,
-              ...(await byDistrict(tx, place!)),
-            },
-          });
-        }
-      }
-
-      await syncOrderFulfilment(tx, order.id);
-      await syncOrderCargoFee(tx, order.id);
-      await syncOrderStorageFee(order.id, new Date(), tx);
-
-      await tx.order.update({
-        where: { id: order.id },
-        data: {
-          deliveryFee: 0,
-          cargoPayMethod:
-            body.type === 'DELIVERY' && cargoDue > 0 ? 'QPAY' : order.cargoPayMethod,
-        },
-      });
-      await recalcOrderTotals(tx, order.id);
-
-      return tx.order.findUniqueOrThrow({
-        where: { id: order.id },
-        include: { delivery: true, items: true },
-      });
-    });
-
-    await audit({
-      actor: `customer:${order.customerId}`,
-      action: 'FULFILMENT',
-      entity: 'Order',
-      entityId: order.id,
-      after: {
-        fulfilment: body.type,
-        itemIds,
-        payMethod: body.payMethod,
-        district: place,
-        courier: updated.delivery?.courierName ?? null,
-        cargoDue,
-      },
-    });
-
-    res.json({
-      data: {
-        code: updated.code,
-        fulfilment: updated.fulfilment,
-        cargoPayMethod: updated.cargoPayMethod,
-        deliveryFee: updated.deliveryFee,
-        dueAmount: updated.dueAmount,
-        cargoFee: updated.cargoFee,
-        storageFee: updated.storageFee,
-        delivery: publicDelivery(updated.delivery),
-        canChooseFulfilment: orderCanChooseFulfilment(updated),
-      },
-    });
+    const [chosen] = await chooseFulfilment(req.auth!.sub, req.body as HowToGet, param(req, 'code').toUpperCase());
+    res.json({ data: chosen });
   }),
 );
 
