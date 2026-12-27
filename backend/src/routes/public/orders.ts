@@ -17,7 +17,7 @@ import {
 } from '../../lib/checkoutIdempotency.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { subtotalOf } from '../../lib/money.js';
-import { lockOrder } from '../../lib/orderLock.js';
+import { lockOrder, lockRounds } from '../../lib/orderLock.js';
 import { customerRateLimit } from '../../lib/rateLimit.js';
 import { requireCustomer, actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
@@ -44,6 +44,7 @@ import {
   serializeOrderContact,
 } from '../../lib/leasingContact.js';
 import { checkoutFlagsForGroup, splitCheckoutGroups } from '../../lib/inventoryOwner.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export const publicOrdersRouter = Router();
 
@@ -154,6 +155,7 @@ publicOrdersRouter.post(
       // Түлхүүр бүртгэсний дараа: зэрэг ирсэн ижил хүсэлт үнийн алдаа биш, түрүүлсэн захиалгыг авна.
       assertExpectedPrices(body.items, items);
       await releaseExpiredReadyHoldsForRounds(tx, readyIds, holdCutoff);
+      await lockRounds(tx, readyIds);
       for (const mapped of items) {
         const round = byId.get(mapped.roundId)!;
         if (round.closeAt !== null) continue;
@@ -223,13 +225,13 @@ publicOrdersRouter.post(
     };
 
     if (!idempotencyKey) {
-      const createdOrders = await prisma.$transaction(persistOrders);
+      const createdOrders = await lockedTransaction(persistOrders);
       res.status(201).json({ data: serializeCreated(createdOrders) });
       return;
     }
 
     try {
-      const createdOrders = await prisma.$transaction(
+      const createdOrders = await lockedTransaction(
         async (tx) => {
           await tx.checkoutIdempotency.create({
             data: { customerId, idempotencyKey, payloadHash },
@@ -478,7 +480,7 @@ publicOrdersRouter.patch(
 
     const closed = await closeInvoicesToSwitch(order.id);
 
-    const totals = await prisma.$transaction(async (tx) => {
+    const totals = await lockedTransaction(async (tx) => {
       await lockOrder(tx, order.id);
       await assertCancelStillSafe(tx, order.id, closed, { doing: 'Сольж', again: 'Дахин оролдоно уу.' });
       await tx.order.update({
@@ -609,7 +611,7 @@ publicOrdersRouter.post(
       throw badRequest('Дүүрэг эсвэл аймаг буруу байна.');
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const updated = await lockedTransaction(async (tx) => {
       // Хамгийн түрүүнд: админ яг энэ агшинд дүүргийн хүргэгчийг солиход хуучин хүн дээр үлдэхгүй.
       if (body.type === 'DELIVERY') await readAreas(tx);
       // Ажилтан яг энэ хооронд барааг нь сольсон, цуцалсан байж болно: ирээгүй бараа хүргэлтэд орохгүй.

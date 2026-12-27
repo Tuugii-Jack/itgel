@@ -18,6 +18,7 @@ import {
   type QpayAccountKind,
   type QpayPaymentDetail,
 } from './client.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 /** Keep invoice ownership after replacement, cancellation, or a payment-method switch. */
 export async function rememberQpayInvoice(
@@ -124,7 +125,7 @@ export async function applyQpayPayment(
   const flag = (reason: string, owner: string | null = orderId) =>
     flagUnrecordedQpay({ orderId: owner, invoiceId, amount, reference: paymentRef, reason, actor })
       .catch((error: unknown) => console.error(`[qpay] ${invoiceId} төлөгдсөн ч анхааруулга үүссэнгүй:`, error));
-  const recorded = await prisma.$transaction(async (tx) => {
+  const recorded = await lockedTransaction(async (tx) => {
     await lockOrder(tx, orderId);
     const order = await tx.order.findFirst({
       where: { id: orderId },
@@ -304,7 +305,7 @@ export async function recordQpayRefund(input: {
   }
 
   try {
-    const recorded = await prisma.$transaction(async (tx) => {
+    const recorded = await lockedTransaction(async (tx) => {
       await lockOrder(tx, order.id);
       // Давхар хүсэлт шалгалт + бичилт хоёрыг нэг түгжээний дотор гүйцэтгэнэ.
       const existing = await tx.payment.findFirst({

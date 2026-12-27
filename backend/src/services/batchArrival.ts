@@ -13,6 +13,7 @@ import { isProductPaid } from './money.js';
 import { promoteOrdersToArrived } from './orders.js';
 import { syncDeliveriesWithArrivals } from '../lib/itemFulfilment.js';
 import { arrivedQtyOf, handedQtyOf, accountedQtyOf } from '../lib/itemQty.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
 
 export type WaitingLine = {
   id: string;
@@ -295,7 +296,7 @@ export async function registerBatchArrivals(
 ): Promise<RegisterArrivalResult> {
   if (lines.length === 0) throw badRequest('Ирсэн тоо оруулна уу.');
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await lockedTransaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`batch-arrival:${batchId}`}))`;
     const batch = await tx.batch.findFirst({
       where: { id: batchId, deletedAt: null },

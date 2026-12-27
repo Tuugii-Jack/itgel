@@ -2,6 +2,7 @@ import type { Order, Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { loadActorIdempotency } from '../lib/actorIdempotency.js';
 import { audit } from '../lib/audit.js';
+import { lockRounds } from '../lib/orderLock.js';
 import { idempotencyKeyReused } from '../lib/checkoutIdempotency.js';
 import { pickSelections } from '../modules/orders/checkoutLines.js';
 import { createOrderWithUniqueCode } from '../modules/orders/createWithCode.js';
@@ -17,6 +18,7 @@ import { getSettings, leasingFeeFromSettings } from './settings.js';
 import { snapshotLeasingOperatorAdminId } from './itgelSettlement.js';
 import { isLeasingOwned } from '../lib/inventoryOwner.js';
 import { unpaidHoldCutoff } from '../lib/expiredReadyHold.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
 
 export interface CreateOrderItemInput {
   /** Тойргийн id (дэлгүүрийн productId). */
@@ -137,7 +139,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const leasingFee = isLeasing ? await leasingFeeFromSettings(subtotal) : 0;
   const holdCutoff = unpaidHoldCutoff((await getSettings()).unpaidCancelHours, now);
 
-  const order = await prisma.$transaction(async (tx) => {
+  const order = await lockedTransaction(async (tx) => {
     // Хамгийн түрүүнд: зэрэг ирсэн ижил хүсэлт энд хүлээж, үлдэгдэл хасахаас өмнө зогсоно.
     if (input.once) await tx.actorIdempotency.create({ data: { kind: ONCE_KIND, actorId: input.once.actorId, idempotencyKey: input.once.key, payloadHash: input.once.payloadHash } });
     if (input.customerName && !customer.name) {
@@ -152,6 +154,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       .filter((round): round is NonNullable<typeof round> => Boolean(round && round.closeAt === null))
       .map((round) => round.id);
     await releaseExpiredReadyHoldsForRounds(tx, readyRoundIds, holdCutoff);
+    await lockRounds(tx, readyRoundIds);
 
     for (const mapped of items) {
       const round = byId.get(mapped.roundId)!;

@@ -12,6 +12,7 @@ import { recalcOrderTotals } from '../../services/money.js';
 import { assertCancelStillSafe, prepareOrderCancel } from '../orders/cancel.js';
 import { syncOrderCargoFee } from '../../services/cargoFee.js';
 import { linkSettlementsToReadyTransfer } from '../../services/itgelSettlement.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -239,7 +240,7 @@ async function transferOnce(
     ? await prepareOrderCancel(input.orderId, { mode: 'manual' })
     : null;
 
-  return prisma.$transaction(async (tx) => {
+  return lockedTransaction(async (tx) => {
     await lockOrder(tx, input.orderId);
     const attempt = once && (await beginActorIdempotency(tx, { kind: ONCE_KIND, ...once }));
     if (attempt && !attempt.created) return attempt.record.response as TransferResult;

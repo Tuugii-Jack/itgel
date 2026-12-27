@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client';
-import { lockRounds } from '../../lib/orderLock.js';
+import { lockOrders } from '../../lib/orderLock.js';
 import { BatchStage } from '@prisma/client';
 import { Router } from 'express';
 import { z } from 'zod';
@@ -22,6 +22,7 @@ import {
   advanceBatch,
   attachOrdersForRound,
   detachOrdersForRound,
+  lockRoundsWithOrders,
   findOrderIdsForBatch,
   omitOrderFromBatch,
   promoteOrdersForBatchStage,
@@ -35,6 +36,7 @@ import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { batchSummary } from '../../services/serialize.js';
 import { syncCargoFeesForRounds, unitCargoFee } from '../../services/cargoFee.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export const adminBatchesRouter = Router();
 
@@ -246,7 +248,7 @@ adminBatchesRouter.post(
       : [];
 
     const actor = actorOf(req);
-    const batch = await prisma.$transaction(async (tx) => {
+    const batch = await lockedTransaction(async (tx) => {
       const created = await tx.batch.create({
         data: {
           name: body.name,
@@ -260,6 +262,7 @@ adminBatchesRouter.post(
       });
       if (orders.length > 0) {
         const ids = orders.map((o) => o.id);
+        await lockOrders(tx, ids);
         await tx.order.updateMany({
           where: { id: { in: ids } },
           data: { batchId: created.id },
@@ -308,7 +311,7 @@ adminBatchesRouter.patch(
     });
     if (!before) throw notFound('Багц олдсонгүй.');
 
-    const after = await prisma.$transaction(async (tx) => {
+    const after = await lockedTransaction(async (tx) => {
       const updated = await tx.batch.update({ where: { id: before.id }, data: req.body });
 
       if (body.deadline !== undefined && body.deadline !== null) {
@@ -397,7 +400,7 @@ adminBatchesRouter.post(
       throw badRequest('Зарим бараа энэ багцад хамаарахгүй.');
     }
 
-    await prisma.$transaction(async (tx) => {
+    await lockedTransaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM "ProductRound" WHERE id IN (${Prisma.join([...uniqueIds].sort())}) ORDER BY id FOR UPDATE`;
       const saved = new Map((await tx.productRound.findMany({
         where: { id: { in: uniqueIds } }, select: { id: true, cargoFee: true, cargoFees: true },
@@ -485,9 +488,9 @@ adminBatchesRouter.post(
       await finalizeRoundClose(id, actor, run);
     }
 
-    const linked = await prisma.$transaction(async (tx) => {
+    const linked = await lockedTransaction(async (tx) => {
       // Хоёр ажилтан нэг гаргалтыг зэрэг холбоход хоёр дахь нь эхнийх дуустал хүлээгээд «өөр багцад» гэсэн хариу авна.
-      await lockRounds(tx, ids);
+      await lockRoundsWithOrders(tx, ids);
       const rounds = await tx.productRound.findMany({
         where: { id: { in: ids }, deletedAt: null },
         include: { product: { select: { id: true, name: true, images: true } } },
@@ -592,7 +595,7 @@ adminBatchesRouter.delete(
       },
     });
 
-    await prisma.$transaction(async (tx) => {
+    await lockedTransaction(async (tx) => {
       await detachOrdersForRound(tx, round.id, batchId);
       if (orderCount > 0) {
         await tx.productRound.update({
@@ -833,7 +836,8 @@ adminBatchesRouter.post(
       throw conflict('Агуулахад орсон багцын бүрэлдэхүүнийг өөрчлөх боломжгүй.');
     }
 
-    const result = await prisma.$transaction(async (tx) => {
+    const result = await lockedTransaction(async (tx) => {
+      await lockOrders(tx, [...add, ...remove]);
       const added = add.length
         ? await tx.order.updateMany({
             where: {

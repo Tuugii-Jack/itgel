@@ -12,6 +12,8 @@ import {
   stepsToStatus,
 } from '../lib/orderStatus.js';
 import { isProductPaid } from './money.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
+import { lockOrders, lockRounds } from '../lib/orderLock.js';
 
 /** Төлөв бүрийн огноог тэмдэглэх талбар. */
 const STATUS_TIMESTAMP: Partial<Record<OrderStatus, string>> = {
@@ -104,6 +106,16 @@ export async function findOrderIdsForBatch(
   return ids;
 }
 
+/** Гаргалтыг захиалгуудтай нь өөрчлөхийн өмнө: эхлээд захиалгууд, дараа нь гаргалтууд (`orderLock.ts`-ийн дараалал). */
+export async function lockRoundsWithOrders(tx: Tx, roundIds: string[]): Promise<void> {
+  const items = await tx.orderItem.findMany({
+    where: { roundId: { in: roundIds }, cancelledAt: null, order: { deletedAt: null, status: { notIn: FROZEN_ORDER_STATUSES } } },
+    select: { orderId: true },
+  });
+  await lockOrders(tx, items.map((item) => item.orderId));
+  await lockRounds(tx, roundIds);
+}
+
 /**
  * Тойрогт захиалсан, барааны үнэ төлөгдсөн захиалгуудыг багцад хавсаргана.
  * Карго/агуулахын үлдэгдэл хамаарахгүй.
@@ -135,10 +147,14 @@ export async function attachOrdersForRound(
       status: { notIn: FROZEN_ORDER_STATUSES },
       OR: [{ batchId: null }, { batchId }],
     },
-    select: { id: true, subtotal: true, paidAmount: true, refundedAmount: true, leasingFee: true, shopPaidAmount: true },
+    select: { id: true, batchId: true, subtotal: true, paidAmount: true, refundedAmount: true, leasingFee: true, shopPaidAmount: true },
   });
-  const orderIds = paidOrders.filter(isProductPaid).map((o) => o.id);
-  if (orderIds.length === 0) return 0;
+  const paid = paidOrders.filter(isProductPaid);
+  // Багцын хуудас нээх бүрд дуудагддаг: аль хэдийн хавсаргасан захиалгыг дахин бичиж, төлбөрийг нь хүлээлгэхгүй.
+  const orderIds = paid.filter((o) => o.batchId !== batchId).map((o) => o.id);
+  const linked = paid.length - orderIds.length;
+  if (orderIds.length === 0) return linked;
+  await lockOrders(tx, orderIds);
 
   const result = await tx.order.updateMany({
     where: {
@@ -149,7 +165,7 @@ export async function attachOrdersForRound(
     },
     data: { batchId },
   });
-  return result.count;
+  return linked + result.count;
 }
 
 /**
@@ -166,6 +182,7 @@ export async function promoteOrdersForBatchStage(
   const target = orderStatusForBatchStage(stage);
   if (!target || orderIds.length === 0) return 0;
 
+  await lockOrders(tx, orderIds);
   const orders = await tx.order.findMany({
     where: { id: { in: orderIds }, deletedAt: null, status: { notIn: FROZEN_ORDER_STATUSES } },
     select: { id: true, code: true, status: true },
@@ -258,6 +275,7 @@ export async function detachOrdersForRound(
   const clearIds = candidateIds.filter((id) => !keep.has(id));
   if (clearIds.length === 0) return 0;
 
+  await lockOrders(tx, clearIds);
   const result = await tx.order.updateMany({
     where: {
       id: { in: clearIds },
@@ -340,7 +358,7 @@ async function assertStage(tx: Tx, batchId: string, from: BatchStage | undefined
  * сонголт бүрээр бүртгэсний дараа FIFO-оор хуваарилагдана.
  */
 export async function advanceBatch(batchId: string, actor: string, from?: BatchStage): Promise<AdvanceResult> {
-  return prisma.$transaction(async (tx) => {
+  return lockedTransaction(async (tx) => {
     await assertStage(tx, batchId, from);
     const batch = await tx.batch.findFirst({
       where: { id: batchId, deletedAt: null },
@@ -360,6 +378,7 @@ export async function advanceBatch(batchId: string, actor: string, from?: BatchS
       batch.id,
       batch.rounds.map((r) => r.id),
     );
+    await lockOrders(tx, orderIds);
     const orders = await tx.order.findMany({
       where: { id: { in: orderIds } },
       select: { id: true, code: true, status: true },
@@ -463,7 +482,7 @@ export async function advanceBatch(batchId: string, actor: string, from?: BatchS
  * Хүлээлгэн өгсөн / цуцлагдсан захиалгыг хөндөхгүй.
  */
 export async function revertBatch(batchId: string, actor: string, from?: BatchStage): Promise<AdvanceResult> {
-  return prisma.$transaction(async (tx) => {
+  return lockedTransaction(async (tx) => {
     await assertStage(tx, batchId, from);
     const batch = await tx.batch.findFirst({
       where: { id: batchId, deletedAt: null },
@@ -481,6 +500,7 @@ export async function revertBatch(batchId: string, actor: string, from?: BatchSt
       batch.id,
       batch.rounds.map((r) => r.id),
     );
+    await lockOrders(tx, orderIds);
     const orders = await tx.order.findMany({
       where: { id: { in: orderIds } },
       select: { id: true, code: true, status: true },
@@ -564,7 +584,7 @@ export async function omitOrderFromBatch(
   orderId: string,
   actor: string,
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+  await lockedTransaction(async (tx) => {
     const batch = await tx.batch.findFirst({ where: { id: batchId, deletedAt: null } });
     if (!batch) throw notFound('Багц олдсонгүй.');
     if (!canEditBatchComposition(batch.stage)) {
@@ -619,7 +639,7 @@ export async function reinstateOrderInBatch(
   orderId: string,
   actor: string,
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+  await lockedTransaction(async (tx) => {
     const batch = await tx.batch.findFirst({ where: { id: batchId, deletedAt: null } });
     if (!batch) throw notFound('Багц олдсонгүй.');
     if (batch.stage === 'DONE') {

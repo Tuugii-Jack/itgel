@@ -17,6 +17,7 @@ import { isProductPaid } from '../../services/money.js';
 import { releaseOrderReadyStock, reholdOrderReadyStock } from '../../services/stockHold.js';
 import { notifyOrderConfirmed } from './notify.js';
 import { isCancelDeferred, startCancelRun, type CancelMode, type CancelRun } from './cancelRun.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export type OrderWithItems = Order & {
   items: (OrderItem & { round?: ProductRound | null })[];
@@ -101,7 +102,8 @@ export async function applyOrderStatus(
 
   let changed = true;
 
-  const updated = await prisma.$transaction(async (tx) => {
+  const updated = await lockedTransaction(async (tx) => {
+    changed = true;
     await lockOrder(tx, orderId);
     const order = await tx.order.findUnique({ where: { id: orderId } });
     if (!order) throw conflict('Захиалга олдсонгүй.');
@@ -403,7 +405,7 @@ export async function revertOrderStatus(
   orderId: string,
   options: StatusChangeOptions & { from?: OrderStatus },
 ): Promise<Order> {
-  return prisma.$transaction((tx) => revertOrderStatusInTx(tx, orderId, options));
+  return lockedTransaction((tx) => revertOrderStatusInTx(tx, orderId, options));
 }
 
 /** `restoreDeleted` — цуцлагдаад устгасан жагсаалтад орсон захиалгыг хамт сэргээнэ. */

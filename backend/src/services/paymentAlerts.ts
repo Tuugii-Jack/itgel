@@ -15,6 +15,7 @@ import { overpaidAmount, qpayInvoiceMoney } from './money.js';
 import { alertLabel } from './paymentAlertKinds.js';
 import { recordPaymentWithTotals } from './payments.js';
 import { commitOrderReadyStock } from './stockHold.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
 
 export type PaymentAlertAction = 'RESTORE' | 'REFUND' | 'CLOSE';
 
@@ -90,7 +91,7 @@ export async function resolvePaymentAlert(input: {
   const note = input.note?.trim() || null;
   if (input.action === 'CLOSE' && !note) throw badRequest('Хаах шалтгаанаа бичнэ үү.');
 
-  const orderId = await prisma.$transaction(async (tx) => {
+  const orderId = await lockedTransaction(async (tx) => {
     const found = await tx.moneyException.findUnique({ where: { id: input.id }, select: { orderId: true } });
     if (!found) throw notFound('Анхааруулга олдсонгүй.');
     if (found.orderId) await lockOrder(tx, found.orderId);

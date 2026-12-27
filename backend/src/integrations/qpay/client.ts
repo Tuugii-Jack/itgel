@@ -17,6 +17,7 @@
 import { env } from '../../env.js';
 import { AppError, conflict, isQpayTimeoutError, qpayTimeout, qpayUnreachable } from '../../lib/errors.js';
 import { addQpayDuration } from '../../lib/requestTiming.js';
+import { assertOutsideRetry } from '../../lib/retryDeadlock.js';
 
 export interface QpayBankLink {
   name: string;
@@ -208,6 +209,7 @@ function storeToken(
 async function fetchAccessToken(kind: QpayAccountKind, signal?: AbortSignal): Promise<string> {
   const creds = accountCreds(kind);
   const basic = Buffer.from(`${creds.username}:${creds.password}`).toString('base64');
+  assertOutsideRetry('QPay');
   const res = await fetch(`${creds.baseUrl}/auth/token`, {
     method: 'POST',
     headers: {
@@ -327,6 +329,7 @@ async function qpayFetch<T>(
   });
   const creds = accountCreds(kind);
   const started = Date.now();
+  assertOutsideRetry('QPay');
   try {
     const res = await fetch(`${creds.baseUrl}${path}`, {
       ...init,
