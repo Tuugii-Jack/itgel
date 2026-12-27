@@ -38,7 +38,7 @@ const stage = async (name) => { await tab("Шат", name); await page.waitFor(`�
 const codes = () => page.eval(() => [...document.querySelectorAll("main article")].map((e) => e.getAttribute("aria-label").split(", ").at(-1)));
 const inRow = (code, button) => page.waitFor(`${code}: «${button}»`, ([c, text]) => { const found = [...document.querySelectorAll(`main article[aria-label$=", ${c}"] button`)].find((e) => !e.disabled && e.innerText.trim() === text); found?.click(); return Boolean(found); }, [code, button]);
 const pick = (code) => page.waitFor(`${code}: сонгох`, (c) => { const e = document.querySelector(`main article[aria-label$=", ${c}"] input[type="checkbox"]`); if (!e || e.disabled) return false; e.click(); return true; }, code);
-const catchPrint = () => page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => null; });
+const catchPrint = () => page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => ({ focus() {}, print() {}, close() {}, addEventListener() {}, document: { readyState: "complete" } }); });
 const printed = (n = 0) => page.waitFor("хэвлэсэн", (i) => window.printed[i], n);
 const sheets = (html) => html.split('<section class="courier">').slice(1).map((sheet) => [/<h1>(.*?)<\/h1>/.exec(sheet)[1], [...sheet.matchAll(/<span class="code">(.*?)<\/span>/g)].map((m) => m[1]).sort()]);
 /** Асуултыг уншаад батална: дөнгөж гарч ирсэн үед нь дарсныг дэлгэц үл тооно. */
