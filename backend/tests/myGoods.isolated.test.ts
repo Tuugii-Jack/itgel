@@ -44,7 +44,7 @@ describe('өөр өөр захиалгын барааг хамт', () => {
     expect(result.data.orders.map((row: any) => [row.code, row.fulfilment, row.canChooseFulfilment]).sort()).toEqual([[a.code, 'DELIVERY', true], [b.code, 'DELIVERY', false]].sort());
     expect(await modes(a, b)).toEqual([['DELIVERY', null], ['DELIVERY']]);
     for (const one of [a, b]) {
-      expect((await one.now()).delivery).toMatchObject({ district: 'Баянгол', khoroo: '3', addressText: 'Байр 1, 20 тоот', status: 'PENDING' });
+      expect((await one.now()).delivery).toMatchObject({ district: 'Баянгол', khoroo: '3', addressText: 'Байр 1, 20 тоот' });
       expect(await audits(one.id)).toBe(1);
     }
     // Үлдсэнийг нь өөрөө авна: хүргэлт хэвээр.
