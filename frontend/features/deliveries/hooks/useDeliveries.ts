@@ -3,16 +3,18 @@ import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
 import { placeZone } from "@/lib/locations";
 import { parseDays } from "@/lib/month";
+import type { DeliveryCourier } from "../api";
 import { groupDeliveriesByDistrict, splitDeliveryZones } from "@/lib/printing/printDeliveries";
 import { useMonthQuery } from "@/lib/useMonthQuery";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
-import type { AdminDelivery, DeliveryHistory, DeliveryStatus } from "@/types";
-import { filterDeliveries, type StatusFilter } from "../utils";
+import type { AdminDelivery, CourierBoard, DeliveryHistory } from "@/types";
+import { filterDeliveries, ofCourier, type StatusFilter } from "../utils";
 
 const STATUS: readonly string[] = ["OPEN", "PENDING", "ASSIGNED", "DELIVERED"];
 const message = (e: unknown) => (e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
 const without = (all: Readonly<Record<string, string>>, id: string) => Object.fromEntries(Object.entries(all).filter(([key]) => key !== id));
-export type DeliveryPatch = { courierName?: string | null; status?: DeliveryStatus };
+/** `courierId: null` — дүүргийнх нь хүргэгчид буцаана. */
+export type DeliveryPatch = { courierId: string | null } | { status: "DELIVERED" };
 
 /**
  * Хүргэлт: явуулах өдрүүд ба түүх нэг жагсаалттай. Шүүлт бүгд URL-д. Дэлгэц дээрх мөр сонгосон өдрийнх мөн эсэхийг `fresh`
@@ -25,6 +27,7 @@ export function useDeliveries() {
   const [statusRaw] = useWorkspaceQuery("status");
   const [zoneRaw] = useWorkspaceQuery("zone");
   const [districtRaw] = useWorkspaceQuery("district");
+  const [courier] = useWorkspaceQuery("courier");
   const [q] = useWorkspaceQuery("q", "", true);
   const past = tab === "history";
   const status = (STATUS.includes(statusRaw) ? statusRaw : "") as StatusFilter;
@@ -65,7 +68,9 @@ export function useDeliveries() {
   // Түүхэнд өдөр заагаагүй бол өнөөдөр хүртэлх хамгийн сүүлийн хүргэлттэй өдөр.
   const daysKey = past ? (picked.split(",")[0] || [...monthDays.keys()].find((day) => day <= today) || [...monthDays.keys()].at(-1) || "") : picked || today;
   const serverStatus = past || status === "OPEN" ? "" : status;
-  const key = daysKey && `${daysKey}|${serverStatus}`;
+  // Өнөөдрийн жагсаалтад өмнөх өдрүүдийн хүргэгдээгүй нь хамт ирнэ: давхардахгүй, «Хоцорсон» тэмдэгтэй.
+  const late = !past && daysKey.split(",").includes(today) ? "1" : "";
+  const key = daysKey && `${daysKey}|${serverStatus}|${late}`;
 
   const [list, setList] = useState<{ key: string; rows: AdminDelivery[] } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -74,12 +79,12 @@ export function useDeliveries() {
   const loaded = useRef("");
   const load = useCallback(async () => {
     if (!key) return;
-    const [days, wanted] = key.split("|") as [string, string];
+    const [days, wanted, overdue] = key.split("|") as [string, string, string];
     const current = ++request.current;
     setLoading(true);
     setError(null);
     try {
-      const rows = await adminApi.deliveries({ days, status: wanted || undefined, pageSize: 500 });
+      const rows = await adminApi.deliveries({ days, status: wanted || undefined, overdue: overdue || undefined, pageSize: 500 });
       if (current !== request.current) return;
       loaded.current = key;
       setList({ key, rows });
@@ -98,47 +103,70 @@ export function useDeliveries() {
 
   const fresh = Boolean(key) && list?.key === key && !loading;
   const rows = useMemo(() => list?.rows ?? [], [list]);
-  /** Дүүргээс бусад шүүлт орсон. Дэлгэцийн дараалал: хот, аймаг, дүүрэг, хороо; хүргэсэн нь төгсгөлд. */
-  const { base, groups, zones } = useMemo(() => {
+  /**
+   * `found` — төлөв, бүс, хайлт орсон: хүргэгч бүрийн тоо эндээс. `base` — дээр нь хүргэгчийн шүүлт: дүүрэг бүрийн тоо эндээс.
+   * Дэлгэцийн дараалал: хот, аймаг, дүүрэг, хороо; хүргэсэн нь төгсгөлд.
+   */
+  const { found, base, groups, zones } = useMemo(() => {
     const filtered = past ? rows : filterDeliveries(rows, { status, zone, q }, placeZone);
-    const byPlace = splitDeliveryZones(groupDeliveriesByDistrict(filtered));
-    return { base: byPlace.flatMap((entry) => entry.groups).flatMap((group) => group.rows), groups: byPlace.flatMap((entry) => entry.groups), zones: byPlace };
-  }, [rows, past, status, zone, q]);
+    const byPlace = splitDeliveryZones(groupDeliveriesByDistrict(past || !courier ? filtered : ofCourier(filtered, courier, status)));
+    return { found: filtered, base: byPlace.flatMap((entry) => entry.groups).flatMap((group) => group.rows), groups: byPlace.flatMap((entry) => entry.groups), zones: byPlace };
+  }, [rows, past, status, zone, q, courier]);
   const visible = useMemo(() => {
     const own = districts.length === 0 ? base : base.filter((row) => districts.includes(row.district));
     return [...own.filter((row) => row.status !== "DELIVERED"), ...own.filter((row) => row.status === "DELIVERED")];
   }, [base, districts]);
 
-  /** Бичиж байгаа, хараахан хадгалаагүй нэр. Мөр шүүлтээр нуугдаад буцаж гарахад ч үлдэнэ. */
-  const [drafts, setDrafts] = useState<Readonly<Record<string, string>>>({});
+  /** Хүргэгчид, хариуцах газар: сонгох жагсаалт, «дүүргээр нь» хэнд оногдохыг харуулна. */
+  const [board, setBoard] = useState<CourierBoard | null>(null);
+  const [boardError, setBoardError] = useState<string | null>(null);
+  const boardRequest = useRef(0);
+  const loadBoard = useCallback(async () => {
+    const request = ++boardRequest.current;
+    setBoardError(null);
+    try {
+      const data = await adminApi.couriers();
+      if (request === boardRequest.current) setBoard(data);
+    } catch (e) {
+      if (request === boardRequest.current) setBoardError(message(e));
+    }
+  }, []);
+  useEffect(() => {
+    const requests = boardRequest;
+    const cancel = deferEffect(() => { void loadBoard(); });
+    return () => { cancel(); requests.current++; };
+  }, [loadBoard]);
+
   const [failures, setFailures] = useState<Readonly<Record<string, string>>>({});
-  const draft = useCallback((id: string, value: string) => setDrafts((all) => ({ ...all, [id]: value })), []);
   const save = useCallback(async (row: AdminDelivery, patch: DeliveryPatch): Promise<boolean> => {
     const { id } = row;
     setFailures((all) => without(all, id));
+    let saved: DeliveryCourier;
     try {
-      await adminApi.updateDelivery(id, patch);
+      saved = await adminApi.updateDelivery(id, patch);
     } catch (e) {
       setFailures((all) => ({ ...all, [id]: e instanceof ApiError ? e.message : "Хадгалж чадсангүй." }));
       return false;
     }
-    setList((current) => current && { ...current, rows: current.rows.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)) });
-    if (patch.courierName !== undefined) setDrafts((all) => without(all, id));
+    setList((current) => current && { ...current, rows: current.rows.map((entry) => (entry.id === id ? { ...entry, courierId: saved.courierId, courierName: saved.courierName, courierManual: saved.courierManual, status: saved.status, overdue: entry.overdue && saved.status !== "DELIVERED" } : entry)) });
     // Сарын тоо ачаалж байсан бол тэр хариу хадгалахаас өмнөх: дахин асууна.
     if (historyRunning.current) void loadHistory();
-    else if (patch.status === "DELIVERED") {
+    else if (saved.status === "DELIVERED") {
       const date = new Date(Date.parse(row.scheduledDay) + 8 * 3_600_000).toISOString().slice(0, 10);
       const before = row.status === "ASSIGNED" ? "assigned" : "pending";
       const move = <T extends { delivered: number; assigned: number; pending: number }>(entry: T): T => ({ ...entry, delivered: entry.delivered + 1, [before]: Math.max(0, entry[before] - 1) });
-      setHistory((current) => current && current.days.some((day) => day.date === date) ? { ...current, summary: move(current.summary), days: current.days.map((day) => (day.date === date ? move(day) : day)) } : current);
+      setHistory((current) => current && {
+        ...current, overdue: Math.max(0, current.overdue - Number(row.overdue)),
+        ...(current.days.some((day) => day.date === date) && { summary: move(current.summary), days: current.days.map((day) => (day.date === date ? move(day) : day)) }),
+      });
     }
     return true;
   }, [loadHistory]);
 
   const setDays = (days: string[]) => updateWorkspaceQuery({ days: !past && days.join(",") === today ? null : days.join(",") || null, district: null });
   return {
-    past, year, month, monthKey, today, days: daysKey ? daysKey.split(",") : [], status, zone, districts, q,
+    past, year, month, monthKey, today, days: daysKey ? daysKey.split(",") : [], status, zone, districts, courier, q,
     history, historyLoading, historyError, loadHistory, monthDays,
-    list, loading, error, load, fresh, rows, base, groups, zones, visible, drafts, draft, failures, save, setDays,
+    list, loading, error, load, fresh, rows, found, base, groups, zones, visible, board, boardError, loadBoard, failures, save, setDays,
   };
 }

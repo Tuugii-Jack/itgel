@@ -117,3 +117,6 @@ export const ZONE_SORT: Record<DeliveryZone | "other", number> = {
   aimag: 1,
   other: 2,
 };
+
+/** Хуваарилалтын түлхүүр: backend/src/lib/locations.ts `areaOf`-той ижил. «Сүхбаатар» дагаваргүй бол үргэлж дүүрэг. */
+export const areaOf = (stored: string): string => (isAimagPlace(stored) ? aimagStoredName(stored) : stored.trim());

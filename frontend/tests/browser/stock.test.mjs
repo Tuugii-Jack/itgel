@@ -213,54 +213,37 @@ test("хүргэлт: өдөр солигдож байхад хуучин мөр
   assert.deepEqual(writes(), []);
 });
 
-test("хүргэлт: «Хүргэсэн» асууна, 5 даралт нэг хүсэлт, алдаа мөрөндөө, бичсэн нэр хэвээр", async () => {
+/** Хүргэгч сонгох жагсаалт. Хэрэглэгчийн нэрээр нь олно. */
+const courierOf = (name) => page.eval((n) => { const e = document.querySelector(`select[aria-label="${n}, хүргэгч"]`); return e && { value: e.value, text: e.selectedOptions[0].text, busy: e.getAttribute("aria-busy") === "true" }; }, name);
+const giveTo = (name, value) => page.waitFor(`${name}: ${value}`, ([n, v]) => { const e = document.querySelector(`select[aria-label="${n}, хүргэгч"]`); if (!e || e.disabled || ![...e.options].some((o) => o.value === v)) return false; e.value = v; e.dispatchEvent(new Event("change", { bubbles: true })); return true; }, [name, value]);
+
+test("хүргэлт: «Хүргэсэн» асууна, 5 даралт нэг хүсэлт, алдаа мөрөндөө, өөр мөрийн хүргэгч хэвээр", async () => {
   const server = stockServer();
   await open(server, "/deliveries");
   await page.text("Хүннү хотхон");
-  await set('input[aria-label="Н. Билгүүн, хүргэх хүн"]', "Т. Жолооч");
+  await giveTo("Н. Билгүүн", "k2");
+  await page.waitFor("хадгалагдсан", () => { const e = document.querySelector('select[aria-label="Н. Билгүүн, хүргэгч"]'); return e.value === "k2" && e.getAttribute("aria-busy") === "false"; });
   await page.eval(() => [...document.querySelectorAll("tbody tr")].find((e) => e.innerText.includes("PH-000DEL")).querySelectorAll("button").forEach((e) => e.innerText.trim() === "Хүргэсэн" && e.click()));
   await page.text("хүргэсэн үү?");
-  assert.deepEqual(writes(), []);
+  await page.text("Хүргэгч: Б. Жолооч");
+  assert.deepEqual(writes().map((r) => [r.path, r.body]), [["/admin/deliveries/d2", { courierId: "k2" }]]);
   server.fail = { status: 409, body: { error: { code: "QPAY_REQUIRED", message: "Хэрэглэгч QPay төлбөрөө бүрэн төлнө." } } };
   server.delay = 250;
   await page.press("Тийм, хүргэсэн", 5);
   await nearby("Хэрэглэгч QPay төлбөрөө бүрэн төлнө.");
-  assert.equal(writes().length, 1);
+  assert.equal(writes().length, 2);
   server.fail = null;
   await page.press("Тийм, хүргэсэн", 5);
   await page.text("6 хүргэлтээс 3 нь хүргэгдсэн");
-  assert.deepEqual(writes().map((r) => [r.path, r.body]), Array(2).fill(["/admin/deliveries/d0", { status: "DELIVERED" }]));
-  assert.ok(await page.eval(() => [...document.querySelectorAll("tbody input")].some((e) => e.value === "Т. Жолооч")), "өөр мөрд бичсэн нэр арилаагүй");
-  await page.press("Хадгалах", 5);
-  await page.waitFor("хадгалагдсан", () => ![...document.querySelectorAll("tbody button")].some((e) => e.innerText.trim() === "Хадгалах"));
   await page.settled();
-  assert.deepEqual(writes().slice(2).map((r) => [r.path, r.body]), [["/admin/deliveries/d2", { courierName: "Т. Жолооч", status: "ASSIGNED" }]]);
-});
-
-test("хүргэлт: хадгалаагүй бичсэн хүргэх хүний нэр «Хүргэсэн»-тэй хамт хадгалагдана", async () => {
-  const server = stockServer();
-  await open(server, "/deliveries");
-  await page.text("Хүннү хотхон");
-  const name = 'tbody input[aria-label$="хүргэх хүн"]';
-  const first = await page.eval((selector) => document.querySelector(selector).getAttribute("aria-label"), name);
-  await set(`input[aria-label="${first}"]`, "Т. Жолооч");
-  await page.eval((selector) => [...document.querySelector(selector).closest("tr").querySelectorAll("button")].find((e) => e.innerText.trim() === "Хүргэсэн").click(), name);
-  await page.text("Хүргэх хүн: Т. Жолооч");
-  server.fail = { status: 409, body: { error: { code: "CONFLICT", message: "Төлбөр дутуу." } } };
-  await page.press("Тийм, хүргэсэн");
-  await nearby("Төлбөр дутуу.");
-  assert.equal(await page.eval((label) => document.querySelector(`input[aria-label="${label}"]`).value, first), "Т. Жолооч", "алдааны дараа бичсэн нэр хэвээр");
-  server.fail = null;
-  await page.press("Тийм, хүргэсэн", 5);
-  await page.text("6 хүргэлтээс 3 нь хүргэгдсэн");
-  assert.deepEqual(writes().map((r) => r.body), Array(2).fill({ status: "DELIVERED", courierName: "Т. Жолооч" }));
-  assert.ok((await body()).includes("Т. Жолооч"));
+  assert.deepEqual(writes().slice(1).map((r) => [r.path, r.body]), Array(2).fill(["/admin/deliveries/d0", { status: "DELIVERED" }]));
+  assert.equal((await courierOf("Н. Билгүүн")).text, "Т. Унаа");
 });
 
 test("хүргэлт: өдөр, дүүрэг, төлөв, хайлт URL-д; дахин нээхэд хэвээр, хүсэлтийн тоо өмнөх шигээ", async () => {
   await open(stockServer(), "/deliveries");
   await page.text("Хүннү хотхон");
-  assert.deepEqual(asked(), ["/admin/deliveries", "/admin/deliveries/history"]);
+  assert.deepEqual(asked(), ["/admin/couriers", "/admin/deliveries", "/admin/deliveries/history"]);
   await tab("Дүүрэг", "Сүхбаатар 1");
   await gone("Хүннү хотхон");
   assert.equal(await page.eval(() => new URLSearchParams(location.search).get("district")), "Сүхбаатар");
@@ -286,7 +269,7 @@ test("хүргэлтийн түүх: өдрөө сонгож үзнэ, хаяг 
   await page.text("Б. Жолооч");
   await page.text("PH-000DEL");
   assert.equal(await button("Өдрийг хэвлэх"), "on");
-  assert.deepEqual(asked(), ["/admin/deliveries", "/admin/deliveries/history"]);
+  assert.deepEqual(asked(), ["/admin/couriers", "/admin/deliveries", "/admin/deliveries/history"]);
   // Түүхэнд ч дүүргээр нь ялгаж хэвлэнэ.
   await tab("Дүүрэг", "Сүхбаатар");
   await gone("PH-000DEL");

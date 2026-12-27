@@ -1,4 +1,6 @@
 import type { Fulfilment, OrderStatus, Prisma } from '@prisma/client';
+import { byDistrict, readAreas } from '../modules/deliveries/couriers.js';
+import { audit } from './audit.js';
 import { startOfUbDay } from './date.js';
 import { pickableQtyOf } from './itemQty.js';
 
@@ -43,15 +45,17 @@ export function hasGoodsToDeliver(order: { fulfilment: Fulfilment | null; items:
 }
 
 /**
- * Захиалга нэг хүргэлтийн мөртэй. Хүргэсний дараа үлдсэн ширхэг нь ирвэл өнөөдрийн хүргэлт болж дахин гарна;
+ * Захиалга нэг хүргэлтийн мөртэй. Хүргэсний дараа үлдсэн ширхэг нь ирвэл өнөөдрийн хүргэлт болж дахин гарна, дүүргийнхээ
+ * одоогийн хүргэгчид шинээр оногдоно: өмнө нь хэн, хэзээ хүргэснийг үйлдлийн түүхэнд үлдээнэ;
  * ирэлтийг буцаагаад хүргэх юм үлдээгүй бол хүргэгдсэн төлөвтөө орно.
  */
 export async function syncDeliveriesWithArrivals(tx: Prisma.TransactionClient, orderIds: string[]): Promise<void> {
   if (orderIds.length === 0) return;
+  await readAreas(tx);
   const rows = await tx.delivery.findMany({
     where: { orderId: { in: orderIds }, order: { status: { not: 'CANCELLED' } } },
     select: {
-      id: true, status: true,
+      id: true, status: true, district: true, scheduledDay: true, courierName: true,
       order: { select: { fulfilment: true, items: { select: {
         cancelledAt: true, handedOverAt: true, handedOverQty: true, arrivedAt: true, arrivedQty: true, qty: true, fulfilment: true,
       } } } },
@@ -60,7 +64,14 @@ export async function syncDeliveriesWithArrivals(tx: Prisma.TransactionClient, o
   const ids = (rowsToChange: typeof rows) => ({ id: { in: rowsToChange.map((row) => row.id) } });
   const reopen = rows.filter((row) => row.status === 'DELIVERED' && hasGoodsToDeliver(row.order));
   const settle = rows.filter((row) => row.status !== 'DELIVERED' && !hasGoodsToDeliver(row.order) && row.order.items.some((item) => item.handedOverQty > 0));
-  if (reopen.length > 0) await tx.delivery.updateMany({ where: ids(reopen), data: { status: 'PENDING', scheduledDay: startOfUbDay(new Date()) } });
+  for (const row of reopen) {
+    const next = await byDistrict(tx, row.district);
+    await tx.delivery.update({ where: { id: row.id }, data: { ...next, scheduledDay: startOfUbDay(new Date()) } });
+    await audit({
+      actor: 'system', action: 'REOPEN', entity: 'Delivery', entityId: row.id,
+      before: { status: row.status, scheduledDay: row.scheduledDay, courierName: row.courierName }, after: { status: next.status, courierName: next.courierName },
+    }, tx);
+  }
   if (settle.length > 0) await tx.delivery.updateMany({ where: ids(settle), data: { status: 'DELIVERED' } });
 }
 

@@ -1,4 +1,5 @@
 import { prisma } from '../prisma.js';
+import { overdueWhere } from '../modules/deliveries/couriers.js';
 import { addUbMonths, parseUbDay, startOfUbMonth, ubDateString } from '../lib/date.js';
 
 export type DeliveryHistoryCourier = {
@@ -29,19 +30,24 @@ export async function deliveryHistory(year: number, month: number): Promise<{
   month: number;
   days: DeliveryHistoryDay[];
   summary: { total: number; pending: number; assigned: number; delivered: number };
+  /** Аль ч сарын, өнөөдрөөс өмнөх, хүргэгдээгүй. */
+  overdue: number;
 }> {
   const from = startOfUbMonth(parseUbDay(`${year}-${String(month).padStart(2, '0')}-01`));
   const to = addUbMonths(from, 1);
 
-  const rows = await prisma.delivery.findMany({
-    where: { scheduledDay: { gte: from, lt: to } },
-    select: {
-      scheduledDay: true,
-      district: true,
-      courierName: true,
-      status: true,
-    },
-  });
+  const [rows, overdue] = await Promise.all([
+    prisma.delivery.findMany({
+      where: { scheduledDay: { gte: from, lt: to } },
+      select: {
+        scheduledDay: true,
+        district: true,
+        courierName: true,
+        status: true,
+      },
+    }),
+    prisma.delivery.count({ where: overdueWhere() }),
+  ]);
 
   const byDay = new Map<
     string,
@@ -103,6 +109,7 @@ export async function deliveryHistory(year: number, month: number): Promise<{
     year,
     month,
     days,
+    overdue,
     summary: {
       total: days.reduce((s, d) => s + d.total, 0),
       pending: days.reduce((s, d) => s + d.pending, 0),

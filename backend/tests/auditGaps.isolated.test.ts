@@ -93,7 +93,8 @@ describe('HTTP gaps — delivery / status / SMS / history', () => {
         status: 'ASSIGNED',
       },
     });
-    const body = JSON.stringify({ status: 'DELIVERED', courierName: 'Бат' });
+    const { id: courierId } = await prisma.courier.create({ data: { name: 'Бат', phone: '99000000' } });
+    const body = JSON.stringify({ status: 'DELIVERED', courierId });
     const [a, b] = await Promise.all([
       fetch(`${server.url}/api/admin/deliveries/${delivery.id}`, {
         method: 'PATCH',
