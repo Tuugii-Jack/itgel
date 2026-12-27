@@ -39,7 +39,8 @@ export function groupDeliveriesByDistrict(rows: AdminDelivery[]): DeliveryPlaceG
       // Тоогоор нь: 2-р хороо 10-аас өмнө.
       const khoroo = (a.khoroo ?? "").trim().localeCompare((b.khoroo ?? "").trim(), "mn", { numeric: true });
       if (khoroo !== 0) return khoroo;
-      return (a.addressText ?? "").localeCompare(b.addressText ?? "", "mn", { numeric: true });
+      // Нэг хаягийн нэг хүний захиалгууд дараалж гарна.
+      return (a.addressText ?? "").localeCompare(b.addressText ?? "", "mn", { numeric: true }) || (a.order.customer.phone ?? "").localeCompare(b.order.customer.phone ?? "");
     });
   }
   return [...map.entries()]
@@ -97,10 +98,18 @@ function daysTitle(opts?: { day?: string; days?: string[] }): string {
   return `${dayLabel(list[0]!)} – ${dayLabel(list[list.length - 1]!)} · ${list.length} өдөр`;
 }
 
-type PrintOptions = { day?: string; days?: string[]; district?: string };
+type PrintOptions = {
+  day?: string;
+  days?: string[];
+  district?: string;
+  /** Өдрийн оронд гарчиг: шатны жагсаалт өдрөөр хуваагдахгүй. */
+  heading?: string;
+  /** «Дахин хэвлэсэн, огноо, цаг»: хуудас бүрийн дээд талд тод. */
+  reprint?: string;
+};
 
 /** Нэг хүргэлт. `n` — энэ хүргэгчийн жагсаалт дахь дугаар. */
-function card(row: AdminDelivery, n: number): string {
+function card(row: AdminDelivery, n: number, byStage: boolean): string {
   const addr = addressLines(row).map((line) => `<div class="addr">${esc(line)}</div>`).join("");
   const items = row.order.items.map((item) => `<li>${esc(itemLine(item))}</li>`).join("");
   const note = row.order.note?.trim() ? `<div class="note">Тэмдэглэл: ${esc(row.order.note.trim())}</div>` : "";
@@ -108,7 +117,6 @@ function card(row: AdminDelivery, n: number): string {
             <div class="card-head">
               <span class="idx">${n}</span>
               <span class="code">${esc(row.order.code)}</span>
-              ${row.overdue ? '<span class="late">Хоцорсон</span>' : ""}
               <span class="status">${esc(STATUS_LABEL[row.status] ?? row.status)}</span>
             </div>
             <div class="who">
@@ -118,24 +126,23 @@ function card(row: AdminDelivery, n: number): string {
             ${addr}
             ${items ? `<div class="items-label">Бараа</div><ul class="items">${items}</ul>` : ""}
             ${note}
-            <div class="meta">${esc(weekdayShort(row.scheduledDay))} · ${esc(dayLabel(row.scheduledDay))}</div>
+            <div class="meta">${byStage ? `Хүргэлт сонгосон: ${esc(dayTimeLabel(row.scheduledDay))}` : `${esc(weekdayShort(row.scheduledDay))} · ${esc(dayLabel(row.scheduledDay))}`}</div>
             <div class="tick">☐ Хүргэсэн</div>
           </article>`;
 }
 
 /** Хүргэгч бүр шинэ хуудаснаас: нэр, өдөр, нийт тоо, дараа нь дүүрэг, хороогоор. `at` — хэвлэсэн цаг. */
 export function deliveriesHtml(rows: AdminDelivery[], opts: PrintOptions = {}, at = new Date().toISOString()): string {
-  const dayTitle = daysTitle(opts), couriers = groupByCourier(rows);
+  const dayTitle = opts.heading ?? daysTitle(opts), couriers = groupByCourier(rows);
   const pages = couriers.map(({ name, rows: own }) => {
-    const late = own.filter((row) => row.overdue).length;
     let n = 0;
     const zones = splitDeliveryZones(groupDeliveriesByDistrict(own)).map(({ label, groups }) => `<section class="zone">${opts.district ? "" : `<div class="zone-title">${esc(label)}</div>`}${groups.map(({ title, rows: placeRows }) => `<section class="district">
         <h2>${esc(title)} <span>${placeRows.length} хүргэлт</span></h2>
-        ${placeRows.map((row) => card(row, (n += 1))).join("")}
+        ${placeRows.map((row) => card(row, (n += 1), Boolean(opts.heading))).join("")}
       </section>`).join("")}</section>`).join("");
     return `<section class="courier">
-  <h1>${esc(name)}</h1>
-  <div class="sub">${esc([dayTitle, opts.district ? placeTitle(opts.district) : null, `${own.length} хүргэлт${late ? `, үүнээс ${late} хоцорсон` : ""}`, dayTimeLabel(at)].filter(Boolean).join(" · "))}</div>
+  ${opts.reprint ? `<div class="reprint">${esc(opts.reprint)}</div>` : ""}<h1>${esc(name)}</h1>
+  <div class="sub">${esc([dayTitle, opts.district ? placeTitle(opts.district) : null, `${own.length} хүргэлт`, dayTimeLabel(at)].filter(Boolean).join(" · "))}</div>
   ${zones}
 </section>`;
   }).join("");
@@ -156,7 +163,7 @@ export function deliveriesHtml(rows: AdminDelivery[], opts: PrintOptions = {}, a
     }
     .courier { break-before: page; page-break-before: always; }
     .courier:first-of-type { break-before: auto; page-break-before: auto; }
-    .late { color: #b91c1c; font-weight: 650; }
+    .reprint { margin: 0 0 10px; padding: 8px 10px; border: 2px solid #1c1917; font-size: 16px; font-weight: 700; }
     h1 { font-size: 18px; margin: 0 0 4px; font-weight: 650; }
     .zone { margin-bottom: 22px; }
     .zone-title { font-size: 16px; font-weight: 650; margin: 0 0 10px; }

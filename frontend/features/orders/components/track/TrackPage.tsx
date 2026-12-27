@@ -196,6 +196,7 @@ function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; stor
 
         <div className="grid gap-9 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-14">
           <div className="flex flex-col gap-9">
+            {order.delivery && <DeliveryInfo order={order} busy={store?.deliveryBusy} />}
             {plan && !payment && <PaySchedule plan={plan} />}
             <section>
               <h2 className={`${TITLE} mb-4`}>Явц</h2>
@@ -218,7 +219,6 @@ function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; stor
           </section>
 
           <div className="flex flex-col gap-9 empty:hidden">
-            {order.delivery && <DeliveryInfo order={order} />}
             <PickupInfo order={order} store={store} />
             <StorageNote order={order} />
             {waiting && store && (

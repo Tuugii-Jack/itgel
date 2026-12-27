@@ -3,10 +3,11 @@
 import { useState } from "react";
 import { OrderThumb } from "@/components/shop/OrderThumb";
 import { LocationFields } from "@/components/LocationFields";
-import { Button, ChoiceCard, ErrorNote, IconButton, LinkButton, Textarea } from "@/components/ui";
+import { Button, ChoiceCard, ErrorNote, IconButton, LinkButton, Notice, Textarea } from "@/components/ui";
 import { BackIcon, StoreIcon, TruckIcon } from "@/components/ui/icons";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { api, ApiError } from "@/lib/api";
+import { DELIVERY_BUSY, DELIVERY_TERMS } from "@/lib/delivery";
 import { money } from "@/lib/format";
 import { itemNeedsFulfilment, ITEM_FULFILMENT_LABEL } from "@/lib/fulfilment";
 import { UB_DISTRICTS } from "@/lib/locations";
@@ -241,6 +242,10 @@ export function FulfilmentChooser({
                 <ChoiceCard selected={type === "DELIVERY"} onSelect={() => choose("DELIVERY")} icon={<TruckIcon />} title="Хүргүүлнэ">
                   Хаягаа бичнэ. Хүргэлтийн мөнгийг хүргэлтийн компани авна.
                 </ChoiceCard>
+              </div>
+              <div className="mt-3 flex flex-col gap-3">
+                {store.deliveryBusy && <Notice tone="warn" title="Ачаалал ихтэй">{DELIVERY_BUSY}</Notice>}
+                <Notice title="Хүргэлтийн хугацаа">{DELIVERY_TERMS}</Notice>
               </div>
               {type === "DELIVERY" && (
                 <div className="mt-5 flex flex-col gap-4">

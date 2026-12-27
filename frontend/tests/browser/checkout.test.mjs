@@ -1,5 +1,6 @@
 /** Сагс → захиалга. Хэдэн удаа дарсан, сүлжээ хаана тасарсан ч нэг л захиалга үүснэ. Эхлээд `npm run build`. */
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
@@ -324,6 +325,53 @@ test("авах аргаа 5 удаа баталгаажуулахад нэг х�
   assert.equal(sent.length, 2, "тасарсан нэг, амжилттай нэг");
   assert.deepEqual(sent[1].body, { type: "DELIVERY", itemIds: ["a", "b"], district: "Хан-Уул", khoroo: "5-р хороо", address: "12-р байр, 40 тоот" });
 });
+
+const TERMS = "24–72 цагт хүргэнэ. Хугацааг хүргэлт сонгосон цагаас тооцно. Яг хэдэн цагт очихыг урьдчилж хэлэх боломжгүй. Ачаалал ихтэй үед 72 цагаас удаж болно.";
+const BUSY = "Одоо хүргэлтийн ачаалал ихтэй байна.";
+const shot = async (name) => { if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/${name}.png`, await page.screenshot()); };
+for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+  test(`хүргэлтийн нөхцөл сонгохоос өмнө ба дараа, явц гурван алхмаар, ачааллын анхааруулга: ${size.width}`, async () => {
+    const item = (id, name) => ({ id, productId: id, roundId: id, name, qty: 1, total: 1000, selections: {}, cancelled: false, itemStatus: "arrived", arrivedQty: 1, handedOverQty: 0, pickableQty: 1, waitingQty: 0, cargoFee: 0, fulfilment: null });
+    const order = { ...myOrder("PH-DLV111", 3), status: "ARRIVED", statusLabel: "Ирсэн", canChooseFulfilment: true, items: [item("a", "Ширээ"), item("b", "Аяга")] };
+    const shop = { ...store, deliveryBusy: true };
+    const server = { dynamic: ({ path: at }) => (at === "/orders/PH-DLV111" ? { body: { data: order } } : at === "/store" ? { body: { data: shop } } : null) };
+    const text = () => page.eval(() => document.body.innerText);
+    const flat = async () => assert.equal(await page.eval(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+    await open(server, { path: "/t/PH-DLV111?choose=1", ...size });
+    await page.text("2 бараа тань ирлээ");
+    await page.text(TERMS);
+    await page.text(BUSY);
+    await flat();
+    await shot(`terms-${size.width}`);
+    shop.deliveryBusy = false;
+    await page.goto("/t/PH-DLV111?choose=1");
+    await page.text(TERMS);
+    assert.ok(!(await text()).includes(BUSY));
+    // Нэг нь жолоочид гарсан, дараа сонгосон нь тусдаа. Хаана ч өдөр, цаг амлахгүй.
+    const place = { district: "Хан-Уул", khoroo: "5-р хороо", addressText: "12-р байр" }, at = "2026-12-26T04:00:00.000Z";
+    Object.assign(order, { canChooseFulfilment: false, fulfilment: "DELIVERY", delivery: { ...place, status: "ASSIGNED", scheduledDay: at, courierName: "Б. Болд" }, items: order.items.map((row) => ({ ...row, fulfilment: "DELIVERY" })), deliveries: [
+      { id: "t1", stage: "given", chosenAt: at, givenAt: at, deliveredAt: null, courierName: "Б. Болд", ...place, items: [{ name: "Ширээ", qty: 1 }] },
+      { id: "d1", stage: "chosen", chosenAt: at, givenAt: null, deliveredAt: null, courierName: null, ...place, items: [{ name: "Аяга", qty: 2 }] },
+    ] });
+    shop.deliveryBusy = true;
+    await page.goto("/t/PH-DLV111");
+    await page.text(TERMS);
+    await page.text(BUSY);
+    const steps = () => page.eval(() => [...document.querySelectorAll('ol[aria-label="Хүргэлтийн явц"]')].map((list) => [...list.children].map((e) => e.innerText.trim()).join("|") + " > " + list.querySelector('[aria-current="step"]').innerText.trim()));
+    assert.deepEqual(await steps(), ["Жолоочид өгсөн", "Хүргэлт сонгосон"].map((now) => `Хүргэлт сонгосон|Жолоочид өгсөн|Таны гарт очсон > ${now}`));
+    await page.text("Жолооч: Б. Болд");
+    await page.text("Аяга, 2 ширхэг");
+    await flat();
+    await shot(`progress-${size.width}`);
+    // Гарт очсон бол хугацааны бичвэр, анхааруулга хэрэггүй. Алхмын бүртгэлгүй өмнөх хүргэлт ч зөв.
+    Object.assign(order, { deliveries: [], delivery: { ...order.delivery, status: "DELIVERED" } });
+    await page.goto("/t/PH-DLV111");
+    await page.waitFor("явц", () => Boolean(document.querySelector('ol[aria-label="Хүргэлтийн явц"]')));
+    assert.deepEqual((await steps()).map((row) => row.split(" > ")[1]), ["Таны гарт очсон"]);
+    assert.ok(!(await text()).includes(TERMS) && !(await text()).includes(BUSY));
+    assert.deepEqual(page.errors, []);
+  });
+}
 
 const lines = () => page.eval(() => JSON.parse(localStorage.getItem("itgel.cart.v2")).map((line) => [line.name, line.qty]));
 const button = (text) => page.waitFor(`товч «${text}»`, (t) => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === t && !e.disabled && !e.getAttribute("aria-busy")), text);

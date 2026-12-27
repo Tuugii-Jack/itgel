@@ -147,7 +147,7 @@ function CourierCard({ courier, board, canWrite, locked, load }: { courier: Cour
         <CallButton name={courier.name} phone={courier.phone} className="size-[48px]" />
       </div>
       <div className={`mt-2.5 flex items-start gap-2 text-[16px] leading-[1.45] ${courier.areas.length > 0 ? "" : "font-semibold text-warn"}`}><MapPin className="mt-0.5 size-[18px] shrink-0 text-ink-2" aria-hidden /><span className="min-w-0 wrap-anywhere">{areasText(courier.areas, board.places.aimag) || "Дүүрэг оноогоогүй"}</span></div>
-      <div className="tnum mt-1 text-[15px] text-ink-2">{courier.open > 0 ? `${courier.open} хүргэлт хүлээж байна` : "Хүлээж байгаа хүргэлтгүй"}</div>
+      <div className="tnum mt-1 text-[15px] text-ink-2">{courier.open > 0 ? `${courier.open} хүргэлт хүлээж байна` : "Хүлээж байгаа хүргэлтгүй"}{courier.out ? `, ${courier.out} нь түүнд өгөгдсөн` : ""}</div>
       {canWrite && (
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" variant={open === "areas" ? "primary" : "soft"} aria-expanded={open === "areas"} disabled={locked} onClick={() => show("areas")}>Дүүрэг оноох</Button>

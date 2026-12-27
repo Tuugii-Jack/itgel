@@ -1,8 +1,9 @@
 import { adminAuth, request, type Query } from "@/lib/api/client";
-import type { AdminDelivery, CourierBoard, CourierPlan, DeliveryHistory } from "@/types";
+import type { AdminDelivery, CourierBoard, CourierPlan, DeliveryHistory, DeliveryStage, StageDelivery, StageMeta, StageResult } from "@/types";
 
 /** Хүргэгч солигдсоны дараах мөрийн төлөв. */
 export type DeliveryCourier = Pick<AdminDelivery, "courierId" | "courierName" | "courierManual" | "status">;
+export type GiveDelivery = { id: string; courierId: string | null; items: { itemId: string; qty: number }[] };
 type AreaChange = { places: string[] } | { leaving: true };
 
 export const adminDeliveriesApi = {
@@ -21,6 +22,15 @@ export const adminDeliveriesApi = {
       ...adminAuth,
       query: { year, month },
     }).then((r) => r.data),
+
+  deliveryStage: (stage: DeliveryStage, page = 1) =>
+    request<StageDelivery[]>("/admin/deliveries/board", { ...adminAuth, query: { stage, page: page > 1 ? page : undefined } }).then((r) => ({ rows: r.data, ...(r.meta as unknown as StageMeta) })),
+  /** `key` — нэг «Тийм»: дахин илгээхэд хоёр дахь удаа өгөхгүй. */
+  giveDeliveries: (deliveries: GiveDelivery[], key: string) =>
+    request<StageResult>("/admin/deliveries/give", { ...adminAuth, method: "POST", headers: { "Idempotency-Key": key }, body: { deliveries } }).then((r) => r.data),
+  markDelivered: (ids: string[]) => request<StageResult>("/admin/deliveries/delivered", { ...adminAuth, method: "POST", body: { ids } }).then((r) => r.data),
+  returnDelivery: (id: string) => request<{ returned: true }>(`/admin/deliveries/trips/${id}/returned`, { ...adminAuth, method: "POST" }).then((r) => r.data),
+  setDeliveryBusy: (busy: boolean) => request<{ busy: boolean }>("/admin/deliveries/busy", { ...adminAuth, method: "PATCH", body: { busy } }).then((r) => r.data),
 
   /** `courierId: null` — дүүргийнх нь хүргэгчид буцаана. */
   updateDelivery: (id: string, body: { courierId?: string | null; status?: string }) =>

@@ -77,6 +77,20 @@ export interface DeliveryInfo {
   courierName: string | null;
 }
 
+/** Хэрэглэгчийн нэг хүргэлтийн явц: сонгосон, жолоочид өгсөн, гарт очсон. */
+export interface OrderDelivery {
+  id: string;
+  stage: "chosen" | "given" | "received";
+  chosenAt: string;
+  givenAt: string | null;
+  deliveredAt: string | null;
+  courierName: string | null;
+  district: string;
+  khoroo: string | null;
+  addressText: string | null;
+  items: { name: string; qty: number }[];
+}
+
 export interface StorageInfo {
   freeDays: number;
   feePerDay: number;
@@ -133,6 +147,7 @@ export interface PublicOrder {
   refundPaid?: boolean;
   batch: BatchSummary | null;
   delivery: DeliveryInfo | null;
+  deliveries?: OrderDelivery[];
   timeline: TimelineStep[];
   nextAction?: {
     key: string;

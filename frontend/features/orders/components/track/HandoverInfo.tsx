@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { Badge } from "@/components/ui";
+import { ProgressStrip } from "@/components/ui";
+import { DELIVERY_BUSY, DELIVERY_STEPS, DELIVERY_TERMS } from "@/lib/delivery";
 import { money } from "@/lib/format";
 import { orderAccruesStorage, orderHasPickup } from "@/lib/fulfilment";
-import type { PublicOrder, Store } from "@/types";
+import type { OrderDelivery, PublicOrder, Store } from "@/types";
 
 const Box = ({ title, right, children }: { title: string; right?: ReactNode; children: ReactNode }) => (
   <section className="rounded-[18px] bg-surface p-5 text-[16px] leading-[1.5]">
@@ -14,16 +15,27 @@ const Box = ({ title, right, children }: { title: string; right?: ReactNode; chi
   </section>
 );
 
-export function DeliveryInfo({ order }: { order: PublicOrder }) {
+/** Хүргэлтийн явц: жолоочид өгснөөс хойш сонгосон бараа тусдаа гарна. Өдөр, цаг амлахгүй. */
+export function DeliveryInfo({ order, busy }: { order: PublicOrder; busy?: boolean }) {
   const delivery = order.delivery!;
-  const names = order.items.filter((item) => !item.cancelled && item.fulfilment === "DELIVERY").map((item) => item.name);
-  const done = delivery.status === "DELIVERED";
-  const cargo = order.unpaidCargoFee ?? 0;
+  // Өмнө хүргэгдсэн захиалгад алхмын бүртгэл байхгүй.
+  const rows: Pick<OrderDelivery, "id" | "stage" | "courierName" | "district" | "khoroo" | "addressText" | "items">[] = order.deliveries?.length ? order.deliveries : [{
+    ...delivery, id: "one", stage: delivery.status === "DELIVERED" ? "received" : "chosen",
+    items: order.items.filter((item) => !item.cancelled && item.fulfilment === "DELIVERY").map((item) => ({ name: item.name, qty: item.qty })),
+  }];
+  const open = rows.some((row) => row.stage !== "received"), cargo = order.unpaidCargoFee ?? 0;
   return (
-    <Box title={orderHasPickup(order) ? "Зарим бараа хүргэлтээр очно" : "Хүргэлт"} right={<Badge tone={done ? "ok" : "info"}>{done ? "Хүргэсэн" : "Товлосон"}</Badge>}>
-      {names.length > 0 && <div>{names.join(", ")}</div>}
-      <div>{[delivery.district, delivery.khoroo, delivery.addressText].filter(Boolean).join(", ")}</div>
-      <div>Жолооч: {delivery.courierName ?? "хараахан томилоогүй"}</div>
+    <Box title={orderHasPickup(order) ? "Зарим бараа хүргэлтээр очно" : "Хүргэлт"}>
+      {rows.map((row, i) => (
+        <div key={row.id} className={`flex flex-col gap-1 ${i > 0 ? "mt-3 border-t border-line pt-4" : ""}`}>
+          <div className="mb-1.5"><ProgressStrip label="Хүргэлтийн явц" steps={DELIVERY_STEPS} current={["chosen", "given", "received"].indexOf(row.stage)} /></div>
+          {row.items.length > 0 && <div className="font-semibold text-ink">{row.items.map((item) => (item.qty > 1 ? `${item.name}, ${item.qty} ширхэг` : item.name)).join(", ")}</div>}
+          <div>{[row.district, row.khoroo, row.addressText].filter(Boolean).join(", ")}</div>
+          {row.stage !== "chosen" && row.courierName && <div>Жолооч: {row.courierName}</div>}
+        </div>
+      ))}
+      {open && <div className="mt-2">{DELIVERY_TERMS}</div>}
+      {open && busy && <div className="font-semibold text-warn">{DELIVERY_BUSY}</div>}
       <div>Хүргэлтийн мөнгийг хүргэлтийн компани авна.</div>
       {cargo > 0 && order.dueAmount > 0 && <div className="font-semibold text-warn">Карго {money(cargo)}-ийг QPay-ээр төлнө үү.</div>}
     </Box>
