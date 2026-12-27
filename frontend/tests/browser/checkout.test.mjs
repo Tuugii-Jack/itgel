@@ -689,3 +689,28 @@ test("төлсний дараа хуудсаа дахин ачаалахад ш�
   assert.equal(asked.filter((r) => r.path.endsWith("/qpay/invoice")).length, 1);
   assert.ok(asked.filter((r) => r.path === "/orders/PH-LATE11").length >= 2, "захиалга дахин уншигдсан");
 });
+
+test("ажилтан захиалгыг засахад QR нь шинэ дүнгээр гарна: QR үүсэх зуур ч, нээлттэй байхад ч", async () => {
+  const order = { ...myOrder("PH-EDIT11", 0), status: "NEW", paymentState: "UNPAID", subtotal: 50000, paidAmount: 0, dueAmount: 50000, items: [{ id: "a", productId: "a", roundId: "a", name: "Ширээ", qty: 1, total: 50000, selections: {}, cancelled: false, itemStatus: "waiting", arrivedQty: 0, pickableQty: 0, waitingQty: 1 }] };
+  const change = (dueAmount) => Object.assign(order, { subtotal: dueAmount, dueAmount });
+  let made = 0, open1 = null;
+  await open({ dynamic: ({ method, path: at }) => {
+    if (at === "/orders/PH-EDIT11") return { body: { data: { ...order } } };
+    if (method === "POST" && at.endsWith("/qpay/invoice")) {
+      made += 1;
+      if (made === 1) { change(70000); return { status: 409, body: { error: { code: "CONFLICT", message: "Захиалгын дүн энэ хооронд өөрчлөгдсөн.", details: { code: "ORDER_CHANGED" } } } }; }
+      open1 = `INV-${made}`;
+      return { status: 201, body: { data: { invoiceId: open1, qrText: "qr", qrImage: null, shortUrl: null, urls: [], amount: order.dueAmount, createdAt: null } } };
+    }
+    if (at.endsWith("/qpay/verify")) return { body: { data: { paid: false, paidAmount: 0, invoiceId: open1 } } };
+    return null;
+  } }, { path: "/success/PH-EDIT11" });
+  await page.waitFor("70,000-ийн QR", () => document.body.innerText.includes("70,000") && document.body.innerText.includes("Банкны апп-аараа"));
+  assert.equal(made, 2);
+  // QR нээлттэй байхад засагдсан: банкны аппаас буцаж ирэхэд шинэ дүн, шинэ QR.
+  change(90000);
+  open1 = null;
+  await page.eval(() => window.dispatchEvent(new Event("focus")));
+  await page.waitFor("90,000-ийн QR", () => document.body.innerText.includes("90,000") && document.body.innerText.includes("Банкны апп-аараа"));
+  assert.equal(made, 3);
+});

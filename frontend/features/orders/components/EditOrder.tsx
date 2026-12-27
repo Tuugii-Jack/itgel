@@ -55,6 +55,9 @@ export function EditOrder({ order, rules, notice, onClose, onSaved, onStale }: {
     );
     return () => { active = false; };
   }, [ids, attempt]);
+  // Алхам бүр дээрээсээ эхэлнэ: утсан дээр өмнөх алхмын доод хэсэгт нээгдэхгүй.
+  const reviewing = preview !== null;
+  useEffect(() => { top.current?.scrollIntoView(); }, [reviewing]);
   useEffect(() => { if (picking) picker.current?.scrollIntoView({ block: "nearest" }); }, [picking]);
 
   const change = (key: string, next: (draft: EditDraft) => EditDraft) => { setError(null); setDrafts((rows) => rows.map((row) => (row.key === key ? next(row) : row))); };
@@ -76,7 +79,6 @@ export function EditOrder({ order, rules, notice, onClose, onSaved, onStale }: {
     setError(null);
     try {
       setPreview(await adminApi.previewOrderEdit(order.id, body));
-      top.current?.scrollIntoView();
     } catch (e) { if (orderReplyLost(e)) setError(messageOf(e)); else await fail(e); }
   };
   const save = async () => {
@@ -102,7 +104,7 @@ export function EditOrder({ order, rules, notice, onClose, onSaved, onStale }: {
     );
   }
   return (
-    <div>
+    <div ref={top} className="scroll-mt-24">
       <PageHead title="Захиалга засах" back={{ label: order.code, onClick: onClose }} hint={`${order.code}, ${order.customer.name ?? "нэргүй"}`} />
       {notice && <div className="mb-4"><Notice tone="warn" title={notice}>Доорх нь захиалгын одоогийн байдал.</Notice></div>}
       {loadError && <div className="mb-4"><ErrorNote onRetry={() => setAttempt(attempt + 1)}>{loadError}</ErrorNote></div>}

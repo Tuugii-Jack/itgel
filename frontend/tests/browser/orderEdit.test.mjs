@@ -36,6 +36,8 @@ const step = (goods, name) => page.waitFor(`${goods} ${name}`, ([group, button])
   e.click();
   return true;
 }, [goods, name]);
+/** Алхам дээрээсээ нээгдэнэ: гарчиг нь дэлгэцэд харагдана. */
+const atTop = (title) => page.waitFor(`«${title}» харагдах`, (t) => { const box = [...document.querySelectorAll("h1")].find((e) => e.textContent.includes(t))?.getBoundingClientRect(); return Boolean(box && box.top >= 0 && box.bottom <= innerHeight); }, title);
 const enabled = (name) => page.eval((n) => { const e = [...document.querySelectorAll("button")].find((b) => b.getClientRects().length && b.textContent.trim() === n); return e ? !e.disabled : null; }, name);
 const posts = (path) => page.requests.filter((r) => r.method === "POST" && r.path === `/admin/orders/o1${path}`);
 const open = async (server, size = WIDE, edit = true) => {
@@ -51,6 +53,7 @@ for (const size of SCREENS) {
   test(`${size.width}: сонголт солих, тоо нэмэх, бараа нэмэх, шалгаад хадгалах; түүхэнд үлдэнэ`, async () => {
     const server = editServer({ paid: 85_000 });
     await open(server, size);
+    await atTop("Захиалга засах");
     assert.equal(await enabled("Шинэ дүнг харах"), false);
     await has("Одоогоор өөрчилсөн зүйл алга.");
     await choose("Хөвөн цамц", "Өнгө", "Цагаан");
@@ -63,6 +66,7 @@ for (const size of SCREENS) {
     await shot(`edit-${size.width}`);
     await page.press("Шинэ дүнг харах");
     await page.text("Юу өөрчлөгдөх вэ");
+    await atTop("Шалгаад хадгалах");
     // Хуучин 85,000. Шинэ: 2 × 26,000 + 45,000 + 2 × 80,000.
     await has("Байгаагүй", "Хар, M, 2 ширхэг", "Цагаан, M, 2 ширхэг", "52,000", "85,000", "257,000", "+172,000", "Төлөх үлдэгдэл 172,000", "SMS автоматаар явахгүй");
     assert.equal(await wide(), 0);
@@ -72,6 +76,7 @@ for (const size of SCREENS) {
     await page.type("Утсаар хүссэн");
     await page.press("Хадгалах", 3);
     await page.text("Захиалга зассан");
+    await atTop("PH-001ABC");
     const [sent, ...again] = posts("/edit");
     assert.equal(again.length, 0);
     assert.ok(sent.key);
@@ -82,6 +87,7 @@ for (const size of SCREENS) {
     assert.match(await body(), /Нийт 85,000\s?₮ → 257,000\s?₮/);
     assert.equal(await page.eval(() => location.search), "?order=o1");
     assert.equal(await wide(), 0);
+    await page.eval(() => [...document.querySelectorAll("h2")].find((e) => e.textContent === "Түүх").scrollIntoView({ block: "center" }));
     await shot(`history-${size.width}`);
   });
 }

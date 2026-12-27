@@ -92,7 +92,7 @@ export function OrderDetail({
         rules={rules}
         notice={stale}
         onClose={close}
-        onSaved={async () => { toast.success("Захиалга засагдлаа."); await load(true); onChanged(); close(); }}
+        onSaved={async () => { toast.success("Захиалга засагдлаа."); await load(true); onChanged(); close(); window.scrollTo(0, 0); }}
         onStale={async (message) => { setStale(message); if (await load(true, true)) onChanged(); }}
       />
     );
