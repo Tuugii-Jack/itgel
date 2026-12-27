@@ -5,7 +5,9 @@ import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { endOfUbDay, parseUbDay, startOfUbDay } from '../../lib/date.js';
-import { conflict, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { areaOf } from '../../lib/locations.js';
+import { byDistrict, byHand, overdueWhere, readAreas } from '../../modules/deliveries/couriers.js';
 import { selectionImage } from '../../lib/combos.js';
 import { itemSelections, selectionsOf } from '../../lib/options.js';
 import { LINE_PRODUCT } from '../../services/serialize.js';
@@ -60,8 +62,12 @@ function serializeDelivery(d: DeliveryWithOrder) {
     district: d.district,
     khoroo: d.khoroo,
     addressText: d.addressText,
+    courierId: d.courierId,
     courierName: d.courierName,
+    /** Дүүргийн хүргэгч солигдоход дагахгүй: гараар сонгосон, эсвэл өмнө нэрийг нь бичсэн. */
+    courierManual: d.courierManual || (d.courierId === null && Boolean(d.courierName)),
     status: d.status,
+    overdue: d.status !== 'DELIVERED' && d.scheduledDay < startOfUbDay(new Date()),
     order: {
       id: d.order.id,
       code: d.order.code,
@@ -87,6 +93,8 @@ const listQuery = z.object({
   days: z.string().optional(),
   status: z.enum(['PENDING', 'ASSIGNED', 'DELIVERED']).optional(),
   district: z.string().trim().min(1).max(60).optional(),
+  /** Сонгосон өдрүүд дээр өмнөх өдрүүдийн хүргэгдээгүйг нэмнэ. Хоёуланд нь тохирсон хүргэлт нэг л удаа ирнэ. */
+  overdue: z.literal('1').optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(500).default(200),
 });
@@ -130,7 +138,7 @@ adminDeliveriesRouter.get(
             };
 
     const where: Prisma.DeliveryWhereInput = {
-      ...dayWhere,
+      ...(dayWhere && q.overdue ? { OR: [dayWhere, overdueWhere()] } : dayWhere),
       ...(q.status ? { status: q.status } : {}),
       ...(q.district ? { district: q.district } : {}),
     };
@@ -174,7 +182,10 @@ adminDeliveriesRouter.patch(
   validate({
     params: z.object({ id: z.string().min(1) }),
     body: z.object({
-      courierName: z.string().trim().max(80).nullable().optional(),
+      /** Бүртгэлтэй хүргэгч. `null` — дүүргийнх нь хүргэгчид буцаана. */
+      courierId: z.string().min(1).nullable().optional(),
+      /** Өмнөх хувилбарын хуудас нэрийг чөлөөтөөр бичдэг байсан. */
+      courierName: z.unknown().optional(),
       status: z.enum(['PENDING', 'ASSIGNED', 'DELIVERED']).optional(),
       scheduledDay: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
       district: z.string().trim().min(1).max(60).optional(),
@@ -190,20 +201,35 @@ adminDeliveriesRouter.patch(
       include: { order: { include: { items: true } } },
     });
     if (!before) throw notFound('Хүргэлт олдсонгүй.');
+    if (body.courierName !== undefined) throw badRequest('Хүргэгчийг бүртгэлтэй жагсаалтаас сонгоно. Хуудсаа дахин ачаална уу.');
+    const courierId = body.courierId as string | null | undefined, district = body.district as string | undefined;
     if (body.status === 'DELIVERED' && shopDueAmount(before.order) > 0) throw conflict('Хүргэлтийг дуусгахын өмнө хэрэглэгч QPay төлбөрөө бүрэн төлнө.', { code: 'QPAY_REQUIRED' });
 
-    const after = await prisma.delivery.update({
-      where: { id: before.id },
-      data: {
-        courierName: body.courierName as string | null | undefined,
-        status: body.status,
-        district: body.district as string | undefined,
-        khoroo: body.khoroo as string | null | undefined,
-        addressText: body.addressText as string | null | undefined,
-        ...(body.scheduledDay
-          ? { scheduledDay: startOfUbDay(parseUbDay(body.scheduledDay as string)) }
-          : {}),
-      },
+    const { after, unmarked } = await prisma.$transaction(async (tx) => {
+      await readAreas(tx);
+      const current = await tx.delivery.findUniqueOrThrow({ where: { id: before.id } });
+      const moves = district !== undefined && areaOf(district) !== areaOf(current.district);
+      // «Хүргэсэн»-г давхар дарахад ижил хүргэгчтэй хоёр дахь хүсэлт алдаа биш.
+      const chosen = courierId !== undefined && !(current.status === 'DELIVERED' && courierId === current.courierId);
+      if ((chosen || moves) && current.status === 'DELIVERED') throw conflict('Хүргэгдсэн хүргэлтийн хүргэгч, дүүргийг солихгүй.');
+      const courier = chosen && courierId ? await byHand(tx, courierId) : (chosen && courierId === null) || moves ? await byDistrict(tx, district ?? current.district) : null;
+      return {
+        /** «Хүргэсэн» бүтэлгүйтвэл буцах төлөв. */
+        unmarked: courier?.status ?? current.status,
+        after: await tx.delivery.update({
+          where: { id: before.id },
+          data: {
+            ...courier,
+            ...(body.status && { status: body.status }),
+            district,
+            khoroo: body.khoroo as string | null | undefined,
+            addressText: body.addressText as string | null | undefined,
+            ...(body.scheduledDay
+              ? { scheduledDay: startOfUbDay(parseUbDay(body.scheduledDay as string)) }
+              : {}),
+          },
+        }),
+      };
     });
 
     // Хүргэгдсэн гэж тэмдэглэвэл зөвхөн хүргэлтийн мөрийг өгсөнд тооцно.
@@ -248,7 +274,7 @@ adminDeliveriesRouter.patch(
       } catch (error) {
         await prisma.delivery.update({
           where: { id: before.id },
-          data: { status: before.status },
+          data: { status: unmarked },
         });
         throw error;
       }

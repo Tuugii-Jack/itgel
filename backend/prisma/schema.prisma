@@ -793,14 +793,44 @@ model Delivery {
   khoroo       String?
   addressText  String?
   fee          Int            @default(0)
+  /// Хүргэх хүний нэр, тэр үеийнхээрээ: хүргэгчийн нэр солигдсон ч хүргэгдсэн хүргэлтийнх хэвээр. `courierId`-гүй нь өмнө гараар бичсэн.
   courierName  String?
+  courierId    String?
+  /// Ажилтан гараар сонгосон: дүүргийн хүргэгч солигдоход дагахгүй.
+  courierManual Boolean       @default(false)
   status       DeliveryStatus @default(PENDING)
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier Courier? @relation(fields: [courierId], references: [id], onDelete: Restrict)
 
   @@index([scheduledDay, status])
+  @@index([courierId])
+}
+
+/// Хүргэх хүн. Сайт руу нэвтэрдэггүй: `AdminUser`-тэй холбоогүй. Устгахгүй, идэвхгүй болгоно.
+model Courier {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  areas      CourierArea[]
+  deliveries Delivery[]
+}
+
+/// Дүүрэг, аймаг бүр нэг л хүргэгчтэй. `place` нь `Delivery.district`-тэй ижил бичлэг: «Сүхбаатар» (дүүрэг), «Сүхбаатар аймаг».
+model CourierArea {
+  place     String   @id
+  courierId String
+  createdAt DateTime @default(now())
+
+  courier Courier @relation(fields: [courierId], references: [id], onDelete: Restrict)
+
+  @@index([courierId])
 }
 
 model Ad {

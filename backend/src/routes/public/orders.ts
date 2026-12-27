@@ -34,7 +34,8 @@ import { getSettings, getSettingsCached, districtNames, leasingFeeFromSettings, 
 import { snapshotLeasingOperatorAdminId } from '../../services/itgelSettlement.js';
 import { peekStorageFee, syncOrderStorageFee } from '../../services/storageFee.js';
 import { itemNeedsFulfilment, orderCanChooseFulfilment, syncOrderFulfilment } from '../../lib/itemFulfilment.js';
-import { normalizeDeliveryPlace } from '../../lib/locations.js';
+import { areaOf, normalizeDeliveryPlace } from '../../lib/locations.js';
+import { byDistrict, readAreas } from '../../modules/deliveries/couriers.js';
 import { itemSelections } from '../../lib/options.js';
 import { leasingFlagOf, leasingHoldsGoods, serializeLeasing } from '../../lib/leasing.js';
 import {
@@ -609,22 +610,26 @@ publicOrdersRouter.post(
     }
 
     const updated = await prisma.$transaction(async (tx) => {
+      // Хамгийн түрүүнд: админ яг энэ агшинд дүүргийн хүргэгчийг солиход хуучин хүн дээр үлдэхгүй.
+      if (body.type === 'DELIVERY') await readAreas(tx);
       await tx.orderItem.updateMany({
         where: { id: { in: itemIds } },
         data: { fulfilment: body.type },
       });
 
       if (body.type === 'DELIVERY') {
-        if (order.delivery) {
+        const current = await tx.delivery.findUnique({ where: { orderId: order.id } });
+        if (current) {
+          // Дүүрэг нь солигдсон, эсвэл хүргэсний дараа дахин нээгдсэн бол шинээр оноогдоно. Үгүй бол гараар сонгосон нь хэвээр.
+          const reopened = current.status === 'DELIVERED';
           await tx.delivery.update({
-            where: { id: order.delivery.id },
+            where: { id: current.id },
             data: {
               district: place!,
               khoroo: body.khoroo ?? null,
               addressText: body.address ?? null,
-              ...(order.delivery.status === 'DELIVERED'
-                ? { status: 'PENDING', scheduledDay: startOfUbDay(new Date()) }
-                : {}),
+              ...(reopened || areaOf(current.district) !== areaOf(place!) ? await byDistrict(tx, place!) : {}),
+              ...(reopened ? { scheduledDay: startOfUbDay(new Date()) } : {}),
             },
           });
         } else {
@@ -636,6 +641,7 @@ publicOrdersRouter.post(
               khoroo: body.khoroo ?? null,
               addressText: body.address ?? null,
               fee: 0,
+              ...(await byDistrict(tx, place!)),
             },
           });
         }
@@ -671,6 +677,7 @@ publicOrdersRouter.post(
         itemIds,
         payMethod: body.payMethod,
         district: place,
+        courier: updated.delivery?.courierName ?? null,
         cargoDue,
       },
     });

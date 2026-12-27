@@ -56,3 +56,18 @@ export function normalizeDeliveryPlace(
   if (isAimagPlace(trimmed)) return aimagStoredName(trimmed);
   return null;
 }
+
+/** Дүүрэг, аймаг хоёрт ижил нэртэй. Дагаваргүй нь үргэлж дүүрэг. */
+const DISTRICT_TOO = 'Сүхбаатар';
+
+/** Хуваарилалтын түлхүүр: `Delivery.district` ямар ч үед хадгалагдсан байсан нэг дүүрэг, аймаг нэг түлхүүртэй. */
+export function areaOf(stored: string): string {
+  const place = stored.trim();
+  return place !== DISTRICT_TOO && isAimagPlace(place) ? aimagStoredName(place) : place;
+}
+
+/** Энэ газрын хүргэлт санд ямар бичлэгтэй байж болох вэ: хуучин мөрд «аймаг» гэсэн дагавар байхгүй байж болно. */
+export function storedNamesOf(area: string): string[] {
+  const bare = aimagDisplayName(area);
+  return bare === area || bare === DISTRICT_TOO ? [area] : [area, bare];
+}

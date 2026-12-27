@@ -157,7 +157,7 @@ describe('худалдан авагч → дэлгүүр → лизинг → б
     const fresh = await prisma.order.findUniqueOrThrow({ where: { id: seed.order.id } }); expect(fresh.status).toBe('ARRIVED');
     await request(seed.customer, `/orders/${seed.order.code}/fulfilment`, 'POST', { type: 'DELIVERY', district: 'Баянгол', khoroo: '1', address: 'Туршилтын байр 101', itemIds: seed.order.items.map((item) => item.id) });
     const delivery = await prisma.delivery.findUniqueOrThrow({ where: { orderId: seed.order.id } });
-    await request(seed.admin, `/admin/deliveries/${delivery.id}`, 'PATCH', { status: 'ASSIGNED', courierName: 'Туршилтын хүргэлт' });
+    await request(seed.admin, `/admin/deliveries/${delivery.id}`, 'PATCH', { courierId: (await prisma.courier.create({ data: { name: 'Туршилтын хүргэлт', phone: '99000000' } })).id });
     await request(seed.admin, `/admin/deliveries/${delivery.id}`, 'PATCH', { status: 'DELIVERED' });
     await request(seed.admin, `/admin/deliveries/${delivery.id}`, 'PATCH', { status: 'DELIVERED' });
     const final = await request<{ status: string; paidAmount: number; dueAmount: number }>(seed.customer, `/orders/${seed.order.code}`);

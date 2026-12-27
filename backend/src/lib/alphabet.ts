@@ -6,6 +6,8 @@ const MONGOLIAN = new Intl.Collator('mn', { numeric: true });
 /** Ё нь монголд Е-ийн дараах тусдаа үсэг, ICU-д Е-ийн хувилбар. U+FFFF бүх үсгийн ард эрэмбэлэгддэг: «Ё…» нь бүх «Е…»-ийн ард. */
 const letters = (name: string) => name.normalize('NFC').replaceAll('ё', 'е\uffff').replaceAll('Ё', 'Е\uffff');
 
+export const compareNames = (a: string, b: string): number => MONGOLIAN.compare(letters(a), letters(b));
+
 /** Ижил нэртэй нь үргэлж нэг дараалалтай: хуудас хооронд давхардахгүй, алгасахгүй. */
 export const byName = (a: { id: string; name: string }, b: { id: string; name: string }): number =>
-  MONGOLIAN.compare(letters(a.name), letters(b.name)) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+  compareNames(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
