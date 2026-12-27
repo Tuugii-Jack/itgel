@@ -3,26 +3,24 @@
 import { memo, useState } from "react";
 import { CallButton } from "@/components/admin/shared";
 import { ProductImage } from "@/components/ProductImage";
-import { Button, Confirm, ErrorNote } from "@/components/ui";
+import { Button, Confirm, ErrorNote, Spinner } from "@/components/ui";
 import { CheckIcon } from "@/components/ui/icons";
 import { customerNameLabel, dayLabel, money, phoneLabel, weekdayShort } from "@/lib/format";
-import { formatPlaceLine } from "@/lib/locations";
+import { areaOf, formatPlaceLine } from "@/lib/locations";
 import { selectionValues } from "@/lib/options";
 import { useWide } from "@/lib/useWide";
-import type { AdminDelivery } from "@/types";
+import type { AdminDelivery, CourierBoard } from "@/types";
 import type { DeliveryPatch } from "../hooks/useDeliveries";
-
-export const COURIERS = "delivery-couriers";
 
 type Shared = {
   canWrite: boolean;
   /** Мөрүүд одоогийн өдөр, шүүлтийнх биш: юу ч хийж болохгүй. */
   locked: boolean;
   showDay: boolean;
-  onDraft: (id: string, value: string) => void;
+  board: CourierBoard | null;
   onSave: (row: AdminDelivery, patch: DeliveryPatch) => Promise<boolean>;
 };
-type RowProps = Shared & { row: AdminDelivery; draft?: string; failure?: string };
+type RowProps = Shared & { row: AdminDelivery; failure?: string };
 
 /** Барааны жижиг зураг нь ижил төстэй өнгө, кодыг андуурахаас хамгаална. */
 const Goods = ({ row }: { row: AdminDelivery }) => (
@@ -36,25 +34,43 @@ const Goods = ({ row }: { row: AdminDelivery }) => (
   </ul>
 );
 
-/** Хүргэх хүний нэр: бичсэн нь хадгалагдаагүй бол «Хадгалах» гарна. */
-function useCourier({ row, draft, locked, onDraft, onSave }: RowProps) {
-  const saved = row.courierName ?? "";
-  const value = draft ?? saved;
-  const changed = value.trim() !== saved.trim();
-  const save = async () => { await onSave(row, { courierName: value.trim() || null, status: value.trim() ? "ASSIGNED" : "PENDING" }); };
-  const field = <CourierInput label={`${customerNameLabel(row.order.customer.name)}, хүргэх хүн`} value={value} disabled={locked} onChange={(next) => onDraft(row.id, next)} />;
-  return { value, field, unsaved: changed ? { courierName: value.trim() || null } : null, button: changed && <Button size="sm" variant="soft" disabled={locked} onClick={save}>Хадгалах</Button> };
-}
-
-function CourierInput({ label, value, disabled, onChange }: { label: string; value: string; disabled: boolean; onChange: (value: string) => void }) {
-  return <input aria-label={label} list={COURIERS} value={value} disabled={disabled} maxLength={80} placeholder="Сонгоогүй" onChange={(event) => onChange(event.target.value)} className="h-11 w-full min-w-0 rounded-[10px] border border-muted bg-bg px-3 text-[15px] placeholder:text-ink-2 disabled:bg-surface-2" />;
-}
-
-/** Буцаах боломжгүй: сервер захиалгыг хүлээлгэн өгсөн болгоно. Тиймээс асууна. Хадгалаагүй бичсэн нэр хамт явна. */
-function Ask({ row, locked, unsaved, onSave, onClose }: Pick<RowProps, "row" | "locked" | "onSave"> & { unsaved: { courierName: string | null } | null; onClose: () => void }) {
+const BY_PLACE = "place", TYPED = "typed";
+/** «Б. Болд (дүүргээр)» — дүүргийн хуваариар, доорх нэрс — гараар. Сонгомогц хадгална, алдвал өмнөх нь буцаж харагдана. */
+function CourierSelect({ row, board, locked, onSave }: RowProps) {
+  const [wanted, setWanted] = useState<string | null>(null);
+  const active = board?.couriers.filter((courier) => courier.isActive) ?? [];
+  const typed = row.courierManual && !row.courierId, known = active.some((courier) => courier.id === row.courierId);
+  const owner = active.find((courier) => courier.areas.includes(areaOf(row.district)))?.name ?? (row.courierManual ? null : row.courierName);
+  const current = typed ? TYPED : row.courierManual && row.courierId ? row.courierId : BY_PLACE;
+  const pick = async (value: string) => {
+    if (value === current || value === TYPED) return;
+    setWanted(value);
+    await onSave(row, { courierId: value === BY_PLACE ? null : value });
+    setWanted(null);
+  };
   return (
-    <Confirm question={`${customerNameLabel(row.order.customer.name)}, ${row.order.code}: хүргэсэн үү?`} yes="Тийм, хүргэсэн" busyText="Тэмдэглэж байна…" onNo={onClose} onYes={async () => { if (!locked && await onSave(row, { status: "DELIVERED", ...unsaved })) onClose(); }}>
-      {unsaved?.courierName && <strong className="mb-1 block">Хүргэх хүн: {unsaved.courierName}</strong>}
+    <span className="relative block min-w-0">
+      <select
+        aria-label={`${customerNameLabel(row.order.customer.name)}, хүргэгч`} aria-busy={wanted !== null} value={wanted ?? current} disabled={locked || !board || wanted !== null} onChange={(event) => void pick(event.target.value)}
+        className={`h-11 w-full min-w-0 rounded-[10px] border bg-bg px-3 text-[15px] disabled:bg-surface-2 ${!row.courierName ? "border-warn font-semibold text-warn" : "border-muted"}`}
+      >
+        <option value={BY_PLACE}>{owner ? `${owner} (дүүргээр)` : "Хуваарилаагүй"}</option>
+        {typed && <option value={TYPED}>{row.courierName}</option>}
+        {row.courierId && row.courierManual && !known && <option value={row.courierId}>{row.courierName}</option>}
+        {active.map((courier) => <option key={courier.id} value={courier.id}>{courier.name}</option>)}
+      </select>
+      {wanted !== null && <Spinner className="absolute top-3 right-8 size-5 text-secondary" />}
+    </span>
+  );
+}
+
+const Late = ({ row }: { row: AdminDelivery }) => row.overdue && <span className="tnum mt-1 inline-block rounded-[6px] bg-danger-bg px-2 py-0.5 text-[14px] font-semibold text-danger">Хоцорсон, {dayLabel(row.scheduledDay)}</span>;
+
+/** Буцаах боломжгүй: сервер захиалгыг хүлээлгэн өгсөн болгоно. Тиймээс асууна. */
+function Ask({ row, locked, onSave, onClose }: Pick<RowProps, "row" | "locked" | "onSave"> & { onClose: () => void }) {
+  return (
+    <Confirm question={`${customerNameLabel(row.order.customer.name)}, ${row.order.code}: хүргэсэн үү?`} yes="Тийм, хүргэсэн" busyText="Тэмдэглэж байна…" onNo={onClose} onYes={async () => { if (!locked && await onSave(row, { status: "DELIVERED" })) onClose(); }}>
+      {row.courierName && <strong className="mb-1 block">Хүргэгч: {row.courierName}</strong>}
       Захиалга хүлээлгэн өгсөн болно. Буцаах боломжгүй.
     </Confirm>
   );
@@ -63,7 +79,6 @@ function Ask({ row, locked, unsaved, onSave, onClose }: Pick<RowProps, "row" | "
 const TableRow = memo(function TableRow(props: RowProps) {
   const { row, canWrite, locked, showDay, failure, onSave } = props;
   const [asking, setAsking] = useState(false);
-  const courier = useCourier(props);
   const done = row.status === "DELIVERED";
   const cell = "border-t border-line p-3 align-middle";
   return (
@@ -75,18 +90,19 @@ const TableRow = memo(function TableRow(props: RowProps) {
           <span className="tnum block text-[14px] text-ink-2">{row.order.code}</span>
         </td>
         <td className={`${cell} wrap-anywhere`}>
-          {showDay && <span className="tnum block text-[14px] font-semibold text-secondary">{weekdayShort(row.scheduledDay)}, {dayLabel(row.scheduledDay)}</span>}
+          {showDay && !row.overdue && <span className="tnum block text-[14px] font-semibold text-secondary">{weekdayShort(row.scheduledDay)}, {dayLabel(row.scheduledDay)}</span>}
           <span className="font-semibold">{formatPlaceLine(row.district, row.khoroo)}.</span> {row.addressText}
+          {row.overdue && <span className="block"><Late row={row} /></span>}
           <Extra row={row} />
         </td>
         <td className={cell}><Goods row={row} /></td>
-        <td className={cell}>{canWrite && !done ? <div className="flex items-center gap-2">{courier.field}{courier.button}</div> : row.courierName || <span className="text-ink-2">Сонгоогүй</span>}</td>
+        <td className={cell}>{canWrite && !done ? <CourierSelect {...props} /> : row.courierName || <span className={done ? "text-ink-2" : "font-semibold text-warn"}>Хуваарилаагүй</span>}</td>
         <td className={`${cell} pr-5 text-right`}>
           {done ? <span className="font-semibold text-ok">Хүргэсэн</span> : canWrite ? <Button size="sm" variant="soft" disabled={locked || asking} onClick={() => setAsking(true)}>Хүргэсэн</Button> : <span className="text-ink-2">Хүргээгүй</span>}
         </td>
       </tr>
       {(asking || failure) && !done && <tr><td colSpan={5} className="px-5 pb-4">
-        {asking && <Ask row={row} locked={locked} unsaved={courier.unsaved} onSave={onSave} onClose={() => setAsking(false)} />}
+        {asking && <Ask row={row} locked={locked} onSave={onSave} onClose={() => setAsking(false)} />}
         {failure && <div className={asking ? "mt-3" : ""}><ErrorNote>{failure}</ErrorNote></div>}
       </td></tr>}
     </>
@@ -105,7 +121,6 @@ function Extra({ row }: { row: AdminDelivery }) {
 const Card = memo(function Card(props: RowProps) {
   const { row, canWrite, locked, showDay, failure, onSave } = props;
   const [asking, setAsking] = useState(false);
-  const courier = useCourier(props);
   const done = row.status === "DELIVERED";
   return (
     <li className="flex flex-col overflow-clip rounded-[14px] border border-line bg-bg">
@@ -113,36 +128,33 @@ const Card = memo(function Card(props: RowProps) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="text-[18px] leading-tight font-bold wrap-anywhere">{customerNameLabel(row.order.customer.name)}</div>
-            {showDay && <div className="tnum mt-1 text-[14px] font-semibold text-secondary">{weekdayShort(row.scheduledDay)}, {dayLabel(row.scheduledDay)}</div>}
+            {showDay && !row.overdue && <div className="tnum mt-1 text-[14px] font-semibold text-secondary">{weekdayShort(row.scheduledDay)}, {dayLabel(row.scheduledDay)}</div>}
+            <Late row={row} />
             <div className="mt-1 text-[16px] leading-[1.4] wrap-anywhere"><strong className="block">{formatPlaceLine(row.district, row.khoroo)}</strong>{row.addressText}</div>
           </div>
           <CallButton name={row.order.customer.name} phone={row.order.customer.phone} className="size-[52px]" />
         </div>
         <div className="mt-2 text-[15px] leading-[1.45] text-ink-2"><Goods row={row} /><div className="tnum mt-1">{row.order.code}</div></div>
         <div className="text-[15px] wrap-anywhere"><Extra row={row} /></div>
-        {canWrite && !done ? (
-          <details className="group mt-1.5" open={courier.button ? true : undefined}>
-            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-[15px]"><span className="shrink-0 text-ink-2">Хүргэх хүн</span><span className="min-w-0 font-semibold wrap-anywhere">{row.courierName || "Сонгоогүй"}</span><span className="ml-auto font-semibold text-secondary underline underline-offset-3 group-open:hidden">Солих</span></summary>
-            <div className="flex items-center gap-2 pb-1">{courier.field}{courier.button}</div>
-          </details>
-        ) : row.courierName && <div className="mt-1.5 text-[15px] wrap-anywhere"><span className="text-ink-2">Хүргэх хүн</span> <span className="font-semibold">{row.courierName}</span></div>}
+        {canWrite && !done ? <div className="mt-2.5"><CourierSelect {...props} /></div>
+          : <div className="mt-1.5 text-[15px] wrap-anywhere"><span className="text-ink-2">Хүргэгч</span> <span className={`font-semibold ${row.courierName || done ? "" : "text-warn"}`}>{row.courierName ?? "Хуваарилаагүй"}</span></div>}
       </div>
       {failure && !done && <div className="px-3.5 pb-3.5"><ErrorNote>{failure}</ErrorNote></div>}
       {done ? <div className="flex min-h-12 items-center justify-center gap-2 border-t border-line bg-ok-bg text-[16px] font-bold text-ok"><CheckIcon />Хүргэсэн</div>
-        : canWrite && (asking ? <div className="border-t border-line p-3"><Ask row={row} locked={locked} unsaved={courier.unsaved} onSave={onSave} onClose={() => setAsking(false)} /></div>
+        : canWrite && (asking ? <div className="border-t border-line p-3"><Ask row={row} locked={locked} onSave={onSave} onClose={() => setAsking(false)} /></div>
           : <Button full variant="ghost" disabled={locked} onClick={() => setAsking(true)} className="min-h-[54px]! rounded-none! border-0! border-t! border-line! font-bold! text-secondary!">Хүргэсэн</Button>)}
     </li>
   );
 });
 
 /** Компьютерт хүснэгт, утсанд карт. `listKey` солигдоход нээлттэй асуулт хаагдана. */
-export function DeliveryRows({ rows, listKey, drafts, failures, ...shared }: Shared & { rows: AdminDelivery[]; listKey: string; drafts: Readonly<Record<string, string>>; failures: Readonly<Record<string, string>> }) {
+export function DeliveryRows({ rows, listKey, failures, ...shared }: Shared & { rows: AdminDelivery[]; listKey: string; failures: Readonly<Record<string, string>> }) {
   const wide = useWide();
-  const props = (row: AdminDelivery) => ({ ...shared, row, draft: drafts[row.id], failure: failures[row.id] });
+  const props = (row: AdminDelivery) => ({ ...shared, row, failure: failures[row.id] });
   if (wide) {
     return (
       <table className="w-full border-separate border-spacing-0 text-[15px] leading-[1.45]">
-        <thead><tr className="bg-surface text-left text-[14px] text-ink-2">{([["Хэрэглэгч", "w-[18%] pl-5"], ["Хаяг", "w-[30%]"], ["Бараа", "w-[18%]"], ["Хүргэх хүн", ""]] as const).map(([name, width]) => <th key={name} className={`p-3 font-semibold ${width}`}>{name}</th>)}<th className="w-[14%] pr-5"><span className="sr-only">Үйлдэл</span></th></tr></thead>
+        <thead><tr className="bg-surface text-left text-[14px] text-ink-2">{([["Хэрэглэгч", "w-[18%] pl-5"], ["Хаяг", "w-[30%]"], ["Бараа", "w-[18%]"], ["Хүргэгч", ""]] as const).map(([name, width]) => <th key={name} className={`p-3 font-semibold ${width}`}>{name}</th>)}<th className="w-[14%] pr-5"><span className="sr-only">Үйлдэл</span></th></tr></thead>
         <tbody>{rows.map((row) => <TableRow key={`${listKey}/${row.id}`} {...props(row)} />)}</tbody>
       </table>
     );

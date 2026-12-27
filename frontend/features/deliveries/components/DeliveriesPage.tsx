@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, Clock, MoreHorizontal, Printer } from "lucide-react";
+import { CalendarDays, Clock, MoreHorizontal, Printer, Truck } from "lucide-react";
 import { DayCards, MonthPicker } from "@/components/admin/DayPick";
 import { SearchField } from "@/components/admin/SearchField";
 import { DELIVERY_STATUS_LABEL, PageHead, Panel, Select } from "@/components/admin/shared";
@@ -13,11 +13,12 @@ import { placeTitle, placeZone } from "@/lib/locations";
 import { dayAfter, noonOf } from "@/lib/month";
 import { printDeliveries } from "@/lib/printing/printDeliveries";
 import { useWide } from "@/lib/useWide";
-import { updateWorkspaceQuery } from "@/lib/useWorkspaceQuery";
+import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { useDeliveries } from "../hooks/useDeliveries";
-import { courierNames, printable } from "../utils";
+import { groupByCourier, NO_COURIER, ofCourier, printable, waitingPlaces } from "../utils";
+import { CouriersPage } from "./CouriersPage";
 import { DayCalendar } from "./DayCalendar";
-import { COURIERS, DeliveryRows } from "./DeliveryRows";
+import { DeliveryRows } from "./DeliveryRows";
 
 const FULL_WEEKDAY: Record<string, string> = { Да: "Даваа", Мя: "Мягмар", Лх: "Лхагва", Пү: "Пүрэв", Ба: "Баасан", Бя: "Бямба", Ня: "Ням" };
 
@@ -33,13 +34,19 @@ function CountStrip({ done, total, stale }: { done: number; total: number; /** �
   );
 }
 
+/** `tab=couriers` — хүргэгчид, хариуцах дүүрэг. Үлдсэн нь хүргэлтийн жагсаалт. */
 export function DeliveriesPage() {
+  const [tab] = useWorkspaceQuery("tab");
+  return tab === "couriers" ? <CouriersPage /> : <Deliveries />;
+}
+
+function Deliveries() {
   const { user } = useAdminSession();
   const canWrite = isFullAdmin(user?.role);
   const wide = useWide();
   const page = useDeliveries();
-  const { past, today, days, status, zone, districts, q, history, monthDays, monthKey, list, loading, error, fresh, rows, base, groups, zones, visible } = page;
-  const filtered = Boolean(status || zone || q || days.length > 1 || (days[0] && !past && days[0] !== today));
+  const { past, today, days, status, zone, districts, q, history, monthDays, monthKey, list, loading, error, fresh, rows, found, base, groups, zones, visible, courier, board, boardError } = page;
+  const filtered = Boolean(status || zone || q || courier || days.length > 1 || (days[0] && !past && days[0] !== today));
   const [tools, setTools] = useState(false);
   const [calendar, setCalendar] = useState(false);
 
@@ -48,6 +55,7 @@ export function DeliveriesPage() {
   const when = days.length > 1 ? `${days.length} өдөр` : dayLabel(noonOf(day));
   const printRows = printable(visible);
   const printAll = () => printDeliveries(printRows, { ...(past ? { day } : { days }), ...(districts.length === 1 && { district: districts[0] }) });
+  const waiting = waitingPlaces(rows), waitingCount = waiting.reduce((sum, row) => sum + row.count, 0);
   const canPrint = fresh && printRows.length > 0;
   const count = (own: typeof rows) => (!fresh ? undefined : wide || status === "DELIVERED" || past ? own.length : own.filter((row) => row.status !== "DELIVERED").length);
   const tab = districts.length === 0 ? "" : districts.length === 1 ? districts[0]! : null;
@@ -58,21 +66,27 @@ export function DeliveriesPage() {
     const stats = monthDays.get(date);
     const known = date.startsWith(monthKey) && history !== null;
     const note = !known ? undefined : !stats ? "Хүргэлтгүй" : date < today ? (stats.delivered < stats.total ? `${fromCount(stats.total)} ${stats.delivered} хүргэсэн` : `${stats.delivered} хүргэсэн`) : `${stats.total} хүргэлт`;
-    return { date, label: `${dayLabel(noonOf(date))}${note ? `, ${note}` : ""}`, title: `${date === today ? "Өнөөдөр" : weekdayShort(noonOf(date))}, ${Number(date.slice(8))}`, note };
+    // Хоцорсон нь өнөөдрийн жагсаалтад хамт гардаг: картын тоо жагсаалттай таарна.
+    const lateNote = known && date === today && history && history.overdue > 0 ? `${stats ? `${note}, ` : ""}${history.overdue} хоцорсон` : note;
+    return { date, label: `${dayLabel(noonOf(date))}${lateNote ? `, ${lateNote}` : ""}`, title: `${date === today ? "Өнөөдөр" : weekdayShort(noonOf(date))}, ${Number(date.slice(8))}`, note: lateNote };
   });
 
   const filters = (
     <>
-      <SearchField value={q} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Код, нэр, утас, хаяг, хүргэх хүн" className="min-w-0 basis-full lg:flex-1 lg:basis-60" />
+      <SearchField value={q} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Код, нэр, утас, хаяг, хүргэгч" className="min-w-0 basis-full lg:flex-1 lg:basis-60" />
       <Select value={status} onChange={(value) => updateWorkspaceQuery({ status: value || null })} placeholder="Бүх төлөв" options={[{ value: "OPEN", label: "Хүргээгүй" }, ...(["PENDING", "ASSIGNED", "DELIVERED"] as const).map((value) => ({ value, label: DELIVERY_STATUS_LABEL[value] }))]} className="flex-1 max-lg:min-w-[45%]! lg:flex-none" />
       <Select value={zone} onChange={(value) => updateWorkspaceQuery({ zone: value || null, district: null })} placeholder="Хот, аймаг" options={(["city", "aimag"] as const).map((value) => ({ value, label: `${value === "city" ? "Хот" : "Аймаг"}${fresh && !zone ? ` ${base.filter((row) => placeZone(row.district) === value).length}` : ""}` }))} className="flex-1 max-lg:min-w-[45%]! lg:flex-none" />
-      {(q || status || zone || districts.length > 0) && <Button size="sm" variant="ghost" onClick={() => updateWorkspaceQuery({ q: null, status: null, zone: null, district: null })}>Шүүлт цэвэрлэх</Button>}
+      {(q || status || zone || courier || districts.length > 0) && <Button size="sm" variant="ghost" onClick={() => updateWorkspaceQuery({ q: null, status: null, zone: null, district: null, courier: null })}>Шүүлт цэвэрлэх</Button>}
     </>
   );
   const calendarButton = <Button size="sm" variant={calendar ? "primary" : "outline"} aria-expanded={calendar} onClick={() => setCalendar(!calendar)}><CalendarDays className="size-[18px]" aria-hidden />Өдөр сонгох</Button>;
-  const historyButton = <Button size="sm" variant="outline" onClick={() => updateWorkspaceQuery({ tab: "history", days: null, month: null, district: null, q: null, status: null, zone: null })}><Clock className="size-[18px]" aria-hidden />Түүх</Button>;
+  const historyButton = <Button size="sm" variant="outline" onClick={() => updateWorkspaceQuery({ tab: "history", days: null, month: null, district: null, q: null, status: null, zone: null, courier: null })}><Clock className="size-[18px]" aria-hidden />Түүх</Button>;
+  const couriersButton = <Button size="sm" variant="outline" onClick={() => updateWorkspaceQuery({ tab: "couriers" })}><Truck className="size-[18px]" aria-hidden />Хүргэгчид</Button>;
 
-  // Нэг дүүргийг сонгоод «Хэвлэх» дарвал зөвхөн тэр дүүрэг хэвлэгдэнэ.
+  // Хүргэгч, дүүргийг сонгоод «Хэвлэх» дарвал зөвхөн тэр нь хэвлэгдэнэ.
+  const people = groupByCourier(found, board?.couriers.filter((row) => row.isActive));
+  const courierItems = [...people, ...(people.some((group) => group.key === NO_COURIER) ? [] : [{ key: NO_COURIER, name: "Хуваарилаагүй", rows: [] }])];
+  const courierTabs = !past && (found.length > 0 || courier) && <Tabs label="Хүргэгч" chips className="max-lg:-mx-4 max-lg:mb-2.5 max-lg:px-4 lg:flex-wrap lg:px-5 lg:pt-4" value={courier} onChange={(next) => updateWorkspaceQuery({ courier: next || null, district: null })} items={[{ id: "", label: "Бүгд", count: count(found) }, ...courierItems.map((group) => ({ id: group.key, label: group.name, count: count(ofCourier(group.rows, group.key, status)) }))]} />;
   const placeTabs = (groups.length > 0 || districts.length > 0) && <Tabs label="Дүүрэг" className="max-lg:-mx-4 max-lg:mb-3.5 max-lg:px-4 lg:px-3" value={tab} onChange={(next) => setDistricts(next ? [next] : [])} items={[{ id: "", label: "Бүгд", count: count(base) }, ...groups.map((group) => ({ id: group.district, label: group.title, count: count(group.rows) })), ...districts.filter((name) => !groups.some((group) => group.district === name)).map((name) => ({ id: name, label: placeTitle(name), count: fresh ? 0 : undefined }))]} />;
   const listing = (
     <>
@@ -80,18 +94,17 @@ export function DeliveriesPage() {
       <Stale busy={list !== null && !fresh && !error}>
         {list === null ? !error && (loading || page.historyLoading ? <div aria-hidden className="flex flex-col gap-3 lg:gap-0">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-[230px] rounded-[14px] lg:m-3 lg:h-[52px]" />)}</div> : null)
           : visible.length === 0 ? <Empty>{past ? "Энэ өдөр хүргэлт алга." : "Сонгосон өдөр, шүүлтэд хүргэлт алга."}</Empty>
-          : <DeliveryRows rows={visible} listKey={list.key} canWrite={canWrite} locked={!fresh} showDay={days.length > 1} drafts={page.drafts} failures={page.failures} onDraft={page.draft} onSave={page.save} />}
+          : <DeliveryRows rows={visible} listKey={list.key} canWrite={canWrite} locked={!fresh} showDay={days.length > 1} board={board} failures={page.failures} onSave={page.save} />}
       </Stale>
     </>
   );
 
   return (
     <div>
-      <datalist id={COURIERS}>{courierNames(history, rows).map((name) => <option key={name} value={name} />)}</datalist>
       {past ? (
         <>
           <PageHead title="Хүргэлтийн түүх" back={{ label: "Хүргэлт", onClick: () => updateWorkspaceQuery({ tab: null, days: null, month: null, district: null }) }} actions={<Button size="sm" variant="outline" disabled={!fresh || visible.length === 0} onClick={() => printDeliveries(visible, { day, ...(districts.length === 1 && { district: districts[0] }) })}><Printer className="size-[18px]" aria-hidden />Өдрийг хэвлэх</Button>} />
-          <History {...page} day={day} print={(own, courier) => printDeliveries(own, { day, courier })} />
+          <History {...page} day={day} print={(own) => printDeliveries(own, { day })} />
           <div className="mt-3.5 lg:mt-5 lg:overflow-clip lg:rounded-[14px] lg:border lg:border-line lg:bg-bg">{placeTabs}{listing}</div>
         </>
       ) : (
@@ -103,24 +116,29 @@ export function DeliveriesPage() {
               <span className="tnum max-lg:hidden">{when}. {fresh && (!status || status === "OPEN") ? `${rows.length} хүргэлтээс ${done} нь хүргэгдсэн.` : ""}</span>
             </>}
             actions={<>
-              <span className="hidden gap-2 lg:flex">{calendarButton}{historyButton}</span>
+              <span className="hidden gap-2 lg:flex">{calendarButton}{historyButton}{couriersButton}</span>
               <Button size="sm" variant="outline" disabled={!canPrint} onClick={printAll}><Printer className="size-[18px]" aria-hidden />{wide ? "Хэвлэж өгөх" : "Хэвлэх"}</Button>
               <IconButton label="Бусад үйлдэл" aria-expanded={tools} onClick={() => setTools(!tools)} className={`border lg:hidden ${tools || filtered ? "border-secondary bg-primary-soft" : "border-[#d6d3d1] bg-bg"}`}><MoreHorizontal className="size-6" aria-hidden /></IconButton>
             </>}
           />
           {(wide || tools) && <DayCards className="mb-3.5 grid-cols-3 md:grid-cols-6 lg:mb-5" days={strip} selected={days} onPick={(date) => page.setDays([date])} />}
-          {tools && !wide && <div className="mb-3.5 flex flex-wrap gap-2">{filters}{calendarButton}{historyButton}</div>}
+          {tools && !wide && <div className="mb-3.5 flex flex-wrap gap-2">{filters}{calendarButton}{historyButton}{couriersButton}</div>}
           {calendar && (wide || tools) && <div className="mb-3.5 flex flex-col gap-3.5 lg:mb-5"><DayCalendar {...page} />{groups.length > 1 && <Districts zones={zones} districts={districts} onChange={setDistricts} />}</div>}
+          {canWrite && boardError && <div className="mb-3.5"><ErrorNote onRetry={page.loadBoard}>Хүргэгчдийг ачаалж чадсангүй. {boardError}</ErrorNote></div>}
+          {fresh && waitingCount > 0 && (
+            <div className="mb-3.5 lg:mb-5"><Notice tone="warn" title={`${waitingCount} хүргэлт хүргэгчгүй байна`} action={canWrite && <Button size="sm" variant="outline" onClick={() => updateWorkspaceQuery({ tab: "couriers" })}>Дүүрэг оноох</Button>}>{waiting.map((row) => `${row.place} ${row.count}`).join(", ")}</Notice></div>
+          )}
           {/* Ачаалж дуусахад доорх жагсаалт үсрэхгүйн тулд зай нь урьдчилж авагдана. */}
           {list === null && !error && <Skeleton className="mb-3.5 h-[22px] lg:hidden" />}
           {rows.length > 0 && !status && <CountStrip done={done} total={rows.length} stale={!fresh} />}
           <div className="lg:overflow-clip lg:rounded-[14px] lg:border lg:border-line lg:bg-bg">
             {list === null && !error && <Skeleton className="mb-3.5 h-11 lg:m-3 lg:h-7" />}
+            {courierTabs}
             {placeTabs}
             {wide && <div className="flex flex-wrap items-center gap-2.5 px-5 py-3">{filters}</div>}
             {listing}
           </div>
-          {canWrite && <div className="mt-3.5 lg:mt-5"><Notice tone="brand">«Хүргэсэн» гэж дарахад захиалга хүлээлгэн өгсөн болно. Жагсаалтыг хэвлээд хүргэлтийн хүнд өгч болно.</Notice></div>}
+          {canWrite && <div className="mt-3.5 lg:mt-5"><Notice tone="brand">«Хүргэсэн» гэж дарахад захиалга хүлээлгэн өгсөн болно. Хэвлэхэд хүргэгч бүрийн жагсаалт тусдаа хуудаснаас эхэлнэ.</Notice></div>}
         </>
       )}
     </div>
@@ -146,12 +164,10 @@ function Districts({ zones, districts, onChange }: { zones: ReturnType<typeof us
   );
 }
 
-function History({ history, historyLoading, historyError, loadHistory, monthDays, monthKey, today, setDays, day, rows, fresh, print }: ReturnType<typeof useDeliveries> & { day: string; print: (rows: ReturnType<typeof useDeliveries>["rows"], courier?: string) => void }) {
+function History({ history, historyLoading, historyError, loadHistory, monthDays, monthKey, today, setDays, day, rows, fresh, print }: ReturnType<typeof useDeliveries> & { day: string; print: (rows: ReturnType<typeof useDeliveries>["rows"]) => void }) {
   const open = monthDays.get(day);
   const list = [...monthDays.values()];
-  const NONE = "Хуваарилаагүй";
-  const byCourier = new Map<string, typeof rows>();
-  for (const row of rows) byCourier.set(row.courierName?.trim() || NONE, [...(byCourier.get(row.courierName?.trim() || NONE) ?? []), row]);
+  const byCourier = groupByCourier(rows);
   return (
     <div className="flex flex-col gap-3.5 lg:gap-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -163,10 +179,10 @@ function History({ history, historyLoading, historyError, loadHistory, monthDays
         {history === null ? !historyError && <Skeleton className="h-[68px]" /> : list.length === 0 ? !historyLoading && <Panel><Empty>Энэ сард хүргэлт байхгүй.</Empty></Panel>
           : <DayCards className="grid-cols-2 md:grid-cols-4 xl:grid-cols-6" selected={[day]} onPick={(date) => setDays([date])} days={list.map((entry) => ({ date: entry.date, label: `${dayLabel(noonOf(entry.date))}, ${entry.total} хүргэлт`, title: entry.date === today ? "Өнөөдөр" : dayLabel(noonOf(entry.date)), note: <><span className="block">{fromCount(entry.total)} {entry.delivered} хүргэсэн</span><span className="block truncate text-[14px]">{entry.districts.map((place) => placeTitle(place.name)).join(", ")}</span></> }))} />}
       </Stale>
-      {open && fresh && byCourier.size > 0 && (
-        <Panel title={`${dayLabel(noonOf(day))}, хүргэх хүнээр`} aside={`${fromCount(open.total)} ${open.delivered} хүргэсэн`}>
-          <ul className="m-0 list-none divide-y divide-line p-0">{[...byCourier.entries()].sort((a, b) => a[0].localeCompare(b[0], "mn")).map(([name, own]) => (
-            <li key={name} className="flex items-center justify-between gap-3 px-4 py-2 lg:px-6"><span className="tnum min-w-0 text-[15px] wrap-anywhere"><strong className="text-[16px]">{name}</strong> <span className="text-ink-2">{fromCount(own.length)} {own.filter((row) => row.status === "DELIVERED").length} хүргэсэн</span></span><Button size="sm" variant="outline" onClick={() => print(own, name === NONE ? undefined : name)}><Printer className="size-[18px]" aria-hidden />Хэвлэх</Button></li>
+      {open && fresh && byCourier.length > 0 && (
+        <Panel title={`${dayLabel(noonOf(day))}, хүргэгчээр`} aside={`${fromCount(open.total)} ${open.delivered} хүргэсэн`}>
+          <ul className="m-0 list-none divide-y divide-line p-0">{byCourier.map(({ key, name, rows: own }) => (
+            <li key={key} className="flex items-center justify-between gap-3 px-4 py-2 lg:px-6"><span className="tnum min-w-0 text-[15px] wrap-anywhere"><strong className="text-[16px]">{name}</strong> <span className="text-ink-2">{fromCount(own.length)} {own.filter((row) => row.status === "DELIVERED").length} хүргэсэн</span></span><Button size="sm" variant="outline" onClick={() => print(own)}><Printer className="size-[18px]" aria-hidden />Хэвлэх</Button></li>
           ))}</ul>
         </Panel>
       )}

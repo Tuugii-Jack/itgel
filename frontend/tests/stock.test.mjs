@@ -7,7 +7,8 @@ const { fromCount } = await import("../lib/format.ts");
 const { formatPlaceLine, placeZone } = await import("../lib/locations.ts");
 const { sameRecipients } = await import("../lib/smsConfirm.ts");
 const { currentPayoutDay, groupReturns, maskAccount } = await import("../features/returns/utils.ts");
-const { courierNames, filterDeliveries, printable } = await import("../features/deliveries/utils.ts");
+const { areasText, courierKey, filterDeliveries, groupByCourier, NO_COURIER, printable, waitingPlaces } = await import("../features/deliveries/utils.ts");
+const { deliveriesHtml } = await import("../lib/printing/printDeliveries.ts");
 const { addedLines, correctedLines, draftKey, draftValid, fullDraft } = await import("../features/batches/arrivals.ts");
 const { createReadGuard } = await import("../lib/readGuard.ts");
 const { progressLine, smsStage, unpaidQty } = await import("../features/batches/stage.ts");
@@ -55,7 +56,7 @@ test("буцаалт: одоогийн өдөр, дансны товчлол, б
   assert.deepEqual(groupReturns([row("Б", 1, "S"), row("А", 2, "M"), row("Б", 3, "L")]).map((group) => [group.name, group.qty, group.amount, group.variants.length]), [["А", 2, 200, 1], ["Б", 4, 400, 2]]);
 });
 
-test("хүргэлт: шүүлт, хэвлэх жагсаалт, хүргэгчдийн нэр", () => {
+test("хүргэлт: шүүлт, хэвлэх жагсаалт", () => {
   const row = (id, status, extra = {}) => ({ id, status, district: "Баянзүрх", khoroo: null, addressText: "5-р байр", courierName: null, order: { code: `PH-${id}`, customer: { name: "Болд", phone: "99112233" } }, ...extra });
   const rows = [row("1", "PENDING"), row("2", "DELIVERED"), row("3", "ASSIGNED", { district: "Архангай аймаг", courierName: " Б. Жолооч " })];
   const ids = (filter) => filterDeliveries(rows, { status: "", zone: "", q: "", ...filter }, placeZone).map((entry) => entry.id).join("");
@@ -65,7 +66,35 @@ test("хүргэлт: шүүлт, хэвлэх жагсаалт, хүргэгч�
   assert.equal(ids({ q: "жолооч" }), "3");
   assert.deepEqual(printable(rows).map((entry) => entry.id), ["1", "3"]);
   assert.deepEqual(printable([rows[1]]).map((entry) => entry.id), ["2"]);
-  assert.deepEqual(courierNames({ days: [{ couriers: [{ name: "А. Нар" }] }] }, rows), ["А. Нар", "Б. Жолооч"]);
+});
+
+const drop = (code, extra = {}) => ({ id: code, status: "PENDING", overdue: false, scheduledDay: "2026-12-27T00:00:00.000Z", district: "Баянгол", khoroo: null, addressText: null, courierId: null, courierName: null, courierManual: false, order: { code, note: null, items: [], customer: { name: "Сарнай", phone: "99112233" } }, ...extra });
+const by = (id, name) => ({ courierId: id, courierName: name, status: "ASSIGNED" });
+
+test("хүргэгчээр бүлэглэх: нэрээр, хуваарилаагүй нь төгсгөлд; өмнө бичсэн нэр тусдаа; хүргэгчгүй газрын тоо", () => {
+  const rows = [drop("1"), drop("2", by("k2", "Өлзий")), drop("3", by("k1", "Орхон")), drop("4", { courierName: " Хуучин " }), drop("5", { district: "Архангай" }), drop("6", { district: "Архангай аймаг" }), drop("7", { status: "DELIVERED" })];
+  assert.deepEqual(groupByCourier(rows, [{ id: "k9", name: "Яримаа" }]).map((group) => [group.key, group.name, group.rows.length]), [["k1", "Орхон", 1], ["k2", "Өлзий", 1], ["name:Хуучин", "Хуучин", 1], ["k9", "Яримаа", 0], [NO_COURIER, "Хуваарилаагүй", 4]]);
+  assert.equal(courierKey(rows[3]), "name:Хуучин");
+  assert.deepEqual(waitingPlaces(rows), [{ place: "Архангай аймаг", count: 2 }, { place: "Баянгол", count: 1 }]);
+  assert.equal(areasText(["Сүхбаатар", "Ховд аймаг", "Увс аймаг"], ["Ховд аймаг", "Увс аймаг"]), "Сүхбаатар, бүх аймаг");
+  assert.equal(areasText(["Сүхбаатар", "Сүхбаатар аймаг"], ["Сүхбаатар аймаг", "Увс аймаг"]), "Сүхбаатар, Сүхбаатар аймаг");
+});
+
+test("хэвлэлт: хүргэгч бүр тусдаа хуудас, нэр, өдөр, нийт тоо; дүүрэг, хороо тоогоороо; хоцорсон тэмдэгтэй", () => {
+  const rows = [
+    drop("PH-B10", { ...by("k1", "Болд"), khoroo: "10-р хороо" }), drop("PH-D1", by("k2", "Дорж")), drop("PH-B2", { ...by("k1", "Болд"), khoroo: "2-р хороо", overdue: true, scheduledDay: "2026-12-25T00:00:00.000Z" }),
+    drop("PH-BA", { ...by("k1", "Болд"), district: "Сүхбаатар аймаг", khoroo: "1-р сум" }), drop("PH-BS", { ...by("k1", "Болд"), district: "Сүхбаатар", khoroo: "3" }), drop("PH-N"),
+  ];
+  const html = deliveriesHtml(rows, { days: ["2026-12-27"] }, "2026-12-27T04:00:00.000Z"), pages = html.split('<section class="courier">').slice(1);
+  assert.deepEqual(pages.map((page) => /<h1>(.*?)<\/h1>/.exec(page)[1]), ["Болд", "Дорж", "Хуваарилаагүй"]);
+  assert.match(html, /\.courier \{ break-before: page;/);
+  assert.match(pages[0], /<div class="sub">12-р сарын 27 · 4 хүргэлт, үүнээс 1 хоцорсон · /);
+  assert.match(pages[1], /12-р сарын 27 · 1 хүргэлт · /);
+  assert.deepEqual([...pages[0].matchAll(/<span class="code">(.*?)<\/span>/g)].map((m) => m[1]), ["PH-B2", "PH-B10", "PH-BS", "PH-BA"]);
+  assert.deepEqual([...pages[0].matchAll(/<span class="idx">(.*?)<\/span>/g)].map((m) => m[1]), ["1", "2", "3", "4"]);
+  assert.deepEqual([...html.matchAll(/<span class="late">/g)].length, 1);
+  assert.match(pages[0], /Сүхбаатар аймаг, 1-р сум/);
+  assert.ok(!deliveriesHtml(rows.slice(1, 2)).includes("Болд"));
 });
 
 test("ирэлт: зөвхөн бичсэн мөр явна, бутархайг чимээгүй хаяхгүй, багасгасныг мэднэ", () => {

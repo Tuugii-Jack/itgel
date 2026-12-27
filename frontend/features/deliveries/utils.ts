@@ -1,4 +1,5 @@
-import type { AdminDelivery, DeliveryHistory } from "@/types";
+import { areaOf } from "@/lib/locations";
+import type { AdminDelivery, Courier } from "@/types";
 
 /** Сарын хүснэгтийн нүд: Даваагаас эхэлнэ, хоосон нүд нь null. */
 export function monthCells(year: number, month: number): (number | null)[] {
@@ -9,12 +10,38 @@ export function monthCells(year: number, month: number): (number | null)[] {
   return cells;
 }
 
-/** Мэдэгдэж байгаа хүргэгчдийн нэр: бичихэд санал болгоно. Сервер тусдаа жагсаалтгүй. */
-export function courierNames(history: DeliveryHistory | null, rows: AdminDelivery[]): string[] {
-  const names = new Set<string>();
-  for (const day of history?.days ?? []) for (const courier of day.couriers) names.add(courier.name);
-  for (const row of rows) if (row.courierName?.trim()) names.add(row.courierName.trim());
-  return [...names].sort((a, b) => a.localeCompare(b, "mn"));
+/** Хүргэгчгүй мөрийн түлхүүр. */
+export const NO_COURIER = "none";
+/** Шүүлт, бүлэглэлтийн түлхүүр: бүртгэлтэй хүргэгч, өмнө бичсэн нэр, эсвэл хуваарилаагүй. */
+export const courierKey = (row: Pick<AdminDelivery, "courierId" | "courierName">): string => row.courierId ?? (row.courierName?.trim() ? `name:${row.courierName.trim()}` : NO_COURIER);
+
+/** Жагсаалтын хүргэгчийн шүүлт. «Хуваарилаагүй» нь хүргэгч хүлээж байгааг л: хүргэгдсэнд оноох юм үлдээгүй. */
+export const ofCourier = (rows: AdminDelivery[], key: string, status: StatusFilter): AdminDelivery[] =>
+  rows.filter((row) => courierKey(row) === key && (key !== NO_COURIER || status === "DELIVERED" || row.status !== "DELIVERED"));
+
+export type CourierGroup = { key: string; name: string; rows: AdminDelivery[] };
+/** Хүргэгч бүрээр, нэрийн дарааллаар. «Хуваарилаагүй» төгсгөлд. `couriers` — мөргүй байсан ч гарах хүмүүс. */
+export function groupByCourier(rows: AdminDelivery[], couriers: readonly Pick<Courier, "id" | "name">[] = []): CourierGroup[] {
+  const groups = new Map<string, CourierGroup>(couriers.map(({ id, name }) => [id, { key: id, name, rows: [] }]));
+  for (const row of rows) {
+    const key = courierKey(row), group = groups.get(key);
+    if (group) group.rows.push(row);
+    else groups.set(key, { key, name: key === NO_COURIER ? "Хуваарилаагүй" : row.courierName!.trim(), rows: [row] });
+  }
+  return [...groups.values()].sort((a, b) => Number(a.key === NO_COURIER) - Number(b.key === NO_COURIER) || a.name.localeCompare(b.name, "mn"));
+}
+
+/** «Баянгол 2, Налайх 1»: хүргэгч хүлээж байгаа хүргэлтүүд дүүргээр. */
+export function waitingPlaces(rows: AdminDelivery[]): { place: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) if (row.status !== "DELIVERED" && courierKey(row) === NO_COURIER) counts.set(areaOf(row.district), (counts.get(areaOf(row.district)) ?? 0) + 1);
+  return [...counts].map(([place, count]) => ({ place, count })).sort((a, b) => b.count - a.count || a.place.localeCompare(b.place, "mn"));
+}
+
+/** Хариуцах газрыг товчоор: аймаг бүгд нэг хүнд бол нэг үгээр. */
+export function areasText(areas: string[], aimags: string[]): string {
+  const all = aimags.length > 0 && aimags.every((place) => areas.includes(place));
+  return [...areas.filter((place) => !all || !aimags.includes(place)), ...(all ? ["бүх аймаг"] : [])].join(", ");
 }
 
 export type StatusFilter = "" | "OPEN" | "PENDING" | "ASSIGNED" | "DELIVERED";

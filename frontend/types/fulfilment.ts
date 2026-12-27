@@ -128,8 +128,14 @@ export interface AdminDelivery {
   district: string;
   khoroo: string | null;
   addressText: string | null;
+  /** Бүртгэлтэй хүргэгч. Өмнө нэрийг нь бичсэн хүргэлтэд байхгүй. */
+  courierId: string | null;
   courierName: string | null;
+  /** Гараар сонгосон, эсвэл өмнө нэрийг нь бичсэн: дүүргийн хүргэгч солигдоход дагахгүй. */
+  courierManual: boolean;
   status: DeliveryStatus;
+  /** Өмнөх өдрийнх, хүргэгдээгүй. */
+  overdue: boolean;
   order: {
     id: string;
     code: string;
@@ -164,9 +170,39 @@ export interface DeliveryHistoryDay {
   couriers: DeliveryHistoryCourier[];
 }
 
+/** Хүргэх хүн. Сайт руу нэвтэрдэггүй. */
+export interface Courier {
+  id: string;
+  name: string;
+  phone: string;
+  isActive: boolean;
+  /** Хариуцах газар, `AdminDelivery.district`-ийн бичлэгээр: «Сүхбаатар» (дүүрэг), «Сүхбаатар аймаг». */
+  areas: string[];
+  /** Хүлээж байгаа хүргэлт. */
+  open: number;
+}
+export interface CourierBoard {
+  couriers: Courier[];
+  places: { city: string[]; aimag: string[] };
+  /** Хүргэгчгүй газар, тэнд хүлээж байгаа хүргэлт. */
+  unassigned: { place: string; open: number }[];
+}
+type CourierRef = { id: string; name: string } | null;
+/** Хуваарь солиход юу болох. */
+export interface CourierPlan {
+  changes: { place: string; from: CourierRef; to: CourierRef; deliveries: number }[];
+  /** Идэвхгүй болоход: гараар түүнд өгсөн хүргэлт. */
+  chosen: number;
+  total: number;
+  /** Гараар сонгосноороо үлдэх хүргэлт. */
+  staying: number;
+}
+
 export interface DeliveryHistory {
   year: number;
   month: number;
+  /** Өнөөдрөөс өмнөх, хүргэгдээгүй бүх хүргэлт, аль ч сарын. */
+  overdue: number;
   days: DeliveryHistoryDay[];
   summary: {
     total: number;

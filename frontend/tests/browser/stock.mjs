@@ -30,10 +30,18 @@ export const arrived = (n) => Array.from({ length: n }, (_, i) => row(i, "ARRIVE
 /* --- Хүргэлт --- */
 const PLACES = [["Баянзүрх", "26-р хороо", "Хүннү хотхон, 312-р байр, 5 давхар, 41 тоот"], ["Баянзүрх", "14-р хороо", "Нарны зам, 22-р байр, 8 тоот"], ["Сүхбаатар", "8-р хороо", "5-р байр, 2 орц, 17 тоот"], ["Хан-Уул", "11-р хороо", "Ривер гарден, 204-р байр, 63 тоот"], ["Баянзүрх", "3-р хороо", "41-р байр, 9 тоот"], ["Архангай аймаг", "1-р сум", null]];
 export const drop = (i, ahead = 0, extra = {}) => ({
-  id: `d${i}`, scheduledDay: noon(ubDay(ahead)), district: PLACES[i % 6][0], khoroo: PLACES[i % 6][1], addressText: PLACES[i % 6][2], courierName: i % 6 < 2 ? "Б. Жолооч" : null, status: i % 6 > 3 ? "DELIVERED" : i % 6 < 2 ? "ASSIGNED" : "PENDING",
+  id: `d${i}`, scheduledDay: noon(ubDay(ahead)), district: PLACES[i % 6][0], khoroo: PLACES[i % 6][1], addressText: PLACES[i % 6][2], courierId: i % 6 < 2 ? "k1" : null, courierName: i % 6 < 2 ? "Б. Жолооч" : null, courierManual: false, status: i % 6 > 3 ? "DELIVERED" : i % 6 < 2 ? "ASSIGNED" : "PENDING",
   order: { id: `o${i}`, code: `PH-${String(i).padStart(3, "0")}DEL`, status: "ARRIVED", dueAmount: 0, cargoFee: 0, note: i % 6 === 0 ? "Орой 18 цагаас хойш" : null, customer: { name: NAMES[(i + 3) % NAMES.length], phone: `88${String(110000 + i)}` }, items: [{ name: ["Модон ор", "Хувцасны өлгүүр тавиур", "Гутлын шүүгээ"][i % 3], qty: 1, selections: {}, size: null, color: null }] }, ...extra,
 });
-const deliveriesOf = (n) => [...Array.from({ length: n }, (_, i) => drop(i)), drop(1002, 1), drop(1003, 1), drop(1004, -1, { status: "DELIVERED", courierName: "Б. Жолооч" })];
+const deliveriesOf = (n) => [...Array.from({ length: n }, (_, i) => drop(i)), drop(1002, 1), drop(1003, 1), drop(1004, -1, { status: "DELIVERED", courierId: "k1", courierName: "Б. Жолооч" })];
+/** Хүргэгчид. Дүрэм нь backend/src/modules/deliveries/couriers.ts-тэй ижил: нэг газар нэг хүнд, гараар сонгосон нь дагахгүй. */
+const couriersOf = () => [
+  { id: "k1", name: "Б. Жолооч", phone: "88001122", isActive: true, areas: ["Баянзүрх"] },
+  { id: "k2", name: "Т. Унаа", phone: "88003344", isActive: true, areas: [] },
+  { id: "k3", name: "А. Амарсан", phone: "88005566", isActive: false, areas: [] },
+];
+const CITY = ["Багануур", "Багахангай", "Баянгол", "Баянзүрх", "Налайх", "Сонгинохайрхан", "Сүхбаатар", "Хан-Уул", "Чингэлтэй"];
+const AIMAG = ["Архангай", "Баян-Өлгий", "Баянхонгор", "Булган", "Говь-Алтай", "Говьсүмбэр", "Дархан-Уул", "Дорноговь", "Дорнод", "Дундговь", "Завхан", "Орхон", "Өвөрхангай", "Өмнөговь", "Сүхбаатар", "Сэлэнгэ", "Төв", "Увс", "Ховд", "Хөвсгөл", "Хэнтий"].map((name) => `${name} аймаг`);
 
 /* --- Буцаалт --- */
 const BANKS = [["Хаан банк", "5012344417"], ["Голомт банк", "1100220926"], ["ХХБ", "4500117731"], ["", ""]];
@@ -93,7 +101,7 @@ function stretch(server) {
 
 export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, deliveries = 6, payouts = 4, batches = 0, riders = 12, rounds = 9, orders = arrived(arrivedCount) } = {}) {
   return adminServer({ role, orders, more: (server, { full, refuse, write }) => {
-    Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), sms: new Set(), smsExtra: 0, smsDraft: null, smsReply: null, slow: {} });
+    Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), couriers: couriersOf(), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), sms: new Set(), smsExtra: 0, smsDraft: null, smsReply: null, slow: {} });
     if (long) stretch(server);
     const reply = (data, meta) => ({ delay: server.delay, body: { data, ...(meta && { meta }) } });
     const goodsFor = (order) => { if (!server.goods.has(order.id)) server.goods.set(order.id, goodsOf(order).map((entry) => (long ? { ...entry, name: LONG.product, selections: { Өнгө: LONG.name } } : entry))); return server.goods.get(order.id); };
@@ -109,6 +117,17 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
       const due = views.map((order) => ({ orderId: order.id, code: order.code, status: order.status, statusLabel: order.statusLabel, subtotal: order.subtotal, deliveryFee: 0, storageFee: 0, cargoFee: order.cargoFee, paidAmount: order.paidAmount, dueAmount: order.dueAmount, isLeasing: order.isLeasing, shopDueAmount: order.shopDueAmount, leasingDueAmount: order.leasingDueAmount ?? 0 }));
       const { id, name, phone, email } = own[0].customer;
       return { id, name, phone, email, totals: { items: items.length, waiting: items.filter((e) => e.itemStatus === "waiting").length, arrived: items.filter((e) => e.itemStatus === "arrived").length, handedOver: items.filter((e) => e.itemStatus === "handed_over").length, dueAmount: sum(due, (e) => e.shopDueAmount), shopDueAmount: sum(due, (e) => e.shopDueAmount), leasingDueAmount: sum(due, (e) => e.leasingDueAmount) }, orders: due, items };
+    };
+    const open = (entry) => entry.status !== "DELIVERED", follows = (entry) => open(entry) && !entry.courierManual;
+    const ownerOf = (place) => server.couriers.find((row) => row.isActive && row.areas.includes(place));
+    const given = (row) => ({ courierId: row?.id ?? null, courierName: row?.name ?? null, courierManual: false, status: row ? "ASSIGNED" : "PENDING" });
+    const late = (entry) => open(entry) && deliveryDay(entry) < ubDay();
+    const ref = (row) => (row ? { id: row.id, name: row.name } : null);
+    const planOf = (mine, places, leaving) => {
+      const changes = [...places.filter((place) => !mine.areas.includes(place)).map((place) => ({ place, from: ref(ownerOf(place)), to: ref(mine) })), ...mine.areas.filter((place) => !places.includes(place)).map((place) => ({ place, from: ref(mine), to: null }))]
+        .map((row) => ({ ...row, deliveries: server.deliveries.filter((entry) => follows(entry) && entry.district === row.place).length }));
+      const chosen = leaving ? server.deliveries.filter((entry) => open(entry) && entry.courierId === mine.id && entry.courierManual).length : 0, touched = new Set(changes.map((row) => row.place));
+      return { changes, chosen, total: chosen + changes.reduce((sum, row) => sum + row.deliveries, 0), staying: server.deliveries.filter((entry) => open(entry) && entry.courierManual && touched.has(entry.district) && !(leaving && entry.courierId === mine.id)).length };
     };
     const deliveryDay = (entry) => new Date(new Date(entry.scheduledDay).getTime() + 8 * HOUR).toISOString().slice(0, 10);
     const returnsFor = (days) => {
@@ -156,7 +175,7 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
       /* Хүргэлт */
       if (path === "/admin/deliveries") {
         const days = (query.get("days") ?? query.get("day") ?? "").split(",");
-        return { delay: wait || server.delay, body: { data: server.deliveries.filter((entry) => days.includes(deliveryDay(entry)) && (!query.get("status") || entry.status === query.get("status"))) } };
+        return { delay: wait || server.delay, body: { data: server.deliveries.map((entry) => ({ ...entry, overdue: late(entry) })).filter((entry) => (days.includes(deliveryDay(entry)) || (query.get("overdue") === "1" && entry.overdue)) && (!query.get("status") || entry.status === query.get("status"))) } };
       }
       if (path === "/admin/deliveries/history") {
         const days = new Map();
@@ -171,10 +190,39 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         }
         const list = [...days.values()].sort((a, b) => b.date.localeCompare(a.date));
         const total = (key) => sum(list, (entry) => entry[key]);
-        return reply({ year: Number(query.get("year")), month: Number(query.get("month")), days: list, summary: { total: total("total"), pending: total("pending"), assigned: total("assigned"), delivered: total("delivered") } });
+        return reply({ year: Number(query.get("year")), month: Number(query.get("month")), days: list, overdue: server.deliveries.filter(late).length, summary: { total: total("total"), pending: total("pending"), assigned: total("assigned"), delivered: total("delivered") } });
       }
       const delivery = /^\/admin\/deliveries\/(\w+)$/.exec(path);
-      if (delivery) return write(() => (full ? { body: { data: Object.assign(server.deliveries.find((entry) => entry.id === delivery[1]), body) } } : { status: 403, body: { error: { code: "FORBIDDEN", message: "Хандах эрхгүй." } } }));
+      if (delivery) return write(() => {
+        if (!full) return { status: 403, body: { error: { code: "FORBIDDEN", message: "Хандах эрхгүй." } } };
+        const entry = server.deliveries.find((row) => row.id === delivery[1]), chosen = server.couriers.find((row) => row.id === body.courierId);
+        if (body.courierId !== undefined) Object.assign(entry, chosen ? { ...given(chosen), courierManual: true } : given(ownerOf(entry.district)));
+        if (body.status) entry.status = body.status;
+        return { body: { data: entry } };
+      });
+      if (path === "/admin/couriers" && method === "GET") {
+        const taken = new Set(server.couriers.flatMap((row) => row.areas)), waiting = (place) => server.deliveries.filter((entry) => open(entry) && !entry.courierName && entry.district === place).length;
+        return { delay: server.slowCouriers ?? server.delay, body: { data: { couriers: server.couriers.map((row) => ({ ...row, open: server.deliveries.filter((entry) => open(entry) && entry.courierId === row.id).length })), places: { city: CITY, aimag: AIMAG }, unassigned: [...CITY, ...AIMAG].filter((place) => !taken.has(place)).map((place) => ({ place, open: waiting(place) })) } } };
+      }
+      if (path === "/admin/couriers") return write(() => { const made = { id: `n${server.couriers.length}`, name: body.name, phone: body.phone, isActive: true, areas: [] }; server.couriers.push(made); return { status: 201, body: { data: { id: made.id } } }; });
+      const courier = /^\/admin\/couriers\/(\w+)(\/preview|\/areas)?$/.exec(path);
+      if (courier) {
+        const mine = server.couriers.find((row) => row.id === courier[1]), leaving = body.leaving || body.isActive === false;
+        if (courier[2] === "/preview") return { delay: server.delay, body: { data: planOf(mine, leaving ? [] : body.places, leaving) } };
+        return write(() => {
+          const plan = planOf(mine, leaving ? [] : body.places ?? mine.areas, leaving);
+          if ((courier[2] || leaving) && plan.total !== body.expected) return { status: 409, body: { error: { code: "CONFLICT", message: `Шилжих хүргэлт ${plan.total} болж өөрчлөгдлөө. Шалгаад дахин баталгаажуулна уу.`, details: { code: "MOVES_CHANGED", plan } } } };
+          if (courier[2]) {
+            server.couriers.forEach((row) => { row.areas = row === mine ? body.places : row.areas.filter((place) => !body.places.includes(place)); });
+            const touched = new Set(plan.changes.map((row) => row.place));
+            server.deliveries.filter((entry) => follows(entry) && touched.has(entry.district)).forEach((entry) => Object.assign(entry, given(ownerOf(entry.district))));
+          } else {
+            Object.assign(mine, body, leaving ? { areas: [] } : {});
+            if (leaving) server.deliveries.filter((entry) => open(entry) && entry.courierId === mine.id).forEach((entry) => Object.assign(entry, given(ownerOf(entry.district))));
+          }
+          return { body: { data: { id: mine.id } } };
+        });
+      }
       /* Буцаалт */
       if (path === "/admin/returns/calendar") return reply({ year: Number(query.get("year")), month: Number(query.get("month")), days: ["10", "20", "30"].map((day) => ({ date: `${monthOf(query)}-${day}`, qty: 1, itemCount: 1, customerCount: server.payouts.filter((entry) => entry.day === day).length })) });
       if (path === "/admin/returns") return { delay: wait || server.delay, body: { data: returnsFor(query.get("days").split(",")) } };

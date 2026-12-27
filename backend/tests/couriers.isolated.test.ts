@@ -279,6 +279,33 @@ describe('зэрэгцээ', () => {
     }
   }, 30_000);
 
+  it('хэрэглэгчийн хүсэлт хуваарийг уншаад дуусаагүй байхад админы солилт түүнийг хүлээж, шинэ хүргэлтийг нь хамт шилжүүлнэ', async () => {
+    await courier('Болд', ['Баянгол']);
+    const dorj = await courier('Дорж'), one = await order();
+    let release = () => {};
+    const held = new Promise<void>((done) => { release = done; });
+    // Захиалгын мөрийг барина: хэрэглэгчийн хүсэлт «Баянгол → Болд» гэж уншсаны дараа, хадгалахын өмнө зогсоно.
+    let locked = () => {};
+    const ready = new Promise<void>((done) => { locked = done; });
+    const blocker = prisma.$transaction(async (tx) => { await tx.$queryRaw`SELECT "id" FROM "Order" WHERE "id" = ${one.id} FOR UPDATE`; locked(); await held; }, { timeout: 10_000 });
+    await ready;
+    const choosing = one.choose('Баянгол');
+    const waiting = async (query: string) => { for (let i = 0; i < 100; i += 1) { const [row] = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND query ILIKE ${query}`; if (Number(row!.n) > 0) return true; await new Promise((done) => setTimeout(done, 20)); } return false; };
+    expect(await waiting('%"Delivery"%'), 'хэрэглэгчийн хүсэлт хадгалахын өмнө зогссон').toBe(true);
+    let finished = false;
+    const assign = send(admin, 'PATCH', `/admin/couriers/${dorj}/areas`, { places: ['Баянгол'], expected: 0 }).finally(() => { finished = true; });
+    await waiting('%pg_advisory_xact_lock(%');
+    expect(finished, 'админы солилт хэрэглэгчийн хүсэлтийг хүлээнэ').toBe(false);
+    release();
+    await blocker;
+    expect((await choosing).status).toBe(200);
+    const answer = await assign;
+    // Дэлгэцэнд 0 гэж харсан, одоо 1 болсон: дахин асууна.
+    expect([answer.status, answer.details?.plan?.total]).toEqual([409, 1]);
+    await give(dorj, ['Баянгол']);
+    expect(who(await one.row())).toEqual(['Дорж', 'ASSIGNED', false]);
+  }, 20_000);
+
   it('хоёр админ нэг дүүргийг өөр хоёр хүнд зэрэг өгвөл нэг л хүнд үлдэж, хүргэлт нь түүнийг дагана', async () => {
     const [a, b] = [await courier('Болд'), await courier('Дорж')];
     const one = await order({ delivery: {} });
