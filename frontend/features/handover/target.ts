@@ -21,6 +21,8 @@ export type GiveLine = {
   cancelled: boolean;
 };
 
+export type CounterDue = { orderId: string; amount: number };
+
 /** Кодоор олсон захиалга, нэр утсаар олсон хүн хоёулаа нэг дэлгэцтэй. */
 export type GiveTarget = {
   key: string;
@@ -33,6 +35,8 @@ export type GiveTarget = {
   lines: GiveLine[];
   orders: DueOrderLine[];
   shopDue: number;
+  /** Дэлгүүрт карт, бэлэн, дансаар авч болох үлдэгдэл, захиалгын кодоор. */
+  counter: ReadonlyMap<string, CounterDue>;
   leasingDue: number;
   blockReason: string | null;
   canPrint: boolean;
@@ -64,10 +68,17 @@ function lineOf(item: Item, orderCode: string, leasing: boolean, give: boolean):
   };
 }
 
+/** Хүргэлтээр явах бараатай, лизингийн үлдэгдэлтэй захиалгын мөнгийг дэлгүүрт авахгүй. Серверийн дүрэмтэй ижил. */
+function counterOf(orders: (DueOrderLine & { id: string })[], lines: { orderCode: string; item: Item }[]): ReadonlyMap<string, CounterDue> {
+  const delivering = new Set(lines.filter(({ item }) => !item.cancelled && item.fulfilment === "DELIVERY" && (item.handedOverQty ?? 0) < item.qty).map((line) => line.orderCode));
+  return new Map(orders.filter((order) => shopDueOf(order) > 0 && leasingAccountDue(order) <= 0 && !delivering.has(order.code)).map((order) => [order.code, { orderId: order.id, amount: shopDueOf(order) }]));
+}
+
 export function orderTarget(order: Found): GiveTarget {
   const pickable = new Set(order.pickableItemIds ?? order.items.filter((item) => (item.pickableQty ?? 0) > 0).map((item) => item.id));
   const shopDue = shopDueOf(order);
   const open = order.canHandOver && shopDue <= 0;
+  const orders = [{ code: order.code, subtotal: order.subtotal, deliveryFee: order.deliveryFee, storageFee: order.storageFee, cargoFee: order.cargoFee, paidAmount: order.paidAmount, dueAmount: order.dueAmount, isLeasing: order.isLeasing, shopDueAmount: shopDue, leasingDueAmount: leasingAccountDue(order) }];
   return {
     key: order.id,
     name: order.customer.name,
@@ -76,8 +87,9 @@ export function orderTarget(order: Found): GiveTarget {
     code: order.code,
     status: order.status,
     lines: order.items.map((item) => lineOf(item, order.code, Boolean(order.isLeasing), open && pickable.has(item.id))),
-    orders: [{ code: order.code, subtotal: order.subtotal, deliveryFee: order.deliveryFee, storageFee: order.storageFee, cargoFee: order.cargoFee, paidAmount: order.paidAmount, dueAmount: order.dueAmount, isLeasing: order.isLeasing, shopDueAmount: shopDue, leasingDueAmount: leasingAccountDue(order) }],
+    orders,
     shopDue,
+    counter: counterOf([{ ...orders[0]!, id: order.id }], order.items.map((item) => ({ item, orderCode: order.code }))),
     leasingDue: leasingAccountDue(order),
     blockReason: order.canHandOver ? null : order.blockReason,
     canPrint: order.items.some(isReceiptItem),
@@ -96,6 +108,7 @@ export function customerTarget(customer: HandoverCustomer): GiveTarget {
     lines: customer.items.map((item) => lineOf(item, item.orderCode, Boolean(item.isLeasing), item.canPick)),
     orders: customer.orders ?? [],
     shopDue: customer.totals.shopDueAmount ?? customer.totals.dueAmount ?? 0,
+    counter: counterOf((customer.orders ?? []).map((order) => ({ ...order, id: order.orderId })), customer.items.map((item) => ({ item, orderCode: item.orderCode }))),
     leasingDue: customer.totals.leasingDueAmount ?? 0,
     blockReason: null,
     canPrint: customer.items.some(isReceiptItem),

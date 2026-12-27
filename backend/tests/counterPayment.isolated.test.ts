@@ -255,9 +255,12 @@ describe('давхар, зэрэг', () => {
   });
 
   it('нэг гүйлгээний дугаарыг хоёр захиалгад зэрэг: нэг нь л', async () => {
-    for (let i = 0; i < 6; i += 1) {
-      const [a, b, reference] = [await order(), await order(), ref()];
-      const answers = await Promise.all([pay([a], 'BANK_TRANSFER', { by: who.ADMIN, reference }), pay([b], 'BANK_TRANSFER', { by: who.ADMIN, reference }), send(who.ADMIN.headers, 'POST', `/admin/orders/${b.id}/payments`, { amount: 18_000, method: 'BANK_TRANSFER', reference })]);
+    for (let i = 0; i < 8; i += 1) {
+      const orders = await Promise.all(Array.from({ length: 5 }, () => order())), reference = ref();
+      const answers = await Promise.all([
+        ...orders.slice(1).map((one) => pay([one], 'BANK_TRANSFER', { by: who.ADMIN, reference })),
+        send(who.ADMIN.headers, 'POST', `/admin/orders/${orders[0]!.id}/payments`, { amount: 18_000, method: 'BANK_TRANSFER', reference }),
+      ]);
       expect(answers.filter((row) => row.status < 300).length).toBe(1);
       expect(await prisma.payment.count({ where: { reference: reference.toUpperCase() } })).toBe(1);
     }

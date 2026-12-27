@@ -14,6 +14,7 @@ const { addedLines, correctedLines, draftKey, draftValid, fullDraft } = await im
 const { createReadGuard } = await import("../lib/readGuard.ts");
 const { progressLine, smsStage, unpaidQty } = await import("../features/batches/stage.ts");
 const { closingText } = await import("../features/orders/productOrderView.ts");
+const { counterWays, duesOf, payableLines } = await import("../features/handover/counter.ts");
 const { customerTarget, dueParts, orderTarget } = await import("../features/handover/target.ts");
 
 test("сар, өдөр URL-аас: буруу утгыг хаяна, сар солих жил дамжина", () => {
@@ -165,6 +166,20 @@ test("олголт: серверийн зөвшөөрсөн мөр л өгөгд
   assert.equal(orderTarget(order({ canHandOver: false, isLeasing: true, leasingFeePaid: true, leasingPrincipalDue: 60 })).leasingDue, 60);
   const person = customerTarget({ id: "c", name: "Болд", phone: null, email: null, totals: { items: 2, waiting: 0, arrived: 2, handedOver: 0, dueAmount: 18 }, orders: [], items: [{ ...item("a"), orderCode: "PH-1", canPick: true }, { ...item("b"), orderCode: "PH-2", canPick: false }] });
   assert.deepEqual(person.lines.map((line) => [line.orderCode, line.ready, line.give]), [["PH-1", true, true], ["PH-2", true, false]]);
+});
+
+test("дэлгүүрт авах төлбөр: эрхээрээ, бүтэн үлдэгдэл, хүргэлт ба лизингийн үлдэгдэлтэйд үгүй", () => {
+  assert.deepEqual([counterWays("ADMIN"), counterWays("STAFF"), counterWays("OWNER"), counterWays("LEASING"), counterWays()], [["QPAY", "CARD", "CASH", "BANK_TRANSFER"], ["QPAY", "CARD", "CASH"], ["QPAY"], ["QPAY"], ["QPAY"]]);
+  const item = (id, extra = {}) => ({ id, name: id, selections: {}, size: null, color: null, qty: 2, arrivedQty: 1, pickableQty: 1, handedOverQty: 0, waitingQty: 1, cancelled: false, fulfilment: null, ...extra });
+  const order = (extra = {}, items = [item("a")]) => orderTarget({ id: "o1", code: "PH-1", status: "ARRIVED", customer: { name: null, phone: null }, canHandOver: false, blockReason: null, subtotal: 10, deliveryFee: 0, storageFee: 0, cargoFee: 18, paidAmount: 10, dueAmount: 18, shopDueAmount: 18, items, ...extra });
+  assert.deepEqual([...order().counter], [["PH-1", { orderId: "o1", amount: 18 }]]);
+  assert.deepEqual([order().lines[0].give, payableLines(order())[0].give], [false, true]);
+  assert.equal(order({ shopDueAmount: 0, dueAmount: 0 }).counter.size, 0);
+  assert.equal(order({}, [item("a"), item("b", { fulfilment: "DELIVERY" })]).counter.size, 0, "хүргэлтээр явах бараатай");
+  assert.equal(order({}, [item("a"), item("b", { fulfilment: "DELIVERY", handedOverQty: 2 })]).counter.size, 1, "хүргэгдсэн");
+  assert.equal(order({ isLeasing: true, leasingFeePaid: true, leasingPrincipalDue: 60 }).counter.size, 0, "лизингийн үлдэгдэл");
+  const counter = new Map([["PH-1", { orderId: "o1", amount: 18 }], ["PH-2", { orderId: "o2", amount: 7 }]]);
+  assert.deepEqual(duesOf([{ orderCode: "PH-1" }, { orderCode: "PH-1" }, { orderCode: "PH-3" }], counter), [{ orderId: "o1", amount: 18 }], "зөвхөн сонгосон барааны захиалга, нэг удаа");
 });
 
 test("олголт: юуны төлбөр дутууг нэрлэнэ", () => {
