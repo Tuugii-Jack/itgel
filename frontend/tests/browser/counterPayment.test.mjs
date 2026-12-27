@@ -84,6 +84,9 @@ for (const size of SCREENS) {
     await flat();
     await shot(`cashbox-${size.width}`);
     assert.equal(await page.eval(() => new URLSearchParams(location.search).get("tab")), "cash");
+    // Мөр дарахад тэр захиалга нээгдэнэ.
+    await page.eval(() => document.querySelector('main li a[href*="order=o1"]').click());
+    await page.waitFor("захиалга", () => location.pathname === "/workspace/shop" && [...document.querySelectorAll("h1, h2")].some((e) => e.innerText.includes("PH-001ABC")));
   });
 }
 
