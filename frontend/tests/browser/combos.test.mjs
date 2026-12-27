@@ -178,7 +178,8 @@ test("нээлттэй гаргалтыг засахад барааны маяг
   const open = round("r1", 4, { closeAt: days(7), sellPrice: 285000, optionPrices: every([SIZE, COLOR]).map((selections) => ({ kind: "", value: "", selections, price: 285000, sellPrice: 285000, costPrice: 0 })) });
   const { server } = goods({ rounds: [open], combos: [{ selections: of("120 см", "Хар"), price: 999000 }, { selections: of("200 см", "Хар"), unavailable: true }] });
   await admin(server, "/preorders?edit=r1");
-  await page.text("Гаргалт засах");
+  // Гарчиг нь ачаалж байхад ч харагддаг: маягтыг өөрийг нь хүлээнэ.
+  await page.text("Дэлгүүрт ингэж харагдана");
   assert.equal(await field("Зарах үнэ"), "285,000");
   assert.ok(!(await body()).includes("999,000"));
 });
