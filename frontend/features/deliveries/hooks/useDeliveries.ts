@@ -35,8 +35,10 @@ export function useDeliveries() {
   const [historyLoading, setHistoryLoading] = useState(true);
   const [historyError, setHistoryError] = useState<string | null>(null);
   const historyRequest = useRef(0);
+  const historyRunning = useRef(false);
   const loadHistory = useCallback(async () => {
     const request = ++historyRequest.current;
+    historyRunning.current = true;
     setHistoryLoading(true);
     setHistoryError(null);
     try {
@@ -45,7 +47,10 @@ export function useDeliveries() {
     } catch (e) {
       if (request === historyRequest.current) setHistoryError(message(e));
     } finally {
-      if (request === historyRequest.current) setHistoryLoading(false);
+      if (request === historyRequest.current) {
+        historyRunning.current = false;
+        setHistoryLoading(false);
+      }
     }
   }, [year, month]);
   useEffect(() => {
@@ -119,14 +124,16 @@ export function useDeliveries() {
     }
     setList((current) => current && { ...current, rows: current.rows.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)) });
     if (patch.courierName !== undefined) setDrafts((all) => without(all, id));
-    if (patch.status === "DELIVERED") {
+    // Сарын тоо ачаалж байсан бол тэр хариу хадгалахаас өмнөх: дахин асууна.
+    if (historyRunning.current) void loadHistory();
+    else if (patch.status === "DELIVERED") {
       const date = new Date(Date.parse(row.scheduledDay) + 8 * 3_600_000).toISOString().slice(0, 10);
       const before = row.status === "ASSIGNED" ? "assigned" : "pending";
       const move = <T extends { delivered: number; assigned: number; pending: number }>(entry: T): T => ({ ...entry, delivered: entry.delivered + 1, [before]: Math.max(0, entry[before] - 1) });
       setHistory((current) => current && current.days.some((day) => day.date === date) ? { ...current, summary: move(current.summary), days: current.days.map((day) => (day.date === date ? move(day) : day)) } : current);
     }
     return true;
-  }, []);
+  }, [loadHistory]);
 
   const setDays = (days: string[]) => updateWorkspaceQuery({ days: !past && days.join(",") === today ? null : days.join(",") || null, district: null });
   return {

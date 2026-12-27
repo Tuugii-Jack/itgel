@@ -170,3 +170,36 @@ test("remembered payment stays in this customer cache and not another account", 
   assert.equal(customerA.peek(paid.code).dueAmount, 16667);
   assert.equal(customerB.peek(paid.code), null);
 });
+
+test("a check after a payment never joins the poll that was sent before it", async () => {
+  let writes = 0;
+  const answers = [];
+  const cache = createTrackedOrderCache(() => { const next = deferred(); answers.push(next); return next.promise; }, () => writes);
+  const poll = cache.fetch(order.code);
+  assert.equal(cache.fetch(order.code), poll);
+  writes += 1;
+  const check = cache.fetch(order.code);
+  assert.notEqual(check, poll);
+  assert.equal(answers.length, 2);
+  // Хуучин нь дуусахад шинийнх нь бүртгэл хэвээр: гурав дахь нь шинэд нийлнэ.
+  answers[0].resolve({ ...order, dueAmount: 285000 });
+  await poll;
+  assert.equal(cache.fetch(order.code), check);
+  answers[1].resolve({ ...order, dueAmount: 0 });
+  await check;
+  assert.equal(cache.peek(order.code).dueAmount, 0);
+});
+
+test("an old poll that answers last does not replace the newer order", async () => {
+  let writes = 0;
+  const answers = [];
+  const cache = createTrackedOrderCache(() => { const next = deferred(); answers.push(next); return next.promise; }, () => writes);
+  const poll = cache.fetch(order.code);
+  writes += 1;
+  const check = cache.fetch(order.code);
+  answers[1].resolve({ ...order, dueAmount: 0 });
+  await check;
+  answers[0].reject({ status: 500 });
+  await assert.rejects(poll);
+  assert.equal(cache.peek(order.code).dueAmount, 0, "хуучин алдаа шинийг устгахгүй");
+});

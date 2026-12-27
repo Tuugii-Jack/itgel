@@ -5,7 +5,7 @@ import type { CreatedOrder, PublicOrder, QpayInvoice } from "@/types";
 export const shopOrdersApi = {
   /** Сагсны бүх мөрийн одоогийн үнэ, үлдэгдэл нэг хүсэлтээр. */
   quoteCart: (items: { productId: string; selections: Record<string, string> }[]) =>
-    request<CartQuote[]>("/cart/quote", { method: "POST", body: { items } }).then((r) => r.data),
+    request<CartQuote[]>("/cart/quote", { method: "POST", body: { items }, onlyAsks: true }).then((r) => r.data),
 
   createOrder: (
     body: {

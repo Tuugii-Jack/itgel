@@ -22,6 +22,7 @@ export {
   readSession,
   startSession,
   watchOtherTabs,
+  writesSoFar,
 } from "./api/client";
 
 export const api = {

@@ -630,6 +630,8 @@ test("гаргалт засах: зөвхөн өөрчилсөн талбар я
     await fill();
     await page.press("Хадгалах", 5);
     await page.text("Гаргалт хадгалагдлаа.");
+    // Мэдэгдэл гарсан нь жагсаалтын хүсэлт явсан гэсэн үг биш: дуусахыг нь хүлээгээд тоолно.
+    await page.settled();
     const [[method, target, { seen, ...sentBody }], ...more] = wrote();
     assert.deepEqual([method, target, sentBody, more], ["PATCH", `/admin/rounds/${id}`, expected(round), []]);
     assert.deepEqual(seen, round.closeAt ? undefined : { stock: round.stock, skuStocks: round.skuStocks }, "харсан үлдэгдлээ хамт хэлнэ");
@@ -792,6 +794,7 @@ test("ангилал: нэмэх, нэр засах, нуух, устгах; б�
   await gone("Цахилгаан бараа");
   await click("Улирлын бараа: устгах");
   await page.text("«Улирлын бараа» ангиллыг устгах уу?");
+  await page.settled();
   assert.equal(writes().length, 3);
   await page.press("Тийм, устгах", 5);
   await gone("Улирлын бараа");

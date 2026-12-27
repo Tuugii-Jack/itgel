@@ -39,6 +39,8 @@ export function useItgel(canPay: boolean, isOwner: boolean) {
   const found = pending.data?.find((payment) => payment.id === activeId);
   const invoice = mine?.invoice ?? found?.invoice ?? null;
   const active: OpenInvoice | null = activeId === null ? null : { id: activeId, amount: invoice?.amount ?? found?.amount ?? null, invoice };
+  /** Энэ хуудсанд төлбөр үүсгэсэн, эсвэл нэхэмжлэл сонгож нээсэн: нээлттэй нэхэмжлэл рүү нь гүйлгэнэ. */
+  const [acted, setActed] = useState(false);
   const forget = (id: string) => setOpened((current) => (current?.id === id ? null : current));
 
   /** Үйлдэл амжилтгүй болсон ч шинэчилсэн жагсаалтад нэхэмжлэл нь алга: товчнууд нь хаагдсан тул шалтгааныг нь хуудас өөрөө хэлнэ. */
@@ -53,6 +55,7 @@ export function useItgel(canPay: boolean, isOwner: boolean) {
   /** QR үүсгэнэ. Ижил тооцоонд нээлттэй нэхэмжлэл байвал сервер түүнийг буцаана. */
   const pay = (request: PayRequest) => once(async () => {
     setFailure(null);
+    setActed(true);
     const result = await leasingApi.itgelPay({ settlementIds: request.settlementIds, method: "QPAY", amount: request.amount, allocations: request.allocations, ownerAdminId: owner || undefined });
     picks.clear();
     if (result.payment.status !== "PENDING") return settled(result.payment.id, result.payment.status);
@@ -99,8 +102,8 @@ export function useItgel(canPay: boolean, isOwner: boolean) {
   const preview = (request: { settlementIds: string[]; amount: number }) => leasingApi.itgelPreview({ ...request, ownerAdminId: owner || undefined });
 
   return {
-    ...lists, ...picks, busy, mayPay, active, closedNote, pay, preview, verify, resume, cancel,
-    openInvoice: (id: string) => setOpened({ owner, id, invoice: null }),
+    ...lists, ...picks, busy, mayPay, active, acted, closedNote, pay, preview, verify, resume, cancel,
+    openInvoice: (id: string) => { setActed(true); setOpened({ owner, id, invoice: null }); },
     /** Серверийн хариу ирээгүй бол хаахгүй: төлөх үед өөрөө хэлнэ. */
     qpayOff: options.data?.qpayReady === false,
   };

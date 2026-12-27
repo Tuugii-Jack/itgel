@@ -134,7 +134,7 @@ test("шүүлт, хайлт, нээлттэй захиалга URL-д; буца
 test("захиалгыг шууд нээхэд зөвхөн түүний хүсэлт явна, жагсаалт нь буцахад л татагдана", async () => {
   await open(adminServer(), "/workspace/shop?order=o1");
   await page.text("Дансаар орсон бол");
-  await sleep(300);
+  await page.settled();
   assert.deepEqual(page.requests.map((r) => r.path).sort(), ["/admin/auth/me", "/admin/orders/o1", "/admin/orders/o1/payments", "/admin/orders/o1/qpay", "/admin/orders/o1/qpay/payments"]);
   await page.press("Захиалга");
   await page.text("PH-002ABC");
