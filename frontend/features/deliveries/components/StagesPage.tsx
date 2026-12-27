@@ -12,6 +12,7 @@ import { recentLabel } from "@/lib/format";
 import { areaOf } from "@/lib/locations";
 import { orderReplyLost } from "@/lib/orderAttempt";
 import { groupDeliveriesByDistrict, printDeliveries } from "@/lib/printing/printDeliveries";
+import { createReadGuard } from "@/lib/readGuard";
 import { useToast } from "@/lib/toast";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import type { DeliveryStage, StageDelivery } from "@/types";
@@ -45,6 +46,8 @@ export function StagesPage() {
   const [delivering, setDelivering] = useState(false);
   const [deliverError, setDeliverError] = useState<string | null>(null);
   const [savingBusy, setSavingBusy] = useState(false);
+  /** Асуулт дарсан товчны байранд гарч болно: давхар товшилт уншаагүй асуултыг батлахгүй. */
+  const [guard] = useState(() => createReadGuard(700));
 
   const rows = list?.stage === stage ? list.rows : [];
   const found = findDeliveries(rows, q), people = groupByCourier(asPrintable(found), board?.couriers.filter((row) => row.isActive));
@@ -59,9 +62,9 @@ export function StagesPage() {
   const toggle = (ids: string[], on: boolean) => setPicked((before) => { const next = new Set(before); for (const id of ids) if (on) next.add(id); else next.delete(id); return next; });
   const report = (done: number, failed: number, text: string) => { if (done > 0) toast.success(failed > 0 ? `${done} ${text}, ${failed} нь болсонгүй.` : `${done} ${text}.`); };
 
-  const print = () => { setAskError(null); page.setProblems([]); setAsking({ rows: ready, key: crypto.randomUUID() }); printDeliveries(asPrintable(ready), { heading: "Хүргэлт" }); };
+  const print = () => { guard.arm(); setAskError(null); page.setProblems([]); setAsking({ rows: ready, key: crypto.randomUUID() }); printDeliveries(asPrintable(ready), { heading: "Хүргэлт" }); };
   const give = async () => {
-    if (!asking) return;
+    if (!asking || !guard.ready()) return;
     setAskError(null);
     try {
       const result = await inParts(giveBody(asking.rows), (part) => adminApi.giveDeliveries(part, asking.key));
@@ -88,7 +91,7 @@ export function StagesPage() {
     }
   };
   const deliverOne = async (id: string) => { page.fail(id, null); const problem = await deliver([id], true); if (problem) page.fail(id, problem); };
-  const deliverChosen = async () => { setDeliverError(null); const problem = await deliver(chosen.map((row) => row.id), false); setDeliverError(problem); if (!problem) setDelivering(false); };
+  const deliverChosen = async () => { if (!guard.ready()) return; setDeliverError(null); const problem = await deliver(chosen.map((row) => row.id), false); setDeliverError(problem); if (!problem) setDelivering(false); };
   const switchBusy = async (on: boolean) => {
     setSavingBusy(true);
     try { await page.setBusy(on); } catch (e) { toast.error(messageOf(e)); } finally { setSavingBusy(false); }
@@ -182,7 +185,7 @@ export function StagesPage() {
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="tnum text-[16px] font-semibold max-lg:w-full lg:mr-auto">{chosen.length} сонгосон</span>
               <Button variant="outline" size="sm" className="max-lg:flex-1" disabled={!fresh} onClick={() => reprint(chosen)}><Printer className="size-[18px]" aria-hidden />Дахин хэвлэх</Button>
-              <Button size="sm" className="max-lg:flex-1" disabled={!fresh} onClick={() => { setDeliverError(null); setDelivering(true); }}>Хүргэсэн ({chosen.length})</Button>
+              <Button size="sm" className="max-lg:flex-1" disabled={!fresh} onClick={() => { guard.arm(); setDeliverError(null); setDelivering(true); }}>Хүргэсэн ({chosen.length})</Button>
             </div>
           )}
         </div>

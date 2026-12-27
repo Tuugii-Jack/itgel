@@ -41,6 +41,8 @@ const pick = (code) => page.waitFor(`${code}: сонгох`, (c) => { const e = 
 const catchPrint = () => page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => null; });
 const printed = (n = 0) => page.waitFor("хэвлэсэн", (i) => window.printed[i], n);
 const sheets = (html) => html.split('<section class="courier">').slice(1).map((sheet) => [/<h1>(.*?)<\/h1>/.exec(sheet)[1], [...sheet.matchAll(/<span class="code">(.*?)<\/span>/g)].map((m) => m[1]).sort()]);
+/** Асуултыг уншаад батална: дөнгөж гарч ирсэн үед нь дарсныг дэлгэц үл тооно. */
+const yes = async (name, times) => { await sleep(750); await page.press(name, times); };
 const GIVE = "Хэвлээд жолоочид өгөх";
 /** Жолоочид аль хэдийн өгсөн хүргэлт. */
 const out = (server, id, extra = {}) => { const entry = server.deliveries.find((row) => row.id === id); server.trips.push({ id: `t${server.trips.length + 1}`, deliveryId: id, batchId: "b1", givenAt: new Date(Date.now() - HOUR).toISOString(), deliveredAt: null, returnedAt: null, chosenAt: entry.chosenAt, courierId: "k1", courierName: "Б. Жолооч", itemIds: entry.order.items.map((it) => it.itemId), ...extra }); };
@@ -71,7 +73,7 @@ for (const size of SCREENS) {
     await page.press(`${GIVE} (4)`);
     assert.deepEqual(sheets(await printed(1)), sheets(await printed(0)), "дахин хэвлэж болно");
     server.delay = 200;
-    await page.press("Тийм, өгсөн", 5);
+    await yes("Тийм, өгсөн", 5);
     await page.text("4 хүргэлтийг жолоочид өгсөн.");
     server.delay = 0;
     await page.waitFor("үлдсэн нь", () => document.querySelectorAll("main article").length === 2);
@@ -139,7 +141,7 @@ for (const size of SCREENS) {
     await page.press("Хүргэсэн (3)");
     await page.text("3 хүргэлтийг хүргэсэн үү?");
     server.delay = 200;
-    await page.press("Тийм, хүргэсэн", 5);
+    await yes("Тийм, хүргэсэн", 5);
     await page.text("1 хүргэлт болсонгүй");
     server.delay = 0;
     await page.text("PH-001DEL: Хэрэглэгч QPay төлбөрөө бүрэн төлнө.");
@@ -152,6 +154,35 @@ for (const size of SCREENS) {
     assert.deepEqual((await codes()).sort(), ["PH-000DEL", "PH-002DEL"]);
     assert.ok(!(await body()).includes("төлбөрөө бүрэн төлнө"), "өөр шат руу дагахгүй");
     assert.equal(await wide(), 0);
+  });
+}
+
+for (const size of SCREENS) {
+  test(`${size.width}: товчийг хэдэн ч удаа хурдан дарсан асуултыг өөрөө батлахгүй`, async () => {
+    const server = stockServer();
+    await open(server, "", size);
+    await page.text("PH-000DEL");
+    await catchPrint();
+    await page.press(`${GIVE} (4)`, 6);
+    await page.text("4 хүргэлтийг жолоочид өгсөн үү?");
+    await sleep(200);
+    assert.deepEqual(wrote(), []);
+    for (const id of ["d0", "d1"]) out(server, id);
+    await page.goto("/workspace/shop/deliveries?stage=out");
+    await page.press("Бүгдийг сонгох");
+    await page.press("Хүргэсэн (2)", 6);
+    await page.text("2 хүргэлтийг хүргэсэн үү?");
+    await sleep(200);
+    assert.deepEqual(wrote(), []);
+    await page.press("Үгүй");
+    for (const name of ["Хүргэсэн", "Буцаж ирсэн"]) {
+      await page.press(name, 6);
+      await page.text(name === "Хүргэсэн" ? "хүргэсэн үү?" : "буцаж ирсэн үү?");
+      await sleep(200);
+      assert.deepEqual(wrote(), []);
+      await page.press("Үгүй");
+    }
+    assert.equal(server.trips.filter((trip) => trip.deliveredAt || trip.returnedAt).length, 0);
   });
 }
 
@@ -185,11 +216,11 @@ test("«Тийм»-ийн хариу тасарсан: дахин дарахад
   await catchPrint();
   await page.press(`${GIVE} (4)`);
   server.lose = 1;
-  await page.press("Тийм, өгсөн");
+  await yes("Тийм, өгсөн");
   await nearby("Хариу ирсэнгүй");
   const first = JSON.stringify(server.trips);
   await sleep(30);
-  await page.press("Тийм, өгсөн");
+  await yes("Тийм, өгсөн");
   await page.text("4 хүргэлтийг жолоочид өгсөн.");
   assert.equal(gives().length, 2);
   assert.equal(gives()[0].key, gives()[1].key);
@@ -204,7 +235,7 @@ test("хариу тасарсны дараа «Үгүй» гэвэл жагса�
   await catchPrint();
   await page.press(`${GIVE} (4)`);
   server.lose = 1;
-  await page.press("Тийм, өгсөн");
+  await yes("Тийм, өгсөн");
   await nearby("Хариу ирсэнгүй");
   await page.press("Үгүй");
   await page.waitFor("шинэ жагсаалт", () => document.querySelectorAll("main article").length === 2);
@@ -220,7 +251,7 @@ test("сонгосноо л өгнө; хооронд нь солигдсон х�
   await page.press(`${GIVE} (2)`);
   await page.text("2 хүргэлтийг жолоочид өгсөн үү?");
   Object.assign(server.deliveries[1], { courierId: "k2", courierName: "Т. Унаа", courierManual: true });
-  await page.press("Тийм, өгсөн");
+  await yes("Тийм, өгсөн");
   await page.text("PH-001DEL: Хүргэгч нь Т. Унаа болж солигдсон байна.");
   assert.ok((await codes()).includes("PH-001DEL"));
   assert.ok(!(await codes()).includes("PH-000DEL"));
@@ -252,7 +283,7 @@ test("«Буцаж ирсэн»: Бэлдэх рүү анхны цагтайга
   await page.text("буцаж ирсэн үү?");
   assert.deepEqual(wrote(), []);
   server.delay = 150;
-  await page.press("Тийм, буцаж ирсэн", 5);
+  await yes("Тийм, буцаж ирсэн", 5);
   await page.text("Жолоочид байгаа хүргэлт алга.");
   server.delay = 0;
   assert.deepEqual(wrote(), [["POST", "/admin/deliveries/trips/t1/returned", undefined]].map((r) => [r[0], r[1], wrote()[0][2]]));
@@ -269,7 +300,7 @@ test("жолоочид өгсний дараа сонгосон бараа га�
   await page.text("PH-000DEL");
   assert.ok(!(await body()).includes("Нэмж сонгосон хөнжил"));
   await inRow("PH-000DEL", "Хүргэсэн");
-  await page.press("Тийм, хүргэсэн");
+  await yes("Тийм, хүргэсэн");
   await gone("PH-000DEL");
   await stage("Бэлдэх");
   const row = await page.eval(() => document.querySelector('main article[aria-label$=", PH-000DEL"]').innerText);
@@ -285,12 +316,12 @@ test("«Хүргэсэн» асууна, 5 даралт нэг хүсэлт, а�
   assert.deepEqual(wrote(), []);
   server.refuseTrip.t1 = "Хэрэглэгч QPay төлбөрөө бүрэн төлнө.";
   server.delay = 250;
-  await page.press("Тийм, хүргэсэн", 5);
+  await yes("Тийм, хүргэсэн", 5);
   await page.waitFor("мөрийн алдаа", () => document.querySelector('main article[aria-label$=", PH-000DEL"]')?.innerText.includes("Хэрэглэгч QPay төлбөрөө бүрэн төлнө."));
   assert.equal(wrote().length, 1);
   server.refuseTrip = {};
   await inRow("PH-000DEL", "Хүргэсэн");
-  await page.press("Тийм, хүргэсэн", 5);
+  await yes("Тийм, хүргэсэн", 5);
   await gone("PH-000DEL");
   await page.settled();
   assert.deepEqual(wrote().map((r) => [r[1], r[2]]), Array(2).fill(["/admin/deliveries/delivered", { ids: ["t1"] }]));
