@@ -13,6 +13,7 @@ import { assertCancelStillSafe, prepareOrderCancel } from '../orders/cancel.js';
 import { syncOrderCargoFee } from '../../services/cargoFee.js';
 import { linkSettlementsToReadyTransfer } from '../../services/itgelSettlement.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
+import { qtyWithCourier, WITH_COURIER_WORDS } from '../deliveries/withCourier.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -263,6 +264,8 @@ async function transferOnce(
     if (input.lines.some((line) => order.items.find((item) => item.id === line.orderItemId)?.qty !== seen.get(line.orderItemId))) {
       throw conflict('Энэ бараа энэ хооронд шилжсэн эсвэл өөрчлөгдсөн байна. Захиалгаа шинэчилж шалгаад дахин оролдоно уу.');
     }
+
+    if ((await qtyWithCourier(tx, { id: { in: input.lines.map((line) => line.orderItemId) } })).size > 0) throw conflict(`Зарим бараа ${WITH_COURIER_WORDS}`, { code: 'WITH_COURIER' });
 
     const preview = buildPreview(order, input.lines);
     const now = new Date();

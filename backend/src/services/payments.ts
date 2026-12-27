@@ -11,6 +11,7 @@ import { syncOrderCargoFee } from './cargoFee.js';
 import { lockOrder } from '../lib/orderLock.js';
 import { handedQtyOf } from '../lib/itemQty.js';
 import { lockedTransaction } from '../lib/retryDeadlock.js';
+import { qtyWithCourier, WITH_COURIER_WORDS } from '../modules/deliveries/withCourier.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -216,6 +217,7 @@ export async function cancelOrderItem(input: {
     if (handedQtyOf(item) > 0) {
       throw conflict('Хүлээлгэн өгсөн барааг цуцлах боломжгүй.');
     }
+    if ((await qtyWithCourier(tx, { id: item.id })).size > 0) throw conflict(`Энэ бараа ${WITH_COURIER_WORDS}`, { code: 'WITH_COURIER' });
 
     const lineTotal = item.unitPrice * item.qty;
 

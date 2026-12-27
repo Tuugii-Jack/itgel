@@ -34,6 +34,7 @@ import { getSettings, getSettingsCached, districtNames, leasingFeeFromSettings, 
 import { snapshotLeasingOperatorAdminId } from '../../services/itgelSettlement.js';
 import { peekStorageFee, syncOrderStorageFee } from '../../services/storageFee.js';
 import { itemNeedsFulfilment, orderCanChooseFulfilment, syncOrderFulfilment } from '../../lib/itemFulfilment.js';
+import { customerTrips } from '../../modules/deliveries/trips.js';
 import { areaOf, normalizeDeliveryPlace } from '../../lib/locations.js';
 import { byDistrict, readAreas } from '../../modules/deliveries/couriers.js';
 import { itemSelections } from '../../lib/options.js';
@@ -384,6 +385,8 @@ publicOrdersRouter.get(
         refundPaid: refund.refundPaid,
         batch: batchSummary(order.batch),
         delivery: publicDelivery(order.delivery),
+        /** Хүргэлт бүрийн явц: сонгосон, жолоочид өгсөн, гарт очсон. */
+        deliveries: order.delivery ? await customerTrips(order.id) : [],
         timeline: customerTimeline(order),
         canChooseFulfilment: orderCanChooseFulfilment(order),
         nextAction: customerNextActionOf({

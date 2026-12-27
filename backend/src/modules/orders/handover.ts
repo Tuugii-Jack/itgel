@@ -14,6 +14,7 @@ import { HANDOVER_PAY_NOTE } from '../../services/handoverHistory.js';
 import { promoteOrdersToArrived } from './lifecycle.js';
 import { moneyText } from '../../lib/money.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
+import { qtyWithCourier, stampChosen, toPrepare, WITH_COURIER, WITH_COURIER_WORDS } from '../deliveries/withCourier.js';
 
 export interface HandOverLine {
   itemId: string;
@@ -92,6 +93,8 @@ export async function handOverItems(opts: {
   now?: Date;
   idempotencyKey: string;
   collection?: HandOverCollection;
+  /** Жолоочид өгсөн хүргэлт хүрсэн: түүний ширхгийг олгоно. Үүнгүйгээр жолоочид байгаа ширхэг олгогдохгүй. */
+  trip?: { id: string; courierId: string | null; courierName: string };
 }): Promise<HandOverItemsResult> {
   const now = opts.now ?? new Date();
   const lines = canonicalLines(opts.lines);
@@ -181,6 +184,7 @@ export async function handOverItems(opts: {
     }
 
     const byId = new Map(items.map((item) => [item.id, item]));
+    const out = opts.trip ? new Map<string, number>() : await qtyWithCourier(tx, { id: { in: itemIds } });
     let pieceCount = 0;
 
     for (const line of lines) {
@@ -209,8 +213,9 @@ export async function handOverItems(opts: {
           pickableQty: pickableQtyOf(item),
         });
       }
-      const pickable = pickableQtyOf(item);
+      const pickable = pickableQtyOf(item) - (out.get(item.id) ?? 0);
       if (line.qty > pickable) {
+        if (out.has(item.id)) throw conflict(`"${item.nameSnapshot}" ${WITH_COURIER_WORDS}`, { code: 'WITH_COURIER', itemId: item.id });
         throw conflict(
           `"${item.nameSnapshot}": олгох ${line.qty} ш, одоо олгох боломжтой ${pickable} ш.`,
           {
@@ -243,7 +248,7 @@ export async function handOverItems(opts: {
       if (item.fulfilment == null) {
         await tx.orderItem.update({
           where: { id: item.id },
-          data: { fulfilment: 'PICKUP' },
+          data: { fulfilment: opts.trip ? 'DELIVERY' : 'PICKUP' },
         });
       }
       pieceCount += line.qty;
@@ -253,6 +258,17 @@ export async function handOverItems(opts: {
       where: { id: { in: orderIds }, fulfilment: null },
       data: { fulfilment: 'PICKUP' },
     });
+
+    if (opts.trip) {
+      const done = await tx.deliveryTrip.updateMany({ where: { id: opts.trip.id, ...WITH_COURIER }, data: { deliveredAt: now } });
+      if (done.count !== 1) throw conflict('Энэ хүргэлтийн төлөв өөрчлөгдсөн байна. Хуудсаа шинэчилнэ үү.', { code: 'TRIP_CHANGED' });
+      for (const orderId of orderIds) {
+        await stampChosen(tx, orderId, now);
+        // Бүх бараа нь хүрсэн бол хүргэлтийн мөр хаагдана; хэн хүргэснийг үлдээнэ.
+        const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { fulfilment: true, items: { where: { cancelledAt: null } } } });
+        if (toPrepare(order, new Map()).length === 0) await tx.delivery.updateMany({ where: { orderId }, data: { status: 'DELIVERED', courierId: opts.trip.courierId, courierName: opts.trip.courierName } });
+      }
+    }
 
     const completedOrderIds: string[] = [];
     const paymentIds: string[] = [];

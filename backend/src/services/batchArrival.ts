@@ -14,6 +14,7 @@ import { promoteOrdersToArrived } from './orders.js';
 import { syncDeliveriesWithArrivals } from '../lib/itemFulfilment.js';
 import { arrivedQtyOf, handedQtyOf, accountedQtyOf } from '../lib/itemQty.js';
 import { lockedTransaction } from '../lib/retryDeadlock.js';
+import { qtyWithCourier } from '../modules/deliveries/withCourier.js';
 
 export type WaitingLine = {
   id: string;
@@ -376,6 +377,9 @@ export async function registerBatchArrivals(
 
     type Row = (typeof items)[number];
     const byVariant = new Map<string, Row[]>();
+    const out = await qtyWithCourier(tx, { roundId: { in: lines.map((line) => line.roundId) } });
+    /** Агуулахаас гарсан: олгосон эсвэл жолоочид байгаа. Ирсэн тоог үүнээс доош буулгахгүй. */
+    const goneQtyOf = (item: Row) => handedQtyOf(item) + (out.get(item.id) ?? 0);
     for (const item of items) {
       if (handedQtyOf(item) === 0 && !isProductPaid(item.order)) continue;
       const key = `${item.roundId}\0${variantKey(itemSelections(item))}`;
@@ -390,7 +394,7 @@ export async function registerBatchArrivals(
       orderCode: row.order.code,
       qty: row.qty,
       arrivedQty: row.arrivedQty,
-      handedOverQty: handedQtyOf(row),
+      handedOverQty: goneQtyOf(row),
       orderCreatedAt: row.order.createdAt,
     });
 
@@ -432,10 +436,10 @@ export async function registerBatchArrivals(
       const pool = byVariant.get(key) ?? [];
       const ordered = pool.reduce((s, i) => s + i.qty, 0);
       const current = pool.reduce((s, i) => s + accountedQtyOf(i), 0);
-      const locked = pool.reduce((s, i) => s + handedQtyOf(i), 0);
+      const locked = pool.reduce((s, i) => s + goneQtyOf(i), 0);
       if (line.arrivedQty < locked) {
         throw conflict(
-          `${formatSelectionsLabel(line.selections)}: ${locked} ш хүлээлгэн өгсөн тул ${line.arrivedQty} болгож болохгүй.`,
+          `${formatSelectionsLabel(line.selections)}: ${locked} ш хүлээлгэн өгсөн эсвэл жолоочид өгсөн тул ${line.arrivedQty} болгож болохгүй.`,
         );
       }
       if (line.arrivedQty > ordered) {
@@ -493,7 +497,7 @@ export async function registerBatchArrivals(
           });
         }
       } else {
-        const unlocked = pool.filter((i) => arrivedQtyOf(i) > handedQtyOf(i)).map(toLine);
+        const unlocked = pool.filter((i) => arrivedQtyOf(i) > goneQtyOf(i)).map(toLine);
         const { changes, shortfall } = deallocateLifo(unlocked, -delta);
         if (shortfall > 0) {
           throw conflict(
