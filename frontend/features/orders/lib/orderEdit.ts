@@ -29,11 +29,11 @@ const otherGoods = (draft: EditDraft) => draft.row !== null || !draft.item || !s
 export const isEdited = (draft: EditDraft) => otherGoods(draft) || draft.qty !== draft.item!.qty;
 export const maxQty = (draft: EditDraft) => Math.max(MAX_QTY, draft.item?.qty ?? 0);
 
-/** Захиалсан үнээ хадгалах нь: хөндөөгүй, багасгасан ширхэг. Бусад нь одоогийн үнээр. Сервер эцэслэж бодно. */
-export function draftTotal(draft: EditDraft, goods: RoundRow | null): number {
-  const { item, qty } = draft, now = goods ? priceIn(goods, draft.selections) : 0;
-  if (otherGoods(draft) || !item) return now * qty;
-  return item.unitPrice * Math.min(qty, item.qty) + now * Math.max(0, qty - item.qty);
+/** Захиалсан үнээ хадгалах нь: хөндөөгүй, багасгасан ширхэг. Бусад нь одоогийн үнээр: үнийг нь уншаагүй бол `null`. Сервер эцэслэж бодно. */
+export function draftTotal(draft: EditDraft, goods: RoundRow | null): number | null {
+  const { item, qty } = draft, kept = item && !otherGoods(draft) ? Math.min(qty, item.qty) : 0;
+  if (qty > kept && !goods) return null;
+  return (item?.unitPrice ?? 0) * kept + (goods ? priceIn(goods, draft.selections) : 0) * (qty - kept);
 }
 
 /** Мөрийн буруу. Тоо багасгахад сонголт шалгахгүй. */

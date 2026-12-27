@@ -30,6 +30,8 @@ test("дүн: хөндөөгүй ба багасгасан нь хуучин ү�
   const total = (patch, at = goods) => draftTotal({ ...draft, ...patch }, at);
   assert.deepEqual([total({}), total({ qty: 1 }), total({ qty: 3 }), total({ selections: of("Улаан") })], [40_000, 20_000, 65_000, 60_000]);
   assert.equal(draftTotal(swapped(draft, other), other), 14_000);
+  // Одоогийн үнийг уншаагүй байхад буруу дүн харуулахгүй.
+  assert.deepEqual([total({ qty: 3 }, null), total({ qty: 1 }, null), total({}, null)], [null, 20_000, 40_000]);
 });
 
 test("буруу сонголтыг хэлнэ; багасгах, хөндөөгүй мөрд юу ч шаардахгүй", () => {

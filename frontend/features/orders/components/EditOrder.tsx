@@ -163,6 +163,7 @@ function DraftRow({ draft, blocked, goods, loading, swapping, onChange, onSwap, 
 }) {
   const { item, qty, selections } = draft;
   const name = goods?.product.name ?? item?.name ?? "";
+  const total = draftTotal(draft, goods);
   const edited = isEdited(draft), problem = loading ? null : draftProblem(draft, goods);
   const image = goods ? selectionImage(goods.product, selections) : item?.image;
   return (
@@ -181,7 +182,7 @@ function DraftRow({ draft, blocked, goods, loading, swapping, onChange, onSwap, 
           {loading && item && !draft.row ? <Skeleton className="mt-2.5 h-11" /> : goods && <OptionSelects product={goods.product} selections={selections} onChange={(next) => onChange({ selections: next })} />}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
             <QtyField name={name} qty={qty} max={maxQty(draft)} onChange={(next) => onChange({ qty: next })} />
-            <span className="tnum text-[17px] font-bold">{money(draftTotal(draft, goods))}</span>
+            {total !== null ? <span className="tnum text-[17px] font-bold">{money(total)}</span> : loading && <Skeleton className="h-6 w-20" />}
           </div>
           {problem && <p role="alert" className="mt-2 mb-0 text-[15px] font-semibold text-danger">{problem}</p>}
           {item && (
