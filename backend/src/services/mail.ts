@@ -1,3 +1,4 @@
+import { assertOutsideRetry } from '../lib/retryDeadlock.js';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -94,6 +95,7 @@ export async function sendMail(opts: {
     return { ok: true };
   }
 
+  assertOutsideRetry('И-мэйл');
   try {
     await transporter.sendMail({
       from: fromHeader(),

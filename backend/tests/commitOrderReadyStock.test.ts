@@ -51,6 +51,7 @@ function txOf(item: ReturnType<typeof itemOf>) {
     exceptions,
     updates,
     tx: {
+      $queryRaw: vi.fn(async () => []),
       orderItem: {
         findMany: vi.fn(async () => [item]),
         update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
