@@ -13,6 +13,7 @@ import { recordPaymentWithTotals } from '../../services/payments.js';
 import { HANDOVER_PAY_NOTE } from '../../services/handoverHistory.js';
 import { promoteOrdersToArrived } from './lifecycle.js';
 import { moneyText } from '../../lib/money.js';
+import { assertCounterPayment, lockCounterPayment, type CounterCollection } from './counterPayment.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { qtyWithCourier, stampChosen, toPrepare, WITH_COURIER, WITH_COURIER_WORDS } from '../deliveries/withCourier.js';
 
@@ -29,6 +30,8 @@ export interface HandOverCollection {
   autoCollectDue?: boolean;
   /** Public admin workflows require the customer's QPay payment before handing over. */
   qpayOnly?: boolean;
+  /** Дэлгүүрт карт, бэлэн, дансаар авсан бүтэн үлдэгдэл (`counterPayment.ts`). Түгжээний дотор дахин шалгагдана. */
+  counter?: CounterCollection;
 }
 
 export interface HandOverItemsResult {
@@ -78,6 +81,7 @@ function handoverPayloadHash(input: {
     method: input.collection?.method ?? null,
     autoCollectDue: Boolean(input.collection?.autoCollectDue),
     qpayOnly: Boolean(input.collection?.qpayOnly),
+    ...(input.collection?.counter && { counter: [input.collection.counter.method, input.collection.counter.reference, input.collection.counter.dues] }),
   });
 }
 
@@ -119,6 +123,8 @@ export async function handOverItems(opts: {
       where: { id: { in: itemIds } },
       select: { orderId: true },
     });
+    const counter = opts.collection?.counter;
+    if (counter) await lockCounterPayment(tx, counter);
     await lockOrders(tx, requested.map((item) => item.orderId));
 
     const { record: idem, created: idemCreated } = await beginActorIdempotency(tx, {
@@ -170,7 +176,8 @@ export async function handOverItems(opts: {
       dues.set(orderId, due);
       totalDue += due;
     }
-    if (totalDue > 0) {
+    if (counter) await assertCounterPayment(tx, counter, dues);
+    else if (totalDue > 0) {
       if (opts.collection?.qpayOnly) throw conflict('Төлбөрөө QPay-ээр бүрэн төлсний дараа барааг олгоно.', { code: 'QPAY_REQUIRED', dueAmount: totalDue });
       const collected = opts.collection?.autoCollectDue
         ? (opts.collection.collectedAmount ?? totalDue)
@@ -375,7 +382,7 @@ export async function handOverItems(opts: {
       }
       const due = shopDueAmount(money);
       if (due > 0) {
-        const collected = opts.collection?.autoCollectDue
+        const collected = counter ? counter.dues[orderId]! : opts.collection?.autoCollectDue
           ? (opts.collection.collectedAmount ?? due)
           : (opts.collection?.collectedAmount ?? 0);
         if (collected < due) {
@@ -388,12 +395,15 @@ export async function handOverItems(opts: {
           orderId,
           kind: 'PAYMENT',
           amount: due,
-          method: opts.collection?.method ?? 'CASH',
-          note: opts.note ?? HANDOVER_PAY_NOTE,
+          method: counter?.method ?? opts.collection?.method ?? 'CASH',
+          reference: counter?.reference,
+          // Олголтын түүх төлбөрийг энэ бичвэрээр нь олдог.
+          note: counter ? [HANDOVER_PAY_NOTE, opts.note].filter(Boolean).join('. ') : opts.note ?? HANDOVER_PAY_NOTE,
           actor: opts.actor,
           payeeKind: 'SHOP',
         });
         paymentIds.push(payment.payment.id);
+        if (counter) await audit({ actor: opts.actor, action: 'COUNTER_PAYMENT', entity: 'Order', entityId: orderId, after: { paymentId: payment.payment.id, amount: due, method: counter.method, reference: counter.reference } }, tx);
       }
     }
 
