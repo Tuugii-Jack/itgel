@@ -164,6 +164,7 @@ test("хүргэлт: жагсаалт удаан ч «Хүргэсэн» нэг
   server.trips.push({ id: "t1", deliveryId: "d0", batchId: "b1", givenAt: new Date().toISOString(), deliveredAt: null, returnedAt: null, chosenAt: server.deliveries[0].chosenAt, courierId: "k1", courierName: "Б. Жолооч", itemIds: ["d0-1"] });
   await staff(late(server.api, "/admin/deliveries/board"), "/shop/deliveries?stage=out");
   await page.waitFor("хүргэсэн", () => { const e = [...document.querySelectorAll('main article[aria-label$=", PH-000DEL"] button')].find((b) => b.innerText.trim() === "Хүргэсэн" && !b.disabled); e?.click(); return Boolean(e); });
+  await sleep(750);
   await page.press("Тийм, хүргэсэн");
   await page.sends("POST", "/admin/deliveries/delivered", 1);
   await page.text("Жолоочид байгаа хүргэлт алга.");
