@@ -122,6 +122,7 @@ const STAFF_REQUESTS: Record<string, () => string[]> = {
   '/handover/customer': () => [`/handover/customer?q=${fx.customer.phone}`],
   '/deliveries': () => ['/deliveries', `/deliveries?day=${today}`],
   '/deliveries/history': () => [`/deliveries/history?${ym}`],
+  '/couriers': () => ['/couriers'],
   '/returns/calendar': () => [`/returns/calendar?${ym}`],
   '/returns': () => [`/returns?days=${payoutDateForReturn(new Date())}`],
   '/customers': () => [`/customers?q=${tag}`, '/customers?pageSize=100', '/customers?phone=unverified'],
