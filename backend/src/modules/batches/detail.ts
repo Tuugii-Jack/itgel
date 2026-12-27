@@ -11,6 +11,7 @@ import { roundStats } from '../../services/roundStats.js';
 import { batchSummary, orderStatusLabel } from '../../services/serialize.js';
 import { EMPTY_BATCH_QTY, qtyByBatchIds } from './list.js';
 import { batchProgressLabel, batchProgressOf } from './progress.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export async function loadBatchDetail(id: string, opts: { includeOrders?: boolean } = {}) {
   const includeOrders = opts.includeOrders !== false;
@@ -31,7 +32,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
 
   // Зам дээр байхад тойрогт захиалсан ч batchId-гүй захиалгыг хавсаргана.
   if (canEditBatchComposition(batch.stage) && batch.rounds.length > 0) {
-    await prisma.$transaction(async (tx) => {
+    await lockedTransaction(async (tx) => {
       for (const round of batch.rounds) {
         await attachOrdersForRound(tx, round.id, batch.id);
       }

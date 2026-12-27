@@ -11,6 +11,7 @@ import { asyncHandler, validate } from '../../middleware/validate.js';
 import { computeTotals, paymentState } from '../../services/money.js';
 import {
   attachOrdersForRound,
+  lockRoundsWithOrders,
   detachOrdersForRound,
   resyncArrivalsForBatch,
 } from '../../services/batches.js';
@@ -23,6 +24,7 @@ import { selectionsOf, sizeColorFromSelections, tallyVariants } from '../../lib/
 import { diffUbDays } from '../../lib/date.js';
 import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
 import { productStatus, roundFields } from '../../modules/catalog/productFields.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 /**
  * Барааны тойрог — үнэ, хаах огноо, үлдэгдэл, төлөв нь энд байна.
@@ -232,7 +234,9 @@ adminRoundsRouter.patch(
       throw badRequest('Бэлэн барааг багцад холбох боломжгүй — зөвхөн урьдчилсан.');
     }
 
-    const after = await prisma.$transaction(async (tx) => {
+    const after = await lockedTransaction(async (tx) => {
+      // Багц солигдвол захиалгууд нь дагана: тэднийг гаргалтаас өмнө түгжинэ.
+      if (batchId !== undefined) await lockRoundsWithOrders(tx, [before.id]);
       let { stock, skuStocks } = body;
       if (body.seen) {
         await lockRounds(tx, [before.id]);

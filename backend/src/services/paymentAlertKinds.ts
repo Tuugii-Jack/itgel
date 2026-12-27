@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import { conflict } from '../lib/errors.js';
 import { prisma } from '../prisma.js';
+import { lockOrder } from '../lib/orderLock.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
 
 const LABEL: Record<string, string> = {
   LATE_AFTER_CANCEL: 'Цуцлагдсан захиалгад орсон төлбөр',
@@ -61,7 +63,8 @@ const lockInvoiceAlert = (tx: Prisma.TransactionClient, invoiceId: string) =>
 export async function flagUnrecordedQpay(input: {
   orderId: string | null; invoiceId: string; amount: number; reference?: string | null; reason: string; actor: string;
 }): Promise<void> {
-  await prisma.$transaction(async (tx) => {
+  await lockedTransaction(async (tx) => {
+    if (input.orderId) await lockOrder(tx, input.orderId);
     await lockInvoiceAlert(tx, input.invoiceId);
     const [recorded, flagged, open] = await Promise.all([
       tx.payment.aggregate({ where: { kind: 'PAYMENT', qpayInvoiceId: input.invoiceId }, _sum: { amount: true } }),

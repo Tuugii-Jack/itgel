@@ -15,7 +15,7 @@ import { unpaidHoldCutoff } from '../../lib/expiredReadyHold.js';
 import { isLeasingOwned } from '../../lib/inventoryOwner.js';
 import { syncDeliveriesWithArrivals, syncOrderFulfilment } from '../../lib/itemFulfilment.js';
 import { lockOrder, lockRounds } from '../../lib/orderLock.js';
-import { retryDeadlock } from '../../lib/retryDeadlock.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
 import { syncOrderCargoFee } from '../../services/cargoFee.js';
 import { isProductPaid, recalcOrderTotals, type OrderTotals } from '../../services/money.js';
@@ -170,8 +170,8 @@ async function applyEdit(tx: Tx, input: EditRequest, actor: string, now: Date): 
 
   const ready = [...new Set(steps.flatMap((step) => [step.kind === 'less' ? null : step.round, step.item?.round]).filter((round) => round?.closeAt === null).map((round) => round!.id))];
   if (ready.length > 0) {
-    await lockRounds(tx, ready);
     await releaseExpiredReadyHoldsForRounds(tx, ready, unpaidHoldCutoff((await getSettingsCached()).unpaidCancelHours, now), 'system:order-edit', order.id);
+    await lockRounds(tx, ready);
   }
   const paid = (await tx.payment.count({ where: { orderId: order.id, kind: 'PAYMENT' } })) > 0;
   const hold = paid ? 'CONSUMED' : 'RESERVED';
@@ -247,7 +247,7 @@ class Rollback extends Error {
 export async function previewOrderEdit(input: EditRequest, actor: string, now = new Date()): Promise<EditOutcome> {
   assertMayEdit(input.role);
   try {
-    return await retryDeadlock(() => prisma.$transaction(async (tx): Promise<EditOutcome> => { throw new Rollback(await applyEdit(tx, input, actor, now)); }));
+    return await lockedTransaction<EditOutcome>(async (tx) => { throw new Rollback(await applyEdit(tx, input, actor, now)); });
   } catch (error) {
     if (error instanceof Rollback) return error.outcome;
     throw error;
@@ -281,7 +281,7 @@ export async function saveOrderEdit(input: EditSave, now = new Date()): Promise<
       // Хадгалагдахгүй засвараас болж хэрэглэгчийн QR хаагдахгүй: эхлээд болох эсэхийг нь үзнэ.
       const seen = expect(await previewOrderEdit(input, actor, now));
       const closed = seen.before.dueAmount === seen.after.dueAmount ? null : await closeOldInvoices(input.orderId);
-      await retryDeadlock(() => prisma.$transaction(async (tx) => {
+      await lockedTransaction(async (tx) => {
         await lockOrder(tx, input.orderId);
         const { record, created } = await beginActorIdempotency(tx, once);
         if (!created) return;
@@ -294,7 +294,7 @@ export async function saveOrderEdit(input: EditSave, now = new Date()): Promise<
           after: { total: outcome.after.total, dueAmount: outcome.after.dueAmount, reason: input.reason || null, changes: outcome.changes },
         }, tx);
         await tx.actorIdempotency.update({ where: { id: record.id }, data: { response: { orderId: input.orderId } } });
-      }));
+      });
     } catch (error) {
       // Зэрэг дарсан хоёр дахь нь түрүүлснийхээ үр дүнг авна.
       if (!(await saved())) throw error;

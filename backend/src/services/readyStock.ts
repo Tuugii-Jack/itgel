@@ -1,5 +1,6 @@
 import type { Prisma, ProductStatus } from '@prisma/client';
 import { conflict } from '../lib/errors.js';
+import { lockRounds } from '../lib/orderLock.js';
 import { findSku } from '../lib/skuStock.js';
 import { selectionsOf } from '../lib/options.js';
 
@@ -53,20 +54,26 @@ async function maybeMarkSoldOut(tx: Tx, roundId: string): Promise<void> {
   }
 }
 
+/** Түлхүүрээр нь олно: админ үлдэгдэл хадгалахад мөр шинэ id-тай үүсдэг, `round` түгжихээс өмнө уншигдсан байж болно. */
 async function bumpSku(
   tx: Tx,
-  row: { id: string },
+  row: { roundId: string; skuKey: string },
   qty: number,
   where: Prisma.RoundSkuStockWhereInput,
   data: Prisma.RoundSkuStockUpdateManyMutationInput,
   emptyMessage: string,
 ): Promise<void> {
   const updated = await tx.roundSkuStock.updateMany({
-    where: { id: row.id, ...where },
+    where: { roundId: row.roundId, skuKey: row.skuKey, ...where },
     data,
   });
   if (updated.count !== 1) throw conflict(emptyMessage);
 }
+
+/*
+ * Доорх тав бүгд гаргалтаа эхэлж түгжээд, дараа нь сонголтын үлдэгдлийг хөдөлгөнө. Нэг transaction-д олон гаргалт хөдөлгөх бол
+ * дуудагч нь бүгдийг `lockRounds`-оор урьдчилж түгжинэ: мөр мөрөөр түгжвэл дараалал нь захиалга бүрд өөр болно.
+ */
 
 /**
  * Төлбөр хүлээгдэж буй бэлэн барааг түр нөөцлөнө. Агуулахад байгаа `stock` хасагдахгүй.
@@ -78,6 +85,7 @@ export async function reserveReadyStock(
   selections: Record<string, string>,
 ): Promise<void> {
   if (round.closeAt !== null || qty <= 0) return;
+  await lockRounds(tx, [round.id]);
   const sku = findSku(round.skuStocks, selections);
   if (round.skuStocks.length > 0) {
     if (!sku) {
@@ -87,7 +95,7 @@ export async function reserveReadyStock(
     }
     await bumpSku(
       tx,
-      sku,
+      { roundId: round.id, skuKey: sku.skuKey },
       qty,
       { available: { gte: qty } },
       { reserved: { increment: qty }, available: { decrement: qty } },
@@ -115,12 +123,13 @@ export async function commitReadyStock(
   selections: Record<string, string>,
 ): Promise<void> {
   if (round.closeAt !== null || qty <= 0) return;
+  await lockRounds(tx, [round.id]);
   const sku = findSku(round.skuStocks, selections);
   if (round.skuStocks.length > 0) {
     if (!sku) throw conflict('Энэ сонголтын үлдэгдэл бүртгэгдээгүй байна.');
     await bumpSku(
       tx,
-      sku,
+      { roundId: round.id, skuKey: sku.skuKey },
       qty,
       { reserved: { gte: qty }, stock: { gte: qty } },
       { reserved: { decrement: qty }, stock: { decrement: qty } },
@@ -145,10 +154,11 @@ export async function releaseReadyStock(
   selections: Record<string, string>,
 ): Promise<void> {
   if (round.closeAt !== null || qty <= 0) return;
+  await lockRounds(tx, [round.id]);
   const sku = findSku(round.skuStocks, selections);
   if (sku) {
-    await tx.roundSkuStock.update({
-      where: { id: sku.id },
+    await tx.roundSkuStock.updateMany({
+      where: { roundId: round.id, skuKey: sku.skuKey },
       data: { reserved: { decrement: qty }, available: { increment: qty } },
     });
   }
@@ -170,6 +180,7 @@ export async function consumeReadyStock(
   selections: Record<string, string>,
 ): Promise<void> {
   if (round.closeAt !== null || qty <= 0) return;
+  await lockRounds(tx, [round.id]);
   const sku = findSku(round.skuStocks, selections);
   if (round.skuStocks.length > 0) {
     if (!sku) {
@@ -179,7 +190,7 @@ export async function consumeReadyStock(
     }
     await bumpSku(
       tx,
-      sku,
+      { roundId: round.id, skuKey: sku.skuKey },
       qty,
       { available: { gte: qty }, stock: { gte: qty } },
       { stock: { decrement: qty }, available: { decrement: qty } },
@@ -205,10 +216,11 @@ export async function restoreReadyStock(
   selections: Record<string, string>,
 ): Promise<void> {
   if (round.closeAt !== null || qty <= 0) return;
+  await lockRounds(tx, [round.id]);
   const sku = findSku(round.skuStocks, selections);
   if (sku) {
-    await tx.roundSkuStock.update({
-      where: { id: sku.id },
+    await tx.roundSkuStock.updateMany({
+      where: { roundId: round.id, skuKey: sku.skuKey },
       data: { stock: { increment: qty }, available: { increment: qty } },
     });
   }

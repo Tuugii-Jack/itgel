@@ -79,6 +79,8 @@ beforeEach(() => {
     $transaction: async (work: (tx: any) => Promise<unknown>) => {
       let release: (() => void) | undefined;
       const tx = { ...client, $queryRaw: async () => {
+        // Postgres шиг: нэг transaction өөрийн авсан түгжээг дахин хүлээхгүй.
+        if (release) return [{ id: order.id }];
         const previous = tail;
         tail = new Promise<void>(resolve => { release = resolve; });
         await previous;

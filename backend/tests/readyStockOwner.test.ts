@@ -4,7 +4,8 @@ import { consumeReadyStock, restoreReadyStock } from '../src/services/readyStock
 describe('Бэлэн үлдэгдэл эзэмшигчид буцна', () => {
   it('цуцлалт тухайн тойргийн id дээр нэмнэ', async () => {
     const tx = {
-      roundSkuStock: { update: vi.fn(async () => ({})) },
+      $queryRaw: vi.fn(async () => []),
+      roundSkuStock: { updateMany: vi.fn(async () => ({ count: 1 })) },
       productRound: {
         update: vi.fn(async () => ({})),
         findUniqueOrThrow: vi.fn(async () => ({
@@ -32,8 +33,8 @@ describe('Бэлэн үлдэгдэл эзэмшигчид буцна', () => {
       where: { id: 'leasing-round' },
       data: { stock: { increment: 1 }, available: { increment: 1 } },
     });
-    expect(tx.roundSkuStock.update).toHaveBeenCalledWith({
-      where: { id: 'sku-1' },
+    expect(tx.roundSkuStock.updateMany).toHaveBeenCalledWith({
+      where: { roundId: 'leasing-round', skuKey: 'Өнгө=Хар' },
       data: { stock: { increment: 1 }, available: { increment: 1 } },
     });
   });
@@ -41,10 +42,11 @@ describe('Бэлэн үлдэгдэл эзэмшигчид буцна', () => {
   it('SKU үлдэгдэл дуусмагц хоёр дахь хасалтыг таслана', async () => {
     const sku = { id: 'sku-1', skuKey: 'Өнгө=Хар', stock: 1, available: 1, reserved: 0 };
     const tx = {
+      $queryRaw: vi.fn(async () => []),
       roundSkuStock: {
-        updateMany: vi.fn(async ({ where }: { where: { id: string; available?: { gte: number }; stock?: { gte: number } } }) => {
+        updateMany: vi.fn(async ({ where }: { where: { skuKey: string; available?: { gte: number }; stock?: { gte: number } } }) => {
           const need = where.available?.gte ?? where.stock?.gte ?? 0;
-          if (where.id !== sku.id || sku.available < need || sku.stock < need) return { count: 0 };
+          if (where.skuKey !== sku.skuKey || sku.available < need || sku.stock < need) return { count: 0 };
           sku.stock -= need;
           sku.available -= need;
           return { count: 1 };

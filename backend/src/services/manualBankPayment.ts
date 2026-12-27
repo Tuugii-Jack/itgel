@@ -5,6 +5,7 @@ import { lockOrder } from '../lib/orderLock.js';
 import { computeTotals, leasingAccountDue, recalcOrderTotals, shopDueAmount, type OrderTotals } from './money.js';
 import { confirmPaidOrder } from '../modules/orders/autoConfirm.js';
 import { recordPaymentWithTotals } from './payments.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
 
 type Payee = 'SHOP' | 'LEASING';
 type MoneyOrder = Parameters<typeof shopDueAmount>[0];
@@ -30,7 +31,7 @@ export async function recordManualBankPayment(input: {
   const reference = input.reference.trim().replace(/\s+/g, ' ').toUpperCase();
   if (!reference || reference.length > 120) throw badRequest('Банкны гүйлгээний давтагдашгүй дугаар оруулна уу.');
   if (!Number.isSafeInteger(input.amount) || input.amount <= 0 || input.amount > 2_147_483_647) throw badRequest('Дүнг бүхэл төгрөгөөр зөв оруулна уу.');
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await lockedTransaction(async (tx) => {
     // Global reference lock prevents one bank receipt being applied to two orders concurrently.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`manual-bank:${reference}`}))`;
     await lockOrder(tx, input.orderId);

@@ -13,6 +13,7 @@ import { recordPaymentWithTotals } from '../../services/payments.js';
 import { HANDOVER_PAY_NOTE } from '../../services/handoverHistory.js';
 import { promoteOrdersToArrived } from './lifecycle.js';
 import { moneyText } from '../../lib/money.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export interface HandOverLine {
   itemId: string;
@@ -110,7 +111,7 @@ export async function handOverItems(opts: {
 
   const payloadHash = handoverPayloadHash({ lines, collection: opts.collection });
 
-  return prisma.$transaction(async (tx) => {
+  return lockedTransaction(async (tx) => {
     const requested = await tx.orderItem.findMany({
       where: { id: { in: itemIds } },
       select: { orderId: true },

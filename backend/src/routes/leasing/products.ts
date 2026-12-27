@@ -31,6 +31,7 @@ import {
   templateFields,
   productImages,
 } from '../../modules/catalog/productFields.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export const leasingProductsRouter = Router();
 
@@ -323,7 +324,7 @@ leasingProductsRouter.patch(
   asyncHandler(async (req, res) => {
     const body = req.body as z.infer<typeof updateRoundBody>;
     const before = await ownedRound(param(req, 'id'), req.auth!);
-    const after = await prisma.$transaction(async (tx) => {
+    const after = await lockedTransaction(async (tx) => {
       let { stock, skuStocks: skuRows } = body;
       if (body.seen) {
         await lockRounds(tx, [before.id]);

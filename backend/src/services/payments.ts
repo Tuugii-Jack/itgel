@@ -10,6 +10,7 @@ import { assertNoOpenLatePayment, recordLatePaymentAlert } from './paymentAlertK
 import { syncOrderCargoFee } from './cargoFee.js';
 import { lockOrder } from '../lib/orderLock.js';
 import { handedQtyOf } from '../lib/itemQty.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -32,7 +33,7 @@ export interface RecordPaymentInput {
 export async function recordPayment(
   input: RecordPaymentInput,
 ): Promise<{ payment: Payment; totals: OrderTotals }> {
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await lockedTransaction(async (tx) => {
     await lockOrder(tx, input.orderId);
     return recordPaymentWithTotals(tx, input);
   });
@@ -195,7 +196,7 @@ export async function cancelOrderItem(input: {
     ? await prepareOrderCancel(input.orderId, { mode: 'manual' })
     : null;
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await lockedTransaction(async (tx) => {
     await lockOrder(tx, input.orderId);
     const order = await tx.order.findFirst({
       where: { id: input.orderId, deletedAt: null },

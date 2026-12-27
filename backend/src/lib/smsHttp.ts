@@ -1,9 +1,12 @@
+import { assertOutsideRetry } from './retryDeadlock.js';
+
 /** Хариуны бие дуустал хугацаа үргэлжилнэ: header ирсэн нь бүтэн хариу биш. */
 export async function fetchJson(
   url: string,
   init: RequestInit,
   timeoutMs: number,
 ): Promise<{ res: Response; body: Record<string, unknown> }> {
+  assertOutsideRetry('SMS');
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
