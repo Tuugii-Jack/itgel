@@ -102,10 +102,10 @@ function stretch(server) {
 
 export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, deliveries = 6, payouts = 4, batches = 0, riders = 12, rounds = 9, orders = arrived(arrivedCount) } = {}) {
   return adminServer({ role, orders, more: (server, { full, refuse, write }) => {
-    Object.assign(server, { cash: [], counterDone: new Map(), qpayPaid: false });
     Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), trips: [], busy: false, refuseTrip: {}, couriers: couriersOf(), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), sms: new Set(), smsExtra: 0, smsDraft: null, smsReply: null, slow: {} });
     if (long) stretch(server);
     const reply = (data, meta) => ({ delay: server.delay, body: { data, ...(meta && { meta }) } });
+    Object.assign(server, { cash: [], counterDone: new Map(), qpayPaid: false });
     const goodsFor = (order) => { if (!server.goods.has(order.id)) server.goods.set(order.id, goodsOf(order).map((entry) => (long ? { ...entry, name: LONG.product, selections: { Өнгө: LONG.name } } : entry))); return server.goods.get(order.id); };
     const found = (order) => {
       const items = goodsFor(order).map(goodsView), pickable = items.filter((entry) => entry.pickableQty > 0);
