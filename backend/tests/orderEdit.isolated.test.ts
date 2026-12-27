@@ -540,6 +540,45 @@ describe('зэрэг явах засвар, түүх', () => {
     }
   });
 
+  it('багцын ирэлт, засвар зэрэг явахад ирсэн тоо захиалсан тооноос хэтрэхгүй', async () => {
+    const { registerBatchArrivals } = await import('../src/services/batchArrival.js');
+    for (let i = 0; i < 6; i += 1) {
+      const load = await prisma.batch.create({ data: { name: `Ирэлт ${randomUUID().slice(0, 6)}` } });
+      const a = await goods({ batchId: load.id, closed: true });
+      const order = await place([line(a, 3)]);
+      await order.pay();
+      const [item] = await order.items();
+      const { edit: rule } = await order.open();
+      const [saved] = await Promise.all([
+        save(order, { version: rule.version, lines: [{ itemId: item!.id, qty: 1 }], expected: { total: 20_000, dueAmount: -40_000 } }),
+        registerBatchArrivals(load.id, [{ roundId: a.id, selections: color('Хар'), arrivedQty: 3 }], 'test'),
+      ]);
+      const after = await order.row();
+      expect(after.items[0], `${i}: ${saved.status}`).toMatchObject(saved.status === 200 ? { qty: 1, arrivedQty: 1 } : { qty: 3, arrivedQty: 3 });
+      expect(after.status).toBe('ARRIVED');
+    }
+  });
+
+  it('хэрэглэгч хүргэлт сонгох, админ ирээгүй бараагаар солих зэрэг явахад ирээгүй бараа хүргэлтэд орохгүй', async () => {
+    for (let i = 0; i < 8; i += 1) {
+      const order = await place([line(await goods({ stock: 4 }))]);
+      await order.pay();
+      const [item] = await order.items();
+      const later = await goods();
+      const { edit: rule } = await order.open();
+      const wait = () => new Promise((resolve) => setTimeout(resolve, i * 4));
+      const [saved, chosen] = await Promise.all([
+        save(order, { version: rule.version, lines: [{ itemId: item!.id, productId: later.id, selections: color('Хар'), qty: 1 }], expected: { total: 20_000, dueAmount: 0 } }),
+        wait().then(() => send(order.buyer, 'POST', `/orders/${order.code}/fulfilment`, { type: 'DELIVERY', district: 'Сүхбаатар', khoroo: '1', address: 'Туршилтын хаяг', itemIds: [item!.id] })),
+      ]);
+      expect([saved.status, chosen.status].filter((status) => status < 300), `${i}: ${saved.status} ${saved.message} / ${chosen.status} ${chosen.message}`).toHaveLength(1);
+      expect([saved.status, chosen.status].filter((status) => status === 409)).toHaveLength(1);
+      const after = await order.row();
+      if (saved.status === 200) expect(after).toMatchObject({ status: 'CONFIRMED', fulfilment: null, delivery: null, items: [{ fulfilment: null, arrivedQty: 0 }] });
+      else expect(after).toMatchObject({ status: 'ARRIVED', fulfilment: 'DELIVERY', items: [{ fulfilment: 'DELIVERY', arrivedQty: 1 }] });
+    }
+  });
+
   it('үнэ урьдчилж харсны дараа солигдвол шинэ дүнг нь дахин харуулна', async () => {
     const a = await goods({ stock: 9 });
     const order = await place([line(a)]);
