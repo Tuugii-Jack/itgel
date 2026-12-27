@@ -48,7 +48,7 @@ export type EditChange = { from: LineView | null; to: LineView[] };
 type Money = Pick<OrderTotals, 'subtotal' | 'cargoFee' | 'storageFee' | 'total' | 'netPaid' | 'dueAmount'>;
 export type EditOutcome = { changes: EditChange[]; before: Money; after: Money };
 
-const KIND = 'ORDER_EDIT';
+export const ORDER_EDIT = 'ORDER_EDIT';
 const WITH_ITEMS = { items: { orderBy: { id: 'asc' }, include: { round: true } } } satisfies Prisma.OrderInclude;
 const ROUND = {
   product: { include: { variants: true } }, optionPrices: true, skuStocks: true, batch: { select: { etaFrom: true, etaTo: true } },
@@ -152,7 +152,8 @@ async function settleStatus(tx: Tx, order: Order, options: { actor: string; now:
 /** Түгжээн дотор бүгдийг бичнэ. Дуудагч нь хадгалах, эсвэл бүтнээр нь буцаахаа шийднэ. */
 async function applyEdit(tx: Tx, input: EditRequest, actor: string, now: Date): Promise<EditOutcome> {
   await lockOrder(tx, input.orderId);
-  // Хураамжийг эхэлж шинэчилнэ: зөрүүд зөвхөн засвар орно.
+  // Карго, хураамжийг эхэлж шинэчилнэ (карго нь хэрэглэгч захиалгаа нээхэд л нэмэгддэг): зөрүүд зөвхөн засвар орно.
+  await syncOrderCargoFee(tx, input.orderId);
   await syncOrderStorageFee(input.orderId, now, tx);
   const order = await tx.order.findFirst({ where: { id: input.orderId, deletedAt: null }, include: WITH_ITEMS });
   if (!order) throw notFound('Захиалга олдсонгүй.');
@@ -266,7 +267,7 @@ async function closeOldInvoices(orderId: string): Promise<ClosedInvoices> {
 export async function saveOrderEdit(input: EditSave, now = new Date()): Promise<void> {
   assertMayEdit(input.role);
   const actor = `admin:${input.actorId}`;
-  const once = { kind: KIND, actorId: input.actorId, key: input.key, payloadHash: hashActorPayload([input.orderId, input.version, input.lines, input.reason ?? null, input.expected]) };
+  const once = { kind: ORDER_EDIT, actorId: input.actorId, key: input.key, payloadHash: hashActorPayload([input.orderId, input.version, input.lines, input.reason ?? null, input.expected]) };
   const saved = async () => {
     const row = await loadActorIdempotency(prisma, once);
     return row?.payloadHash === once.payloadHash && row.response !== null;
@@ -288,7 +289,7 @@ export async function saveOrderEdit(input: EditSave, now = new Date()): Promise<
         if (closed) await assertCancelStillSafe(tx, input.orderId, closed, { doing: 'Засаж', again: 'Дахин хадгална уу.' });
         else if (outcome.before.dueAmount !== outcome.after.dueAmount) throw changed();
         await audit({
-          actor, action: KIND, entity: 'Order', entityId: input.orderId,
+          actor, action: ORDER_EDIT, entity: 'Order', entityId: input.orderId,
           before: { total: outcome.before.total, dueAmount: outcome.before.dueAmount },
           after: { total: outcome.after.total, dueAmount: outcome.after.dueAmount, reason: input.reason || null, changes: outcome.changes },
         }, tx);
@@ -307,7 +308,7 @@ export async function saveOrderEdit(input: EditSave, now = new Date()): Promise<
 export async function orderEditInfo(orderId: string, role: string | undefined) {
   const [order, logs] = await Promise.all([
     prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: WITH_ITEMS }),
-    prisma.auditLog.findMany({ where: { entity: 'Order', entityId: orderId, action: KIND }, orderBy: { createdAt: 'desc' }, take: 50 }),
+    prisma.auditLog.findMany({ where: { entity: 'Order', entityId: orderId, action: ORDER_EDIT }, orderBy: { createdAt: 'desc' }, take: 50 }),
   ]);
   const names = logs.length === 0 ? new Map<string, string>() : new Map((await prisma.adminUser.findMany({
     where: { id: { in: logs.map((log) => log.actor.replace('admin:', '')) } }, select: { id: true, name: true },
