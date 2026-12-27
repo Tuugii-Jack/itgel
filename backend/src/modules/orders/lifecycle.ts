@@ -560,7 +560,7 @@ async function previousStatusFromAudit(
  * харьяалагдаж, тэр багц нь захиалга хүлээн авах шатандаа байвал тэр багцын
  * id-г буцаана. Бусад тохиолдолд null — одоогийн гар аргын урсгал хэвээр.
  */
-async function batchForOrder(
+export async function batchForOrder(
   tx: Prisma.TransactionClient,
   orderId: string,
 ): Promise<string | null> {

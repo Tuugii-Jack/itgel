@@ -65,7 +65,7 @@ async function mayConfirm(tx: Tx, order: Order): Promise<boolean> {
  * Тойрог нь аль хэдийн хаагдсан захиалга бусад төлсөн захиалгатай хамт замд гарна, «Баталгаажсан» дээр гацахгүй.
  * Ирсэн тоог хүн бүртгэдэг тул түүнээс цааш ахиулахгүй.
  */
-async function joinClosedRound(tx: Tx, order: Order, options: { actor: string; now: Date }): Promise<Order> {
+export async function joinClosedRound(tx: Tx, order: Order, options: { actor: string; now: Date }): Promise<Order> {
   if (order.status !== 'CONFIRMED') return order;
   const rounds = await tx.productRound.findMany({
     where: {

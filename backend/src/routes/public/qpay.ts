@@ -248,12 +248,14 @@ publicQpayRouter.post(
       });
       const current = await tx.order.findFirst({
         where: { id: order.id, deletedAt: null, status: { not: 'CANCELLED' } },
-        select: { qpayInvoiceId: true, qpayCargoInvoiceId: true, isLeasing: true, payeeKind: true, paidAmount: true, refundedAmount: true },
+        select: { qpayInvoiceId: true, qpayCargoInvoiceId: true, isLeasing: true, payeeKind: true, paidAmount: true, refundedAmount: true, dueAmount: true },
       });
       if (!current) return 'GONE' as const;
       // Энэ QR нь өмнөх хэлбэр, данс, үлдэгдлээр үүссэн: хооронд нь өөрчлөгдсөн бол захиалгад холбохгүй.
       if (current.isLeasing !== order.isLeasing || current.payeeKind !== order.payeeKind) return 'PAY_METHOD_CHANGED' as const;
       if (current.paidAmount - current.refundedAmount !== order.paidAmount - order.refundedAmount) return 'QPAY_PAYMENT_RECORDED' as const;
+      // Ажилтан захиалгыг яг энэ хооронд зассан: хуучин дүнтэй QR төлүүлэхгүй.
+      if (current.dueAmount !== order.dueAmount) return 'ORDER_CHANGED' as const;
       const active = invoicePurpose === 'CARGO' ? current.qpayCargoInvoiceId : current.qpayInvoiceId;
       raced = Boolean(active && active !== replacedId);
       await tx.order.update({
@@ -279,7 +281,9 @@ publicQpayRouter.post(
       throw conflict(
         state === 'PAY_METHOD_CHANGED'
           ? 'Төлбөрийн хэлбэр энэ хооронд солигдсон. Захиалгаа шинэчлээд дахин төлнө үү.'
-          : 'Энэ хооронд төлбөр орсон байна. Захиалгаа шинэчлээд үлдэгдлээ шалгана уу.',
+          : state === 'ORDER_CHANGED'
+            ? 'Захиалгын дүн энэ хооронд өөрчлөгдсөн. Захиалгаа шинэчлээд дахин төлнө үү.'
+            : 'Энэ хооронд төлбөр орсон байна. Захиалгаа шинэчлээд үлдэгдлээ шалгана уу.',
         { code: state },
       );
     }

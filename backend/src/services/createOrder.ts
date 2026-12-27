@@ -3,13 +3,12 @@ import { prisma } from '../prisma.js';
 import { loadActorIdempotency } from '../lib/actorIdempotency.js';
 import { audit } from '../lib/audit.js';
 import { idempotencyKeyReused } from '../lib/checkoutIdempotency.js';
+import { pickSelections } from '../modules/orders/checkoutLines.js';
 import { createOrderWithUniqueCode } from '../modules/orders/createWithCode.js';
 import { snapshotOrderLines } from '../modules/orders/lineSnapshots.js';
-import { assertComboExists } from '../lib/combos.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { subtotalOf } from '../lib/money.js';
 import { comboLabel, findSku } from '../lib/skuStock.js';
-import { normalizeSelections, optionsFromVariants } from '../lib/options.js';
 import { reserveReadyStock } from './readyStock.js';
 import { releaseExpiredReadyHoldsForRounds } from './stockHold.js';
 import { changeOrderStatus } from './orders.js';
@@ -113,23 +112,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     if (!input.allowClosed && round.closeAt && round.closeAt <= now) {
       throw conflict(`"${name}" барааны захиалга хаагдсан байна.`);
     }
-    const options = optionsFromVariants(round.product.variants);
-    const selections = normalizeSelections({
-      selections: item.selections,
-      size: item.size,
-      color: item.color,
-    });
-    for (const opt of options) {
-      const value = selections[opt.name];
-      if (!value || !opt.values.includes(value)) {
-        throw badRequest(`"${name}" барааны ${opt.name}-г сонгоно уу.`, {
-          option: opt.name,
-          values: opt.values,
-        });
-      }
-    }
-    const picked = Object.fromEntries(options.map((opt) => [opt.name, selections[opt.name]!]));
-    assertComboExists(round.product, picked);
+    const picked = pickSelections(round.product, item);
     if (round.closeAt === null) {
       if (round.skuStocks.length > 0) {
         const sku = findSku(round.skuStocks, picked);

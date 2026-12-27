@@ -35,6 +35,24 @@ export async function loadCheckout(lines: CheckoutLine[], now = new Date()) {
   return { byId: new Map(rounds.map((round) => [round.id, round])), readyIds, holdCutoff, expired, now };
 }
 
+type PickLine = Pick<CheckoutLine, 'selections' | 'size' | 'color'>;
+type PickProduct = Parameters<typeof assertComboExists>[0] & { variants: Parameters<typeof optionsFromVariants>[0] };
+
+/** Төрөл бүрийн утга сонгогдсон, тийм хослол байгаа эсэх. Байгаа төрлүүдийнх нь сонголтыг буцаана. */
+export function pickSelections(product: PickProduct, line: PickLine): Record<string, string> {
+  const options = optionsFromVariants(product.variants);
+  const selections = normalizeSelections(line);
+  for (const opt of options) {
+    const value = selections[opt.name];
+    if (!value || !opt.values.includes(value)) {
+      throw badRequest(`"${product.name}" барааны ${opt.name}-г сонгоно уу.`, { option: opt.name, values: opt.values });
+    }
+  }
+  const picked = Object.fromEntries(options.map((opt) => [opt.name, selections[opt.name]!]));
+  assertComboExists(product, picked);
+  return picked;
+}
+
 /**
  * Мөрийг захиалж болохгүй бол хэрэглэгчид харуулах алдаа шиднэ.
  * `stock` — бэлэн барааны одоо авч болох тоо, урьдчилсан захиалгад null.
@@ -58,20 +76,7 @@ export function checkOrderable(
   if (round.closeAt && round.closeAt <= now) {
     throw conflict(`"${name}" барааны захиалга хаагдсан байна.`);
   }
-  const options = optionsFromVariants(round.product.variants);
-  const selections = normalizeSelections(line);
-  for (const opt of options) {
-    const value = selections[opt.name];
-    if (!value || !opt.values.includes(value)) {
-      throw badRequest(`"${name}" барааны ${opt.name}-г сонгоно уу.`, {
-        option: opt.name,
-        values: opt.values,
-      });
-    }
-  }
-
-  const picked = Object.fromEntries(options.map((opt) => [opt.name, selections[opt.name]!]));
-  assertComboExists(round.product, picked);
+  const picked = pickSelections(round.product, line);
 
   if (round.closeAt !== null) return { label: `"${name}"`, stock: null };
   if (round.skuStocks.length === 0) return { label: `"${name}" барааны`, stock: roundStock };

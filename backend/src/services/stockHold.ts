@@ -35,6 +35,8 @@ export async function releaseExpiredReadyHoldsForRounds(
   roundIds: string[],
   cutoff: Date | null,
   actor = 'system:checkout',
+  /** Засаж буй захиалга: өөрийнх нь нөөцийг чөлөөлөхгүй. */
+  exceptOrderId?: string,
 ): Promise<number> {
   const ids = [...new Set(roundIds.filter(Boolean))];
   if (!cutoff || ids.length === 0) return 0;
@@ -46,6 +48,7 @@ export async function releaseExpiredReadyHoldsForRounds(
       roundId: { in: ids },
       round: { closeAt: null },
       order: unpaidAutoDeleteWhere(cutoff),
+      ...(exceptOrderId && { orderId: { not: exceptOrderId } }),
     },
     include: {
       round: { include: { skuStocks: true, product: { select: { name: true } } } },
