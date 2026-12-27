@@ -38,7 +38,7 @@ const tab = (label, start) => page.waitFor(`таб «${start}»`, ([name, text])
 const select = (name) => page.eval((n) => { const e = document.querySelector(`select[aria-label="${n}, хүргэгч"]`); return e && { text: e.selectedOptions[0].text, options: [...e.options].map((o) => o.text) }; }, name);
 const giveTo = (name, text) => page.waitFor(`${name} → ${text}`, ([n, t]) => { const e = document.querySelector(`select[aria-label="${n}, хүргэгч"]`), option = [...(e?.options ?? [])].find((o) => o.text === t); if (!option || e.disabled) return false; e.value = option.value; e.dispatchEvent(new Event("change", { bubbles: true })); return true; }, [name, text]);
 const selected = (name, text) => page.waitFor(`${name}: ${text}`, ([n, t]) => { const e = document.querySelector(`select[aria-label="${n}, хүргэгч"]`); return e?.getAttribute("aria-busy") === "false" && e.selectedOptions[0].text === t; }, [name, text]);
-const catchPrint = () => page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => null; });
+const catchPrint = () => page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => ({ focus() {}, print() {}, close() {}, addEventListener() {}, document: { readyState: "complete" } }); });
 const printed = (n = 0) => page.waitFor("хэвлэсэн", (i) => window.printed[i], n);
 const sheets = (html) => html.split('<section class="courier">').slice(1).map((sheet) => [/<h1>(.*?)<\/h1>/.exec(sheet)[1], [...sheet.matchAll(/<span class="code">(.*?)<\/span>/g)].map((m) => m[1])]);
 

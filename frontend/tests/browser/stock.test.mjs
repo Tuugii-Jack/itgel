@@ -168,7 +168,7 @@ test("олголт: нэрээр хайхад олон хүнээс сонгон
 test("хэсэгчлэн олгоход баримт дээр одоо өгөх тоо гарна, захиалсан бүх тоо биш", async () => {
   await open(stockServer(), "/handover?code=PH-000ABC");
   await page.text("Одоо өгөх бараа");
-  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => null; });
+  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => ({ focus() {}, print() {}, close() {}, addEventListener() {}, document: { readyState: "complete" } }); });
   await click('[role="group"][aria-label*="Цагаан"] [aria-label="Хасах"]');
   await page.press("Баримт хэвлэх");
   const html = await page.waitFor("хэвлэсэн", () => window.printed[0]);
@@ -215,7 +215,7 @@ test("хүргэлтийн түүх: өдөр солигдож байхад ху
 test("хүргэлтийн түүх: өдрөөр нь хэвлэх хэвээр, «Дахин хэвлэсэн» гэж бичихгүй; өдөр URL-д", async () => {
   await open(stockServer(), `/deliveries?tab=history&days=${ubDay(0)}`);
   await page.text("PH-004DEL");
-  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => null; });
+  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => ({ focus() {}, print() {}, close() {}, addEventListener() {}, document: { readyState: "complete" } }); });
   await page.press("Өдрийг хэвлэх");
   const html = await page.waitFor("хэвлэсэн", () => window.printed[0]);
   assert.ok(html.includes("PH-000DEL") && html.includes("PH-004DEL") && !html.includes("Дахин хэвлэсэн"));
