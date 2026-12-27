@@ -2,6 +2,8 @@
 import { adminServer, LONG, picture } from "./admin.mjs";
 
 const HOUR = 3_600_000;
+/** backend/src/lib/alphabet.ts */
+const byName = (a, b) => a.name.localeCompare(b.name, "mn", { numeric: true });
 export const hours = (n) => new Date(Date.now() + n * HOUR).toISOString();
 export const days = (n) => hours(n * 24 + 0.5);
 /** Улаанбаатарын өдөр, `ahead` хоногийн дараа: «2026-12-31». */
@@ -79,7 +81,7 @@ export function catalogServer({ role = "ADMIN", count = 0, long = false, product
     return ({ method, path, query: raw, body }) => {
       const query = new URLSearchParams(raw);
       if (!full && /^\/admin\/categories/.test(path)) return fail(403, "FORBIDDEN", "Хандах эрхгүй.");
-      if (path === "/admin/categories" && method === "GET") return { delay: server.delay, body: { data: server.categories.map((row) => ({ ...row, productCount: live().filter((p) => p.categoryId === row.id).length })) } };
+      if (path === "/admin/categories" && method === "GET") return { delay: server.delay, body: { data: [...server.categories].sort(byName).map((row) => ({ ...row, productCount: live().filter((p) => p.categoryId === row.id).length })) } };
       if (path === "/admin/categories") return write(() => { const made = { id: `new${++server.nextId}`, name: body.name, isActive: true, sortOrder: body.sortOrder ?? 0, createdAt: hours(0) }; server.categories.push(made); return { status: 201, body: { data: made } }; });
       const cat = /^\/admin\/categories\/(\w+)$/.exec(path);
       if (cat) return write(() => {
@@ -94,6 +96,7 @@ export function catalogServer({ role = "ADMIN", count = 0, long = false, product
       if (path === "/admin/products" && method === "GET") {
         const q = (query.get("q") ?? "").toLowerCase(), type = query.get("type"), templates = query.get("view") === "templates";
         const rows = live().filter((row) => (!q || row.name.toLowerCase().includes(q)) && (!query.get("category") || row.categoryId === query.get("category")) && (!type || row.rounds.some((r) => (r.closeAt !== null) === (type === "order"))));
+        if (query.get("sort") === "name") rows.sort(byName);
         const page = Number(query.get("page") ?? 1), pageSize = Number(query.get("pageSize") ?? 20);
         const wait = server.slow[query.get("q") ?? ""] ?? server.slow[query.get("category") ?? ""] ?? server.delay;
         return { delay: wait, body: { data: rows.slice((page - 1) * pageSize, page * pageSize).map((row) => view(row, templates)), meta: { total: rows.length, page, pageSize, pages: Math.ceil(rows.length / pageSize) } } };

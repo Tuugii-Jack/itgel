@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { MAX_INT } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { closeExpiredIfDue } from '../../cron/index.js';
+import { byName } from '../../lib/alphabet.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
@@ -41,6 +42,8 @@ const listQuery = z.object({
   q: z.string().trim().min(1).max(100).optional(),
   includeDeleted: z.coerce.boolean().default(false),
   view: z.enum(['templates']).optional(),
+  /** `name` — монгол А-Я, бүх хуудсаар. Өгөхгүй бол сүүлд зассан нь эхэнд: гаргалтын жагсаалтууд өөрсдөө эрэмбэлдэг. */
+  sort: z.enum(['name']).optional(),
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(20),
 });
@@ -55,6 +58,33 @@ const roundInclude = {
     include: { batch: { select: { id: true, name: true, stage: true } }, optionPrices: true, skuStocks: true },
   },
 } satisfies Prisma.ProductInclude;
+
+/**
+ * Нэг хуудсанд орох бараанууд. Сан монгол цагаан толгойгоор эрэмбэлж чадахгүй тул А-Я-д бүх нэрийг уншиж эндээс
+ * эрэмбэлнэ: хуудас бүрийг тусад нь эрэмбэлбэл хуудас хооронд дараалал эвдэрнэ.
+ */
+async function pageOf(where: Prisma.ProductWhereInput, q: z.infer<typeof listQuery>): Promise<{
+  total: number;
+  args: Pick<Prisma.ProductFindManyArgs, 'where' | 'orderBy' | 'skip' | 'take'>;
+  arrange: <T extends { id: string }>(rows: T[]) => T[];
+}> {
+  const skip = (q.page - 1) * q.pageSize;
+  if (q.sort !== 'name') {
+    return {
+      total: await prisma.product.count({ where }),
+      args: { where, orderBy: { updatedAt: 'desc' }, skip, take: q.pageSize },
+      arrange: (rows) => rows,
+    };
+  }
+  const names = (await prisma.product.findMany({ where, select: { id: true, name: true } })).sort(byName);
+  const ids = names.slice(skip, skip + q.pageSize).map((row) => row.id);
+  const place = new Map(ids.map((id, i) => [id, i]));
+  return {
+    total: names.length,
+    args: { where: { id: { in: ids } } },
+    arrange: (rows) => rows.sort((a, b) => place.get(a.id)! - place.get(b.id)!),
+  };
+}
 
 /**
  * Барааны жагсаалт — загвар бүр тойргуудынхаа хамт.
@@ -84,34 +114,24 @@ adminProductsRouter.get(
       ...(filteringRounds ? { rounds: { some: roundFilter } } : {}),
     };
 
+    const { total, args, arrange } = await pageOf(where, q);
+
     // The template editor needs names/options/images, not every release's
     // option prices, stock matrix and order statistics.
     if (q.view === 'templates') {
-      const [total, products] = await Promise.all([
-        prisma.product.count({ where }),
-        prisma.product.findMany({
-          where, orderBy: { updatedAt: 'desc' }, skip: (q.page - 1) * q.pageSize, take: q.pageSize,
-          include: {
-            category: true, variants: { orderBy: { sortOrder: 'asc' } }, sizeChart: { orderBy: { sortOrder: 'asc' } },
-            _count: { select: { rounds: { where: { deletedAt: null } } } },
-          },
-        }),
-      ]);
+      const products = arrange(await prisma.product.findMany({
+        ...args,
+        include: {
+          category: true, variants: { orderBy: { sortOrder: 'asc' } }, sizeChart: { orderBy: { sortOrder: 'asc' } },
+          _count: { select: { rounds: { where: { deletedAt: null } } } },
+        },
+      }));
       res.json({ data: products.map((product) => ({ ...adminProduct(product), roundCount: product._count.rounds })),
         meta: { total, page: q.page, pageSize: q.pageSize, pages: Math.ceil(total / q.pageSize) } });
       return;
     }
 
-    const [total, products] = await Promise.all([
-      prisma.product.count({ where }),
-      prisma.product.findMany({
-        where,
-        orderBy: { updatedAt: 'desc' },
-        skip: (q.page - 1) * q.pageSize,
-        take: q.pageSize,
-        include: roundInclude,
-      }),
-    ]);
+    const products = arrange(await prisma.product.findMany({ ...args, include: roundInclude }));
 
     const stats = await roundStats(products.flatMap((p) => p.rounds.map((r) => r.id)));
 

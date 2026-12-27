@@ -194,3 +194,23 @@ test("явцын зурвас нарийн баганад шатны нэрий�
   assert.deepEqual(overlaps, []);
   assert.ok((await page.eval(() => document.body.innerText)).includes("Замд"), "одоогийн шатны нэр харагдана");
 });
+
+for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+  test(`и-мэйлийн код илгээгдээгүй бол шалтгааныг монголоор хэлнэ, бичсэн хаяг хэвээр: ${size.width}`, async () => {
+    const down = "И-мэйл илгээх үйлчилгээ түр ажиллахгүй байна. Дараа дахин оролдоно уу.";
+    let fails = true;
+    await open("/profile?section=info", { storage: SHOPPER, ...size, routes: { "POST /me/email/change": () => (fails ? { status: 400, body: { error: { code: "BAD_REQUEST", message: down } } } : { body: { data: { email: "new@example.test", expiresInSec: 600, resendAfterSec: 60 } } }) } });
+    const field = () => page.waitFor("и-мэйлийн нүд", () => { const e = [...document.querySelectorAll('input[type="email"]')].find((input) => input.getClientRects().length); e?.focus(); return Boolean(e); });
+    await field();
+    await page.type("new@example.test");
+    await page.press("Код илгээх");
+    await page.text(down);
+    assert.equal(await page.eval(() => document.querySelector('input[type="email"]').value), "new@example.test");
+    assert.ok(!(await page.eval(() => document.body.innerText)).includes("Баталгаажуулах код илгээлээ"));
+    fails = false;
+    await page.ready("Код илгээх");
+    await page.press("Код илгээх");
+    await page.text("Баталгаажуулах код илгээлээ.");
+    assert.deepEqual(writes(), ["POST /me/email/change", "POST /me/email/change"]);
+  });
+}

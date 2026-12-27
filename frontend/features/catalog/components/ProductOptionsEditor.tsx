@@ -29,6 +29,12 @@ export function ProductOptionsEditor({ options, onChange, onTyped, onRenaming, g
   // Зураг орж дуусах хооронд өөр утгад зураг холбосон байж болно: сүүлийн байдал дээр нь нэмнэ.
   const latest = useRef(options);
   useEffect(() => { latest.current = options; }, [options]);
+  /** Төрөл бүрийн тогтмол түлхүүр: дээд төрлийг хасахад доод төрөлд бичиж байгаа зүйл өөр дээрээ үлдэнэ. */
+  const [keys, setKeys] = useState(() => options.map((_, i) => i));
+  const latestKeys = useRef(keys);
+  useEffect(() => { latestKeys.current = keys; }, [keys]);
+  const nextKey = useRef(options.length);
+  const typed = useRef(new Map<number, string>());
   const link = (index: number, value: string, url: string | null) => {
     latest.current = latest.current.map((option, i) => (i === index ? linkImage(option, value, url) : option));
     onChange(latest.current);
@@ -39,14 +45,24 @@ export function ProductOptionsEditor({ options, onChange, onTyped, onRenaming, g
   const left = OPTION_PRESETS.filter((preset) => !options.some((option) => option.name === preset));
   const add = (name: string) => {
     onChange([...options, { name, values: [] }]);
+    setKeys([...keys, nextKey.current++]);
     setAdding(false);
     setNaming(name ? null : options.length);
   };
   const patch = (index: number, next: Partial<ProductOption>) => onChange(options.map((option, i) => (i === index ? { ...option, ...next } : option)));
   const remove = (index: number) => {
-    options.slice(index).forEach((_, i) => onTyped?.(index + i, ""));
+    const rest = keys.filter((_, i) => i !== index);
+    options.forEach((_, i) => { if (i >= index) onTyped?.(i, typed.current.get(rest[i] ?? -1) ?? ""); });
+    onRenaming(null);
     setNaming(null);
+    setKeys(rest);
     onChange(options.filter((_, i) => i !== index));
+  };
+  /** Нэрийн засвар талбараас гарснаас хойш дуусдаг: тэр хооронд өөр төрөл хасагдсан байж болно. */
+  const rename = (key: number, from: string, to: string) => {
+    const index = latestKeys.current.indexOf(key), now = latest.current;
+    if (now[index]?.values.includes(from)) onChange(withRename(now, { index, from, to }));
+    setChangedName(true);
   };
 
   return (
@@ -58,7 +74,7 @@ export function ProductOptionsEditor({ options, onChange, onTyped, onRenaming, g
         </div>
       )}
       {options.map((option, index) => (
-        <div key={index} className="border-t border-line py-3.5 last:pb-0">
+        <div key={keys[index]} className="border-t border-line py-3.5 last:pb-0">
           <div className="flex flex-wrap items-center justify-between gap-x-2.5 gap-y-1">
             {naming === index || !option.name
               ? <Input value={option.name} onChange={(name) => { setNaming(index); patch(index, { name }); }} placeholder="Төрлийн нэр, жишээ нь Урт" aria-label="Төрлийн нэр" autoFocus={naming === index} className="h-11! max-w-[280px] flex-1" onKeyDown={(event) => { if (event.key === "Enter" && option.name.trim()) { event.preventDefault(); setNaming(null); } }} />
@@ -69,9 +85,9 @@ export function ProductOptionsEditor({ options, onChange, onTyped, onRenaming, g
             </span>
           </div>
           <ChipEditor
-            values={option.values} onChange={(values) => patch(index, { values })} label={option.name || "Төрөл"} onTyped={onTyped && ((text) => onTyped(index, text))}
+            values={option.values} onChange={(values) => patch(index, { values })} label={option.name || "Төрөл"} onTyped={onTyped && ((text) => { typed.current.set(keys[index]!, text); onTyped(index, text); })}
             imageOf={(value) => valueImage(option, value, gallery.images)} onImage={(value) => setPicking({ index, value })}
-            onRename={(from, to) => { if (option.values.includes(from)) onChange(withRename(options, { index, from, to })); setChangedName(true); }}
+            onRename={(from, to) => rename(keys[index]!, from, to)}
             onRenaming={(edit) => onRenaming(edit && { index, ...edit })}
           />
         </div>

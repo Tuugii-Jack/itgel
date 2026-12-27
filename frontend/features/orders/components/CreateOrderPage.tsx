@@ -211,7 +211,7 @@ function ProductPicker({ full, onAdd }: { full: boolean; onAdd: (row: RoundRow) 
   const [attempt, setAttempt] = useState(0);
   const requests = useRef(0);
   const text = query.trim();
-  const fetchPage = (next: number) => adminApi.products({ q: text || undefined, page: next > 1 ? next : undefined, pageSize: 100 });
+  const fetchPage = (next: number) => adminApi.products({ q: text || undefined, page: next > 1 ? next : undefined, pageSize: 100, sort: "name" });
   useEffect(() => {
     const counter = requests;
     const request = ++counter.current;
@@ -219,7 +219,7 @@ function ProductPicker({ full, onAdd }: { full: boolean; onAdd: (row: RoundRow) 
       setLoading(true);
       setError(null);
       try {
-        const { data, meta } = await adminApi.products({ q: text || undefined, pageSize: 100 });
+        const { data, meta } = await adminApi.products({ q: text || undefined, pageSize: 100, sort: "name" });
         if (request !== counter.current) return;
         setProducts(data);
         setPage({ page: 1, pages: meta?.pages ?? 1 });

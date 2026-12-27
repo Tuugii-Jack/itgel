@@ -14,7 +14,14 @@ test("хоосон тайлбар шинэ бараанд явахгүй, өмн
 test("бичээд нэмээгүй утга алга болохгүй, давхардахгүй", () => {
   const options = [{ name: "Өнгө", values: ["Хар"] }, { name: "Урт", values: [] }];
   assert.deepEqual(withTyped(options, ["Хар, Цагаан"]), [{ name: "Өнгө", values: ["Хар", "Цагаан"] }, options[1]]);
-  assert.deepEqual(productBody(draft({ options }), []).options, [{ name: "Өнгө", values: ["Хар"] }], "утгагүй төрөл явахгүй");
+  assert.deepEqual(productBody(draft({ options }), []).options, [{ name: "Өнгө", values: ["Хар"] }], "зураг оруулахын өмнөх урьдчилсан хүсэлтэд утгагүй төрөл явахгүй");
+});
+
+test("нэртэй боловч утгагүй төрлийг чимээгүй хаяхгүй: юу хийхийг нэрээр нь хэлнэ", () => {
+  const color = { name: "Өнгө", values: ["Хар"] };
+  for (const values of [[], [""], ["  "]]) assert.equal(productProblem(draft({ options: [color, { name: " Материал ", values }] })), "«Материал» төрөлд утга нэмнэ үү эсвэл хасна уу.");
+  assert.equal(productProblem(draft({ options: withTyped([color, { name: "Материал", values: [] }], [undefined, "Мод"]) })), null, "бичээд нэмээгүй утга тооцогдоно");
+  assert.equal(productProblem(draft({ options: [color, { name: "", values: [] }] })), null, "нэр, утга хоёулаа хоосон мөрөнд бичсэн зүйл алга");
 });
 
 test("бөглөөгүй хүснэгтийн мөр хадгалалтыг зогсоохгүй, хагас бөглөснийг хэлнэ", () => {
