@@ -9,7 +9,7 @@ import { datetimeLocalKey, fromDatetimeLocal } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import type { AdminBatch, AdminProduct, AdminRound, ProductStatus } from "@/types";
 import { createRoundOnce, REPLY_LOST, replyLost } from "../createOnce";
-import { changedOf, countedBySku, draftProblem, rebaseStock, roundAmounts, seedDraft, seenAfter, seenStock, shownPrice, unknownOptions, type SeenStock } from "../roundDraft";
+import { changedOf, countedBySku, draftProblem, rebaseStock, roundAmounts, seedDraft, seenAfter, seenStock, shownPrice, unknownOptions, unpriced, type SeenStock } from "../roundDraft";
 import { FormHead, KindSwitch } from "./FormParts";
 import { NOTE_MAX, NoteField } from "./ReleaseForm";
 import { CLOSE_TIME, CloseSection, closeText, joinClose, PriceSection, ProductSummary, ShopPreview, StockSection, stockTotal, type CloseAt } from "./RoundFields";
@@ -33,7 +33,7 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
 }) {
   const toast = useToast();
   const base = round ?? product.currentRound;
-  const [draft, setDraft] = useState(() => ({ ...seedDraft(product.options, base, true), stock: String(round?.stock ?? 0) }));
+  const [draft, setDraft] = useState(() => ({ ...seedDraft(product.options, base, true, product.combos, round === null), stock: String(round?.stock ?? 0) }));
   /** Дэлгэц дээр харсан үлдэгдэл. Энэ хооронд зарагдсаныг сервер үүгээр мэднэ. */
   const [seen, setSeen] = useState<SeenStock | null>(() => (round?.closeAt === null ? seenStock(round) : null));
   const [ready, setReady] = useState(base ? base.type !== "order" : false);
@@ -66,7 +66,7 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
   const closeLocal = ready ? "" : joinClose(close);
   const closeAt = closeLocal ? fromDatetimeLocal(closeLocal) : null;
   const total = stockTotal(draft, bySku);
-  const missing = amounts.sellPrice <= 0 ? "Зарах үнээ бичнэ үү." : !ready && !closeAt ? "Захиалга хаах өдрөө сонгоно уу." : null;
+  const missing = amounts.sellPrice <= 0 ? "Зарах үнээ бичнэ үү." : unpriced(draft, hasOptions) ?? (!ready && !closeAt ? "Захиалга хаах өдрөө сонгоно уу." : null);
   /** Багц нь замаас гарсан бол сервер холбоосыг дахин хүлээж авахгүй: хөндөөгүй бол илгээхгүй, эс тэгвэл юу ч хадгалагдахгүй. */
   const batchGone = Boolean(round?.batch && round.batch.stage !== "IN_TRANSIT");
   /** Маягт нээгдэх үеийн утгууд: хадгалахад эндээс өөрчлөгдсөн нь л явна. */
@@ -162,7 +162,7 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
           <NoteField value={note} onChange={edit(setNote)} />
         </fieldset>
         <Section title="Дэлгүүрт ингэж харагдана" className="lg:sticky lg:top-[95px]">
-          <ShopPreview product={product} price={shownPrice(amounts)} closeAt={closeAt} stock={ready ? total : null} />
+          <ShopPreview product={product} price={shownPrice(amounts, draft)} closeAt={closeAt} stock={ready ? total : null} />
           <p className="mt-4 mb-4 text-[16px] leading-[1.5] text-ink-2">{status !== "ACTIVE" ? `Төлөв нь «${STATUSES.find((row) => row.value === status)?.label}» тул дэлгүүрээс захиалж болохгүй.` : closeAt ? <>Захиалга <strong className="text-ink">{closeText(close)}</strong> цагт өөрөө хаагдана.</> : "Үлдэгдэл дуусахад өөрөө зогсоно."}</p>
           {error && <div className="mb-3"><ErrorNote>{error}</ErrorNote></div>}
           {asking ? (

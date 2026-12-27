@@ -1,5 +1,5 @@
 import { money } from "@/lib/format";
-import type { OptionPrice, ProductOption, SkuStock } from "@/types";
+import type { OptionPrice, ProductCombo, ProductOption, SkuStock } from "@/types";
 
 /** Сонголтуудыг «Хэмжээ: M · Өнгө: Хар» хэлбэрээр. */
 /** Хэрэглэгчид нэргүйгээр ойлгомжтой: «160 см, хар». Ажилтанд `formatSelections` нэртэй нь харуулна. */
@@ -21,11 +21,30 @@ export function formatSelections(
   return [size, color].filter(Boolean).join(" · ");
 }
 
+type WithCombos = { options?: ProductOption[]; combos?: ProductCombo[] };
+/** Яг энэ хослолын тохиргоо. Бүх төрөл сонгогдоогүй бол байхгүй. */
+export function comboOf({ combos }: WithCombos, selections: Record<string, string>): ProductCombo | undefined {
+  if (!combos?.length) return undefined;
+  const key = skuKeyOf(selections);
+  return combos.find((combo) => skuKeyOf(combo.selections) === key);
+}
+
+/** Энэ утгыг сонговол нийцэх бүх хослол «Байхгүй» эсэх. Сонгоогүй төрлийн аль нэг утга нь байвал сонгож болно. */
+export function optionValueMissing({ options, combos }: WithCombos, selections: Record<string, string>, kind: string, value: string): boolean {
+  const off = (combos ?? []).filter((combo) => combo.unavailable);
+  if (off.length === 0) return false;
+  const wanted = { ...selections, [kind]: value }, chosen = (options ?? []).filter((option) => wanted[option.name]);
+  const possible = (options ?? []).reduce((count, option) => (wanted[option.name] ? count : count * option.values.length), 1);
+  return off.filter((combo) => chosen.every((option) => combo.selections[option.name] === wanted[option.name])).length >= possible;
+}
+
 /**
- * Сонгосон утгын зураг, хоёр төрөл зурагтай бол эхний төрлийнх. Байхгүй бол барааны эхний зураг.
- * backend/src/lib/options.ts `selectionImage`-тэй ижил дүрэм: сагс, захиалга хоёр нэг зурагтай.
+ * Хослолын зураг, байхгүй бол сонгосон утгынх (хоёр төрөл зурагтай бол эхний төрлийнх), байхгүй бол барааны эхний зураг.
+ * backend/src/lib/combos.ts `selectionImage`-тэй ижил дүрэм: сагс, захиалга хоёр нэг зурагтай.
  */
-export function selectionImage(product: { images: string[]; options?: ProductOption[] }, selections: Record<string, string>): string | null {
+export function selectionImage(product: { images: string[] } & WithCombos, selections: Record<string, string>): string | null {
+  const own = comboOf(product, selections)?.image;
+  if (own) return own;
   const linked = (product.options ?? []).map((option) => option.images?.[selections[option.name] ?? ""]).find(Boolean);
   return linked ?? product.images[0] ?? null;
 }

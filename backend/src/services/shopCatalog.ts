@@ -34,6 +34,7 @@ const listProductSelect = {
   name: true,
   categoryId: true,
   images: true,
+  combos: true,
   category: { select: { id: true, name: true } },
   variants: {
     orderBy: { sortOrder: 'asc' as const },
@@ -159,6 +160,7 @@ export function publicProductListItem(
     sizeChart: [] as typeof full.sizeChart,
     optionPrices: [] as typeof full.optionPrices,
     skuStocks: full.type === 'order' ? [] : full.skuStocks,
+    combos: [] as typeof full.combos,
   };
 }
 

@@ -9,7 +9,7 @@ import { fromDatetimeLocal } from "@/lib/format";
 import { useToast } from "@/lib/toast";
 import type { AdminProduct } from "@/types";
 import { createRoundOnce, REPLY_LOST, replyLost } from "../createOnce";
-import { draftProblem, roundAmounts, seedDraft, shownPrice } from "../roundDraft";
+import { draftProblem, roundAmounts, seedDraft, shownPrice, unpriced } from "../roundDraft";
 import { FormHead, KindSwitch } from "./FormParts";
 import { ProductPicker } from "./ProductPicker";
 import { CLOSE_TIME, CloseSection, closeText, joinClose, PriceSection, ProductSummary, ShopPreview, StockSection, stockTotal, type CloseAt } from "./RoundFields";
@@ -44,7 +44,7 @@ export function ReleaseForm({ kind, initialProductId, backLabel = "Буцах", 
   const pick = useCallback((picked: AdminProduct) => {
     uncertain.current = false;
     setProduct(picked);
-    setDraft((old) => ({ ...seedDraft(picked.options, picked.currentRound, false), stock: old.stock }));
+    setDraft((old) => ({ ...seedDraft(picked.options, picked.currentRound, false, picked.combos, true), stock: old.stock }));
     setPicking(false);
     setError(null);
   }, []);
@@ -65,7 +65,7 @@ export function ReleaseForm({ kind, initialProductId, backLabel = "Буцах", 
   const amounts = roundAmounts(draft, ready, hasOptions);
   const closeLocal = ready ? "" : joinClose(close);
   const closeAt = closeLocal ? fromDatetimeLocal(closeLocal) : null;
-  const missing = !product || picking ? "Бараагаа сонгоно уу." : amounts.sellPrice <= 0 ? "Зарах үнээ бичнэ үү." : !ready && !closeAt ? "Захиалга хаах өдрөө сонгоно уу." : null;
+  const missing = !product || picking ? "Бараагаа сонгоно уу." : amounts.sellPrice <= 0 ? "Зарах үнээ бичнэ үү." : unpriced(draft, hasOptions) ?? (!ready && !closeAt ? "Захиалга хаах өдрөө сонгоно уу." : null);
 
   const unlock = () => { locked.current = false; setSaving(false); };
   const save = async (status: "ACTIVE" | "DRAFT" | "HIDDEN") => {
@@ -111,7 +111,7 @@ export function ReleaseForm({ kind, initialProductId, backLabel = "Буцах", 
           <NoteField value={note} onChange={edit(setNote)} />
         </fieldset>
         <Section title="Дэлгүүрт ингэж харагдана" className="lg:sticky lg:top-[95px]">
-          <ShopPreview product={product} price={shownPrice(amounts)} closeAt={closeAt} stock={ready ? stockTotal(draft, hasOptions) : null} />
+          <ShopPreview product={product} price={shownPrice(amounts, draft)} closeAt={closeAt} stock={ready ? stockTotal(draft, hasOptions) : null} />
           <p className="mt-4 mb-4 text-[16px] leading-[1.5] text-ink-2">{ready ? "Гармагц шууд зарагдана. Үлдэгдэл дуусахад өөрөө зогсоно." : closeAt ? <>Захиалга <strong className="text-ink">{closeText(close)}</strong> цагт өөрөө хаагдана. Дараа нь ачааны багцад холбоно.</> : "Хаах өдөр болоход захиалга өөрөө хаагдана. Дараа нь ачааны багцад холбоно."}</p>
           {error && <div className="mb-3"><ErrorNote>{error}</ErrorNote></div>}
           <Button size="bar" full disabled={Boolean(missing) || saving} busyText="Гаргаж байна…" onClick={() => save("ACTIVE")}>Худалдаанд гаргах</Button>

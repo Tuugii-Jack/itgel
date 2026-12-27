@@ -33,6 +33,16 @@ export interface OptionPrice {
   costPrice?: number;
 }
 
+/** Хослолын тохиргоо. Зөвхөн бөглөсөн нь ирнэ. */
+export interface ProductCombo {
+  selections: Record<string, string>;
+  /** Шинэ гаргалтад санал болгох үнэ: зөвхөн админд. Гарсан гаргалтын үнэ `optionPrices`-д. */
+  price?: number;
+  image?: string;
+  /** Ийм хослол огт байхгүй. «Дууссан» биш. */
+  unavailable?: boolean;
+}
+
 /** Нэг хослол — ж: Хар + XL + Хөвөн. */
 export interface SkuStock {
   selections: Record<string, string>;
@@ -77,6 +87,7 @@ export interface Product {
   arriveTo: string;
   images: string[];
   options: ProductOption[];
+  combos?: ProductCombo[];
   /** Нийцүүлэлт — options-оос «Хэмжээ»/«Өнгө». */
   sizes: string[];
   colors: string[];
@@ -218,6 +229,7 @@ export interface AdminProduct {
   category?: { id: string; name: string };
   images: string[];
   options: ProductOption[];
+  combos?: ProductCombo[];
   sizes: string[];
   colors: string[];
   sizeChart: SizeChartRow[];

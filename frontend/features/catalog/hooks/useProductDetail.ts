@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { useCart } from "@/lib/cart";
 import {
+  comboOf,
+  optionValueMissing,
   optionValueSoldOut,
   priceForSelections,
   productSoldOut,
@@ -18,6 +20,7 @@ function onlyChoices(product: Product | null): Record<string, string> {
   for (const opt of product?.options ?? []) {
     if (opt.values.length !== 1) continue;
     const value = opt.values[0]!;
+    if (optionValueMissing(product!, {}, opt.name, value)) continue;
     if (product!.type === "ready" && optionValueSoldOut(product!.skuStocks, {}, opt.name, value)) continue;
     choices[opt.name] = value;
   }
@@ -79,6 +82,7 @@ export function useProductDetail(id: string, initial: Product | null) {
     };
     if (closed) return refuse("Энэ барааны захиалга хаагдсан.");
     if (missingOpt) return refuse(`${missingOpt.name} сонгоно уу.`, missingOpt.name);
+    if (comboOf(product, selections)?.unavailable) return refuse("Энэ хослол байхгүй. Өөр сонголт авна уу.");
     if (!isOrder && lineStock < qty) return refuse("Энэ сонголтын үлдэгдэл хүрэлцэхгүй байна.");
     setNotice(null);
     const added = cart.add({
@@ -103,6 +107,7 @@ export function useProductDetail(id: string, initial: Product | null) {
     product,
     selections,
     setSelections,
+    resetSelections: () => setSelections(onlyChoices(product)),
     qty,
     setQty,
     error,

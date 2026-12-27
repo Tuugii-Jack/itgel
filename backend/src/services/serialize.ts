@@ -22,11 +22,11 @@ import {
 } from '../lib/optionPrices.js';
 import {
   optionsFromVariants,
-  selectionImage,
   selectionsOf,
   sizeColorCompat,
   sizeColorFromSelections,
 } from '../lib/options.js';
+import { combosOf, selectionImage, unavailableIn } from '../lib/combos.js';
 import { leasingFeeHold } from '../lib/leasing.js';
 import { itemQtyStatusOf, qtySnapshotOf } from '../lib/itemQty.js';
 import { goodsPaid } from './money.js';
@@ -62,7 +62,12 @@ export function publicProduct(round: RoundWithProduct, now = new Date()) {
   const { product } = round;
   const arrival = round.closeAt === null ? computeArrival(null, 0, 0, now) : null;
   const options = optionsFromVariants(product.variants);
-  const range = displayPriceRange(round.sellPrice, round.optionPrices);
+  const missing = unavailableIn(product.combos);
+  // Байхгүй хослолын үнэ «…₮-с»-д, үлдэгдэл нь «… ширхэг үлдсэн»-д орохгүй.
+  const range = displayPriceRange(round.sellPrice, round.optionPrices?.filter((row) => !missing(row.selections)));
+  const ready = round.closeAt === null;
+  const skuStocks = publicSkuStocks(round.skuStocks, { availableAsStock: ready }).map((row) => (missing(row.selections) ? { ...row, stock: 0 } : row));
+  const hidden = (round.skuStocks ?? []).filter((row) => missing(row.selections)).reduce((sum, row) => sum + Math.max(0, row.available ?? row.stock - (row.reserved ?? 0)), 0);
   return {
     id: round.id,
     productId: product.id,
@@ -74,12 +79,9 @@ export function publicProduct(round: RoundWithProduct, now = new Date()) {
     price: range.price,
     priceMax: range.priceMax,
     optionPrices: publicOptionPrices(round.optionPrices),
-    skuStocks: publicSkuStocks(round.skuStocks, { availableAsStock: round.closeAt === null }),
-    stock:
-      round.closeAt === null
-        ? (round.available ?? Math.max(0, round.stock - (round.reserved ?? 0)))
-        : round.stock,
-    type: round.closeAt === null ? ('ready' as const) : ('order' as const),
+    skuStocks,
+    stock: ready ? Math.max(0, (round.available ?? round.stock - (round.reserved ?? 0)) - hidden) : round.stock,
+    type: ready ? ('ready' as const) : ('order' as const),
     ownerKind: round.ownerKind === 'LEASING' ? ('LEASING' as const) : ('SHOP' as const),
     status: effectiveRoundStatus(round.status, round.closeAt, now),
     closeAt: toIso(round.closeAt),
@@ -89,6 +91,8 @@ export function publicProduct(round: RoundWithProduct, now = new Date()) {
     arriveTo: arrival?.arriveTo.toISOString() ?? '',
     images: product.images,
     options,
+    // Санал болгох үнэ нь админых: дэлгүүрт зөвхөн гаргалтын үнэ.
+    combos: combosOf(product.combos).flatMap(({ price: _price, ...combo }) => (combo.image || combo.unavailable ? [combo] : [])),
     ...sizeColorCompat(options),
     sizeChart: (product.sizeChart ?? []).map((row) => ({
       size: row.size,
@@ -168,6 +172,7 @@ export function adminProduct(
     category: product.category ? { id: product.category.id, name: product.category.name } : undefined,
     images: product.images,
     options,
+    combos: combosOf(product.combos),
     ...sizeColorCompat(options),
     sizeChart: (product.sizeChart ?? []).map((row) => ({
       id: row.id,

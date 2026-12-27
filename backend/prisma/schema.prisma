@@ -107,6 +107,9 @@ model Product {
   description String?
   categoryId  String
   images      String[] @default([])
+  /// Хослол бүрийн үнэ, зураг, «Байхгүй»: [{ selections, price?, image?, unavailable? }]. Бөглөсөн нь л (`lib/combos.ts`).
+  /// Үнэ нь зөвхөн шинэ гаргалтад санал болгоно: гарсан гаргалтын үнэ `RoundOptionPrice`-д.
+  combos      Json     @default("[]")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   deletedAt   DateTime?

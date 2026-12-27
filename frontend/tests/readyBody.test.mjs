@@ -14,7 +14,7 @@ test("хариу нь тасарсан үүсгэлтийг олно: өмнө �
 });
 
 test("загварт хэмжээний хүснэгт орохгүй: сервер дээрх нь хэвээр", () => {
-  const draft = { name: " Ор ", description: "", categoryId: "c1", options: [{ name: "Өнгө", values: ["Хар", " "] }, { name: "", values: [] }], sizeChart: [{ size: "S", heightRange: "", chestCm: "" }] };
+  const draft = { name: " Ор ", description: "", categoryId: "c1", options: [{ name: "Өнгө", values: ["Хар", " "] }, { name: "", values: [] }], combos: [], sizeChart: [{ size: "S", heightRange: "", chestCm: "" }] };
   assert.deepEqual(readyTemplate(draft, ["a"]), { name: "Ор", description: undefined, categoryId: "c1", images: ["a"], options: [{ name: "Өнгө", values: ["Хар"] }] });
   assert.equal(readyTemplate(draft, [], true).description, "");
 });

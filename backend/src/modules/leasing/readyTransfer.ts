@@ -2,6 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../../prisma.js';
 import { beginActorIdempotency, hashActorPayload, loadActorIdempotency } from '../../lib/actorIdempotency.js';
 import { audit } from '../../lib/audit.js';
+import { combosOf } from '../../lib/combos.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { leasingFeeSnapshot } from '../../lib/leasing.js';
@@ -530,6 +531,7 @@ async function ensureDestRound(
       description: string | null;
       categoryId: string;
       images: string[];
+      combos: unknown;
       variants: { kind: string; value: string; sortOrder: number; imageUrl: string | null }[];
       sizeChart: { size: string; heightRange: string; chestCm: string; sortOrder: number }[];
     };
@@ -560,6 +562,8 @@ async function ensureDestRound(
       description: input.sourceProduct.description,
       categoryId: input.sourceProduct.categoryId,
       images: input.sourceProduct.images,
+      // Зөвхөн зураг: шилжсэн бараа гарт байгаа тул «Байхгүй» хуулагдахгүй, лизингийн маягтад арилгах газар ч байхгүй.
+      combos: combosOf(input.sourceProduct.combos).flatMap(({ selections, image }) => (image ? [{ selections, image }] : [])),
       ownerKind: 'LEASING',
       ownerAdminId: input.ownerAdminId,
       variants: {

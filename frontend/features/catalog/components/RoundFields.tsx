@@ -12,7 +12,7 @@ import { priceLabel } from "@/lib/options";
 import { useClosing } from "@/lib/useClosing";
 import type { AdminProduct } from "@/types";
 import { EVERY_COMBO, optionCounts, splitPrices, type RoundDraft } from "../roundDraft";
-import { ComboInputs, LabelledInput } from "./ComboInputs";
+import { ComboInputs, LabelledInput, Missing } from "./ComboInputs";
 import { MoneyInput } from "./FormParts";
 import { SkuStockEditor } from "./SkuStockEditor";
 
@@ -59,8 +59,8 @@ export function PriceSection({ product: { options }, draft, onChange }: Draft) {
           })}
         </div>
       )}
-      {draft.priceBy === EVERY_COMBO && <ComboInputs options={options} rows={draft.prices} render={(row) => <MoneyInput value={draft.prices.find((entry) => entry.key === row.key)?.sell ?? ""} placeholder={draft.sell} onChange={(sell) => set((selections) => selections === row.selections, sell)} className="text-[18px]!" />} />}
-      {draft.priceBy && draft.prices.some((row) => !row.sell.trim()) && <p className="mt-3 mb-0 text-[15px] text-ink-2">Хоосон нүд дээрх зарах үнээр тооцогдоно.</p>}
+      {draft.priceBy === EVERY_COMBO && <ComboInputs options={options} rows={draft.prices} render={(row) => draft.prices.find((entry) => entry.key === row.key)?.off ? <Missing /> : <MoneyInput value={draft.prices.find((entry) => entry.key === row.key)?.sell ?? ""} placeholder={draft.sell} onChange={(sell) => set((selections) => selections === row.selections, sell)} className="text-[18px]!" />} />}
+      {draft.priceBy && draft.prices.some((row) => !row.off && !row.sell.trim()) && <p className="mt-3 mb-0 text-[15px] text-ink-2">Хоосон нүд дээрх зарах үнээр тооцогдоно.</p>}
     </Section>
   );
 }

@@ -76,7 +76,7 @@ export function catalogServer({ role = "ADMIN", count = 0, long = false, product
       const links = Object.entries(given ?? before.find((row) => row.name === option.name)?.images ?? {}).filter(([value, url]) => option.values.includes(value) && images.includes(url));
       return links.length > 0 ? { ...option, images: Object.fromEntries(links) } : option;
     });
-    const template = (body) => Object.fromEntries(["name", "description", "categoryId", "images", "options", "sizeChart"].filter((key) => body[key] !== undefined).map((key) => [key, body[key]]));
+    const template = (body) => Object.fromEntries(["name", "description", "categoryId", "images", "options", "combos", "sizeChart"].filter((key) => body[key] !== undefined).map((key) => [key, body[key]]));
 
     return ({ method, path, query: raw, body }) => {
       const query = new URLSearchParams(raw);

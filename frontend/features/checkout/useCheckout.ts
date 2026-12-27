@@ -4,6 +4,7 @@ import { useCart } from "@/lib/cart";
 import { checkoutOrderCodes, forgetCheckoutOrder, patchCheckoutDraft, readCheckoutDraft, rememberCheckoutOrder } from "@/lib/checkoutDraft";
 import { checkoutIdempotencyKey, clearCheckoutIdempotencyKey } from "@/lib/checkoutIdempotency";
 import { deferEffect } from "@/lib/deferEffect";
+import { selectionValues } from "@/lib/options";
 import { useSession } from "@/lib/session";
 import { useNavigate } from "@/lib/useNavigate";
 import type { PublicOrder } from "@/types";
@@ -86,9 +87,11 @@ export function useCheckout(refreshCart: () => void) {
 
   /** `true` — төлбөрийн хуудас нээгдсэн. `false` — хүн дараагийн алхмаа сонгоно. */
   const create = async (customer: string, leasing: boolean): Promise<boolean> => {
-    const blocked = cart.lines.find((line) => (line.unavailable && line.type === "order") || overStock(line));
+    const blocked = cart.lines.find((line) => (line.unavailable && (line.type === "order" || line.noCombo)) || overStock(line));
     if (blocked) {
-      setNote({ tone: "danger", text: blocked.unavailable
+      setNote({ tone: "danger", text: blocked.noCombo
+        ? `«${blocked.name}, ${selectionValues(blocked.selections, blocked.size, blocked.color)}» байхгүй болсон. Сагснаас хасаад өөр сонголт авна уу.`
+        : blocked.unavailable
         ? `«${blocked.name}» барааны захиалга хаагдсан. Сагснаас хасна уу.`
         : `«${blocked.name}» ${blocked.stock} ширхэг үлдсэн. Тоог нь бууруулна уу.` });
       return false;

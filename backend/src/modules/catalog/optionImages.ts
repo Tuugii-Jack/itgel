@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { badRequest } from '../../lib/errors.js';
-import { variantRowsFromOptions, type ProductOption } from '../../lib/options.js';
+import { savedCombos, type Combo } from '../../lib/combos.js';
+import { optionsFromVariants, variantRowsFromOptions, type ProductOption } from '../../lib/options.js';
 
 /** Нэг барааны зургийн дээд тоо. frontend/features/catalog/productDraft.ts `IMAGE_COUNT_MAX`-тай ижил. */
 export const MAX_PRODUCT_IMAGES = 30;
@@ -29,14 +30,14 @@ export function linkedVariantRows(options: ProductOption[], images: string[], be
 
 /**
  * Барааны зураг, сонголтыг хамт хадгална: барааны мөрийг түгждэг тул зургийг нь хасах, холбох зэрэг ирсэн ч байхгүй зураг
- * руу заасан холбоос үлдэхгүй. `options`, `images`-ийн ирээгүйг нь хөндөхгүй.
+ * руу заасан холбоос үлдэхгүй. `options`, `images`, `combos`-ийн ирээгүйг нь хөндөхгүй; байхгүй болсон сонголтын хослол хаягдана.
  */
 export async function saveOptionsAndImages(
   tx: Prisma.TransactionClient,
   productId: string,
-  { options, images }: { options?: ProductOption[]; images?: string[] },
+  { options, images, combos }: { options?: ProductOption[]; images?: string[]; combos?: Combo[] },
 ): Promise<void> {
-  if (!options && !images) return;
+  if (!options && !images && !combos) return;
   await tx.$queryRaw`SELECT "id" FROM "Product" WHERE "id" = ${productId} FOR UPDATE`;
   if (images) await tx.product.update({ where: { id: productId }, data: { images } });
   if (options) {
@@ -50,4 +51,9 @@ export async function saveOptionsAndImages(
   } else if (images) {
     await tx.productVariant.updateMany({ where: { productId, imageUrl: { notIn: images } }, data: { imageUrl: null } });
   }
+  const saved = await tx.product.findUniqueOrThrow({
+    where: { id: productId },
+    select: { images: true, combos: true, variants: { select: { kind: true, value: true, sortOrder: true } } },
+  });
+  await tx.product.update({ where: { id: productId }, data: { combos: savedCombos(optionsFromVariants(saved.variants), saved.images, combos, saved.combos) } });
 }

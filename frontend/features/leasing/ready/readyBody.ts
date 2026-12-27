@@ -9,9 +9,9 @@ import type { AdminProduct, ProductStatus } from "@/types";
 export const onSale = (status: ProductStatus): boolean => status === "ACTIVE" || status === "SOLD_OUT";
 
 /** Барааны загвар. Хэмжээний хүснэгт энэ маягтад байхгүй тул илгээхгүй: сервер дээрх нь хэвээр. */
-export function readyTemplate(draft: ProductDraft, images: string[], hadDescription = false) {
-  const { name, description, categoryId, images: list, options } = productBody(draft, images, hadDescription);
-  return { name, description, categoryId, images: list, options };
+export function readyTemplate(draft: ProductDraft, images: string[], hadDescription = false, hadCombos = false) {
+  const { name, description, categoryId, images: list, options, combos } = productBody(draft, images, hadDescription, hadCombos);
+  return { name, description, categoryId, images: list, options, ...(combos && { combos }) };
 }
 
 export const stockBody = (draft: RoundDraft, bySku: boolean) => {
