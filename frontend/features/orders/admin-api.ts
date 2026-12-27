@@ -8,6 +8,8 @@ import type {
   ArchiveDay,
   ArchiveProduct,
   ArchiveSearch,
+  OrderEditPreview,
+  OrderEditRequestLine,
   OrderTotals,
   OrdersByProductDate,
   OrdersByProductRow,
@@ -80,6 +82,13 @@ export const adminOrdersApi = {
       headers: { "Idempotency-Key": idempotencyKey },
       body,
     }).then((r) => r.data),
+
+  /** Хадгалахад юу болохыг серверээс асууна. Юу ч өөрчлөхгүй. */
+  previewOrderEdit: (id: string, body: { version: string; lines: OrderEditRequestLine[] }) =>
+    request<OrderEditPreview>(`/admin/orders/${id}/edit/preview`, { ...adminAuth, method: "POST", body }).then((r) => r.data),
+
+  editOrder: (id: string, body: { version: string; lines: OrderEditRequestLine[]; reason?: string; expected: { total: number; dueAmount: number } }, idempotencyKey: string) =>
+    request<AdminOrderDetail>(`/admin/orders/${id}/edit`, { ...adminAuth, method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body }).then((r) => r.data),
 
   setOrderStatus: (
     id: string,

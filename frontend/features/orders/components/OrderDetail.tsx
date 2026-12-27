@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { Download, Printer } from "lucide-react";
 import { LeasingBadge, LeasingGoodsBadge, ORDER_STATUS_LABEL, PageHead, Panel } from "@/components/admin/shared";
@@ -12,8 +13,11 @@ import { adminApi } from "@/lib/api";
 import { useAdminSession } from "@/lib/admin-session";
 import { recentLabel } from "@/lib/format";
 import { hasCustomizedSms } from "@/lib/smsEditOnce";
+import { useToast } from "@/lib/toast";
+import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { useOrderDetail, type OrderWorkspaceApi } from "../hooks/useOrderDetail";
 import { CopyPayLink } from "./CopyPayLink";
+import { EditOrder } from "./EditOrder";
 import { OrderCustomer } from "./OrderCustomer";
 import { OrderHistory } from "./OrderHistory";
 import { OrderItems } from "./OrderItems";
@@ -41,6 +45,10 @@ export function OrderDetail({
   backLabel?: string;
 }) {
   const { user } = useAdminSession();
+  const toast = useToast();
+  // Хаягт захиалгын id-тай: хөтчийн «Буцах» засварыг хаана, өөр захиалга засвартай нээгдэхгүй.
+  const [editing, setEditing] = useWorkspaceQuery("edit");
+  const [stale, setStale] = useState<string | null>(null);
   const roleAllowsBank = user?.role === "ADMIN" && workspaceProp !== "leasing";
   const detail = useOrderDetail({ orderId, onChanged, api, canWrite: canWriteProp, workspace: workspaceProp });
   const {
@@ -71,6 +79,24 @@ export function OrderDetail({
     return <><PageHead title="Захиалга" back={back} /><ErrorNote onRetry={load}>{error}</ErrorNote></>;
   }
   if (loading || !order || !ledger || order.id !== orderId) return <OrderDetailSkeleton back={back} />;
+
+  const rules = leasingPortal || order.edit?.blocked ? null : order.edit;
+  const canEdit = Boolean(rules) && (!rules!.addBlocked || Object.entries(rules!.lines).some(([id, blocked]) => !blocked && order.items.some((item) => item.id === id && !item.cancelled)));
+  if (rules && canEdit && editing === order.id) {
+    const close = () => { setStale(null); setEditing(null); };
+    return (
+      <EditOrder
+        // Захиалга өөрчлөгдсөн бол шинэ байдлаас нь эхэлнэ.
+        key={rules.version}
+        order={order}
+        rules={rules}
+        notice={stale}
+        onClose={close}
+        onSaved={async () => { toast.success("Захиалга засагдлаа."); await load(true); onChanged(); close(); }}
+        onStale={async (message) => { setStale(message); if (await load(true, true)) onChanged(); }}
+      />
+    );
+  }
 
   const { totals } = ledger;
   const canRecordBank = roleAllowsBank && ledger.manualPayment?.allowed === true && !order.debtClosedAt && totals.dueAmount > 0;
@@ -114,6 +140,7 @@ export function OrderDetail({
         {order.status === "CANCELLED"
           ? <Notice tone="danger" title="Захиалга цуцлагдсан">{canWriteStatus ? "Андуурсан бол «Бусад үйлдэл» дотроос цуцлалтыг буцаана." : ""}</Notice>
           : !leasingPortal && <Panel className="px-4 py-4 lg:px-6 lg:py-5"><ProgressStrip label="Захиалгын явц" steps={ORDER_FLOW.map((key) => ORDER_STATUS_LABEL[key])} current={step} /></Panel>}
+        {stale && <Notice tone="warn" title={stale} />}
         {lockShopPayments && <Notice tone="info">Лизингийн QPay, буцаалтыг лизингийн админ хариуцна. Дансаар орсон мөнгийг зөвхөн үндсэн ADMIN энд бүртгэнэ.</Notice>}
         {order.mixedOwnership && !canWritePayments && <Notice tone="warn">Холимог эзэмшлийн хуучин захиалга. Төлөв, цуцлалт, төлбөр, нөөцийг эзэмшигч удирдана. Хуваарилсан дүн нь баталгаажсан эзний орлого биш, хуваарилаагүй үлдэгдэл тусдаа харагдана.</Notice>}
       </div>
@@ -160,6 +187,7 @@ export function OrderDetail({
               canCancelItems={canCancelItems}
               busy={busy}
               failure={failure}
+              onEdit={canEdit ? () => { setStale(null); setEditing(order.id); } : undefined}
               onCancel={(itemId, reason, refund) => run(`item:${itemId}`, () => api.cancelOrderItem(order.id, itemId, { reason, refund }), "Бараа цуцлагдлаа.")}
             />
             {order.note && <Panel title="Тэмдэглэл"><p className="m-0 px-4 py-4 text-[16px] leading-[1.5] wrap-break-word whitespace-pre-wrap lg:px-6">{order.note}</p></Panel>}

@@ -273,7 +273,27 @@ export interface AdminOrderDetail extends Omit<AdminOrderRow, "itemCount"> {
   updatedAt: string;
   qpayInvoiceId?: string | null;
   qpayInvoiceAt?: string | null;
+  /** Засаж болох эсэх. Зөвхөн ADMIN-д ирнэ, бусдад `null`. */
+  edit?: OrderEditRules | null;
+  edits?: OrderEditRecord[];
 }
+
+/** `null` — болно, бичвэр — яагаад болохгүй. */
+export interface OrderEditRules {
+  /** Дэлгэц дээрх захиалга: хооронд нь өөрчлөгдвөл сервер хадгалахгүй. */
+  version: string;
+  blocked: string | null;
+  addBlocked: string | null;
+  /** Мөрийн id-гаар. */
+  lines: Record<string, string | null>;
+}
+export interface OrderEditLine { name: string; selections: Record<string, string>; qty: number; unitPrice: number }
+/** `from` хоосон бол нэмсэн бараа. `to` хоёр мөртэй бол нэмсэн ширхэг нь өөр үнэтэй. */
+export interface OrderEditChange { from: OrderEditLine | null; to: OrderEditLine[] }
+export interface OrderEditRecord { id: string; at: string; by: string | null; reason: string | null; changes: OrderEditChange[]; totalFrom: number; totalTo: number; dueTo: number }
+export interface OrderEditMoney { subtotal: number; cargoFee: number; storageFee: number; total: number; netPaid: number; dueAmount: number }
+export interface OrderEditPreview { changes: OrderEditChange[]; before: OrderEditMoney; after: OrderEditMoney }
+export interface OrderEditRequestLine { itemId?: string; productId?: string; selections?: Record<string, string>; qty: number }
 
 // --- Архив: устгасан бичлэгийг ч агуулсан бүрэн түүх ---
 

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Pencil } from "lucide-react";
 import { Panel } from "@/components/admin/shared";
 import { ProductImage } from "@/components/ProductImage";
 import { Button, LinkButton } from "@/components/ui";
@@ -9,12 +10,14 @@ import { selectionValues } from "@/lib/options";
 import type { AdminOrderDetail } from "@/types";
 import { CancelItem } from "./CancelItem";
 
-export function OrderItems({ order, canCancelItems, busy, failure, onCancel }: {
+export function OrderItems({ order, canCancelItems, busy, failure, onCancel, onEdit }: {
   order: AdminOrderDetail;
   canCancelItems: boolean;
   busy: boolean;
   failure: { key: string; message: string } | null;
   onCancel: (itemId: string, reason: string | undefined, refund: boolean) => Promise<boolean>;
+  /** Засаж болох захиалгад л ирнэ. */
+  onEdit?: () => void;
 }) {
   const [openItgel, setOpenItgel] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<string | null>(null);
@@ -53,6 +56,7 @@ export function OrderItems({ order, canCancelItems, busy, failure, onCancel }: {
           );
         })}
       </ul>
+      {onEdit && <div className="border-t border-line px-4 py-3.5 lg:px-6"><Button variant="outline" className="max-sm:w-full" disabled={busy} onClick={onEdit}><Pencil className="size-[18px]" aria-hidden />Захиалга засах</Button></div>}
     </Panel>
   );
 }
