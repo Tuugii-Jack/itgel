@@ -11,7 +11,12 @@ function token(): string {
 const pools = new Map<'8' | '9', Promise<() => string>>();
 async function nextPhone(prefix: '8' | '9'): Promise<string> {
   if (!pools.has(prefix)) pools.set(prefix, phonePool(prefix));
-  return (await pools.get(prefix)!)();
+  const pool = pools.get(prefix)!;
+  try { return (await pool)(); } catch {
+    // Блок дууссан: давталт ихтэй тестэд шинэ блок. Зэрэг дуудагчид нэгийг нь хуваалцана.
+    if (pools.get(prefix) === pool) pools.set(prefix, phonePool(prefix));
+    return nextPhone(prefix);
+  }
 }
 
 export async function seedAdmin(role: AdminRoleName = 'STAFF') {

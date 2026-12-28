@@ -24,7 +24,7 @@ const db = vi.hoisted(() => ({
       })),
     },
     payment: { create: vi.fn(), groupBy: vi.fn(), count: vi.fn() },
-    qpayInvoice: { count: vi.fn(async () => 0) },
+    qpayInvoice: { count: vi.fn(async () => 0), findMany: vi.fn(async () => []) },
     moneyException: { count: vi.fn(async () => 0) },
     auditLog: { findMany: vi.fn() },
   },
@@ -65,7 +65,6 @@ let order: {
   id: string; code: string; status: string; deletedAt: null; subtotal: number;
   deliveryFee: number; storageFee: number; cargoFee: number; leasingFee: number;
   paidAmount: number; refundedAmount: number; isLeasing: boolean; fulfilment: null;
-  qpayInvoices: never[];
 };
 let payments: { kind: string; amount: number }[];
 
@@ -76,7 +75,6 @@ beforeEach(() => {
     id: 'order', code: 'TEST-1', status: 'ARRIVED', deletedAt: null, subtotal: 200_000,
     deliveryFee: 0, storageFee: 0, cargoFee: 0, leasingFee: 0,
     paidAmount: 200_000, refundedAmount: 0, isLeasing: false, fulfilment: null,
-    qpayInvoices: [],
   };
   payments = [{ kind: 'PAYMENT', amount: 200_000 }];
   db.transaction.mockImplementation(async (callback) => {

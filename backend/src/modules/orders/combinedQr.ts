@@ -8,9 +8,9 @@ import { goodsLabel, qpayDescription } from '../../lib/orderWords.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { prisma } from '../../prisma.js';
 import {
-  applyQpayPayment, cancelQpayInvoice, checkQpayInvoice, closeReplacedInvoices, createQpayInvoice, isQpayReady, qpayPublicStatus, type QpayInvoice,
+  applyQpayPayment, cancelQpayInvoice, checkQpayInvoice, closeReplacedInvoices, createQpayInvoice, isQpayReady, qpayPublicStatus, racedInvoices, type QpayInvoice,
 } from '../../services/qpay.js';
-import { COMBINED, invoicesOf } from '../../integrations/qpay/combined.js';
+import { COMBINED } from '../../integrations/qpay/combined.js';
 import { shopShareOf } from '../../services/money.js';
 import { assertCartPayable } from './cart.js';
 
@@ -48,7 +48,7 @@ export async function issueCombinedQr(customerId: string, codes: string[]): Prom
   const shares = sharesOf(orders), ids = orders.map((order) => order.id);
   for (const id of ids) await assertCartPayable(id);
   if (!isQpayReady('shop')) throw conflict('QPay одоогоор идэвхжээгүй.', { code: 'QPAY_NOT_READY', ...qpayPublicStatus() });
-  await closeReplacedInvoices(shares, { deadlineMs: REPLACED_CANCEL_MS });
+  const tried = await closeReplacedInvoices(shares, { deadlineMs: REPLACED_CANCEL_MS });
 
   const amount = shares.reduce((sum, share) => sum + share.amount, 0);
   const invoice = await createQpayInvoice({ orderCode: `IT-${randomUUID().slice(0, 8)}`, amount, description: qpayDescription('Итгэл', orders[0]!.customer, orders.flatMap((order) => order.items)) }, 'shop');
@@ -60,19 +60,17 @@ export async function issueCombinedQr(customerId: string, codes: string[]): Prom
     try { current = now.length === wanted.length ? sharesOf(now) : []; } catch { /* өөрчлөгдсөн: доор хаана */ }
     // Бүртгэлийг заавал үлдээнэ: энэ QR-аар мөнгө орвол аль захиалгынх, хэд болох нь мэдэгдэнэ.
     await tx.qpayInvoice.create({ data: { id: invoice.invoiceId, account: 'shop', purpose: COMBINED, amount: invoice.amount, shares: { create: shares.map(({ orderId, amount: part, purpose }) => ({ orderId, amount: part, purpose })) } } });
-    if (!same(shares, current)) return { live: false, raced: false };
-    const others = await tx.qpayInvoice.count({
-      where: { AND: [{ OR: ids.map(invoicesOf) }, { OR: [{ purpose: COMBINED }, ...shares.map(({ orderId, purpose }) => ({ orderId, purpose }))] }], id: { not: invoice.invoiceId }, cancelledAt: null, payments: { none: { kind: 'PAYMENT' } } },
-    });
+    if (!same(shares, current)) return { live: false, raced: [] };
+    const others = await racedInvoices(tx, shares, invoice.invoiceId, tried);
     await audit({ actor: `customer:${customerId}`, action: 'QPAY_INVOICE', entity: 'Customer', entityId: customerId, after: { invoiceId: invoice.invoiceId, amount, purpose: COMBINED, account: 'shop', orders: shares.map(({ code, amount: part, purpose }) => ({ code, amount: part, purpose })) } }, tx);
-    return { live: true, raced: others > 0 };
+    return { live: true, raced: others };
   });
   if (!live) {
     const closed = await cancelQpayInvoice(invoice.invoiceId, { silent: true, kind: 'shop', deadlineMs: REPLACED_CANCEL_MS });
     if (closed) await prisma.qpayInvoice.updateMany({ where: { id: invoice.invoiceId, cancelledAt: null }, data: { cancelledAt: new Date() } });
     throw conflict('Захиалгын дүн энэ хооронд өөрчлөгдсөн. Хуудсаа шинэчлээд дахин төлнө үү.', { code: 'ORDER_CHANGED' });
   }
-  if (raced) await closeReplacedInvoices(shares, { deadlineMs: REPLACED_CANCEL_MS, keep: invoice.invoiceId });
+  if (raced.length > 0) await closeReplacedInvoices(shares, { deadlineMs: REPLACED_CANCEL_MS, only: raced });
   return {
     invoiceId: invoice.invoiceId, amount: invoice.amount, createdAt: new Date().toISOString(), qrText: invoice.qrText, qrImage: invoice.qrImage, shortUrl: invoice.shortUrl, urls: invoice.urls,
     shares: shares.map(({ code, name, amount: part }) => ({ code, name, amount: part })),
