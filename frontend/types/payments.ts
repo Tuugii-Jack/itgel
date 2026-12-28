@@ -22,7 +22,19 @@ export interface Payment {
   note: string | null;
   actor: string;
   createdAt: string;
+  /** Бүртгэсэн ажилтан. Системийн бүртгэлд хоосон. */
+  by?: string | null;
+  /** Энэ мөр аль төлбөрийг залруулсан: буцаалт биш. */
+  correctsId?: string | null;
+  /** Буруу бүртгэсэн гэж залруулсан. */
+  corrected?: boolean;
+  correctable?: boolean;
 }
+
+export type ManualMethod = "CARD" | "CASH" | "BANK_TRANSFER";
+export interface ManualPaymentBody { method: ManualMethod; amount: number; due: number; reference?: string; payeeKind: "SHOP" | "LEASING" }
+/** «Буруу бүртгэсэн» гэвэл юу болох. */
+export interface CorrectionPreview { amount: number; method: ManualMethod; paidAmount: number; dueAmount: number; dueAfter: number; handedQty: number; courierQty: number; settled: boolean }
 
 export interface OrderTotals {
   subtotal: number;

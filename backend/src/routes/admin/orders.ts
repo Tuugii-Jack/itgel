@@ -6,13 +6,16 @@ import { normalizePhone, PHONE_RE } from '../../lib/code.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
 import { hashActorPayload, readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
 import { canonicalCheckoutPayload, isUniqueConstraintError, readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
-import { AppError, conflict, notFound } from '../../lib/errors.js';
+import { AppError, badRequest, conflict, notFound } from '../../lib/errors.js';
 import { profitOf, moneyText } from '../../lib/money.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
 import { completionOf, LAST_PAYMENT, missingOf, ORDER_STAGES, stageWhere } from '../../modules/orders/completion.js';
 import { orderEditInfo, previewOrderEdit, saveOrderEdit, swapInfo } from '../../modules/orders/edit.js';
+import { COUNTER_METHODS } from '../../modules/orders/counterPayment.js';
+import { assertMayRecord, referenceOf } from '../../modules/orders/manualPayment.js';
+import { MAX_INT } from '../../lib/inputs.js';
 import { createOrder, createOrderOnce } from '../../services/createOrder.js';
 import { adminPaymentsRouter } from './payments.js';
 import { adminOrderQpayRouter } from './orderQpay.js';
@@ -351,6 +354,13 @@ const createOrderBody = z
     note: z.string().trim().max(500).optional(),
     status: z.enum(['NEW', 'CONFIRMED']).default('NEW'),
     markPaid: z.boolean().default(false),
+    /** «Одоо төлсөн»: зөвхөн ADMIN. Захиалга `NEW` хэвээр, ажилтан баталгаажуулна. */
+    payment: z.object({
+      method: z.enum(COUNTER_METHODS),
+      amount: z.number().int().min(1).max(MAX_INT, 'Дүн хэт их байна.'),
+      reference: z.string().trim().max(120).optional(),
+      due: z.number().int().min(1).max(MAX_INT),
+    }).optional(),
     items: z
       .array(
         z.object({
@@ -367,6 +377,9 @@ const createOrderBody = z
       .max(30),
   })
   .superRefine((body, ctx) => {
+    if (body.payment && body.status !== 'NEW') {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Одоо төлсөн захиалгыг дараа нь баталгаажуулна.', path: ['status'] });
+    }
     if (!body.customerId && !body.email && !body.phone) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -391,15 +404,20 @@ adminOrdersRouter.post(
     const body = req.body as z.infer<typeof createOrderBody>;
     if (body.markPaid) throw conflict('Төлбөрийг QPay-ээр авна. Захиалга үүсгэхдээ гараар орлого бүртгэхгүй.');
     const actor = actorOf(req);
+    if (body.payment) assertMayRecord(req.auth?.role);
+    const pay = body.payment && { ...body.payment, reference: referenceOf(body.payment.method, body.payment.reference) };
 
     // Түлхүүргүй бол хуучин нээлттэй хуудас: өмнөхөөрөө.
     const key = readCheckoutIdempotencyKey(req.headers['idempotency-key']);
     const { customerId: pickedId, email, phone, status } = body;
     const once = key
-      ? { actorId: req.auth!.sub, key, payloadHash: hashActorPayload([canonicalCheckoutPayload(body), pickedId ?? null, email ?? null, phone ?? null, status]) }
+      ? { actorId: req.auth!.sub, key, payloadHash: hashActorPayload([canonicalCheckoutPayload(body), pickedId ?? null, email ?? null, phone ?? null, status, ...(pay ? [pay] : [])]) }
       : undefined;
 
-    const order = await createOrderOnce(once, async () => createOrder({
+    const order = await createOrderOnce(once, async () => {
+      if (pay && !once) throw badRequest('Хуудсаа дахин ачаалаад захиалгаа оруулна уу.');
+      return createOrder({
+      pay,
       customerId: pickedId ?? await resolveOnce(body),
       items: body.items,
       note: body.note,
@@ -409,7 +427,8 @@ adminOrdersRouter.post(
       markPaid: body.status === 'CONFIRMED' ? body.markPaid : false,
       customerName: body.name,
       once,
-    }), status, actor);
+      });
+    }, status, actor);
 
     const full = await prisma.order.findUniqueOrThrow({
       where: { id: order.id },

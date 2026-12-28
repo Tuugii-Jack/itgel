@@ -59,12 +59,14 @@ export function attributedShare(amount: number, ownSubtotal: number, allSubtotal
 
 /** Лизингийн дэвтэр — SHOP карго төлбөрийг алгасна. `null` болон LEASING тооцогдоно. */
 export function leasingPayeeSums(
-  payments: Array<{ kind: string; payeeKind: string | null; amount: number }>,
+  payments: Array<{ kind: string; payeeKind: string | null; amount: number; correctsId?: string | null }>,
 ): { paid: number; refunded: number } {
   let paid = 0;
   let refunded = 0;
   for (const payment of payments) {
     if (payment.payeeKind === 'SHOP') continue;
+    // Залруулга нь буцаалт биш: орсон дүнгээс хасна.
+    if (payment.correctsId) { paid -= payment.amount; continue; }
     if (payment.kind === 'PAYMENT') paid += payment.amount;
     if (payment.kind === 'REFUND') refunded += payment.amount;
   }

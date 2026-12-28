@@ -70,7 +70,8 @@ export async function recalcOrderTotals(tx: Tx, orderId: string): Promise<OrderT
       select: { qty: true, unitPrice: true },
     }),
     tx.payment.groupBy({
-      by: ['kind', 'payeeKind'],
+      // Залруулга бүр тусдаа бүлэг болно: буцаалт биш, орсон дүнгээс хасагдана.
+      by: ['kind', 'payeeKind', 'correctsId'],
       where: { orderId },
       _sum: { amount: true },
     }),
@@ -78,10 +79,10 @@ export async function recalcOrderTotals(tx: Tx, orderId: string): Promise<OrderT
 
   const subtotal = items.reduce((sum, i) => sum + i.unitPrice * i.qty, 0);
   const paidAmount = payments
-    .filter((p) => p.kind === 'PAYMENT')
-    .reduce((sum, p) => sum + (p._sum.amount ?? 0), 0);
+    .filter((p) => p.kind === 'PAYMENT' || p.correctsId)
+    .reduce((sum, p) => sum + (p.correctsId ? -1 : 1) * (p._sum.amount ?? 0), 0);
   const refundedAmount = payments
-    .filter((p) => p.kind === 'REFUND')
+    .filter((p) => p.kind === 'REFUND' && !p.correctsId)
     .reduce((sum, p) => sum + (p._sum.amount ?? 0), 0);
   const shopPaidAmount = Math.max(
     0,

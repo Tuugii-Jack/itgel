@@ -19,6 +19,9 @@ import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { workspaceHref } from "@/lib/workspaceNavigation";
 import type { AdminCustomer, SkuStock } from "@/types";
 import { firstSelections, freeOf, MAX_LINES, MAX_QTY, priceIn, selectionProblem, type RoundRow } from "../lib/orderLines";
+import { useSettled } from "@/lib/useSettled";
+import { manualPayBody, manualPayReady, NO_PAYMENT, type ManualDraft } from "../lib/manualPay";
+import { ManualPayFields, ManualPayReview } from "./ManualPay";
 import { OptionSelects, QtyField, RoundPicker } from "./OrderLineFields";
 
 type Line = RoundRow & { key: string; qty: number; selections: Record<string, string> };
@@ -52,16 +55,19 @@ const Step = ({ no, title, children, className = "" }: { no: number; title: stri
 export default function CreateOrderPage() {
   const { user } = useAdminSession();
   if (!isFullAdmin(user?.role)) return <Empty>Захиалга үүсгэх эрхгүй.</Empty>;
-  return <CreateOrder />;
+  return <CreateOrder mayRecord={user?.role === "ADMIN"} />;
 }
 
-function CreateOrder() {
+function CreateOrder({ mayRecord }: { /** «Одоо төлсөн»: зөвхөн ADMIN. */ mayRecord: boolean }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [buyer, setBuyer] = useState<Buyer>(NOBODY);
   const [isNew, setIsNew] = useState(false);
   const [lines, setLines] = useState<Line[]>([]);
-  const [paymentChoice, setPaymentChoice] = useState<"unpaid" | "confirmed_unpaid">("unpaid");
+  const [paymentChoice, setPaymentChoice] = useState<"unpaid" | "confirmed_unpaid" | "paid_now">("unpaid");
+  const [pay, setPay] = useState<ManualDraft>(NO_PAYMENT);
+  const [asking, setAsking] = useState(false);
+  const settled = useSettled(asking);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [attempts] = useState(orderAttempts);
@@ -71,6 +77,7 @@ function CreateOrder() {
   const linesValid = lines.length > 0 && lines.every((line) => !problemOf(line, lines));
   const subtotal = lines.reduce((sum, line) => sum + priceOf(line) * line.qty, 0);
   const pieces = lines.reduce((sum, line) => sum + line.qty, 0);
+  const paying = mayRecord && paymentChoice === "paid_now", payValid = !paying || manualPayReady(pay, subtotal);
   const update = (key: string, patch: Partial<Line>) => setLines((rows) => rows.map((line) => (line.key === key ? { ...line, ...patch } : line)));
   /** Сонголтгүй бараа дахин нэмэхэд тоо нь өснө. Сонголттой бол өөр хэмжээ, өнгө сонгохоор шинэ мөр болно. */
   const add = (row: RoundRow) => {
@@ -91,6 +98,7 @@ function CreateOrder() {
         note: note.trim() || undefined,
         ...adminOrderPaymentChoice(paymentChoice),
         items: lines.map((line) => ({ productId: line.round.id, qty: line.qty, selections: line.selections })),
+        ...(paying && { payment: manualPayBody(pay, subtotal) }),
       };
       const order = await adminApi.createOrder(form, attempts.keyFor(form));
       toast.success(`${order.code} үүслээ.`);
@@ -119,10 +127,19 @@ function CreateOrder() {
           <div className="mb-4 flex flex-col gap-2">
             <ChoiceCard selected={paymentChoice === "unpaid"} onSelect={() => setPaymentChoice("unpaid")} title="Төлбөр хүлээнэ">Хэрэглэгч QPay-ээр төлсний дараа баталгаажна.</ChoiceCard>
             <ChoiceCard selected={paymentChoice === "confirmed_unpaid"} onSelect={() => setPaymentChoice("confirmed_unpaid")} title="Төлөөгүй ч баталгаажуулах">Үлдэгдэлтэй захиалга болж үлдэнэ.</ChoiceCard>
+            {mayRecord && <ChoiceCard selected={paymentChoice === "paid_now"} onSelect={() => setPaymentChoice("paid_now")} title="Одоо төлсөн">Төлбөр нь захиалгатай хамт бүртгэгдэнэ. Дараа нь баталгаажуулна.</ChoiceCard>}
           </div>
+          {paying && subtotal > 0 && <div className="mb-4 flex flex-col gap-3.5 rounded-[14px] border border-line p-4"><ManualPayFields draft={pay} due={subtotal} onChange={(patch) => setPay((old) => ({ ...old, ...patch, ...(patch.method && patch.method !== old.method && { reference: "" }) }))} /></div>}
           <Field label="Тэмдэглэл (заавал биш)"><Textarea value={note} onChange={(value) => setNote(value.slice(0, 500))} rows={2} placeholder="Жишээ: утсаар захиалсан" /></Field>
           {error && <div className="mt-4"><ErrorNote>{error}</ErrorNote></div>}
-          <Button full size="lg" className="mt-4" busyText="Үүсгэж байна…" disabled={!buyerValid || !linesValid} onClick={submit}>Захиалга үүсгэх</Button>
+          {asking && paying && buyerValid && linesValid && payValid ? (
+            <div className="mt-4 flex flex-col gap-3.5 border-t border-line pt-4">
+              <ManualPayReview draft={pay} due={subtotal} customer={buyer.name.trim() || buyer.phone || buyer.email} />
+              <Button full size="lg" busyText="Үүсгэж байна…" disabled={!settled} onClick={submit}>Тийм, захиалга үүсгэх</Button>
+              <Button full variant="outline" onClick={() => setAsking(false)}>Буцаж засах</Button>
+            </div>
+          ) : <Button full size="lg" className="mt-4" busyText="Үүсгэж байна…" disabled={!buyerValid || !linesValid || !payValid} onClick={paying ? () => setAsking(true) : submit}>Захиалга үүсгэх</Button>}
+          {buyerValid && linesValid && !payValid && <p className="mt-2 mb-0 text-center text-[15px] text-ink-2">{pay.method === null ? "Яаж төлснийг сонгоно уу." : pay.method === "BANK_TRANSFER" && !pay.reference.trim() ? "Гүйлгээний дугаар бичнэ үү." : "Орсон дүнгээ шалгана уу."}</p>}
           {(!buyerValid || !linesValid) && <p className="mt-2 mb-0 text-center text-[15px] text-ink-2">{!buyerValid ? "Хэрэглэгчээ сонгоно уу." : lines.length === 0 ? "Бараа нэмнэ үү." : "Улаанаар тэмдэглэсэн барааг засна уу."}</p>}
         </Step>
       </div>

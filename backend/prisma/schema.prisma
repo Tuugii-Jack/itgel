@@ -615,13 +615,17 @@ model Payment {
   note      String?
   /// SHOP = карго/агуулах (Итгэл). LEASING = лизингийн төлбөр. Хоосон = захиалгын үндсэн данс.
   payeeKind InventoryOwner?
-  /// Хэн бүртгэсэн: "admin:<id>" | "system".
+  /// Буруу бүртгэснийг залруулсан эсрэг мөр (`REFUND`): аль төлбөрийг. Хоёулаа болоогүйд тооцогдоно, жинхэнэ буцаалт биш.
+  correctsId String?      @unique
+  /// Хэн бүртгэсэн: "admin:<id>" | "system". Залруулгад "correction:<id>".
   actor     String
   createdAt DateTime      @default(now())
 
   /// Restrict: төлбөрийн бүртгэлтэй захиалга устахгүй.
   order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
   qpayInvoice QpayInvoice? @relation(fields: [qpayInvoiceId], references: [id], onDelete: SetNull)
+  corrects   Payment? @relation("PaymentCorrection", fields: [correctsId], references: [id], onDelete: Restrict)
+  correction Payment? @relation("PaymentCorrection")
 
   @@index([orderId, createdAt])
   @@index([createdAt])

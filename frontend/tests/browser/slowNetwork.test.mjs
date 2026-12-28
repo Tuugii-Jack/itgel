@@ -52,7 +52,8 @@ test("захиалга: төлбөр бүртгэсний дараа QPay хэс
     return request.path === QPAY && order.dueAmount === 0 ? { body: { data: { ...answer.body.data, invoiceId: null, invoiceAt: null } } } : answer;
   };
   await staff(late(api, QPAY), "/shop?order=o1", PHONE);
-  await page.text("Дансаар орсон бол");
+  await page.text("Төлбөр бүртгэх");
+  await page.press("Дансаар");
   await page.eval(() => {
     const field = [...document.querySelectorAll("label")].find((e) => e.innerText.startsWith("Банкны гүйлгээний дугаар")).querySelector("input");
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "ХААН 1");
@@ -60,7 +61,7 @@ test("захиалга: төлбөр бүртгэсний дараа QPay хэс
   });
   await page.press("Үргэлжлүүлэх");
   await page.press("Тийм, бүртгэх");
-  await page.waitFor("бүрэн төлсөн", () => !document.body.innerText.includes("Дансаар орсон бол"));
+  await page.waitFor("бүрэн төлсөн", () => !document.body.innerText.includes("Төлбөр бүртгэх"));
   await page.text("нэхэмжлэл алга");
   await sleep(LATE);
   await page.settled();

@@ -158,7 +158,7 @@ export async function createSettlementPayment(input: {
     const bankReference = input.bankRef?.trim().toUpperCase();
     if (input.method === 'BANK_TRANSFER') {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`manual-bank:${bankReference}`}))`;
-      const customerReceipt = await tx.payment.findFirst({ where: { kind: 'PAYMENT', reference: { equals: bankReference, mode: 'insensitive' } } });
+      const customerReceipt = await tx.payment.findFirst({ where: { kind: 'PAYMENT', correction: null, reference: { equals: bankReference, mode: 'insensitive' } } });
       if (customerReceipt) throw conflict('Энэ гүйлгээ хэрэглэгчийн захиалгад аль хэдийн бүртгэгдсэн.');
       const qpayReceipt = await tx.itgelSettlementPayment.findFirst({ where: { method: 'QPAY', OR: [{ qpayInvoiceId: { equals: bankReference, mode: 'insensitive' } }, { senderInvoiceNo: { equals: bankReference, mode: 'insensitive' } }] } });
       if (qpayReceipt) throw conflict('Энэ гүйлгээ Итгэлийн QPay-д бүртгэгдсэн. Дансаар давхар нэмэхгүй.');

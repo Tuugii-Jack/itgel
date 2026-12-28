@@ -1,3 +1,4 @@
+import { REAL_PAYMENT } from '../lib/realPayment.js';
 import type { PaymentMethod, Prisma } from '@prisma/client';
 import { addDays, startOfUbDay, ubDateString } from '../lib/date.js';
 import { forbidden } from '../lib/errors.js';
@@ -22,11 +23,11 @@ export async function todayCashbox(role: string | undefined, actor: string, now 
     ...(own && { actor }),
   } satisfies Prisma.PaymentWhereInput;
   const [groups, rows] = await Promise.all([
-    prisma.payment.groupBy({ by: ['actor', 'method', 'kind'], where, _count: { _all: true }, _sum: { amount: true } }),
-    // QPay-ийн мөр олон, захиалга дээрээ байгаа: энд гараар бүртгэснийг л жагсаана.
-    prisma.payment.findMany({ where: { ...where, method: { not: 'QPAY' } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 200, select: { id: true, kind: true, method: true, amount: true, actor: true, createdAt: true, order: { select: { id: true, code: true } } } }),
+    prisma.payment.groupBy({ by: ['actor', 'method', 'kind'], where: { ...where, ...REAL_PAYMENT }, _count: { _all: true }, _sum: { amount: true } }),
+    // QPay-ийн мөр олон, захиалга дээрээ байгаа: энд гараар бүртгэснийг л жагсаана. Буруу бүртгэснийг тэмдэглээд харуулна, дүнд орохгүй.
+    prisma.payment.findMany({ where: { ...where, correctsId: null, method: { not: 'QPAY' } }, orderBy: [{ createdAt: 'desc' }, { id: 'asc' }], take: 200, select: { id: true, kind: true, method: true, amount: true, actor: true, createdAt: true, correction: { select: { id: true } }, order: { select: { id: true, code: true } } } }),
   ]);
-  const ids = [...new Set(groups.map((row) => row.actor))].filter((name) => name.startsWith('admin:')).map((name) => name.slice(6));
+  const ids = [...new Set([...groups, ...rows].map((row) => row.actor))].filter((name) => name.startsWith('admin:')).map((name) => name.slice(6));
   const names = new Map((ids.length ? await prisma.adminUser.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }) : []).map((admin) => [`admin:${admin.id}`, admin.name]));
   const by = (name: string) => names.get(name) ?? AUTO;
 
@@ -47,6 +48,6 @@ export async function todayCashbox(role: string | undefined, actor: string, now 
   return {
     date: ubDateString(now), own, methods: list(total),
     people: own ? [] : [...people].map(([name, sums]) => ({ name, methods: list(sums) })).sort((a, b) => Number(a.name === AUTO) - Number(b.name === AUTO) || a.name.localeCompare(b.name, 'mn')),
-    rows: rows.map((row) => ({ id: row.id, at: row.createdAt.toISOString(), kind: row.kind, method: row.method, amount: row.amount, by: by(row.actor), orderId: row.order.id, orderCode: row.order.code })),
+    rows: rows.map((row) => ({ id: row.id, at: row.createdAt.toISOString(), kind: row.kind, method: row.method, amount: row.amount, corrected: row.correction !== null, by: by(row.actor), orderId: row.order.id, orderCode: row.order.code })),
   };
 }

@@ -51,7 +51,7 @@ async function assertCollectable(db: Client, itemIds: string[], { method, refere
   return owing;
 }
 
-/** Гүйлгээний дугаарын түгжээ захиалгын түгжээнээс өмнө: `recordManualBankPayment`-тай нэг дараалал. */
+/** Гүйлгээний дугаарын түгжээ захиалгын түгжээнээс өмнө: `recordManualPayment`-тай нэг дараалал. */
 export async function lockCounterPayment(tx: Client, { reference }: CounterCollection): Promise<void> {
   if (reference) await lockBankReference(tx, reference);
 }
@@ -65,13 +65,14 @@ export async function assertCounterPayment(tx: Client, itemIds: string[], counte
   }
 }
 
+const HANDING = { next: 'Үлдэгдлийг шинээр хараад олгоно уу.', nothing: 'юу ч бүртгээгүй, бараа олгоогүй' };
 /** Нээлттэй QPay-г хаана. Төлөгдсөн нь илэрвэл тэр нь бүртгэгдэж, дахин мөнгө авахгүй. Хариу өгөхгүй бол зогсоно. */
-async function closeQpay(orderIds: string[]): Promise<Map<string, ClosedInvoices>> {
+export async function closeQpay(orderIds: string[], words = HANDING): Promise<Map<string, ClosedInvoices>> {
   const run = startCancelRun(), closed = new Map<string, ClosedInvoices>();
   for (const orderId of orderIds) {
     const result = await closeOrderInvoices(orderId, { mode: 'auto', run });
-    if (result.paid) throw conflict('Энэ захиалгад QPay төлбөр орж, бүртгэгдлээ. Дахин мөнгө бүү ав. Үлдэгдлийг шинээр хараад олгоно уу.', { code: 'QPAY_PAID' });
-    if (result.disputed || result.unresolved.length > 0) throw conflict('QPay хариу өгсөнгүй. Төлбөр давхардахаас сэргийлж юу ч бүртгээгүй, бараа олгоогүй. Хэдэн минутын дараа дахин оролдоно уу.', { code: 'QPAY_UNAVAILABLE' });
+    if (result.paid) throw conflict(`Энэ захиалгад QPay төлбөр орж, бүртгэгдлээ. Дахин мөнгө бүү ав. ${words.next}`, { code: 'QPAY_PAID' });
+    if (result.disputed || result.unresolved.length > 0) throw conflict(`QPay хариу өгсөнгүй. Төлбөр давхардахаас сэргийлж ${words.nothing}. Хэдэн минутын дараа дахин оролдоно уу.`, { code: 'QPAY_UNAVAILABLE' });
     closed.set(orderId, result);
   }
   return closed;

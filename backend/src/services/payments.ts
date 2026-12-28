@@ -25,6 +25,8 @@ export interface RecordPaymentInput {
   note?: string | null;
   actor: string;
   payeeKind?: 'SHOP' | 'LEASING' | null;
+  /** Залруулж байгаа төлбөр. `kind` нь `REFUND`. */
+  correctsId?: string;
 }
 
 /**
@@ -126,7 +128,9 @@ export async function recordPaymentWithTotals(
       qpayInvoiceId: input.qpayInvoiceId,
       note: input.note ?? null,
       payeeKind: input.payeeKind ?? null,
-      actor: input.actor,
+      correctsId: input.correctsId,
+      // Хэрэглэгчид шилжүүлэх буцаалтын жагсаалт `admin:` мөрүүдээс гардаг: залруулга тэнд орж болохгүй.
+      actor: input.correctsId ? input.actor.replace(/^admin:/, 'correction:') : input.actor,
     },
   });
 
@@ -151,7 +155,7 @@ export async function recordPaymentWithTotals(
   await audit(
     {
       actor: input.actor,
-      action: input.kind === 'PAYMENT' ? 'PAYMENT_RECORDED' : 'REFUND_RECORDED',
+      action: input.correctsId ? 'PAYMENT_CORRECTED' : input.kind === 'PAYMENT' ? 'PAYMENT_RECORDED' : 'REFUND_RECORDED',
       entity: 'Order',
       entityId: order.id,
       after: {
@@ -159,6 +163,7 @@ export async function recordPaymentWithTotals(
         amount: input.amount,
         method: payment.method,
         reference: payment.reference,
+        ...(input.correctsId && { paymentId: input.correctsId, reason: input.note }),
         dueAmount: totals.dueAmount,
       },
     },
@@ -329,6 +334,7 @@ export function serializePayment(payment: Payment) {
     reference: payment.reference,
     note: payment.note,
     actor: payment.actor,
+    correctsId: payment.correctsId,
     createdAt: payment.createdAt.toISOString(),
   };
 }

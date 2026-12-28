@@ -32,7 +32,7 @@ export const longRow = (i, status, pay) => { const base = row(i, status, pay); r
 
 /** `more(server, { full, refuse, write })` — бусад хуудасны зам: `stock.mjs`. */
 export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
-  const server = { role, orders: orders.map((order) => ({ ...order })), qpayRows: { count: 0, rows: [] }, productName: "Хувцасны өлгүүр тавиур", delay: 0, fail: null, alerts: [
+  const server = { role, orders: orders.map((order) => ({ ...order })), qpayRows: { count: 0, rows: [] }, productName: "Хувцасны өлгүүр тавиур", delay: 0, fail: null, ledgers: {}, payKeys: new Set(), alerts: [
     { id: "a1", label: "Цуцлагдсан захиалгад орсон төлбөр", amount: 265000, note: "Захиалга цуцлагдсаны дараа мөнгө орсон.", reference: null, createdAt: day(0), settlement: false, actions: ["RESTORE", "REFUND", "CLOSE"], order: { id: "o7", code: "PH-007ABC", statusLabel: "Цуцлагдсан", deleted: false, customerName: "Б. Саруул" } },
     { id: "a2", label: "Төлбөр орсон, үлдэгдэл хүрэлцээгүй", amount: 39900, note: "Итали хос ширээ: үлдэгдэл хүрэлцэхгүй. Төлбөр бүртгэгдсэн.", reference: null, createdAt: day(1), settlement: false, actions: ["CLOSE"], order: { id: "o1", code: "PH-001ABC", statusLabel: "Шинэ", deleted: false, customerName: "Э. Анужин" } },
   ] };
@@ -89,7 +89,10 @@ export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
     if (path === "/admin/reports/summary") return { body: { data: { newOrders: count("NEW"), inTransit: count("IN_TRANSIT"), arrived: count("ARRIVED"), pendingDeliveries: 6, activeProducts: 3, paymentClaims: server.orders.filter((order) => order.paymentClaimedAt && order.dueAmount > 0).length } } };
     if (path === "/admin/batches") return { body: { data: [batch], meta: { total: 1, page: 1, pages: 1 } } };
     if (path === "/admin/orders" && method === "GET") return list(query);
-    if (path === "/admin/orders" && method === "POST") return write(() => ({ status: 201, body: { data: detail({ ...row(900, "NEW", "unpaid"), id: "o900" }) } }));
+    if (path === "/admin/orders" && method === "POST") return write(() => {
+      if (!server.orders.some((order) => order.id === "o900")) server.orders.push({ ...row(900, "NEW", "unpaid"), id: "o900" });
+      return { status: 201, body: { data: detail(server.orders.find((order) => order.id === "o900")) } };
+    });
     if (path === "/admin/orders/bulk-status") return write(() => {
       const failed = [];
       for (const id of body.ids) {
@@ -105,8 +108,34 @@ export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
     const rest = at[2] ?? "";
     const totals = { subtotal: order.subtotal, deliveryFee: 0, storageFee: 0, cargoFee: order.cargoFee, leasingFee: 0, total: order.subtotal + order.cargoFee, paidAmount: order.paidAmount, refundedAmount: order.refundedAmount, netPaid: order.paidAmount - order.refundedAmount, writtenOffAmount: 0, dueAmount: order.dueAmount };
     if (rest === "" && method === "GET") return { delay: server.delay, body: { data: detail(order) } };
-    if (rest === "/payments" && method === "GET") return { delay: server.delay, body: { data: { payments: order.paidAmount ? [{ id: `p-${order.id}`, kind: "PAYMENT", amount: order.paidAmount, signedAmount: order.paidAmount, method: "QPAY", payeeKind: "SHOP", reference: "INV-1", note: null, actor: "system:qpay", createdAt: order.createdAt }] : [], totals, paymentState: order.paymentState, paymentStateLabel: order.dueAmount > 0 ? "Төлөгдөөгүй" : "Бүрэн төлсөн", maxRefundable: full ? order.paidAmount - order.refundedAmount : 0, manualPayment: { allowed: role === "ADMIN" && order.dueAmount > 0, recipients: [{ payeeKind: "SHOP", label: "Итгэл — бараа, карго, агуулах", dueAmount: order.dueAmount }], referenceRequired: true } } } };
-    if (rest === "/payments") return write(() => { Object.assign(order, { paidAmount: order.paidAmount + body.amount, dueAmount: order.dueAmount - body.amount }); return { status: 201, body: { data: {} } }; });
+    const first = order.paidAmount ? [{ id: `p-${order.id}`, kind: "PAYMENT", amount: order.paidAmount, signedAmount: order.paidAmount, method: "QPAY", payeeKind: "SHOP", reference: "INV-1", note: null, actor: "system:qpay", createdAt: order.createdAt }] : [];
+    const rows = (server.ledgers[order.id] ??= first);
+    if (rest === "/payments" && method === "GET") {
+      const fixed = new Set(rows.map((payment) => payment.correctsId).filter(Boolean));
+      const payments = rows.map((payment) => ({ ...payment, corrected: fixed.has(payment.id), correctable: role === "ADMIN" && payment.kind === "PAYMENT" && payment.method !== "QPAY" && !fixed.has(payment.id) }));
+      return { delay: server.delay, body: { data: { payments, totals, paymentState: order.paymentState, paymentStateLabel: order.dueAmount > 0 ? "Төлөгдөөгүй" : "Бүрэн төлсөн", maxRefundable: full ? order.paidAmount - order.refundedAmount : 0, manualPayment: { allowed: role === "ADMIN" && order.dueAmount > 0 && order.status !== "CANCELLED", recipients: server.recipients?.(order) ?? [{ payeeKind: "SHOP", label: "Итгэл — бараа, карго, агуулах", dueAmount: order.dueAmount }], referenceRequired: true } } } };
+    }
+    /** Сервертэй ижил: түлхүүр давтагдвал нэг мөр, үлдэгдэл зөрвөл 409. */
+    if (rest === "/payments") return write(() => {
+      if (!server.payKeys.has(key)) {
+        if (body.due !== (server.recipients?.(order) ?? [{ payeeKind: "SHOP", dueAmount: order.dueAmount }]).find((row) => row.payeeKind === body.payeeKind).dueAmount) return refuse(409, "Төлөх үлдэгдэл өөрчлөгдсөн байна. Төлбөр бүртгээгүй. Шинэ дүнг хараад дахин бүртгэнэ үү.", { code: "DUE_CHANGED", due: order.dueAmount });
+        server.payKeys.add(key);
+        rows.push({ id: `m${rows.length}`, kind: "PAYMENT", amount: body.amount, signedAmount: body.amount, method: body.method, payeeKind: body.payeeKind, reference: body.reference ?? null, note: null, actor: `admin:${role}`, by: user.name, createdAt: new Date().toISOString() });
+        Object.assign(order, { paidAmount: order.paidAmount + body.amount, dueAmount: order.dueAmount - body.amount });
+      }
+      return { status: 201, body: { data: {} } };
+    });
+    const wrong = rows.find((payment) => rest === `/payments/${payment.id}/correction`);
+    const effect = wrong && { amount: wrong.amount, method: wrong.method, paidAmount: order.paidAmount, dueAmount: order.dueAmount, dueAfter: order.dueAmount + wrong.amount, handedQty: 0, courierQty: 0, settled: false, ...server.effect };
+    if (wrong && method === "GET") return { delay: server.delay, body: { data: effect } };
+    if (wrong) return write(() => {
+      if (server.payKeys.has(key)) return { status: 201, body: { data: {} } };
+      if (["dueAfter", "handedQty", "courierQty", "settled"].some((name) => body.seen[name] !== effect[name])) return refuse(409, "Захиалга энэ хооронд өөрчлөгдсөн байна. Залруулаагүй. Дахин шалгана уу.", { code: "CORRECTION_CHANGED" });
+      server.payKeys.add(key);
+      rows.push({ ...wrong, id: `m${rows.length}`, kind: "REFUND", signedAmount: -wrong.amount, reference: null, note: body.reason, correctsId: wrong.id, createdAt: new Date().toISOString() });
+      Object.assign(order, { paidAmount: order.paidAmount - wrong.amount, dueAmount: order.dueAmount + wrong.amount });
+      return { status: 201, body: { data: {} } };
+    });
     if (rest === "/payments/refunds") return write(() => { if (refunds.has(key)) return { status: 201, body: { data: {} } }; refunds.add(key); order.refundedAmount += body.amount; order.dueAmount += body.amount; return { status: 201, body: { data: {} } }; });
     if (rest === "/qpay") return { body: { data: { enabled: true, ready: true, account: "shop", invoiceId: "INV-1", invoiceAt: order.createdAt, dueAmount: order.dueAmount, paidAmount: order.paidAmount, orderCode: order.code } } };
     if (rest === "/qpay/payments") return { ...server.qpayRows, body: { data: { count: server.qpayRows.rows.length, rows: server.qpayRows.rows } } };

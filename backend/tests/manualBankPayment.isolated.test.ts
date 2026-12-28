@@ -59,10 +59,12 @@ describe('ADMIN-only manual incoming bank payments', () => {
     expect((await post(staleAdmin.headers, f.order.id, body)).status).toBe(403);
     expect(await prisma.payment.count({ where: { orderId: f.order.id, method: 'BANK_TRANSFER' } })).toBe(0);
   });
-  it('requires a bank reference and rejects fake QPay/cash/card records and overpayment', async () => {
+  it('requires a bank reference and rejects fake QPay records, unkeyed cash/card and overpayment', async () => {
     const f = await fixture();
     expect((await post(f.admin.headers, f.order.id, { amount: 1000, method: 'BANK_TRANSFER' })).status).toBe(400);
-    for (const method of ['QPAY', 'CASH', 'CARD', 'OTHER']) expect((await post(f.admin.headers, f.order.id, { amount: 1000, method, reference: randomUUID() })).status).toBe(403);
+    for (const method of ['QPAY', 'OTHER']) expect((await post(f.admin.headers, f.order.id, { amount: 1000, method, reference: randomUUID() })).status).toBe(403);
+    // Карт, бэлэнд дэлгэц дээрх үлдэгдэл, түлхүүр заавал: хуучин нээлттэй хуудаснаас давхардаж болохгүй.
+    for (const method of ['CASH', 'CARD']) expect((await post(f.admin.headers, f.order.id, { amount: 1000, method })).status).toBe(400);
     expect((await post(f.admin.headers, f.order.id, { amount: 20_001, method: 'BANK_TRANSFER', reference: randomUUID() })).status).toBe(409);
     expect(await prisma.payment.count({ where: { orderId: f.order.id } })).toBe(0);
   });

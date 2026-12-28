@@ -1,3 +1,4 @@
+import { REAL_PAYMENT } from '../../lib/realPayment.js';
 import type { Prisma } from '@prisma/client';
 import { handedQtyOf, pickableQtyOf, type QtyItem } from '../../lib/itemQty.js';
 
@@ -42,7 +43,7 @@ export function chosenAtOf(item: { deliveryChosenAt: Date | null }, delivery: { 
 export async function lastShopPayment(db: Pick<Db, 'payment'>, orderIds: string[]): Promise<Map<string, Date>> {
   const rows = await db.payment.groupBy({
     by: ['orderId'], _max: { createdAt: true },
-    where: { orderId: { in: orderIds }, kind: 'PAYMENT', OR: [{ payeeKind: 'SHOP' }, { payeeKind: null, order: { isLeasing: false } }] },
+    where: { orderId: { in: orderIds }, kind: 'PAYMENT', ...REAL_PAYMENT, OR: [{ payeeKind: 'SHOP' }, { payeeKind: null, order: { isLeasing: false } }] },
   });
   return new Map(rows.flatMap((row) => (row._max.createdAt ? [[row.orderId, row._max.createdAt] as const] : [])));
 }

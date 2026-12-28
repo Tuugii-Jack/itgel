@@ -20,6 +20,8 @@ import type {
   Payment,
   PaymentAlert,
   PaymentAlertAction,
+  CorrectionPreview,
+  ManualPaymentBody,
   PaymentLedger,
   PaymentMethod,
   OrderStatus,
@@ -72,6 +74,8 @@ export const adminOrdersApi = {
     note?: string;
     status?: "NEW" | "CONFIRMED";
     markPaid?: boolean;
+    /** «Одоо төлсөн»: захиалгатайгаа хамт бүртгэгдэнэ. */
+    payment?: Omit<ManualPaymentBody, "payeeKind">;
     items: {
       productId: string;
       qty: number;
@@ -143,18 +147,19 @@ export const adminOrdersApi = {
 
   recordPayment: (
     orderId: string,
-    body: {
-      amount: number;
-      method?: PaymentMethod;
-      reference?: string;
-      note?: string;
-      payeeKind?: 'SHOP' | 'LEASING';
-    },
+    body: ManualPaymentBody,
+    idempotencyKey: string,
   ) =>
     request<{ payment: Payment; totals: OrderTotals }>(
       `/admin/orders/${orderId}/payments`,
-      { ...adminAuth, method: "POST", body },
+      { ...adminAuth, method: "POST", body, headers: { "Idempotency-Key": idempotencyKey } },
     ).then((r) => r.data),
+
+  previewCorrection: (orderId: string, paymentId: string) =>
+    request<CorrectionPreview>(`/admin/orders/${orderId}/payments/${paymentId}/correction`, adminAuth).then((r) => r.data),
+
+  correctPayment: (orderId: string, paymentId: string, body: { reason: string; seen: Pick<CorrectionPreview, "dueAfter" | "handedQty" | "courierQty" | "settled"> }, idempotencyKey: string) =>
+    request<{ payment: Payment; totals: OrderTotals }>(`/admin/orders/${orderId}/payments/${paymentId}/correction`, { ...adminAuth, method: "POST", body, headers: { "Idempotency-Key": idempotencyKey } }).then((r) => r.data),
 
   recordRefund: (
     orderId: string,
