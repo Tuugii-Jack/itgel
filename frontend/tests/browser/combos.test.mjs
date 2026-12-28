@@ -267,8 +267,9 @@ for (const size of [PHONE, WIDE]) {
     await page.goto("/cart");
     await page.text("Энэ хослол байхгүй болсон. Сагснаас хасаад өөр сонголт авна уу.");
     assert.equal(await wide(), 0);
-    await page.press("QPay-ээр төлөх");
-    await page.text("«Хувцасны өлгүүр, Хар, S» байхгүй болсон.");
+    // Төлөх зүйлгүй: шалтгаан нь мөрөн дээрээ, дүнд орохгүй, төлөх товч гарахгүй.
+    assert.ok(await page.eval(() => document.body.innerText.includes("0₮")));
+    assert.equal(await page.eval(() => [...document.querySelectorAll("button")].some((x) => x.innerText.trim() === "QPay-ээр төлөх")), false);
     assert.equal(page.requests.filter((r) => r.method === "POST" && r.path === "/orders").length, 0);
   });
 }
