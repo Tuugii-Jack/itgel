@@ -40,14 +40,14 @@ describe('шат, төлөв нэг удаад нэг алхам', () => {
   it('захиалгын төлөв буцаах ч адил', async () => {
     const catalog = await seedCatalog();
     const order = await prisma.order.create({ data: {
-      code: `SO-${randomUUID().slice(0, 6).toUpperCase()}`, customerId: catalog.customer.id, subtotal: 1000, paidAmount: 1000, dueAmount: 0, status: 'IN_TRANSIT', confirmedAt: new Date(), inTransitAt: new Date(),
+      code: `SO-${randomUUID().slice(0, 6).toUpperCase()}`, customerId: catalog.customer.id, subtotal: 1000, paidAmount: 1000, dueAmount: 0, status: 'ARRIVED', confirmedAt: new Date(), arrivedAt: new Date(),
       items: { create: { productId: catalog.product.id, roundId: catalog.round.id, nameSnapshot: 'x', qty: 1, unitPrice: 1000, costPriceSnapshot: 1 } },
     } });
     const now = async () => (await prisma.order.findUniqueOrThrow({ where: { id: order.id } })).status;
-    expect((await post(`/orders/${order.id}/status/revert`, { from: 'IN_TRANSIT' })).status).toBe(200);
+    expect((await post(`/orders/${order.id}/status/revert`, { from: 'ARRIVED' })).status).toBe(200);
     const after = await now();
-    expect(after).not.toBe('IN_TRANSIT');
-    expect((await post(`/orders/${order.id}/status/revert`, { from: 'IN_TRANSIT' })).status).toBe(409);
+    expect(after).not.toBe('ARRIVED');
+    expect((await post(`/orders/${order.id}/status/revert`, { from: 'ARRIVED' })).status).toBe(409);
     expect(await now()).toBe(after);
   });
 });

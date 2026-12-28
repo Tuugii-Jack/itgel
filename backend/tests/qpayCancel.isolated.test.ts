@@ -483,8 +483,8 @@ describe('тойрог хаагдах', () => {
     expect(bank.status(free.ids.current)).toBe('CANCELLED');
     const kept = await load(paid.order.id);
     expect(kept).toMatchObject({ deletedAt: null, dueAmount: 0 });
-    // Төлбөр нь бүтэн орсон тул бусад төлсөн захиалгын адил замд гарна.
-    expect(kept.status).toBe('IN_TRANSIT');
+    // Төлбөр нь бүтэн орсон. Багцад орох хүртлээ замд гарахгүй.
+    expect(kept.status).toBe('CONFIRMED');
   });
 
   it('QPay хариу өгөхгүй бол алгасаж, cron дараагийн удаа цуцална (12 цаг хүлээхгүй)', async () => {

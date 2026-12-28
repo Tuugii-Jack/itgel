@@ -147,7 +147,7 @@ async function settleStatus(tx: Tx, order: Order, options: { actor: string; now:
   if (items.some((item) => item.arrivedQty > 0)) return;
   // Ирсэн бараа үлдээгүй бол «Захиалсан», багцад орсон бараатай бол «Замд».
   if (order.status === 'ARRIVED') {
-    await tx.order.update({ where: { id: order.id }, data: { status: 'CONFIRMED', arrivedAt: null, arrivalNotifiedAt: null } });
+    await tx.order.update({ where: { id: order.id }, data: { status: 'CONFIRMED', arrivedAt: null, arrivalNotifiedAt: null, inBatchAt: null, inTransitAt: null } });
     await audit({
       actor: options.actor, action: 'STATUS_REVERT', entity: 'Order', entityId: order.id,
       before: { status: order.status }, after: { status: 'CONFIRMED', reason: 'Захиалга засахад ирээгүй бараагаар солигдсон' },

@@ -84,15 +84,15 @@ describe('QPay-ийн утга', () => {
   });
 });
 
-it('баталгаажсан и-мэйл бараагаа нэрлэнэ', async () => {
-  const { order, who } = await made(['Модон ор', 'Ширээ'], {}, { email: `${randomUUID()}@itgel.test`, emailVerifiedAt: new Date(), notifyPayment: true });
-  const { notifyOrderConfirmed } = await import('../src/modules/orders/notify.js');
+it('«Төлбөр орлоо» и-мэйл бараагаа нэрлэнэ', async () => {
+  const { order, who } = await made(['Модон ор', 'Ширээ'], { status: 'CONFIRMED', paidAmount: 120_000, dueAmount: 0 }, { email: `${randomUUID()}@itgel.test`, emailVerifiedAt: new Date(), notifyPayment: true });
+  const { notifyOrderPlaced } = await import('../src/modules/orders/notify.js');
   mail.sent.length = 0;
-  expect(await notifyOrderConfirmed(order)).toBe(true);
+  expect(await notifyOrderPlaced(order)).toBe(true);
   expect(mail.sent).toHaveLength(1);
   const [letter] = mail.sent;
-  expect(letter).toMatchObject({ to: who.email, subject: 'Итгэл — Захиалга баталгаажлаа: Модон ор ба 1 бараа' });
-  expect(letter!.text).toContain('Таны «Модон ор ба 1 бараа» захиалгын төлбөрийг хүлээн авч');
+  expect(letter).toMatchObject({ to: who.email, subject: 'Итгэл — Төлбөр орлоо: Модон ор ба 1 бараа' });
+  expect(letter!.text).toContain('Таны «Модон ор ба 1 бараа» захиалгын төлбөр орлоо');
   expect(`${letter!.subject}\n${letter!.text}\n${letter!.html}`).not.toMatch(CODE);
 });
 

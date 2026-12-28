@@ -71,7 +71,7 @@ export async function previewCorrection(orderId: string, paymentId: string, role
 }
 
 export async function correctPayment(input: {
-  orderId: string; paymentId: string; reason: string; seen: CorrectionEffect; role: string | undefined; actorAdminId: string; key: string;
+  orderId: string; paymentId: string; reason: string; /** `toCart` нь шинэчлэгдээгүй хуудаснаас ирэхгүй байж болно. */ seen: Omit<CorrectionEffect, 'toCart'> & { toCart?: boolean }; role: string | undefined; actorAdminId: string; key: string;
 }): Promise<{ payment: Payment; totals: OrderTotals }> {
   assertMayRecord(input.role);
   const { orderId, paymentId, reason, seen } = input;
@@ -83,7 +83,7 @@ export async function correctPayment(input: {
       return { payment: await tx.payment.findUniqueOrThrow({ where: { id: saved.paymentId } }), totals: await recalcOrderTotals(tx, orderId) };
     }
     const { payment, effect } = await effectOf(tx, orderId, paymentId);
-    if ((Object.keys(effect) as (keyof CorrectionEffect)[]).some((name) => effect[name] !== seen[name])) {
+    if ((Object.keys(effect) as (keyof CorrectionEffect)[]).some((name) => seen[name] !== undefined && effect[name] !== seen[name])) {
       throw conflict('Захиалга энэ хооронд өөрчлөгдсөн байна. Залруулаагүй. Дахин шалгана уу.', { code: 'CORRECTION_CHANGED' });
     }
     const saved = await recordPaymentWithTotals(tx, {

@@ -133,12 +133,12 @@ describe('бүрэн төлөгдмөгц', () => {
     const replies = await Promise.all([callback(seeded), verify(seeded), check(seeded), callback(seeded), verify(seeded), check(seeded)]);
     expect(replies.map((reply) => reply.status)).toEqual([200, 200, 200, 200, 200, 200]);
     const after = await load(seeded.order.id);
-    expect(after).toMatchObject({ status: 'CONFIRMED', paidAmount: 20_000, dueAmount: 0, batchId: seeded.batchId });
+    expect(after).toMatchObject({ status: 'IN_TRANSIT', paidAmount: 20_000, dueAmount: 0, batchId: seeded.batchId });
     expect(after.payments).toHaveLength(1);
     await expectOnce(seeded);
     // Хэрэглэгчийн дэлгэц: дараагийн ачаалалд шинэ төлөв шууд бий.
     const shown = await api(`/orders/${seeded.order.code}`, 'GET', seeded.headers);
-    expect(shown.json.data).toMatchObject({ status: 'CONFIRMED', statusLabel: 'Баталгаажсан' });
+    expect(shown.json.data).toMatchObject({ statusLabel: 'Замд', items: [{ stateLabel: 'Замд' }] });
   });
 
   it('ажилтан яг тэр үед гараар баталгаажуулсан ч хоёулаа амжилттай', async () => {
@@ -208,27 +208,27 @@ describe('бүрэн төлөгдмөгц', () => {
   });
 });
 
-describe('баталгаажуулахгүй', () => {
-  it('дансаар, бэлнээр бүрэн төлсөн захиалгыг ажилтан баталгаажуулна', async () => {
+describe('хэзээ «Захиалсан» болох', () => {
+  it('дансаар, бэлнээр бүтэн төлсөн захиалга тусдаа алхамгүй шууд болно', async () => {
     const seeded = await seedOrder();
     await byBank(seeded, 20_000);
+    expect(await statusOf(seeded.order.id)).toBe('CONFIRMED');
+    await expectOnce(seeded);
+    // Зам нь тасарсан бол cron гүйцээнэ.
     const { recordPayment } = await import('../src/services/payments.js');
     const cash = await seedOrder();
     await recordPayment({ orderId: cash.order.id, kind: 'PAYMENT', amount: 20_000, method: 'CASH', actor: 'admin:x' });
-    await callback(seeded);
     await cron.confirmPaidOrders();
-    expect([await statusOf(seeded.order.id), await statusOf(cash.order.id)]).toEqual(['NEW', 'NEW']);
-    expect((await setStatus(seeded, 'CONFIRMED')).status).toBe(200);
+    expect(await statusOf(cash.order.id)).toBe('CONFIRMED');
   });
 
-  it('QPay-ийн дутууг дансаар гүйцээсэн бол ажилтан баталгаажуулна', async () => {
+  it('QPay-ийн дутууг дансаар гүйцээмэгц болно', async () => {
     const seeded = await seedOrder({ invoice: 8_000 });
     bank.pay(seeded.invoice);
     await callback(seeded);
-    await byBank(seeded, 12_000);
-    await callback(seeded);
-    await cron.confirmPaidOrders();
     expect(await statusOf(seeded.order.id)).toBe('NEW');
+    await byBank(seeded, 12_000);
+    expect(await statusOf(seeded.order.id)).toBe('CONFIRMED');
   });
 
   it('буцаалтаас болж дутуу болсон захиалга NEW үлдэнэ', async () => {
@@ -284,29 +284,11 @@ describe('баталгаажуулахгүй', () => {
     await expectOnce(seeded);
   });
 
-  it.each([false, true])('ажилтан буцаасан бол хуучин төлбөрийн дахин шалгалт баталгаажуулахгүй, гараар болно (лизинг: %s)', async (leasing) => {
+  it.each([false, true])('бүтэн төлөгдсөн захиалгыг төлөөгүй болгож буцаахгүй: буруу бүртгэсэн бол төлбөрийг нь залруулна (лизинг: %s)', async (leasing) => {
     const seeded = await seedOrder({ leasing });
     bank.pay(seeded.invoice);
     await callback(seeded);
-    expect(await statusOf(seeded.order.id)).toBe('CONFIRMED');
-    await revert(seeded);
-    await Promise.all([callback(seeded), verify(seeded), ...(leasing ? [] : [check(seeded)])]);
-    await cron.confirmPaidOrders();
-    expect(await statusOf(seeded.order.id)).toBe('NEW');
-    await orders.changeOrderStatus(seeded.order.id, 'CONFIRMED', { actor: 'admin:x', requirePayment: true });
-    expect(await statusOf(seeded.order.id)).toBe('CONFIRMED');
-  });
-
-  it('буцаасны дараа мөнгийг нь буцааж, шинээр төлбөл дахин баталгаажна', async () => {
-    const seeded = await seedOrder();
-    bank.pay(seeded.invoice);
-    await callback(seeded);
-    await revert(seeded);
-    const { recordManualRefund } = await import('../src/services/payments.js');
-    await recordManualRefund({ orderId: seeded.order.id, amount: 20_000, actor: 'admin:x' });
-    const again = await addInvoice(seeded.order.id, 'shop', 20_000);
-    bank.pay(again);
-    await callback(seeded, again);
+    await expect(revert(seeded)).rejects.toMatchObject({ status: 409, details: { code: 'ORDER_PAID' } });
     expect(await statusOf(seeded.order.id)).toBe('CONFIRMED');
   });
 });
@@ -334,17 +316,15 @@ describe('баталгаажуулалт унавал', () => {
     expect((await load(seeded.order.id)).payments).toHaveLength(1);
   });
 
-  it('48 цагаас өмнө төлсөн NEW захиалгыг cron, дахин шалгалт хөндөхгүй, и-мэйл явуулахгүй', async () => {
+  it('48 цагаас өмнө төлсөн, «Захиалсан» болоогүй үлдсэн захиалгыг cron гүйцээнэ; хуучин төлбөрт и-мэйл явуулахгүй', async () => {
     const seeded = await seedOrder();
     bank.pay(seeded.invoice);
     await prisma.payment.create({ data: { orderId: seeded.order.id, kind: 'PAYMENT', amount: 20_000, method: 'QPAY', qpayInvoiceId: seeded.invoice, payeeKind: 'SHOP', actor: 'system:qpay', createdAt: new Date(Date.now() - 49 * HOUR) } });
     await prisma.order.update({ where: { id: seeded.order.id }, data: { paidAmount: 20_000, dueAmount: 0 } });
     await cron.confirmPaidOrders();
-    await verify(seeded);
     await settle();
-    expect(await statusOf(seeded.order.id)).toBe('NEW');
+    expect(await statusOf(seeded.order.id)).toBe('CONFIRMED');
     expect(mail.sent).not.toContain(seeded.customer.email);
-    expect((await setStatus(seeded, 'CONFIRMED')).status).toBe(200);
   });
 });
 
@@ -355,10 +335,11 @@ describe('тойрог хаагдсаны дараа илэрсэн төлбөр
     await prisma.order.update({ where: { id: peer.order.id }, data: { status, paidAmount: 20_000, dueAmount: 0 } });
   };
 
-  it.each([['IN_TRANSIT', 'IN_TRANSIT'], ['ARRIVED', 'IN_TRANSIT'], ['CONFIRMED', 'CONFIRMED']] as const)(
-    'бусад төлсөн нь %s бол энэ нь %s болно',
-    async (peer, expected) => {
-      const seeded = await seedOrder({ closed: true });
+  // Замд эсэхийг бусад захиалга, хаалт биш, ачааны багц шийднэ.
+  it.each([['IN_TRANSIT', false, 'CONFIRMED'], ['ARRIVED', false, 'CONFIRMED'], ['CONFIRMED', false, 'CONFIRMED'], ['CONFIRMED', true, 'IN_TRANSIT'], ['ARRIVED', true, 'IN_TRANSIT']] as const)(
+    'бусад төлсөн нь %s, багцад орсон нь %s бол энэ нь %s болно',
+    async (peer, batch, expected) => {
+      const seeded = await seedOrder({ closed: true, batch });
       await withPeer(seeded, peer);
       bank.pay(seeded.invoice);
       await Promise.all([callback(seeded), callback(seeded)]);
@@ -370,15 +351,15 @@ describe('тойрог хаагдсаны дараа илэрсэн төлбөр
     },
   );
 
-  it('хугацаанаас нь өмнө гараар хаасан тойрогт ч замд гарна', async () => {
+  it('гараар хаасан тойрогт ч багцад ороогүй бол «Захиалсан»', async () => {
     const seeded = await seedOrder();
     await prisma.productRound.update({ where: { id: seeded.roundIds[0]! }, data: { status: 'CLOSED' } });
     bank.pay(seeded.invoice);
     await callback(seeded);
-    expect(await statusOf(seeded.order.id)).toBe('IN_TRANSIT');
+    expect(await statusOf(seeded.order.id)).toBe('CONFIRMED');
   });
 
-  it('QPay унасан үед хойшилсон захиалгын төлбөрийг cron олоход замд гарна', async () => {
+  it('QPay унасан үед хойшилсон захиалгын төлбөрийг cron олоход «Захиалсан» болно', async () => {
     const seeded = await seedOrder({ closed: true });
     bank.state.mode = 'down';
     await orders.finalizeRoundClose(seeded.roundIds[0]!, 'system');
@@ -386,7 +367,7 @@ describe('тойрог хаагдсаны дараа илэрсэн төлбөр
     bank.state.mode = 'ok';
     bank.pay(seeded.invoice);
     await cron.cancelUnpaidOrders();
-    expect(await statusOf(seeded.order.id)).toBe('IN_TRANSIT');
+    expect(await statusOf(seeded.order.id)).toBe('CONFIRMED');
     await expectOnce(seeded);
   });
 });
