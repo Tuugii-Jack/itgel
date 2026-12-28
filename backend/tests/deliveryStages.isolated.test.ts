@@ -231,6 +231,25 @@ describe('хэвлэсэн хаяг', () => {
   }, 30_000);
 });
 
+describe('хэрэглэгчийн жагсаалт', () => {
+  it('жолоочид байгаа ширхгийг мөрөөр нь хэлнэ: буцаж ирсэн, хүргэгдсэн нь орохгүй, өөр хүнийх гарахгүй', async () => {
+    const one = await order([{ qty: 3, arrivedQty: 2 }, {}]), id = one.items[0]!.id;
+    const out = async (who = one) => (await send(who.buyer, 'GET', '/me/orders')).data.map((row: any) => row.withCourier);
+    expect(await out()).toEqual([{}]);
+    await one.choose([id]);
+    expect(await out()).toEqual([{}]);
+    await give(await rowsOf('prepare', one));
+    expect(await out()).toEqual([{ [id]: 2 }]);
+    expect(await out(await order())).toEqual([{}]);
+    const [trip] = await rowsOf('out', one);
+    await send(admin, 'POST', `/admin/deliveries/trips/${trip.id}/returned`);
+    expect(await out()).toEqual([{}]);
+    await give(await rowsOf('prepare', one));
+    await deliver([(await rowsOf('out', one))[0].id]);
+    expect([await out(), await one.handed()]).toEqual([[{}], [2, 0]]);
+  });
+});
+
 describe('төлбөр дутуу', () => {
   /** Карго нь төлөгдөөгүй. */
   const owe = async (one: Placed, cargoFee = 5_000) => { await prisma.order.update({ where: { id: one.id }, data: { cargoFee, dueAmount: cargoFee } }); };
