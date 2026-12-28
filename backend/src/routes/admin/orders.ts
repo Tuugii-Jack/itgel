@@ -13,6 +13,7 @@ import { asyncHandler, param, query, validate } from '../../middleware/validate.
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
 import { completionOf, LAST_PAYMENT, missingOf, ORDER_STAGES, stageWhere } from '../../modules/orders/completion.js';
 import { orderEditInfo, previewOrderEdit, saveOrderEdit, swapInfo } from '../../modules/orders/edit.js';
+import { listPeople, PEOPLE_SUBS, PEOPLE_TABS, personOrders } from '../../modules/orders/people.js';
 import { COUNTER_METHODS } from '../../modules/orders/counterPayment.js';
 import { assertMayRecord, referenceOf } from '../../modules/orders/manualPayment.js';
 import { MAX_INT } from '../../lib/inputs.js';
@@ -171,6 +172,33 @@ adminOrdersRouter.get(
       }),
       meta: { total, page: q.page, pageSize: q.pageSize, pages: Math.ceil(total / q.pageSize) },
     });
+  }),
+);
+
+const peopleQuery = z.object({
+  tab: z.enum(PEOPLE_TABS).default('ordered'),
+  sub: z.enum(PEOPLE_SUBS).optional(),
+  /** Нэр, утас, бараа. Дотоод код бичвэл бас олно. */
+  q: z.string().trim().min(1).max(60).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+/** GET /orders/people — «Захиалга»: нэг хүн нэг мөр, Захиалсан / Ирсэн / Олгосон. `/:id`-ээс өмнө. */
+adminOrdersRouter.get(
+  '/people',
+  validate({ query: peopleQuery }),
+  asyncHandler(async (req, res) => {
+    res.json(await listPeople(query<z.infer<typeof peopleQuery>>(req)));
+  }),
+);
+
+/** GET /orders/people/:id — хүний бүх бараа, үлдэгдэл. Түүх зөвхөн ADMIN, OWNER-т. */
+adminOrdersRouter.get(
+  '/people/:id',
+  validate({ params: z.object({ id: z.string().min(1).max(60) }) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await personOrders(param(req, 'id'), req.auth?.role) });
   }),
 );
 

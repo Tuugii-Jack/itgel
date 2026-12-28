@@ -1,4 +1,5 @@
 import { normalizePhone, PHONE_RE } from './code.js';
+import { ubDateString } from './date.js';
 
 type Named = { nameSnapshot: string; cancelledAt?: Date | null };
 
@@ -8,6 +9,18 @@ export function goodsLabel(items: readonly Named[]): string {
   const names = [...new Set((live.length > 0 ? live : items).map((item) => item.nameSnapshot.trim()).filter(Boolean))];
   return names.length > 1 ? `${names[0]} ба ${names.length - 1} бараа` : (names[0] ?? 'Бараа');
 }
+
+/** «12-р сарын 28», Улаанбаатарын өдрөөр. */
+export function dayWords(date: Date): string {
+  const [, month, day] = ubDateString(date).split('-');
+  return `${Number(month)}-р сарын ${Number(day)}`;
+}
+
+type Dated = { createdAt: Date; items: readonly Named[] };
+/** Захиалгын гарчиг: «Модон ор ба 1 бараа, 12-р сарын 28». Дэлгэцийн тал: frontend/lib/orderName.ts. */
+export const orderTitle = (order: Dated): string => `${goodsLabel(order.items)}, ${dayWords(order.createdAt)}`;
+/** Гарчигт хэрэгтэй талбарууд. */
+export const TITLE_ITEMS = { select: { nameSnapshot: true, cancelledAt: true }, orderBy: { id: 'asc' } } as const;
 
 /** QPay-ийн `invoice_description` 255 хүртэл. Кирилл үсэг байтаар хоёр тоологдсон ч багтана. */
 const QPAY_TEXT_MAX = 120;
