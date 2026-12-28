@@ -25,6 +25,7 @@ import { OrderItems } from "./OrderItems";
 import { PaymentSummary } from "./PaymentSummary";
 import { RecordPayment } from "./RecordPayment";
 import { RecordRefund } from "./RecordRefund";
+import { SwapItem } from "./SwapItem";
 import { ORDER_FLOW, useStatusActions } from "./StatusActions";
 
 /** Захиалгын дэлгэрэнгүй: үндсэн админ, лизингийн портал хоёулаа. Мөнгө, бараа, түүх нэг хуудсанд. */
@@ -49,6 +50,7 @@ export function OrderDetail({
   const toast = useToast();
   // Хаягт захиалгын id-тай: хөтчийн «Буцах» засварыг хаана, өөр захиалга засвартай нээгдэхгүй.
   const [editing, setEditing] = useWorkspaceQuery("edit");
+  const [swapping, setSwapping] = useWorkspaceQuery("swap");
   const [stale, setStale] = useState<string | null>(null);
   const roleAllowsBank = user?.role === "ADMIN" && workspaceProp !== "leasing";
   const detail = useOrderDetail({ orderId, onChanged, api, canWrite: canWriteProp, workspace: workspaceProp });
@@ -94,6 +96,23 @@ export function OrderDetail({
         notice={stale}
         onClose={close}
         onSaved={async () => { toast.success("Захиалга засагдлаа."); await load(true); onChanged(); close(); window.scrollTo(0, 0); }}
+        onStale={async (message) => { setStale(message); if (await load(true, true)) onChanged(); }}
+      />
+    );
+  }
+
+  const swaps = leasingPortal ? undefined : order.edit?.swaps, swapItem = order.items.find((item) => item.id === swapping);
+  if (swaps && swapItem && !swaps[swapItem.id]) {
+    const close = () => { setStale(null); setSwapping(null); };
+    return (
+      <SwapItem
+        // Захиалга өөрчлөгдсөн бол шинэ байдлаас нь эхэлнэ.
+        key={`${swapItem.id}-${order.edit!.version}`}
+        order={order}
+        item={swapItem}
+        notice={stale}
+        onClose={close}
+        onSaved={async () => { toast.success("Барааг солилоо."); await load(true); onChanged(); close(); window.scrollTo(0, 0); }}
         onStale={async (message) => { setStale(message); if (await load(true, true)) onChanged(); }}
       />
     );
@@ -189,6 +208,8 @@ export function OrderDetail({
               canCancelItems={canCancelItems}
               busy={busy}
               failure={failure}
+              swaps={swaps}
+              onSwap={(itemId) => { setStale(null); setSwapping(itemId); }}
               onEdit={canEdit ? () => { setStale(null); setEditing(order.id); } : undefined}
               onCancel={(itemId, reason, refund) => run(`item:${itemId}`, () => api.cancelOrderItem(order.id, itemId, { reason, refund }), "Бараа цуцлагдлаа.")}
             />

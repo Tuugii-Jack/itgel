@@ -321,13 +321,26 @@ export interface OrderEditRules {
   addBlocked: string | null;
   /** Мөрийн id-гаар. */
   lines: Record<string, string | null>;
+  /** «Солих»: мөрийн id-гаар, `null` — болно, бичвэр — яагаад болохгүй. */
+  swaps?: Record<string, string | null>;
 }
 export interface OrderEditLine { name: string; selections: Record<string, string>; qty: number; unitPrice: number }
 /** `from` хоосон бол нэмсэн бараа. `to` хоёр мөртэй бол нэмсэн ширхэг нь өөр үнэтэй. */
 export interface OrderEditChange { from: OrderEditLine | null; to: OrderEditLine[] }
-export interface OrderEditRecord { id: string; at: string; by: string | null; reason: string | null; changes: OrderEditChange[]; totalFrom: number; totalTo: number; dueTo: number }
+export interface OrderEditRecord { id: string; at: string; by: string | null; reason: string | null; changes: OrderEditChange[]; totalFrom: number; totalTo: number; dueTo: number; /** «Солих»-оор хийсэн бол. */ swap?: Omit<OrderSwapFacts, "waiting"> | null }
 export interface OrderEditMoney { subtotal: number; cargoFee: number; storageFee: number; total: number; netPaid: number; dueAmount: number }
 export interface OrderEditPreview { changes: OrderEditChange[]; before: OrderEditMoney; after: OrderEditMoney }
+export interface SwapWaiter { name: string | null; code: string; orderedAt: string; qty: number }
+/** `WRONG` — өөр өнгө ирсэн, `REQUEST` — хэрэглэгч хүссэн. */
+export interface OrderSwapFacts { reason: "WRONG" | "REQUEST"; arrival: "HERE" | "LATER"; price: "ORIGINAL" | "NEW" | null; old: "READY" | "NOTE" | null; oldArrived: number; waiting: SwapWaiter[] }
+export interface OrderSwapPreview extends OrderEditPreview { swap: OrderSwapFacts }
+export interface OrderSwapRequest { itemId: string; roundId: string; selections: Record<string, string>; qty: number; reason: "WRONG" | "REQUEST"; arrival: "HERE" | "LATER"; price?: "ORIGINAL" | "NEW"; old?: "READY" | "NOTE" }
+export interface OrderSwapInfo { version: string; blocked: string | null; qty: number; arrivedQty: number; /** Хуучин барааг бэлэн болгож болохгүй шалтгаан. */ readyBlocked: string | null; rounds: { id: string; roundNo: number; own: boolean; ready: boolean; shipped: boolean }[] }
+export interface SwapExpected { total: number; dueAmount: number; waiting: number }
+export interface WrongColourCandidate { itemId: string; orderId: string; code: string; name: string | null; orderedAt: string; qty: number; unitPrice: number; blocked: string | null; version: string }
+export interface WrongColourPick { orderId: string; itemId: string; version: string; qty: number; price?: "ORIGINAL" | "NEW" }
+export interface WrongColourResult { done: string[]; failed: { itemId: string; code: string | null; message: string }[] }
+export interface WrongColourPreview { rows: { itemId: string; orderId: string; outcome: OrderSwapPreview }[]; failed: WrongColourResult["failed"] }
 export interface OrderEditRequestLine { itemId?: string; productId?: string; selections?: Record<string, string>; qty: number }
 
 // --- Архив: устгасан бичлэгийг ч агуулсан бүрэн түүх ---

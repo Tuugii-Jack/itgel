@@ -1,3 +1,5 @@
+import { previewWrongColour, saveWrongColour, wrongColourCandidates } from '../../modules/batches/wrongColour.js';
+import { readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
 import { Prisma } from '@prisma/client';
 import { lockOrders } from '../../lib/orderLock.js';
 import { BatchStage } from '@prisma/client';
@@ -775,6 +777,44 @@ const stepBody = z.object({ from: z.nativeEnum(BatchStage).optional() }).optiona
  * POST /batches/:id/advance — дараагийн шат руу.
  * Дотор байгаа захиалгууд шатны дагуу автоматаар шилжинэ.
  */
+const picks = z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(40));
+const wrongLine = z.object({ roundId: z.string().min(1), selections: picks });
+const wrongPick = z.object({ orderId: z.string().min(1), itemId: z.string().min(1), version: z.string().min(1).max(64), qty: z.number().int().min(1).max(10_000), price: z.enum(['ORIGINAL', 'NEW']).optional() });
+
+/** POST /batches/:id/wrong-colour/candidates — дутуу сонголтыг хүлээж байгаа захиалгууд. Юу ч бичихгүй. Зөвхөн ADMIN. */
+adminBatchesRouter.post(
+  '/:id/wrong-colour/candidates',
+  validate({ params: idParams, body: wrongLine }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await wrongColourCandidates(param(req, 'id'), req.body as z.infer<typeof wrongLine>, req.auth?.role) });
+  }),
+);
+
+const wrongPreview = wrongLine.extend({ to: picks, picks: z.array(wrongPick).min(1).max(100) });
+/** POST /batches/:id/wrong-colour/preview — захиалга бүрд юу болохыг харуулна. Юу ч бичихгүй. Зөвхөн ADMIN. */
+adminBatchesRouter.post(
+  '/:id/wrong-colour/preview',
+  validate({ params: idParams, body: wrongPreview }),
+  asyncHandler(async (req, res) => {
+    const { to, picks: rows, ...line } = req.body as z.infer<typeof wrongPreview>;
+    res.json({ data: await previewWrongColour(param(req, 'id'), line, to, rows, req.auth?.role, actorOf(req)) });
+  }),
+);
+
+const wrongSave = wrongLine.extend({
+  to: picks, note: z.string().trim().max(300).optional(),
+  picks: z.array(wrongPick.extend({ expected: z.object({ total: z.number().int(), dueAmount: z.number().int(), waiting: z.number().int().min(0) }) })).min(1).max(100),
+});
+/** POST /batches/:id/wrong-colour — сонгосон захиалгуудын барааг ирсэн өнгөөр солино. `Idempotency-Key` заавал. Зөвхөн ADMIN. */
+adminBatchesRouter.post(
+  '/:id/wrong-colour',
+  validate({ params: idParams, body: wrongSave }),
+  asyncHandler(async (req, res) => {
+    const { to, picks: rows, note, ...line } = req.body as z.infer<typeof wrongSave>;
+    res.json({ data: await saveWrongColour(param(req, 'id'), line, to, rows, { role: req.auth?.role, actorId: req.auth!.sub, key: readActorIdempotencyKey(req.headers['idempotency-key']), note }) });
+  }),
+);
+
 adminBatchesRouter.post(
   '/:id/advance',
   validate({ params: idParams, body: stepBody }),

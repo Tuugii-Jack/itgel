@@ -7,7 +7,7 @@ const ACTIONS: Record<string, string> = {
   STATUS_CHANGE: "төлөв сольсон", BULK_STATUS: "төлөв сольсон", STATUS_REVERT: "төлөв буцаасан", REVERT: "буцаасан", ADVANCE: "дараагийн шатанд шилжүүлсэн", AUTO_CLOSE: "хугацаа нь дуусаж хаагдсан",
   HANDOVER: "хүлээлгэн өгсөн", HANDOVER_PARTIAL: "зарим барааг хүлээлгэн өгсөн", FULFILMENT: "авах арга сонгосон", ITEM_CANCEL: "бараа цуцалсан", ITEM_CANCELLED: "бараа цуцалсан",
   PAYMENT: "төлбөр бүртгэсэн", REFUND: "буцаалт хийсэн", PAY_METHOD: "төлбөрийн хэлбэр сольсон", PAYMENT_ALERT_RESOLVED: "шалгах төлбөрийг хаасан", QPAY_PAID: "QPay төлбөр орсон", QPAY_INVOICE: "QPay нэхэмжлэл үүсгэсэн", QPAY_INVOICE_CANCELLED: "QPay нэхэмжлэл цуцалсан",
-  BATCH_ARRIVAL: "ирсэн тоо бүртгэсэн", BATCH_PRODUCT_LINK: "багцад бараа холбосон", BATCH_PRODUCT_REMOVE: "багцаас бараа хассан", BATCH_OMIT: "багцаас хассан", BATCH_REINSTATE: "багцад буцааж оруулсан",
+  ORDER_SWAP: "бараа сольсон", BATCH_ARRIVAL: "ирсэн тоо бүртгэсэн", BATCH_PRODUCT_LINK: "багцад бараа холбосон", BATCH_PRODUCT_REMOVE: "багцаас бараа хассан", BATCH_OMIT: "багцаас хассан", BATCH_REINSTATE: "багцад буцааж оруулсан",
   STORAGE_FEE_ACCRUED: "хадгалалтын хураамж нэмсэн", STOCK_SHORTFALL: "үлдэгдэл дутсан", STOCK_CONSUME_LATE: "үлдэгдэл хассан", EXPIRED_HOLD_RELEASE: "нөөцөлсөн барааг чөлөөлсөн", READY_TRANSFER: "бэлэн бараанд шилжүүлсэн",
   ARRIVAL_SMS: "ирсэн SMS илгээсэн", LEASING_SCHEDULE_SMS: "төлөлтийн SMS илгээсэн", LEASING_PAY_SMS: "төлөлтийн SMS илгээсэн", LEASING_CUSTOM_SMS: "SMS илгээсэн", SMS_DELIVERY_CHECK: "SMS хүрсэн эсэхийг шалгасан",
   AUTH_ADMIN_PHONE_ADD: "нэвтрэх утас нэмсэн", AUTH_LOGOUT: "гарсан", AUTH_PHONE_LOGIN: "нэвтэрсэн", AUTH_WORKSPACE_LOGIN: "нэвтэрсэн", AUTH_WORKSPACE_REVOKE: "бүх төхөөрөмжөөс гаргасан",

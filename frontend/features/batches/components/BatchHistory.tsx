@@ -6,11 +6,14 @@ import { Empty, ErrorNote, Skeleton } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
 import { dayTimeLabel } from "@/lib/format";
-import type { AdminBatchDetail, BatchAuditRow } from "@/types";
+import { changeText } from "@/features/orders/lib/orderEdit";
+import { swapFacts } from "@/features/orders/lib/swap";
+import type { AdminBatchDetail, BatchAuditRow, OrderEditChange, OrderSwapFacts } from "@/types";
 
 const NOTE_KIND: Record<string, string> = { DAMAGED: "Гэмтэлтэй", SHORT: "Дутуу", EXCESS: "Илүү" };
-const ACTION: Record<string, string> = { BATCH_ARRIVAL: "Ирэлт бүртгэсэн", ARRIVAL_SMS: "SMS илгээсэн", STATUS_CHANGE: "Шат солисон", CREATE: "Үүсгэсэн", UPDATE: "Зассан", UPDATE_CARGO_FEES: "Карго үнэ хадгалсан", BATCH_PRODUCT_LINK: "Бараа нэмсэн" };
+const ACTION: Record<string, string> = { BATCH_ARRIVAL: "Ирэлт бүртгэсэн", ARRIVAL_SMS: "SMS илгээсэн", STATUS_CHANGE: "Шат солисон", CREATE: "Үүсгэсэн", UPDATE: "Зассан", UPDATE_CARGO_FEES: "Карго үнэ хадгалсан", BATCH_PRODUCT_LINK: "Бараа нэмсэн", ORDER_SWAP: "Бараа сольсон" };
 const actorOf = (actor: string) => actor.replace(/^admin:/, "");
+type Swap = { orderCode?: string; changes?: OrderEditChange[]; swap?: Omit<OrderSwapFacts, "waiting">; note?: string | null };
 type Arrival = { reason?: unknown; allocated?: unknown; lines?: unknown; allocations?: unknown } | null;
 const list = <T,>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
 
@@ -36,6 +39,10 @@ export function BatchHistory({ batch }: { batch: AdminBatchDetail }) {
                     {list<{ selections?: Record<string, string>; addQty?: number; arrivedQty?: number }>(after?.lines).map((line, i) => <div key={i}>{Object.values(line.selections ?? {}).filter(Boolean).join(", ") || "Үндсэн"}: {(line.addQty ?? 0) > 0 ? `+${line.addQty} ш` : ""}{line.arrivedQty != null ? `${(line.addQty ?? 0) > 0 ? ", " : ""}нийт ${line.arrivedQty} ш` : ""}</div>)}
                     {typeof after?.allocated === "number" && after.allocated > 0 && <div className="text-ink-2">Хуваарилсан {after.allocated} ш{list<{ orderCode?: string; add?: number }>(after.allocations).filter((entry) => entry.orderCode && entry.add).slice(0, 8).map((entry) => `, ${entry.orderCode} +${entry.add}`).join("")}</div>}
                   </>}
+                  {log.action === "ORDER_SWAP" && (({ orderCode, changes, swap, note }: Swap) => <>
+                    <div>{orderCode}</div>
+                    {[...(changes ?? []).map(changeText), ...(swap ? swapFacts(swap) : []), ...(note ? [`Тэмдэглэл: ${note}`] : [])].map((text, i) => <div key={i} className="wrap-anywhere">{text}</div>)}
+                  </>)((log.after ?? {}) as Swap)}
                   <div className="text-ink-2">{actorOf(log.actor)}, {dayTimeLabel(log.createdAt)}</div>
                 </li>
               );

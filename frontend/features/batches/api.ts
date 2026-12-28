@@ -8,6 +8,11 @@ import type {
   BatchProduct,
   BatchStage,
   BatchSummary,
+  SwapExpected,
+  WrongColourCandidate,
+  WrongColourPick,
+  WrongColourPreview,
+  WrongColourResult,
 } from "@/types";
 
 export const adminBatchesApi = {
@@ -116,6 +121,15 @@ export const adminBatchesApi = {
       method: "POST",
       body: { lines },
     }).then((r) => r.data),
+
+  /** Дутуу сонголтыг хүлээж байгаа захиалгууд. */
+  wrongColourCandidates: (batchId: string, body: { roundId: string; selections: Record<string, string> }) =>
+    request<WrongColourCandidate[]>(`/admin/batches/${batchId}/wrong-colour/candidates`, { ...adminAuth, method: "POST", body, onlyAsks: true }).then((r) => r.data),
+  previewWrongColour: (batchId: string, body: { roundId: string; selections: Record<string, string>; to: Record<string, string>; picks: WrongColourPick[] }) =>
+    request<WrongColourPreview>(`/admin/batches/${batchId}/wrong-colour/preview`, { ...adminAuth, method: "POST", body, onlyAsks: true }).then((r) => r.data),
+  /** Захиалга бүр тусдаа: болоогүй нь шалтгаантайгаа буцна. */
+  saveWrongColour: (batchId: string, body: { roundId: string; selections: Record<string, string>; to: Record<string, string>; note?: string; picks: (WrongColourPick & { expected: SwapExpected })[] }, idempotencyKey: string) =>
+    request<WrongColourResult>(`/admin/batches/${batchId}/wrong-colour`, { ...adminAuth, method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body }).then((r) => r.data),
 
   /** Сонголт бүрийн ирсэн нийт тоог тавина, эсвэл энэ удаагийн addQty-г батална. */
   registerBatchArrivals: (

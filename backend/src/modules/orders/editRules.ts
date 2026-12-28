@@ -33,6 +33,17 @@ export function lineEditBlock(item: Line, out: Out = NONE): string | null {
   return null;
 }
 
+/** «Солих»-д болохгүй шалтгаан: ирсэн бараанд болно, олгосон, жолоочид өгсөн, цуцалсан, лизингийнхэд болохгүй. */
+export function swapBlock(order: EditableOrder, item: Line, out: Out = NONE): string | null {
+  const blocked = orderEditBlock(order);
+  if (blocked) return blocked.replace('засахгүй', 'солихгүй');
+  if (order.status === 'NEW') return 'Баталгаажаагүй захиалга. «Захиалга засах»-аар солино уу.';
+  if (item.cancelledAt) return 'Цуцлагдсан барааг солихгүй.';
+  if (out.has(item.id)) return 'Жолоочид өгсөн барааг солихгүй.';
+  if (handedQtyOf(item) > 0) return 'Олгосон барааг солихгүй.';
+  return null;
+}
+
 /** Шинэ бараа нэмж болохгүй шалтгаан. */
 export function addBlock(order: EditableOrder, out: Out = NONE): string | null {
   const items = live(order);

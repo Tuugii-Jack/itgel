@@ -2,9 +2,13 @@ import type { Prisma } from '@prisma/client';
 
 /**
  * Түгжээний НЭГ дараалал. Захиалга, үлдэгдэл, багц хөдөлгөдөг transaction бүр үүгээр:
+ *   0. багцын ирэлт (id-аар), зөвхөн ирсэн тоог өөрчилдөг үйлдэлд
  *   1. захиалгууд (id-аар)  2. гаргалтууд (id-аар)  3. сонголтын үлдэгдэл (`RoundSkuStock`).
  * Урвуугаар авбал хоёр хүсэлт бие биенээ хүлээж, нэг нь 40P01 авна. Ийм transaction-ыг `lockedTransaction`-оор нээнэ.
  */
+
+/** Багцын ирэлтийн тоо. Захиалгын түгжээнээс ӨМНӨ авна. */
+export const lockBatchArrival = (tx: Prisma.TransactionClient, batchId: string) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`batch-arrival:${batchId}`}))`;
 
 /** Hold until COMMIT. SELECT FOR UPDATE on the transaction connection. */
 export async function lockOrder(tx: Prisma.TransactionClient, orderId: string): Promise<void> {
