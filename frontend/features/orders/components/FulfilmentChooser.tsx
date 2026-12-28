@@ -7,6 +7,7 @@ import { Button, ChoiceCard, ErrorNote, IconButton, LinkButton, Notice, Textarea
 import { BackIcon, StoreIcon, TruckIcon } from "@/components/ui/icons";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { api, ApiError } from "@/lib/api";
+import { MovedAlong } from "@/features/orders/components/MovedAlong";
 import { DELIVERY_BUSY, DELIVERY_TERMS } from "@/lib/delivery";
 import { money } from "@/lib/format";
 import { itemNeedsFulfilment, ITEM_FULFILMENT_LABEL } from "@/lib/fulfilment";
@@ -306,6 +307,7 @@ export function FulfilmentChooser({ order, orders: listed, only, store, onBack, 
             </dl>
             {type === "PICKUP" && cargoDue > 0 && <p className="mt-2 mb-0 text-[15px] leading-[1.5] text-ink-2">Каргогоо захиалгынхаа хуудаснаас QPay-ээр төлнө. Төлсний дараа бараагаа авна.</p>}
             <div className="mt-5 flex flex-col gap-3">
+              {type === "DELIVERY" && <MovedAlong order={order} place={{ district, khoroo, address }} />}
               {error && <ErrorNote>{error}</ErrorNote>}
               <Button full size="lg" onClick={submit} disabled={selectedCount === 0} busyText="Хадгалж байна…">{needsCargoPay ? "Карго төлөөд баталгаажуулах" : "Баталгаажуулах"}</Button>
             </div>

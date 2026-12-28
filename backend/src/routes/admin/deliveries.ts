@@ -7,6 +7,8 @@ import { audit } from '../../lib/audit.js';
 import { endOfUbDay, parseUbDay, startOfUbDay } from '../../lib/date.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { areaOf } from '../../lib/locations.js';
+import { lockOrder } from '../../lib/orderLock.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { byDistrict, byHand, overdueWhere, readAreas } from '../../modules/deliveries/couriers.js';
 import { deliveryBoard, giveToCourier, markDelivered, markReturned, type GiveInput, type Stage } from '../../modules/deliveries/trips.js';
 import { WITH_COURIER } from '../../modules/deliveries/withCourier.js';
@@ -199,6 +201,8 @@ adminDeliveriesRouter.post(
   '/give',
   validate({ body: z.object({ deliveries: z.array(z.object({
     id: z.string().min(1), courierId: z.string().min(1).nullable(),
+    /** Хэвлэсэн хаяг, жагсаалтад ирсэн хэвээрээ. */
+    district: z.string().max(60), khoroo: z.string().max(60).nullable(), addressText: z.string().max(300).nullable(),
     items: z.array(z.object({ itemId: z.string().min(1), qty: z.number().int().min(1).max(10_000) })).min(1).max(200),
   })).min(1).max(200) }) }),
   asyncHandler(async (req, res) => {
@@ -265,8 +269,10 @@ adminDeliveriesRouter.patch(
     // Жолоочид өгсөн хүргэлтийг шинэ хуудаснаас ширхэгээр нь тэмдэглэнэ: хуучин хуудас бүх барааг олгож мэднэ.
     if (body.status && (await prisma.deliveryTrip.count({ where: { deliveryId: before.id, ...WITH_COURIER } })) > 0) throw conflict('Энэ хүргэлт жолоочид өгөгдсөн байна. Хуудсаа дахин ачаална уу.');
 
-    const { after, unmarked } = await prisma.$transaction(async (tx) => {
+    const { after, unmarked } = await lockedTransaction(async (tx) => {
       await readAreas(tx);
+      // Жолоочид өгөхтэй зэрэгцвэл хаяг, хүргэгчийг нэг нэгээр нь харна.
+      await lockOrder(tx, before.orderId);
       const current = await tx.delivery.findUniqueOrThrow({ where: { id: before.id } });
       const moves = district !== undefined && areaOf(district) !== areaOf(current.district);
       // «Хүргэсэн»-г давхар дарахад ижил хүргэгчтэй хоёр дахь хүсэлт алдаа биш.

@@ -6,24 +6,29 @@ import { handedQtyOf } from '../../lib/itemQty.js';
 import { areaOf } from '../../lib/locations.js';
 import { itemSelections, selectionsOf } from '../../lib/options.js';
 import { lockOrder } from '../../lib/orderLock.js';
+import { moneyText } from '../../lib/money.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { prisma } from '../../prisma.js';
+import { shopDueAmount } from '../../services/money.js';
 import { LINE_PRODUCT } from '../../services/serialize.js';
 import { handOverItems } from '../orders/handover.js';
 import { byDistrict, readAreas } from './couriers.js';
-import { chosenAtOf, OPEN_DELIVERY, qtyWithCourier, stampChosen, toPrepare, WITH_COURIER } from './withCourier.js';
+import { chosenAtOf, lastShopPayment, OPEN_DELIVERY, qtyWithCourier, stampChosen, toPrepare, WITH_COURIER } from './withCourier.js';
 
 /**
  * Хүргэлтийн гурван шат: Бэлдэх → Жолоочид өгсөн → Хүргэсэн.
  *
  * Бэлдэх нь хаана ч бичигддэггүй: хүргэлт сонгосон, агуулахад байгаа ширхгээс бодогдоно. Тиймээс хүргэгдэх хүртлээ жагсаалтаас
  * алга болохгүй, жолоочид өгснөөс хойш сонгосон бараа өөрөө тусдаа гарна. Гарсан бараа `DeliveryTrip`-д ширхэгээрээ бичигдэнэ.
+ *
+ * Дэлгүүрт төлөх үлдэгдэлтэй хүргэлт жолоочид очихгүй. Хугацаа нь сонгосон, эсвэл бүрэн төлсөн цагийн хожуугаас эхэлнэ.
  */
 export type Stage = 'prepare' | 'out' | 'done';
 
 const ORDER = {
   select: {
     id: true, code: true, status: true, dueAmount: true, cargoFee: true, note: true, fulfilment: true, customerId: true,
+    isLeasing: true, payeeKind: true, subtotal: true, leasingFee: true, storageFee: true, paidAmount: true, refundedAmount: true, writtenOffAmount: true, shopPaidAmount: true,
     customer: { select: { name: true, phone: true } },
     items: { where: { cancelledAt: null }, orderBy: { id: 'asc' }, include: { product: { select: { images: true, combos: true, ...LINE_PRODUCT.include } } } },
   },
@@ -39,7 +44,7 @@ function serialize(order: OrderRow, place: Place, pieces: { item: OrderRow['item
   return {
     door: doorOf(order, place), district: place.district, khoroo: place.khoroo, addressText: place.addressText,
     order: {
-      id: order.id, code: order.code, status: order.status, dueAmount: order.dueAmount, cargoFee: order.cargoFee, note: order.note, customer: order.customer,
+      id: order.id, code: order.code, status: order.status, dueAmount: order.dueAmount, shopDueAmount: shopDueAmount(order), cargoFee: order.cargoFee, note: order.note, customer: order.customer,
       items: pieces.map(({ item, qty }) => ({
         itemId: item.id, name: item.nameSnapshot, qty, selections: selectionsOf(item.selections), size: item.size, color: item.color,
         image: selectionImage(item.product, itemSelections(item)),
@@ -57,11 +62,12 @@ function oldestFirst<T extends { door: string; chosenAt: string }>(rows: T[]): T
 
 async function toPrepareRows() {
   const deliveries = await prisma.delivery.findMany({ where: OPEN_DELIVERY, include: { order: ORDER } });
-  const out = await qtyWithCourier(prisma, { orderId: { in: deliveries.map((row) => row.orderId) } });
+  const orderIds = deliveries.map((row) => row.orderId);
+  const [out, paid] = await Promise.all([qtyWithCourier(prisma, { orderId: { in: orderIds } }), lastShopPayment(prisma, orderIds)]);
   return deliveries.flatMap((delivery) => {
     const pieces = toPrepare(delivery.order, out);
     if (pieces.length === 0) return [];
-    const chosenAt = new Date(Math.min(...pieces.map(({ item }) => chosenAtOf(item, delivery).getTime())));
+    const chosenAt = new Date(Math.min(...pieces.map(({ item }) => chosenAtOf(item, delivery, paid.get(delivery.orderId)).getTime())));
     return [{ delivery, pieces, chosenAt }];
   });
 }
@@ -79,7 +85,9 @@ export async function deliveryBoard(stage: Stage, page = 1) {
       courierManual: delivery.courierManual || (delivery.courierId === null && Boolean(delivery.courierName)),
       ...serialize(delivery.order, delivery, pieces),
     }));
-    return { rows: oldestFirst(rows), counts, pages: 1 };
+    // Төлбөр хүлээж байгаа нь хамгийн доор: хэдэн цаг болсон ч бэлдэх ажил биш.
+    const [ready, unpaid] = [rows.filter((row) => row.order.shopDueAmount === 0), rows.filter((row) => row.order.shopDueAmount > 0)];
+    return { rows: [...oldestFirst(ready), ...oldestFirst(unpaid)], counts, pages: 1 };
   }
   const trips = await prisma.deliveryTrip.findMany({
     where: stage === 'out' ? WITH_COURIER : { deliveredAt: { not: null } }, include: { order: ORDER, items: true },
@@ -93,7 +101,8 @@ export async function deliveryBoard(stage: Stage, page = 1) {
   return { rows: stage === 'out' ? oldestFirst(rows) : rows, counts, pages: stage === 'done' ? Math.max(1, Math.ceil(doneCount / PAGE)) : 1 };
 }
 
-export type GiveInput = { id: string; courierId: string | null; items: { itemId: string; qty: number }[] };
+/** Хаяг нь хэвлэсэн цаасан дээрх хаяг: хооронд нь солигдсон хүргэлт хуучин хаяг руу гарахгүй. */
+export type GiveInput = { id: string; courierId: string | null; district: string; khoroo: string | null; addressText: string | null; items: { itemId: string; qty: number }[] };
 type Failure = { id: string; code: string | null; message: string };
 
 /** Нэг нь болохгүй бол бусад нь үргэлжилнэ: аль нь, яагаад гэдгийг буцаана. */
@@ -136,11 +145,15 @@ async function giveOne(input: GiveInput, batchId: string, givenAt: Date, actor: 
     const courierName = delivery.courierName?.trim();
     if (!courierName) throw conflict('Хүргэгч оноогоогүй байна.');
     if (delivery.courierId !== input.courierId) throw conflict(`Хүргэгч нь ${courierName} болж солигдсон байна. Дахин хэвлэж өгнө үү.`);
+    if (delivery.district !== input.district || delivery.khoroo !== input.khoroo || delivery.addressText !== input.addressText) throw conflict('Хаяг нь солигдсон. Дахин хэвлэнэ үү.');
+    const due = shopDueAmount(delivery.order);
+    if (due > 0) throw conflict(`Төлбөр ${moneyText(due)} дутуу байна. Бүрэн төлсний дараа жолоочид өгнө.`);
+    const paidAt = (await lastShopPayment(tx, [delivery.orderId])).get(delivery.orderId);
     const waiting = new Map(toPrepare(delivery.order, await qtyWithCourier(tx, { orderId: delivery.orderId })).map((row) => [row.item.id, row]));
     const items = input.items.map(({ itemId, qty }) => {
       const row = waiting.get(itemId);
       if (!row || row.qty < qty) throw conflict(row ? `"${row.item.nameSnapshot}": бэлдэх ${row.qty} ширхэг үлдсэн байна. Хуудсаа шинэчилнэ үү.` : 'Бараа нь аль хэдийн өгөгдсөн эсвэл өөрчлөгдсөн байна. Хуудсаа шинэчилнэ үү.');
-      return { orderItemId: itemId, qty, chosenAt: chosenAtOf(row.item, delivery) };
+      return { orderItemId: itemId, qty, chosenAt: chosenAtOf(row.item, delivery, paidAt) };
     });
     const trip = await tx.deliveryTrip.create({ data: {
       deliveryId: delivery.id, orderId: delivery.orderId, batchId, courierId: delivery.courierId, courierName,

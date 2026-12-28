@@ -126,7 +126,7 @@ function card(row: AdminDelivery, n: number, byStage: boolean): string {
             ${addr}
             ${items ? `<div class="items-label">Бараа</div><ul class="items">${items}</ul>` : ""}
             ${note}
-            <div class="meta">${byStage ? `Хүргэлт сонгосон: ${esc(dayTimeLabel(row.scheduledDay))}` : `${esc(weekdayShort(row.scheduledDay))} · ${esc(dayLabel(row.scheduledDay))}`}</div>
+            <div class="meta">${byStage ? `Хугацаа эхэлсэн: ${esc(dayTimeLabel(row.scheduledDay))}` : `${esc(weekdayShort(row.scheduledDay))} · ${esc(dayLabel(row.scheduledDay))}`}</div>
             <div class="tick">☐ Хүргэсэн</div>
           </article>`;
 }

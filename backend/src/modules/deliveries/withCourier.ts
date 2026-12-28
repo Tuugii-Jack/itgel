@@ -29,9 +29,23 @@ export function toPrepare<T extends DeliveryLine>(order: { fulfilment: string | 
   });
 }
 
-/** Цаг нь бичигдээгүй өмнөх хүргэлт: хүргэлт үүссэн, эсвэл дахин товлогдсон өдрөөс. */
-export const chosenAtOf = (item: { deliveryChosenAt: Date | null }, delivery: { createdAt: Date; scheduledDay: Date }): Date =>
-  item.deliveryChosenAt ?? new Date(Math.max(delivery.createdAt.getTime(), delivery.scheduledDay.getTime()));
+/**
+ * Хүргэх хугацаа эхэлсэн цаг. Цаг нь бичигдээгүй өмнөх хүргэлт: хүргэлт үүссэн, эсвэл дахин товлогдсон өдрөөс. Сонгосноос
+ * хойш төлсөн бол бүрэн төлсөн цагаас (`paidAt`).
+ */
+export function chosenAtOf(item: { deliveryChosenAt: Date | null }, delivery: { createdAt: Date; scheduledDay: Date }, paidAt?: Date): Date {
+  const chosen = item.deliveryChosenAt ?? new Date(Math.max(delivery.createdAt.getTime(), delivery.scheduledDay.getTime()));
+  return paidAt && paidAt > chosen ? paidAt : chosen;
+}
+
+/** Дэлгүүрт хамгийн сүүлд төлсөн цаг: үлдэгдэлгүй захиалгын бүрэн төлсөн цаг. Лизингийн дансны төлбөр хүргэлтийг барьдаггүй. */
+export async function lastShopPayment(db: Pick<Db, 'payment'>, orderIds: string[]): Promise<Map<string, Date>> {
+  const rows = await db.payment.groupBy({
+    by: ['orderId'], _max: { createdAt: true },
+    where: { orderId: { in: orderIds }, kind: 'PAYMENT', OR: [{ payeeKind: 'SHOP' }, { payeeKind: null, order: { isLeasing: false } }] },
+  });
+  return new Map(rows.flatMap((row) => (row._max.createdAt ? [[row.orderId, row._max.createdAt] as const] : [])));
+}
 
 /**
  * Сонгосон цагийг мөр бүрд бичнэ. Бэлдэж байгаа барааны цаг хөдлөхгүй; бэлдэх зүйлгүй болсон мөрийнх арилж, дараа ирсэн

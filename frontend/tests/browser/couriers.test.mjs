@@ -141,7 +141,7 @@ test("шинэ хүргэгч: алдаанд бичсэн нь хэвээр, 5 
 for (const size of [PHONE, WIDE]) {
   test(`жагсаалт ${size.width}: хүргэгчээр шүүнэ, тоотой; «Хуваарилаагүй» анхааруулгатай; дүүргийн шүүлт хэвээр`, async () => {
     await open(stockServer(), "", size);
-    await page.text("2 хүргэлт хүргэгчгүй байна");
+    await page.text(size === PHONE ? "2 нь хүргэгчгүй" : "2 хүргэлт хүргэгчгүй байна");
     // Өдрөөр хуваахгүй: маргаашийн 2 ч орно. «Хуваарилаагүй»-д хүргэгч хүлээж байгаа нь л: анхааруулгын тоотой ижил.
     assert.deepEqual(await tabs("Хүргэгч"), ["Бүгд 6", "Б. Жолооч 4", "Хуваарилаагүй 2"]);
     assert.equal(await wide(), 0);
@@ -153,6 +153,7 @@ for (const size of [PHONE, WIDE]) {
     await tab("Хүргэгч", "Хуваарилаагүй");
     await page.text("PH-002DEL");
     await gone("PH-000DEL");
+    if (size === PHONE) await page.press("Шүүх");
     await tab("Дүүрэг", "Хан-Уул");
     await gone("PH-002DEL");
     await page.text("PH-003DEL");

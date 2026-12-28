@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Clock, Printer, Truck } from "lucide-react";
+import { Clock, Printer, SlidersHorizontal, Truck } from "lucide-react";
 import { SearchField } from "@/components/admin/SearchField";
 import { PageHead, Panel } from "@/components/admin/shared";
 import { Button, Confirm, Empty, ErrorNote, LinkButton, Notice, Skeleton, Stale, Tabs, Toggle } from "@/components/ui";
@@ -17,7 +17,7 @@ import { useToast } from "@/lib/toast";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import type { DeliveryStage, StageDelivery } from "@/types";
 import { inParts, useStages } from "../hooks/useStages";
-import { asPrintable, findDeliveries, givable, giveBody, reprintTitle, stillOut, tripGroups } from "../stages";
+import { asPrintable, findDeliveries, givable, giveBody, leftOutText, reprintTitle, stillOut, tripGroups, unpaid } from "../stages";
 import { courierKey, groupByCourier, NO_COURIER } from "../utils";
 import { StageList } from "./StageList";
 
@@ -46,6 +46,8 @@ export function StagesPage() {
   const [delivering, setDelivering] = useState(false);
   const [deliverError, setDeliverError] = useState<string | null>(null);
   const [savingBusy, setSavingBusy] = useState(false);
+  /** Утсанд дүүрэг, хайлт «Шүүх» дотор. Компьютерт үргэлж харагдана. */
+  const [filtering, setFiltering] = useState(false);
   /** Асуулт дарсан товчны байранд гарч болно: давхар товшилт уншаагүй асуултыг батлахгүй. */
   const [guard] = useState(() => createReadGuard(700));
 
@@ -55,7 +57,10 @@ export function StagesPage() {
   const places = groupDeliveriesByDistrict(asPrintable(own));
   const visible = district ? own.filter((row) => row.district === district) : own;
   const chosen = visible.filter((row) => picked.has(row.id)), target = chosen.length > 0 ? chosen : visible;
-  const ready = givable(target), missing = rows.filter((row) => !row.courierName);
+  const owing = visible.filter(unpaid), payable = owing.length > 0 ? visible.filter((row) => !unpaid(row)) : visible;
+  const ready = givable(target), leftOut = leftOutText(target), missing = rows.filter((row) => !row.courierName);
+  /** «Шүүх» дотор юу асаалттай байгааг хаалттай үед нь ч хэлнэ. */
+  const active = [district, q].filter(Boolean).length;
   const count = (value: number) => (fresh ? value : undefined);
 
   const move = (next: DeliveryStage) => { setPicked(new Set()); setAsking(null); setDelivering(false); page.setProblems([]); updateWorkspaceQuery({ stage: next === "prepare" ? null : next, courier: null, district: null }); };
@@ -112,28 +117,34 @@ export function StagesPage() {
     <div>
       <PageHead
         title="Хүргэлт"
-        hint="Хамгийн удсан нь дээрээ."
+        hint={<span className="max-lg:hidden">Хамгийн удсан нь дээрээ.</span>}
         actions={<>
-          <Button size="sm" variant="outline" onClick={() => updateWorkspaceQuery({ tab: "history", stage: null, courier: null, district: null, q: null })}><Clock className="size-[18px]" aria-hidden />Түүх</Button>
-          <Button size="sm" variant="outline" onClick={() => updateWorkspaceQuery({ tab: "couriers" })}><Truck className="size-[18px]" aria-hidden />Хүргэгчид</Button>
+          <Button size="sm" variant="outline" onClick={() => updateWorkspaceQuery({ tab: "history", stage: null, courier: null, district: null, q: null })}><Clock className="size-[18px] max-sm:hidden" aria-hidden />Түүх</Button>
+          <Button size="sm" variant="outline" onClick={() => updateWorkspaceQuery({ tab: "couriers" })}><Truck className="size-[18px] max-sm:hidden" aria-hidden />Хүргэгчид</Button>
         </>}
       />
       {(canWrite || list?.busy) && (
-        <Panel className={`mb-3.5 px-4 py-1.5 lg:mb-5 lg:px-6 lg:py-2.5 ${list?.busy ? "border-warn-bd bg-warn-bg" : ""}`}>
-          {canWrite ? <Toggle label="Ачаалалтай" hint={list?.busy ? "Дэлгүүрт «72 цагаас удаж болно» гэсэн анхааруулга гарч байна." : "Асаавал дэлгүүрт анхааруулга гарна."} checked={Boolean(list?.busy)} disabled={!list || savingBusy} onChange={switchBusy} /> : <span className="text-[16px] font-semibold text-warn">Ачаалалтай: дэлгүүрт анхааруулга гарч байна.</span>}
+        <Panel className={`mb-2.5 px-4 py-0 lg:mb-5 lg:px-6 lg:py-2.5 ${list?.busy ? "border-warn-bd bg-warn-bg" : ""}`}>
+          {canWrite ? <Toggle label="Ачаалалтай" hint={<span className="max-lg:hidden">{list?.busy ? "Дэлгүүрт «72 цагаас удаж болно» гэсэн анхааруулга гарч байна." : "Асаавал дэлгүүрт анхааруулга гарна."}</span>} checked={Boolean(list?.busy)} disabled={!list || savingBusy} onChange={switchBusy} /> : <span className="block py-2.5 text-[16px] font-semibold text-warn lg:py-0">Ачаалалтай<span className="max-lg:hidden">: дэлгүүрт анхааруулга гарч байна.</span></span>}
         </Panel>
       )}
-      <Tabs label="Шат" className="mb-3.5 lg:mb-5" value={stage} onChange={move} items={STAGES.map(({ id, label }) => ({ id, label, count: id === "done" ? undefined : list?.counts[id] }))} />
+      <Tabs label="Шат" fit className="mb-2.5 lg:mb-5" value={stage} onChange={move} items={STAGES.map(({ id, label }) => ({ id, label, count: id === "done" ? undefined : list?.counts[id] }))} />
       {page.boardError && canWrite && <div className="mb-3.5"><ErrorNote onRetry={page.loadBoard}>Хүргэгчдийг ачаалж чадсангүй. {page.boardError}</ErrorNote></div>}
       {stage === "prepare" && fresh && missing.length > 0 && (
-        <div className="mb-3.5 lg:mb-5"><Notice tone="warn" title={`${missing.length} хүргэлт хүргэгчгүй байна`} action={canWrite && <Button size="sm" variant="outline" onClick={() => updateWorkspaceQuery({ tab: "couriers" })}>Дүүрэг оноох</Button>}>{[...new Set(missing.map((row) => areaOf(row.district)))].join(", ")}</Notice></div>
+        <><p className="tnum mt-0 mb-2.5 flex min-h-11 items-center justify-between gap-3 rounded-[14px] border border-warn-bd bg-warn-bg px-4 text-[15px] font-semibold text-warn lg:hidden">{missing.length} нь хүргэгчгүй{canWrite && <LinkButton onClick={() => updateWorkspaceQuery({ tab: "couriers" })}>Дүүрэг оноох</LinkButton>}</p>
+        <div className="mb-5 max-lg:hidden"><Notice tone="warn" title={`${missing.length} хүргэлт хүргэгчгүй байна`} action={canWrite && <Button size="sm" variant="outline" onClick={() => updateWorkspaceQuery({ tab: "couriers" })}>Дүүрэг оноох</Button>}>{[...new Set(missing.map((row) => areaOf(row.district)))].join(", ")}</Notice></div></>
       )}
       <div className="lg:overflow-clip lg:rounded-[14px] lg:border lg:border-line lg:bg-bg">
         {(rows.length > 0 || courier || district || q) && (
-          <div className="flex flex-col gap-2.5 pb-3.5 lg:p-5">
-            <Tabs label="Хүргэгч" chips className="max-lg:-mx-4 max-lg:px-4 lg:flex-wrap" value={courier} onChange={(next) => { setPicked(new Set()); updateWorkspaceQuery({ courier: next || null, district: null }); }} items={[{ id: "", label: "Бүгд", count: count(found.length) }, ...people.filter((group) => group.rows.length > 0 || group.key === courier).map((group) => ({ id: group.key, label: group.name, count: count(group.rows.length) })), ...(courier && !people.some((group) => group.key === courier) ? [{ id: courier, label: courier === NO_COURIER ? "Хуваарилаагүй" : "Хүргэгч", count: count(0) }] : [])]} />
+          <div className="flex flex-col gap-2.5 pb-2.5 lg:p-5">
+            <div className="flex gap-2">
+            <Button size="sm" variant={active > 0 ? "soft" : "outline"} className="shrink-0 lg:hidden" aria-expanded={filtering} onClick={() => setFiltering(!filtering)}><SlidersHorizontal className="size-[18px]" aria-hidden />Шүүх{active > 0 ? ` ${active}` : ""}</Button>
+            <Tabs label="Хүргэгч" chips className="min-w-0 flex-1 max-lg:-mr-4 max-lg:pr-4 lg:flex-wrap" value={courier} onChange={(next) => { setPicked(new Set()); updateWorkspaceQuery({ courier: next || null, district: null }); }} items={[{ id: "", label: "Бүгд", count: count(found.length) }, ...people.filter((group) => group.rows.length > 0 || group.key === courier).map((group) => ({ id: group.key, label: group.name, count: count(group.rows.length) })), ...(courier && !people.some((group) => group.key === courier) ? [{ id: courier, label: courier === NO_COURIER ? "Хуваарилаагүй" : "Хүргэгч", count: count(0) }] : [])]} />
+            </div>
+            <div className={`flex-col gap-2.5 lg:flex ${filtering ? "flex" : "hidden"}`}>
             {(places.length > 1 || district) && <Tabs label="Дүүрэг" className="max-lg:-mx-4 max-lg:px-4" value={district} onChange={(next) => { setPicked(new Set()); updateWorkspaceQuery({ district: next || null }); }} items={[{ id: "", label: "Бүх дүүрэг", count: count(own.length) }, ...places.map((place) => ({ id: place.district, label: place.title, count: count(place.rows.length) })), ...(district && !places.some((place) => place.district === district) ? [{ id: district, label: district, count: count(0) }] : [])]} />}
             <SearchField value={q} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Код, нэр, утас, хаяг, бараа" />
+            </div>
           </div>
         )}
         {error && <div className="mb-3 lg:m-4"><ErrorNote onRetry={() => page.load()}>{error}</ErrorNote></div>}
@@ -151,7 +162,15 @@ export function StagesPage() {
         <Stale busy={list !== null && !fresh && !error}>
           {list?.stage !== stage ? !error && <div aria-hidden className="flex flex-col gap-3 lg:p-5">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[190px] rounded-[14px] lg:h-[88px]" />)}</div>
             : visible.length === 0 ? <Empty>{rows.length > 0 ? "Шүүлтэд тохирох хүргэлт алга." : NOTHING[stage]}</Empty>
-            : stage !== "out" ? <StageList rows={visible} {...listProps} />
+            : stage !== "out" ? <>
+                {payable.length > 0 && <StageList rows={payable} {...listProps} />}
+                {owing.length > 0 && (
+                  <section aria-label="Төлбөр хүлээж байна" className={payable.length > 0 ? "mt-6 lg:mt-0 lg:border-t lg:border-line" : ""}>
+                    <h2 className="tnum m-0 pb-2.5 text-[17px] leading-tight font-bold text-secondary lg:bg-surface lg:px-5 lg:py-3.5">Төлбөр хүлээж байна, {owing.length} <span className="block text-[15px] font-normal text-ink-2 sm:inline">Бүрэн төлсний дараа бэлдэнэ, хугацаа тэр цагаас эхэлнэ.</span></h2>
+                    <StageList rows={owing} {...listProps} />
+                  </section>
+                )}
+              </>
             : tripGroups(visible).map((group) => (
               <section key={group.key} aria-label={`${group.name}, ${recentLabel(group.givenAt)}`} className="mb-5 last:mb-0 lg:mb-0 lg:border-t lg:border-line">
                 <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5 lg:bg-surface lg:px-5">
@@ -171,7 +190,7 @@ export function StagesPage() {
         <div data-bottom-bar className={BAR}>
           {canWrite ? <Button full size="lg" disabled={!fresh || ready.length === 0} onClick={print}><Printer className="size-5" aria-hidden />Хэвлээд жолоочид өгөх ({ready.length})</Button>
             : <Button full variant="outline" disabled={!fresh || ready.length === 0} onClick={() => printDeliveries(asPrintable(ready), { heading: "Хүргэлт" })}><Printer className="size-5" aria-hidden />Хэвлэх ({ready.length})</Button>}
-          {canWrite && <p className="tnum mt-2 mb-0 text-center text-[15px] text-ink-2">{chosen.length > 0 ? `Сонгосон ${chosen.length}` : "Бүгд"}{target.length > ready.length ? `, хүргэгчгүй ${target.length - ready.length} нь орохгүй` : ""}</p>}
+          {canWrite && <p className="tnum mt-2 mb-0 text-center text-[15px] text-ink-2">{chosen.length > 0 ? `Сонгосон ${chosen.length}` : "Бүгд"}{leftOut && `, ${leftOut}`}</p>}
         </div>
       )}
       {stage === "out" && chosen.length > 0 && (
