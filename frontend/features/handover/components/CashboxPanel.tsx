@@ -6,7 +6,7 @@ import { Panel } from "@/components/admin/shared";
 import { Empty, ErrorNote, LinkPending, Skeleton } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
-import { dayLabel, money, recentLabel } from "@/lib/format";
+import { customerNameLabel, dayLabel, money, recentLabel } from "@/lib/format";
 import { noonOf } from "@/lib/month";
 import type { Cashbox, CashboxSum } from "@/types";
 
@@ -74,7 +74,7 @@ export function CashboxPanel() {
             {box.rows.map((row) => (
               <li key={row.id} className="border-t border-line">
                 <Link href={`/workspace/shop?order=${row.orderId}`} prefetch={false} className="press relative flex items-center justify-between gap-3 px-4 py-3 text-ink no-underline active:bg-primary-soft lg:px-6">
-                  <span className="tnum min-w-0"><strong className="block text-[16px]">{row.orderCode}</strong><span className="block text-[15px] wrap-anywhere text-ink-2">{[recentLabel(row.at), !box.own && row.by].filter(Boolean).join(", ")}</span></span>
+                  <span className="tnum min-w-0"><strong className="block text-[16px] wrap-anywhere">{customerNameLabel(row.name)}</strong><span className="block text-[15px] wrap-anywhere text-ink-2">{[row.title, recentLabel(row.at), !box.own && row.by].filter(Boolean).join(", ")}</span></span>
                   <span className="shrink-0 text-right"><strong className={`tnum block text-[17px] ${row.corrected ? "text-ink-2 line-through" : row.kind === "REFUND" ? "text-danger" : ""}`}>{row.kind === "REFUND" ? "−" : ""}{money(row.amount)}</strong><span className="text-[15px] text-ink-2">{LABEL[row.method]}{row.kind === "REFUND" && ", буцаалт"}{row.corrected && ", буруу бүртгэсэн"}</span></span>
                   <LinkPending />
                 </Link>

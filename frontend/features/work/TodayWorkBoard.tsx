@@ -19,7 +19,7 @@ import { normalizeWorkHref } from "@/lib/workspaceNavigation";
 
 export type TodayCard = { key: string; label: string; count: number; amount: number | null;
   paidAmount?: number | null; remainingAmount?: number | null; href: string };
-type TodayRow = { id: string; code?: string; amount?: number; paidAmount?: number; remainingAmount?: number; label?: string; href?: string;
+type TodayRow = { id: string; title?: string; amount?: number; paidAmount?: number; remainingAmount?: number; label?: string; href?: string;
   at?: string | null; purpose?: string; status?: string; error?: string; createdAt?: string; relatedId?: string | null; relatedType?: string | null };
 
 /** `urgent` — улаан мөр. `clear` — ажилгүй үед доод мөрөнд нэг дор хэлэх нэр. */
@@ -232,8 +232,8 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
 
 function WorkRow({ row, pieces, soft }: { row: TodayRow; pieces: boolean; soft: boolean }) {
   const at = row.at ?? row.createdAt;
-  const title = row.code ?? row.label ?? purposeLabel(row.purpose);
-  const detail = [row.code || row.purpose ? row.label : null, row.status ? smsStatusLabel(row.status) : null, at ? recentLabel(at) : null].filter(Boolean).join(", ");
+  const title = row.title ?? row.label ?? purposeLabel(row.purpose);
+  const detail = [row.title || row.purpose ? row.label : null, row.status ? smsStatusLabel(row.status) : null, at ? recentLabel(at) : null].filter(Boolean).join(", ");
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 lg:px-6">
       <div className="min-w-0 flex-1 basis-28">

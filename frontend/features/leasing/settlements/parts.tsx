@@ -72,7 +72,7 @@ export function countText({ tab, lines, history }: Lists): string {
   return `${num(totals.count)} мөр, үлдэгдэл ${money(totals.remainingAmount)}${rows.length < totals.count ? `, ${num(rows.length)} нь харагдаж байна` : ""}`;
 }
 
-export const downloadLines = (rows: SettlementLine[]) => downloadReportCsv("itgel-settlements.csv", ["Захиалга", "Хэрэглэгч", "Бараа", "Ширхэг", "Нийт", "Орсон", "Үлдэгдэл", "Төлөв"], rows.map((line) => [line.orderCode, line.customerName, line.productName, line.qty, line.amount, line.paidAmount, line.remainingAmount, line.statusLabel]));
+export const downloadLines = (rows: SettlementLine[]) => downloadReportCsv("itgel-settlements.csv", ["Огноо", "Хэрэглэгч", "Бараа", "Ширхэг", "Нийт", "Орсон", "Үлдэгдэл", "Төлөв"], rows.map((line) => [line.day, line.customerName, line.productName, line.qty, line.amount, line.paidAmount, line.remainingAmount, line.statusLabel]));
 
 export const ListSkeleton = () => <div aria-hidden className="flex flex-col gap-2.5 lg:gap-0">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-[190px] rounded-[14px] lg:m-3 lg:h-[52px]" />)}</div>;
 

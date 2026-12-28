@@ -1,5 +1,7 @@
 "use client";
 
+import { orderName } from "@/lib/orderName";
+import { InternalNumber } from "./InternalNumber";
 import { useState } from "react";
 import Link from "next/link";
 import { Download, Printer } from "lucide-react";
@@ -11,7 +13,7 @@ import { Badge, Button, buttonClass, ErrorNote, LinkPending, Notice, ProgressStr
 import { LeasingOrderBody } from "@/features/leasing/components/LeasingOrderBody";
 import { adminApi } from "@/lib/api";
 import { useAdminSession } from "@/lib/admin-session";
-import { money, recentLabel } from "@/lib/format";
+import { customerNameLabel, money, recentLabel } from "@/lib/format";
 import { hasCustomizedSms } from "@/lib/smsEditOnce";
 import { useToast } from "@/lib/toast";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
@@ -62,9 +64,9 @@ export function OrderDetail({
     load, run, sendPaySms, changeStatus, revertStatus, runLocalExport,
   } = detail;
   const failureOf = (key: string) => (failure?.key === key ? failure.message : undefined);
-  const handover = `/workspace/shop/handover?code=${encodeURIComponent(order?.code ?? "")}`;
+  const handover = `/workspace/shop/handover?person=${order?.customer.id ?? ""}`;
   const status = useStatusActions({
-    code: order?.code ?? "",
+    name: order ? orderName(order) : "",
     status: order?.status ?? "NEW",
     hasHandedOverItems: Boolean(order?.items.some((item) => !item.cancelled && item.handedOverAt)),
     disabled: busy,
@@ -130,12 +132,12 @@ export function OrderDetail({
   return (
     <div>
       <PageHead
-        title={order.code}
+        title={<span className="wrap-anywhere">{orderName(order)}</span>}
         back={back}
         hint={
           <span className="tnum flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>
-              {recentLabel(order.createdAt)} захиалсан{kind ? `, ${kind}` : ""},{" "}
+              <strong className="font-semibold text-ink">{customerNameLabel(order.customer.name)}</strong>, {recentLabel(order.createdAt)} захиалсан{kind ? `, ${kind}` : ""},{" "}
               {order.batch
                 ? canWriteStatus && !leasingPortal
                   ? <Link href={`/workspace/shop/batches?batch=${encodeURIComponent(order.batch.id)}`} prefetch={false} className="relative font-semibold">{order.batch.name}<LinkPending /></Link>
@@ -158,7 +160,7 @@ export function OrderDetail({
         }
       />
       {canWriteStatus && status.questions}
-      {exportOpen && <OrderExportPanel busy={exportBusy} confirmLabel={exportOpen === "excel" ? "Excel татах" : "Хэвлэх"} onConfirm={(columns) => runLocalExport(exportOpen, columns)} />}
+      {exportOpen && <OrderExportPanel busy={exportBusy} excel={exportOpen === "excel"} confirmLabel={exportOpen === "excel" ? "Excel татах" : "Хэвлэх"} onConfirm={(columns) => runLocalExport(exportOpen, columns)} />}
 
       <div className={`mb-4 flex flex-col gap-3 lg:mb-5${leasingPortal ? " empty:hidden" : ""}`}>
         {order.status === "CANCELLED"
@@ -193,12 +195,13 @@ export function OrderDetail({
                     onSubmit={(body, key) => run("refund", () => api.recordRefund(order.id, body, key), "Буцаалт бүртгэгдлээ.")}
                   />
                 )}
+                {(user?.role === "ADMIN" || user?.role === "OWNER") && <InternalNumber code={order.code} />}
               </div>
               {!canRecord && failureOf("payment") && <div className="border-t border-line px-4 py-4 lg:px-6"><ErrorNote>{failureOf("payment")}</ErrorNote></div>}
               {canRecord && (
                 <RecordPayment
                   key={`payment-${order.id}-${totals.paidAmount}-${totals.refundedAmount}-${totals.dueAmount}`}
-                  orderCode={order.code}
+                  orderTitle={orderName(order)}
                   customer={order.customer.name || order.customer.phone || "Нэргүй"}
                   recipients={ledger.manualPayment?.recipients ?? []}
                   disabled={busy}

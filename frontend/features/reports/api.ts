@@ -218,6 +218,7 @@ export const adminReportsApi = {
         amount: number;
         itemCount: number;
         paidAmount: number;
+        title: string;
         recordedMissing: boolean;
       }[];
     }>("/admin/leasing-settlements/missing-owners", adminAuth).then((r) => r.data),

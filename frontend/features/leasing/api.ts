@@ -54,7 +54,7 @@ export const leasingApi = {
     request<{
       requested: number;
       succeeded: number;
-      failed: { id: string; code?: string; message: string }[];
+      failed: { id: string; name?: string | null; title?: string; message: string }[];
       status: string;
     }>("/leasing/orders/bulk-status", {
       ...adminAuth,
@@ -253,9 +253,9 @@ export const leasingApi = {
   ) =>
     request<{
       sender: string | null;
-      recipients: { orderId: string; code: string; name: string | null; phone: string; text: string; chars: number; segments: number }[];
-      skipped: { orderId: string; code: string; reason: string }[];
-      failed: { orderId: string; code: string; error: string }[];
+      recipients: { orderId: string; name: string | null; title: string; phone: string; text: string; chars: number; segments: number }[];
+      skipped: { orderId: string; name: string | null; title: string; reason: string }[];
+      failed: { orderId: string; name: string | null; title: string; error: string }[];
       previewToken: string;
     }>("/leasing/orders/sms-reminders/preview", {
       ...adminAuth,
@@ -282,7 +282,7 @@ export const leasingApi = {
       pending?: number;
       delivered?: number;
       unknown?: number;
-      failed: { orderId: string; code: string; error: string }[];
+      failed: { orderId: string; name: string | null; title: string; error: string }[];
     }>("/leasing/orders/sms-reminders", {
       ...adminAuth,
       method: "POST",
@@ -305,7 +305,7 @@ export const leasingApi = {
   todayWorkRows: (query: { card: string; day?: string; page?: number; ownerAdminId?: string }) =>
     request<{
       id: string;
-      code?: string;
+      title?: string;
       amount?: number;
       label?: string;
       href?: string;

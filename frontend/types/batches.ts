@@ -79,6 +79,7 @@ export interface BatchArrivalVariant {
 export interface BatchOrderRow {
   id: string;
   code: string;
+  title: string;
   status: OrderStatus;
   statusLabel: string;
   subtotal: number;
@@ -136,7 +137,7 @@ export interface AdminBatchDetail extends BatchSummary {
 
 export interface ArrivalPreviewOrder {
   orderId: string;
-  code: string;
+  name: string;
   add: number;
   remainingAfter: number;
   fullyArrived: boolean;
@@ -150,7 +151,7 @@ export interface ArrivalPreviewLine {
   orderedQty: number;
   addQty: number;
   allocations: ArrivalPreviewOrder[];
-  stillWaiting: { orderId: string; code: string; remaining: number }[];
+  stillWaiting: { orderId: string; name: string; remaining: number }[];
 }
 
 export interface ArrivalPreview {
@@ -193,6 +194,8 @@ export interface ArrivalSmsPreview {
 }
 
 export interface BatchAuditRow {
+  /** Аль хүний аль захиалга. */
+  title?: string | null;
   id: string;
   actor: string;
   action: string;

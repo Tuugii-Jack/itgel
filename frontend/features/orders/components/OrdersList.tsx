@@ -22,6 +22,10 @@ type Shared = {
 };
 type RowProps = Shared & { order: AdminOrderRow; selected: boolean };
 
+/** Өдөр нь мөрөндөө тусдаа бичээстэй: гарчгаас зөвхөн барааг нь. */
+const goodsOf = (order: AdminOrderRow) => order.title.replace(/, \d+-р сарын \d+$/, "");
+const labelOf = (order: AdminOrderRow) => `${customerNameLabel(order.customer.name)}, ${order.title}`;
+
 const box = "size-5 shrink-0 cursor-pointer accent-secondary disabled:cursor-default disabled:opacity-40";
 
 function progressNote(order: AdminOrderRow, deleted: boolean): string {
@@ -50,9 +54,9 @@ function OpenLink({ order, onOpen, className, children, label }: { order: AdminO
 
 function Action({ order, deleted, onOpen }: { order: AdminOrderRow; deleted: boolean; onOpen: (id: string) => void }) {
   if (!deleted && order.status === "ARRIVED") {
-    return <Link href={`/workspace/shop/handover?code=${encodeURIComponent(order.code)}`} prefetch={false} className={buttonClass({ size: "sm" })}>Олгох<LinkPending /></Link>;
+    return <Link href={`/workspace/shop/handover?person=${order.customer.id}`} prefetch={false} className={buttonClass({ size: "sm" })}>Олгох<LinkPending /></Link>;
   }
-  return <OpenLink order={order} onOpen={onOpen} className={buttonClass({ size: "sm", variant: "outline" })} label={`${order.code} нээх`}>Нээх</OpenLink>;
+  return <OpenLink order={order} onOpen={onOpen} className={buttonClass({ size: "sm", variant: "outline" })} label={`${labelOf(order)} нээх`}>Нээх</OpenLink>;
 }
 
 const TableRow = memo(function TableRow({ order, selected, selectable, locked, deleted, onToggle, onOpen }: RowProps) {
@@ -60,9 +64,9 @@ const TableRow = memo(function TableRow({ order, selected, selectable, locked, d
   const cell = "border-b border-line p-3 align-middle";
   return (
     <tr className={selected ? "bg-primary-soft" : "hover:bg-surface"}>
-      {selectable && <td className={`${cell} w-12 pl-5`}><input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></td>}
+      {selectable && <td className={`${cell} w-12 pl-5`}><input type="checkbox" aria-label={`${labelOf(order)} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></td>}
       <td className={`${cell} ${selectable ? "" : "pl-5"}`}>
-        <OpenLink order={order} onOpen={onOpen} className="tnum inline-flex min-h-7 items-center text-[17px] font-bold text-secondary no-underline hover:underline">{order.code}</OpenLink>
+        <OpenLink order={order} onOpen={onOpen} className="tnum inline-flex min-h-7 items-center text-[16px] font-bold wrap-anywhere text-secondary no-underline hover:underline">{goodsOf(order)}</OpenLink>
         <div className="tnum flex flex-wrap items-center gap-2 text-[14px] text-ink-2">{when(order, deleted)}{order.isLeasing && <LeasingBadge />}</div>
       </td>
       <td className={cell}>
@@ -81,10 +85,10 @@ const OrderCard = memo(function OrderCard({ order, selected, selectable, locked,
   return (
     <li className={`flex flex-col rounded-[14px] border bg-bg ${selected ? "border-secondary" : "border-line"}`}>
       <div className="flex flex-1 items-center gap-3 pr-3.5 pl-3.5">
-        {selectable && <label className="-m-2 grid size-11 shrink-0 place-items-center"><input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></label>}
+        {selectable && <label className="-m-2 grid size-11 shrink-0 place-items-center"><input type="checkbox" aria-label={`${labelOf(order)} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></label>}
         <OpenLink order={order} onOpen={onOpen} className="press min-w-0 flex-1 rounded-[10px] pt-3.5 pb-3 text-ink no-underline active:bg-primary-soft">
           <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><strong className="min-w-0 text-[17px] font-bold wrap-anywhere">{customerNameLabel(order.customer.name)}</strong><StageBadge order={order} />{order.isLeasing && <LeasingBadge />}</span>
-          <span className="tnum mt-1 block text-[14px] text-ink-2">{order.code}, {when(order, deleted)}</span>
+          <span className="tnum mt-1 block text-[14px] text-ink-2"><span className="wrap-anywhere text-ink">{goodsOf(order)}</span>, {when(order, deleted)}</span>
           <span className="block truncate text-[14px] text-ink-2 empty:hidden">{progressNote(order, deleted)}</span>
         </OpenLink>
         {order.customer.phone && <a href={`tel:${order.customer.phone}`} aria-label={`${customerNameLabel(order.customer.name)} руу залгах`} className="press grid size-12 shrink-0 place-items-center rounded-[12px] bg-primary-soft text-secondary active:bg-primary-muted"><PhoneIcon /></a>}

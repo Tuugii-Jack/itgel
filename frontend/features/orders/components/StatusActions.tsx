@@ -21,7 +21,8 @@ const step = (from: OrderStatus, by: 1 | -1): OrderStatus | null => {
 };
 
 type Props = {
-  code: string;
+  /** Бараа, өдөр. */
+  name: string;
   status: OrderStatus;
   hasHandedOverItems: boolean;
   disabled: boolean;
@@ -44,7 +45,7 @@ type Props = {
 
 /** Толгойн товчнууд. Асуулт, алдаа нь `StatusQuestions`-оор толгойн доор бүтэн өргөнөөр гарна. */
 export function useStatusActions(props: Props) {
-  const { code, status, hasHandedOverItems, disabled, busyKey, onChange, onRevert, handoverHref, allowHandover = true, error, shortfall, unpaid, mayPlace, goodsPaid, onShortfallClose } = props;
+  const { name, status, hasHandedOverItems, disabled, busyKey, onChange, onRevert, handoverHref, allowHandover = true, error, shortfall, unpaid, mayPlace, goodsPaid, onShortfallClose } = props;
   const [ask, setAsk] = useState<"cancel" | "revert" | null>(null);
   const [more, setMore] = useState(false);
   const proposed = step(status, 1);
@@ -71,7 +72,7 @@ export function useStatusActions(props: Props) {
         </div>
       )}
       {ask === "cancel" && (
-        <Confirm question={`${code} захиалгыг цуцлах уу?`} yes="Тийм, цуцлах" busyText="Цуцалж байна…" danger onNo={() => setAsk(null)} onYes={async () => { await onChange("CANCELLED"); setAsk(null); setMore(false); }}>
+        <Confirm question={`«${name}» захиалгыг цуцлах уу?`} yes="Тийм, цуцлах" busyText="Цуцалж байна…" danger onNo={() => setAsk(null)} onYes={async () => { await onChange("CANCELLED"); setAsk(null); setMore(false); }}>
           Нээлттэй QPay нэхэмжлэл хаагдаж, бэлэн барааны үлдэгдэл буцна. Төлсөн мөнгө өөрөө буцахгүй, тусад нь бүртгэнэ.
         </Confirm>
       )}

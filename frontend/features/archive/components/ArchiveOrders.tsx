@@ -1,3 +1,4 @@
+import { goodsLabel } from "@/lib/orderName";
 import { OrderBadge } from "@/components/admin/shared";
 import { Badge, Empty } from "@/components/ui";
 import { customerNameLabel, dayTimeLabel, money, phoneLabel } from "@/lib/format";
@@ -12,7 +13,7 @@ const Marks = ({ order }: { order: ArchiveOrder }) => <span className="flex flex
 function Who({ order, hideCustomer }: { order: ArchiveOrder; hideCustomer?: boolean }) {
   return (
     <span className="tnum block min-w-0">
-      <strong className="block text-[17px] leading-[1.3] font-bold">{order.code}</strong>
+      <strong className="block text-[17px] leading-[1.3] font-bold wrap-anywhere">{goodsLabel(order)}</strong>
       {!hideCustomer && <span className="mt-0.5 block text-[15px] wrap-anywhere text-ink-2">{customerNameLabel(order.customer.name)}, <span className="whitespace-nowrap">{phoneLabel(order.customer.phone)}</span></span>}
       <span className="block text-[14px] wrap-anywhere text-ink-2">{dayTimeLabel(order.createdAt)}{order.batch && `, ${order.batch.name}`}</span>
     </span>

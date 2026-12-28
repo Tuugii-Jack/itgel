@@ -124,7 +124,7 @@ function AlertCard({ alert, className, onResolved, onConflict }: { alert: Paymen
         <div className="min-w-0 flex-1 basis-60">
           <h3 className="m-0 text-[17px] leading-[1.35] font-bold lg:text-[18px]">{alert.label}</h3>
           <div className="mt-1 text-[15px] leading-[1.55] text-ink-2 lg:text-[16px]">
-            {alert.order ? <><Link href={`/workspace/shop?order=${alert.order.id}`} prefetch={false} className="tnum relative -my-3 inline-block py-3 font-semibold text-secondary underline underline-offset-3">{alert.order.code}<LinkPending /></Link>, {alert.order.customerName}, {alert.order.statusLabel.toLowerCase()}{alert.order.deleted ? ", устсан жагсаалтад" : ""}</>
+            {alert.order ? <><Link href={`/workspace/shop?order=${alert.order.id}`} prefetch={false} className="tnum relative -my-3 inline-block py-3 font-semibold text-secondary underline underline-offset-3">{alert.order.customerName}<LinkPending /></Link>, {alert.order.title}, {alert.order.statusLabel.toLowerCase()}{alert.order.deleted ? ", устсан жагсаалтад" : ""}</>
               : alert.settlement && <Link href="/workspace/shop/leasing-settlements" prefetch={false} className="relative font-semibold text-secondary underline underline-offset-3">Лизингийн тооцоо<LinkPending /></Link>}
             <div>{recentLabel(alert.createdAt)}{alert.note ? `. ${alert.note}` : ""}</div>
           </div>

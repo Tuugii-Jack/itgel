@@ -1,5 +1,6 @@
 "use client";
 
+import { goodsLabel } from "@/lib/orderName";
 import { useState } from "react";
 import { CallButton } from "@/components/admin/shared";
 import { ProductImage } from "@/components/ProductImage";
@@ -55,15 +56,15 @@ function Row({ row, now, canWrite, locked, picked, board, failures, onPick, onCo
   /** Давхар товшилт дөнгөж гарч ирсэн асуултыг батлахгүй. */
   const [guard] = useState(() => createReadGuard(700));
   const ask = (what: "deliver" | "return") => { guard.arm(); setAsking(what); };
-  const { order } = row, name = customerNameLabel(order.customer.name), failure = failures[row.id];
+  const { order } = row, name = customerNameLabel(order.customer.name), label = `${name}, ${goodsLabel(order)}`, failure = failures[row.id];
   return (
-    <article aria-label={`${name}, ${order.code}`} className="border-line p-3.5 not-first:border-t lg:px-5">
+    <article aria-label={label} className="border-line p-3.5 not-first:border-t lg:px-5">
       <div className="grid gap-x-4 gap-y-2.5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(170px,0.9fr)] lg:items-start">
         <div className="flex items-start gap-3">
-          {canWrite && row.stage !== "done" && !unpaid(row) && <input type="checkbox" aria-label={`${name}, ${order.code}: сонгох`} className="m-0 mt-0.5 size-6 shrink-0 accent-secondary" checked={picked.has(row.id)} disabled={locked} onChange={(event) => onPick([row.id], event.target.checked)} />}
+          {canWrite && row.stage !== "done" && !unpaid(row) && <input type="checkbox" aria-label={`${label}: сонгох`} className="m-0 mt-0.5 size-6 shrink-0 accent-secondary" checked={picked.has(row.id)} disabled={locked} onChange={(event) => onPick([row.id], event.target.checked)} />}
           <div className="min-w-0 flex-1">
             <div className="text-[17px] leading-tight font-bold wrap-anywhere">{name}</div>
-            <div className="tnum text-[15px] text-ink-2">{phoneLabel(order.customer.phone)}, <span className="whitespace-nowrap">{order.code}</span></div>
+            <div className="tnum text-[15px] text-ink-2">{phoneLabel(order.customer.phone)}</div>
             <div className="mt-1.5"><AgeBadge row={row} now={now} /></div>
           </div>
           <CallButton name={order.customer.name} phone={order.customer.phone} className="size-12 lg:hidden" />
@@ -91,8 +92,8 @@ function Row({ row, now, canWrite, locked, picked, board, failures, onPick, onCo
             ) : <span className={`text-[15px] font-semibold ${row.courierName ? "" : "text-warn"}`}>{row.courierName ?? "Хуваарилаагүй"}</span>}
         </div>
       </div>
-      {asking === "deliver" && <div className="mt-3"><Confirm question={`${name}, ${order.code}: хүргэсэн үү?`} yes="Тийм, хүргэсэн" busyText="Тэмдэглэж байна…" onNo={() => setAsking(null)} onYes={async () => { if (!guard.ready()) return; await onDeliver(row.id); setAsking(null); }}>Захиалгыг хүлээлгэн өгсөн болгоно. Буцаах боломжгүй.</Confirm></div>}
-      {asking === "return" && <div className="mt-3"><Confirm question={`${name}, ${order.code}: буцаж ирсэн үү?`} yes="Тийм, буцаж ирсэн" busyText="Буцааж байна…" onNo={() => setAsking(null)} onYes={async () => { if (guard.ready() && !(await onReturn(row.id))) setAsking(null); }}>Бэлдэх рүү буцна. Хүргэлт сонгосон цаг нь хэвээр.</Confirm></div>}
+      {asking === "deliver" && <div className="mt-3"><Confirm question={`${label}: хүргэсэн үү?`} yes="Тийм, хүргэсэн" busyText="Тэмдэглэж байна…" onNo={() => setAsking(null)} onYes={async () => { if (!guard.ready()) return; await onDeliver(row.id); setAsking(null); }}>Захиалгыг хүлээлгэн өгсөн болгоно. Буцаах боломжгүй.</Confirm></div>}
+      {asking === "return" && <div className="mt-3"><Confirm question={`${label}: буцаж ирсэн үү?`} yes="Тийм, буцаж ирсэн" busyText="Буцааж байна…" onNo={() => setAsking(null)} onYes={async () => { if (guard.ready() && !(await onReturn(row.id))) setAsking(null); }}>Бэлдэх рүү буцна. Хүргэлт сонгосон цаг нь хэвээр.</Confirm></div>}
       {failure && <div className="mt-3"><ErrorNote>{failure}</ErrorNote></div>}
     </article>
   );

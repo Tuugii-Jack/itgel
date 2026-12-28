@@ -1,11 +1,12 @@
 "use client";
 
+import { orderName } from "@/lib/orderName";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { PageHead, Panel } from "@/components/admin/shared";
 import { ProductImage } from "@/components/ProductImage";
 import { Button, ChoiceCard, ErrorNote, Field, LinkButton, Skeleton, Textarea } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
-import { money } from "@/lib/format";
+import { customerNameLabel, money } from "@/lib/format";
 import { selectionValues } from "@/lib/options";
 import { orderAttempts, orderReplyLost } from "@/lib/orderAttempt";
 import type { AdminOrderDetail, AdminProduct, OrderSwapInfo, OrderSwapPreview } from "@/types";
@@ -87,7 +88,7 @@ export function SwapItem({ order, item, notice, onClose, onSaved, onStale }: {
     try { await adminApi.swapOrderItem(order.id, full, attempts.keyFor(full)); await onSaved(); } catch (e) { await fail(e); }
   };
 
-  const hint = `${order.code}, ${order.customer.name ?? "нэргүй"}`;
+  const hint = `${customerNameLabel(order.customer.name)}, ${orderName(order)}`;
   if (preview) {
     return (
       <div ref={top} className="scroll-mt-24">
@@ -105,7 +106,7 @@ export function SwapItem({ order, item, notice, onClose, onSaved, onStale }: {
   }
   return (
     <div ref={top} className="scroll-mt-24">
-      <PageHead title="Бараа солих" back={{ label: order.code, onClick: onClose }} hint={hint} />
+      <PageHead title="Бараа солих" back={{ label: "Захиалга", onClick: onClose }} hint={hint} />
       {notice && <div className="mb-4"><ErrorNote>{notice}</ErrorNote></div>}
       {loadError && <div className="mb-4"><ErrorNote onRetry={() => setAttempt(attempt + 1)}>{loadError}</ErrorNote></div>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,659fr)_minmax(0,444fr)] lg:items-start lg:gap-5">

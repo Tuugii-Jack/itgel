@@ -102,11 +102,11 @@ export function SendDialog({ sms }: { sms: Sms }) {
         {rows.length > 0 && <p className="tnum m-0 text-[16px] leading-[1.45]"><strong>{totals(count)}</strong>{count.repeated.length > 0 && `, үүнээс ${count.repeated.length} хүнд захиалга бүрд нь тусдаа SMS очно`}. <span className="text-ink-2">{NO_PRICE}</span></p>}
         {rows.length > 0 && (
           <ul className="tnum m-0 max-h-[42dvh] list-none divide-y divide-line overflow-y-auto rounded-[12px] border border-line p-0 text-[15px]">
-            {rows.map((row) => <li key={row.orderId} className="px-3.5 py-2.5 wrap-anywhere"><strong className="font-bold">{customerNameLabel(row.name)}, {phoneLabel(row.phone)}</strong><span className="block leading-[1.45] whitespace-pre-wrap">{row.text}</span><span className="block text-[14px] text-ink-2">{row.code}, {row.chars} тэмдэгт, {row.segments} SMS</span></li>)}
+            {rows.map((row) => <li key={row.orderId} className="px-3.5 py-2.5 wrap-anywhere"><strong className="font-bold">{customerNameLabel(row.name)}, {phoneLabel(row.phone)}</strong><span className="block leading-[1.45] whitespace-pre-wrap">{row.text}</span><span className="block text-[14px] text-ink-2">{row.title}, {row.chars} тэмдэгт, {row.segments} SMS</span></li>)}
           </ul>
         )}
         {draft && draft.skipped.length + draft.failed.length > 0 && (
-          <p className="tnum m-0 text-[15px] leading-[1.45] text-warn">Илгээхгүй: {[...draft.skipped.map((row) => `${row.code} (${row.reason})`), ...draft.failed.map((row) => `${row.code} (${row.error})`)].join(", ")}</p>
+          <p className="tnum m-0 text-[15px] leading-[1.45] text-warn">Илгээхгүй: {[...draft.skipped.map((row) => `${customerNameLabel(row.name)}, ${row.title} (${row.reason})`), ...draft.failed.map((row) => `${customerNameLabel(row.name)}, ${row.title} (${row.error})`)].join(", ")}</p>
         )}
         {progress && <p role="status" className="tnum m-0 text-[15px] font-semibold">SMS илгээж байна: {progress.completed} / {progress.total}</p>}
         {sms.error && <ErrorNote>{sms.error}</ErrorNote>}

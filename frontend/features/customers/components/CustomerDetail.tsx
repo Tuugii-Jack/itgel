@@ -89,18 +89,18 @@ function Money({ order }: { order: CustomerOrder }) {
   return <span className="tnum block min-w-0"><strong className="block text-[16px] font-bold max-lg:text-[18px]">{money(order.subtotal)}</strong><span className="block text-[14px] font-semibold empty:hidden">{line}</span></span>;
 }
 
-/** Захиалга доторх бараа: зургийг сервер энд өгдөггүй тул нэрээр нь. */
+/** Хэзээ, хэдэн ширхэг. Бараа нь гарчигт нь бий. */
 function Goods({ order }: { order: CustomerOrder }) {
   const items = order.items.filter((item) => !item.cancelled);
   const qty = items.reduce((sum, item) => sum + item.qty, 0);
-  return <><span className="tnum block text-[15px] text-ink-2">{relativeDay(order.createdAt)}, {qty} ш</span>{items[0] && <span className="block truncate text-[14px] text-ink-2">{items[0].name}{items.length > 1 && `, дахиад ${items.length - 1}`}</span>}</>;
+  return <span className="tnum block text-[15px] text-ink-2">{relativeDay(order.createdAt)}, {qty} ш</span>;
 }
 
 export function CustomerOrders({ orders, due }: { orders: CustomerOrder[]; due: boolean }) {
   const wide = useWide();
   const rows = due ? orders.filter(owes) : orders;
   const open = (id: string) => updateWorkspaceQuery({ order: id });
-  const button = (order: CustomerOrder) => <Button size="sm" variant="outline" aria-label={`${order.code} нээх`} onClick={() => open(order.id)}>Нээх</Button>;
+  const button = (order: CustomerOrder) => <Button size="sm" variant="outline" aria-label={`${order.title} нээх`} onClick={() => open(order.id)}>Нээх</Button>;
   const cell = "border-t border-line px-3 py-3 align-middle";
   const head = "bg-surface px-3 py-[11px] text-left text-[14px] font-semibold text-ink-2";
   return (
@@ -115,7 +115,7 @@ export function CustomerOrders({ orders, due }: { orders: CustomerOrder[]; due: 
             <thead><tr><th className={`${head} pl-5`}>Захиалга</th><th className={`${head} w-[25%]`}>Явц</th><th className={`${head} w-[24%]`}>Дүн</th><th className={`${head} w-[104px] pr-5`}><span className="sr-only">Үйлдэл</span></th></tr></thead>
             <tbody>{rows.map((order) => (
               <tr key={order.id} className="hover:bg-surface">
-                <td className={`${cell} pl-5`}><strong className="tnum block text-[16px] font-bold">{order.code}</strong><Goods order={order} /></td>
+                <td className={`${cell} pl-5`}><strong className="tnum block text-[16px] font-bold wrap-anywhere">{order.title}</strong><Goods order={order} /></td>
                 <td className={cell}><span className="flex flex-wrap gap-1"><OrderBadge status={order.status} label={order.statusLabel} />{order.isLeasing && <LeasingBadge />}</span></td>
                 <td className={cell}><Money order={order} /></td>
                 <td className={`${cell} pr-5 text-right`}>{button(order)}</td>
@@ -125,7 +125,7 @@ export function CustomerOrders({ orders, due }: { orders: CustomerOrder[]; due: 
         ) : (
           <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">{rows.map((order) => (
             <li key={order.id} className="flex min-w-0 flex-col rounded-[14px] border border-line bg-bg">
-              <div className="min-w-0 flex-1 p-3.5"><strong className="tnum block text-[17px] leading-[1.3] font-bold">{order.code}</strong><Goods order={order} /><span className="mt-2 flex flex-wrap gap-1.5"><OrderBadge status={order.status} label={order.statusLabel} />{order.isLeasing && <LeasingBadge />}</span></div>
+              <div className="min-w-0 flex-1 p-3.5"><strong className="tnum block text-[17px] leading-[1.3] font-bold wrap-anywhere">{order.title}</strong><Goods order={order} /><span className="mt-2 flex flex-wrap gap-1.5"><OrderBadge status={order.status} label={order.statusLabel} />{order.isLeasing && <LeasingBadge />}</span></div>
               <div className="flex items-center justify-between gap-3 border-t border-line px-3.5 py-2.5"><Money order={order} />{button(order)}</div>
             </li>
           ))}</ul>

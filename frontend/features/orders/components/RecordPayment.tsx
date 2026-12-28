@@ -10,8 +10,8 @@ import { manualPayBody, manualPayReady, NO_PAYMENT, type ManualDraft } from "../
 import { ManualPayFields, ManualPayReview } from "./ManualPay";
 
 /** Карт, бэлэн, дансаар авсан мөнгө: бичээд, тулгаж шалгаад бүртгэнэ. Зөвхөн үндсэн ADMIN; сервер мөн шалгана. */
-export function RecordPayment({ orderCode, customer, recipients, disabled, error, onSubmit }: {
-  orderCode: string;
+export function RecordPayment({ orderTitle, customer, recipients, disabled, error, onSubmit }: {
+  orderTitle: string;
   customer: string;
   recipients: { payeeKind: 'SHOP' | 'LEASING'; label: string; dueAmount: number }[];
   disabled: boolean;
@@ -51,7 +51,7 @@ export function RecordPayment({ orderCode, customer, recipients, disabled, error
       {error && <ErrorNote>{error}</ErrorNote>}
       {review ? (
         <>
-          <ManualPayReview draft={draft} due={due} customer={customer} orderCode={orderCode} payee={recipient?.label} />
+          <ManualPayReview draft={draft} due={due} customer={customer} orderTitle={orderTitle} payee={recipient?.label} />
           <Button data-go="" full size="bar" disabled={!settled || (disabled && !running)} busyText="Бүртгэж байна…" onClick={submit}>Тийм, бүртгэх</Button>
           <Button variant="outline" full disabled={running} onClick={() => setReview(false)}>Буцаж засах</Button>
         </>

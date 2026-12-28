@@ -29,7 +29,7 @@ export function DueSection({ target, checked, onCheck, qpay = true, children }: 
         <div className="text-[16px] font-semibold">Эхлээд төлөх ёстой</div>
         <div className={amount}>{money(shopDue)}</div>
         <p className="mt-1.5 mb-0 text-[15px] leading-[1.45]">{dueParts(orders)}.{qpay && " Хэрэглэгч захиалгынхаа хуудаснаас QPay-ээр төлнө. Төлбөр орсны дараа бараагаа өгнө."}</p>
-        {unpaid.length > 1 && <ul className="tnum mt-2 mb-0 list-none p-0 text-[15px] font-semibold">{unpaid.map((order) => <li key={order.code}>{order.code}, {money(shopDueOf(order))}</li>)}</ul>}
+        {unpaid.length > 1 && <ul className="tnum mt-2 mb-0 list-none p-0 text-[15px] font-semibold">{unpaid.map((order) => <li key={order.code}>{order.title}, {money(shopDueOf(order))}</li>)}</ul>}
         {children}
       </>}
       {leasingDue > 0 && <div className={shopDue > 0 ? "mt-4 border-t border-warn-bd pt-4" : ""}>

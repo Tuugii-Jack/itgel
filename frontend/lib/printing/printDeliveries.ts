@@ -116,7 +116,6 @@ function card(row: AdminDelivery, n: number, byStage: boolean): string {
   return `<article class="card">
             <div class="card-head">
               <span class="idx">${n}</span>
-              <span class="code">${esc(row.order.code)}</span>
               <span class="status">${esc(STATUS_LABEL[row.status] ?? row.status)}</span>
             </div>
             <div class="who">

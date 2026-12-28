@@ -1,5 +1,6 @@
 "use client";
 
+import { customerNameLabel } from "@/lib/format";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, MoreHorizontal, Plus, Printer, Trash2 } from "lucide-react";
@@ -14,7 +15,7 @@ import { downloadOrdersExcel, printOrders, type OrderExportSelection } from "@/l
 import { useToast } from "@/lib/toast";
 import { useDeferredReload } from "@/lib/useDeferredReload";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
-import type { OrderStatus } from "@/types";
+import type { AdminOrderRow, OrderStatus } from "@/types";
 import { orderQuery, useOrderList } from "../hooks/useOrderList";
 import { STAGE_LABEL, stageOf, stageParam, type OrderStage } from "../lib/stage";
 import { OrderDetail } from "./OrderDetail";
@@ -119,14 +120,14 @@ function List({ list, loading, fresh, moreLoading, error, summary, batches, sele
         </>}
       />
       <div className="mb-3.5 flex gap-2 lg:max-w-[420px]">
-        <SearchField value={search} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Код, нэр, утас, и-мэйл" className="flex-1" />
+        <SearchField value={search} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Нэр, утас, и-мэйл" className="flex-1" />
         <IconButton label="Бусад үйлдэл" aria-expanded={tools} onClick={() => setTools(!tools)} className={`size-12! shrink-0 border lg:hidden ${tools || filters.batch || deleted ? "border-secondary bg-primary-soft" : "border-[#d6d3d1] bg-bg"}`}><MoreHorizontal className="size-6" aria-hidden /></IconButton>
       </div>
       {tools && <div className="mb-3.5 flex flex-wrap gap-2 lg:hidden">{toolbar}{canWrite && !deleted && <Button size="sm" variant={picking ? "primary" : "outline"} aria-pressed={picking} onClick={() => { setPicking(!picking); pick(() => new Set()); }}>Сонгох</Button>}</div>}
 
       {exportOpen && (
         <>
-          <OrderExportPanel confirmLabel={`${exportOpen === "excel" ? "Excel татах" : "Хэвлэх"}${amount}`} onConfirm={runExport} />
+          <OrderExportPanel excel={exportOpen === "excel"} confirmLabel={`${exportOpen === "excel" ? "Excel татах" : "Хэвлэх"}${amount}`} onConfirm={runExport} />
           {exportError && <div className="mb-4"><ErrorNote>{exportError}</ErrorNote></div>}
         </>
       )}
@@ -154,7 +155,7 @@ function List({ list, loading, fresh, moreLoading, error, summary, batches, sele
 }
 
 /** Сонгосон захиалгуудын үйлдэл. Шүүлт солигдмогц сонголт хоосорч самбар алга болно. */
-function BulkBar({ rows, selected, fresh, batches, pick, reload }: Pick<ReturnType<typeof useOrdersState>, "selected" | "fresh" | "batches" | "pick" | "reload"> & { rows: { id: string; code: string }[] }) {
+function BulkBar({ rows, selected, fresh, batches, pick, reload }: Pick<ReturnType<typeof useOrdersState>, "selected" | "fresh" | "batches" | "pick" | "reload"> & { rows: AdminOrderRow[] }) {
   const toast = useToast();
   /** Асуулт яг энэ сонголтод хамаарна: сонголт солигдвол өөрөө хаагдана. */
   const [askingFor, setAskingFor] = useState<string | null>(null);
@@ -189,7 +190,7 @@ function BulkBar({ rows, selected, fresh, batches, pick, reload }: Pick<ReturnTy
   const move = (target: OrderStatus) => run(async () => {
     const result = await adminApi.bulkOrderStatus(ids, target);
     if (result.succeeded > 0) toast.success(`${result.succeeded} захиалга ${ORDER_STATUS_LABEL[target].toLowerCase()} боллоо.`);
-    if (result.failed.length > 0) setError(result.failed.map((row) => `${row.code ?? "Захиалга"}: ${row.message}`).join(" "));
+    if (result.failed.length > 0) setError(result.failed.map((row) => `${[row.name && customerNameLabel(row.name), row.title ?? "Захиалга"].filter(Boolean).join(", ")}: ${row.message}`).join(" "));
     return result.failed.map((row) => row.id);
   });
   const addToBatch = (batchId: string) => run(async () => {
@@ -204,7 +205,7 @@ function BulkBar({ rows, selected, fresh, batches, pick, reload }: Pick<ReturnTy
       <span className="tnum mr-auto text-[16px] font-bold text-secondary">{running || selected.size} захиалга сонгосон</span>
       {asking ? (
         <Confirm question={`${selected.size} захиалгыг цуцлах уу?`} yes="Тийм, цуцлах" busyText="Цуцалж байна…" danger onNo={() => setAskingFor(null)} onYes={() => move("CANCELLED")}>
-          <span className="tnum">{rows.filter((row) => selected.has(row.id)).map((row) => row.code).join(", ")}. Төлсөн мөнгөний буцаалтыг захиалга тус бүрээс шалгана.</span>
+          <span className="tnum">{rows.filter((row) => selected.has(row.id)).map((row) => `${customerNameLabel(row.customer.name)}, ${row.title}`).join("; ")}. Төлсөн мөнгөний буцаалтыг захиалга тус бүрээс шалгана.</span>
         </Confirm>
       ) : (
         <>

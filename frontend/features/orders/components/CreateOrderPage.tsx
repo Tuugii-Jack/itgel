@@ -101,7 +101,7 @@ function CreateOrder({ mayRecord }: { /** «Одоо төлсөн», «Төлө�
         ...(paying && { payment: manualPayBody(pay, subtotal) }),
       };
       const order = await adminApi.createOrder(form, attempts.keyFor(form));
-      toast.success(`${order.code} үүслээ.`);
+      toast.success("Захиалга үүслээ.");
       await navigate(workspaceHref("/workspace/shop", { order: order.id }));
     } catch (e) {
       setError(orderReplyLost(e) ? ORDER_REPLY_LOST : messageOf(e, "Захиалга үүсгэж чадсангүй."));

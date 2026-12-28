@@ -45,7 +45,7 @@ export function WorkspaceSearch({ portal, links, open, onClose }: {
       const root = `/workspace/${portal}`;
       const [orderResult, customerResult] = values;
       if (orderResult.status === "fulfilled") setOrders(orderResult.value.data.map((order) => ({
-        id: order.id, label: order.code, detail: `${customerNameLabel(order.customer.name)} · ${money(order.dueAmount)} үлдэгдэл`,
+        id: order.id, label: `${customerNameLabel(order.customer.name)}, ${order.title}`, detail: `${phoneLabel(order.customer.phone)}, ${order.dueAmount > 0 ? `${money(order.dueAmount)} үлдэгдэл` : "үлдэгдэлгүй"}`,
         href: workspaceHref(root, { order: order.id }),
       })));
       if (customerResult.status === "fulfilled") setCustomers(customerResult.value.data.map((customer) => ({

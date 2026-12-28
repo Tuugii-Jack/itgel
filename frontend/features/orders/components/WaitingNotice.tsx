@@ -8,7 +8,7 @@ export function WaitingNotice({ waiting }: { waiting: SwapWaiter[] }) {
   return (
     <Notice tone="warn" title={`${waiting.length} хүн энэ өнгийг хүлээж байна`}>
       <ul className="tnum m-0 max-h-[40dvh] list-none overflow-y-auto p-0">
-        {waiting.map((row, i) => <li key={i} className="wrap-anywhere">{customerNameLabel(row.name)}, {row.code}, {dayLabel(row.orderedAt)}-нд захиалсан, {row.qty} ширхэг</li>)}
+        {waiting.map((row, i) => <li key={i} className="wrap-anywhere">{customerNameLabel(row.name)}, {dayLabel(row.orderedAt)}-нд захиалсан, {row.qty} ширхэг</li>)}
       </ul>
     </Notice>
   );

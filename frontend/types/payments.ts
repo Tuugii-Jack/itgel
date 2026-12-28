@@ -66,7 +66,7 @@ export interface PaymentAlert {
   createdAt: string;
   settlement: boolean;
   actions: PaymentAlertAction[];
-  order: { id: string; code: string; statusLabel: string; deleted: boolean; customerName: string } | null;
+  order: { id: string; title: string; statusLabel: string; deleted: boolean; customerName: string } | null;
 }
 
 export interface PaymentLedger {

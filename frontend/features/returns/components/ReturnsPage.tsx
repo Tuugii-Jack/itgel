@@ -1,5 +1,6 @@
 "use client";
 
+import { goodsLabel } from "@/lib/orderName";
 import { useState, type ReactNode } from "react";
 import { Printer } from "lucide-react";
 import { DayCards, MonthPicker } from "@/components/admin/DayPick";
@@ -157,7 +158,7 @@ function Payouts({ rows, wide, showBank, canCheck, locked, checked, onCheck }: {
     onCheck(next);
   };
   const box = (row: ReturnPayout, size: string) => canCheck && !row.paid && <input type="checkbox" aria-label={nameOf(row)} checked={checked.has(row.customerId)} disabled={locked} onChange={() => toggle(row.customerId)} className={`${size} shrink-0 cursor-pointer accent-secondary disabled:cursor-default disabled:opacity-40`} />;
-  const orders = (row: ReturnPayout) => `${row.orderCodes.join(", ")}${row.qty > 0 ? `, ${row.qty} ш` : ""}`;
+  const orders = (row: ReturnPayout) => `${goodsLabel({ items: row.goods.map((name) => ({ name })) })}${row.qty > 0 ? `, ${row.qty} ш` : ""}`;
   if (!wide) {
     return (
       <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">{list.map((row) => (
@@ -171,7 +172,7 @@ function Payouts({ rows, wide, showBank, canCheck, locked, checked, onCheck }: {
               </div>
               <dl className="mt-2.5 mb-0 flex flex-col gap-1.5 text-[15px]">
                 {showBank && <div className="flex items-center justify-between gap-3"><dt className="shrink-0 text-ink-2">Данс</dt><dd className="m-0 min-w-0 font-semibold">{<Account row={row} />}</dd></div>}
-                <div className="flex justify-between gap-3"><dt className="shrink-0 text-ink-2">Захиалга</dt><dd className="tnum m-0 text-right font-semibold wrap-anywhere">{orders(row)}</dd></div>
+                <div className="flex justify-between gap-3"><dt className="shrink-0 text-ink-2">Бараа</dt><dd className="tnum m-0 text-right font-semibold wrap-anywhere">{orders(row)}</dd></div>
               </dl>
             </div>
           </div>

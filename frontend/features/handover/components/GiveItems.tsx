@@ -43,11 +43,11 @@ export function GiveItems({ lines, choice, onChange, single, locked }: { lines: 
             return (
               <li key={line.id} className="flex flex-wrap items-center gap-3 border-t border-line px-3.5 py-3.5 lg:gap-4 lg:px-6">
                 <label className={`flex min-w-0 flex-1 basis-56 items-center gap-3 lg:gap-4 ${can(line) && !locked ? "cursor-pointer" : ""}`}>
-                  <input type="checkbox" aria-label={`${nameOf(line)}, ${line.orderCode}`} checked={on} disabled={!can(line) || locked} onChange={() => onChange({ ...choice, off: flip(choice.off, line.id) })} className={tick} />
+                  <input type="checkbox" aria-label={single ? nameOf(line) : `${nameOf(line)}, ${line.ordered}`} checked={on} disabled={!can(line) || locked} onChange={() => onChange({ ...choice, off: flip(choice.off, line.id) })} className={tick} />
                   <ProductImage src={line.image} alt="" className="size-[60px] shrink-0 rounded-[10px] lg:size-[72px]" />
                   <span className="min-w-0">
                     <span className="block text-[16px] leading-[1.3] font-semibold wrap-anywhere">{line.name}</span>
-                    <span className="tnum block text-[14px] leading-[1.45] text-ink-2">{[line.choice, line.orderCode].filter(Boolean).join(", ")}</span>
+                    <span className="tnum block text-[14px] leading-[1.45] text-ink-2">{[line.choice, !single && line.ordered].filter(Boolean).join(", ")}</span>
                     {counts(line) && <span className="tnum block text-[14px] text-ink-2">{counts(line)}</span>}
                     {!line.give && !single && <span className="block text-[14px] font-semibold text-warn">{line.leasing ? "Лизингийн төлбөр дутуу" : "Төлбөр дутуу"}</span>}
                   </span>
@@ -68,7 +68,7 @@ export function GiveItems({ lines, choice, onChange, single, locked }: { lines: 
           <h2 className="m-0 px-3.5 pt-3.5 text-[16px] font-bold lg:px-6">Өмнө өгсөн</h2>
           <ul className="m-0 list-none px-3.5 pt-1 pb-2 lg:px-6">
             {handed.map((line) => {
-              const text = <span className="tnum text-[15px] text-ink-2">{nameOf(line)}, {line.handed} ш{single ? "" : `, ${line.orderCode}`}</span>;
+              const text = <span className="tnum text-[15px] text-ink-2">{nameOf(line)}, {line.handed} ш{single ? "" : `, ${line.ordered}`}</span>;
               // Олон захиалгатай хүний баримтад аль нь орохыг сонгоно.
               return <li key={line.id}>{single ? <span className="block py-1">{text}</span> : <label className="flex min-h-11 cursor-pointer items-center gap-3"><input type="checkbox" aria-label={`${nameOf(line)}, баримтад оруулах`} checked={choice.receipt.has(line.id)} onChange={() => onChange({ ...choice, receipt: flip(choice.receipt, line.id) })} className="size-5 shrink-0 accent-secondary" />{text}</label>}</li>;
             })}

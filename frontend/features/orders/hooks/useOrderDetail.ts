@@ -1,5 +1,6 @@
 "use client";
 
+import { orderFile } from "@/lib/orderName";
 import { deferEffect } from "@/lib/deferEffect";
 import { useOnKeyChange } from "@/lib/syncKey";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -253,7 +254,7 @@ export function useOrderDetail({
     try {
       setExportBusy(true);
       if (mode === "excel") {
-        downloadOrdersExcel([order], `${order.code}.csv`, columns);
+        downloadOrdersExcel([order], `${orderFile(order)}.csv`, columns);
         toast.success("Excel татагдлаа.");
       } else {
         printOrders([order], columns);

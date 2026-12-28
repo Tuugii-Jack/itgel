@@ -1,3 +1,4 @@
+import { customerNameLabel } from "@/lib/format";
 import { useCallback, useEffect, useState } from "react";
 import { leasingApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
@@ -131,7 +132,7 @@ export function useScheduleSms(kind: LeasingSmsKind | undefined, orders: readonl
       setKeys((current) => without(current, [kind]));
       setDraft(null);
       const note = smsToastForSend({ sent, pending: add("pending"), delivered: add("delivered"), unknown: add("unknown"), failed: failed.length })?.message ?? smsStatusLabel("queued");
-      if (failed.length > 0) setError(`${sent} хүнд илгээсэн, ${failed.length} хүнд яваагүй. ${failed.map((row) => `${row.code}: ${row.error}`).join(" ")}`);
+      if (failed.length > 0) setError(`${sent} хүнд илгээсэн, ${failed.length} хүнд яваагүй. ${failed.map((row) => `${customerNameLabel(row.name)}, ${row.title}: ${row.error}`).join(" ")}`);
       else toast.success(`${sent} хүнд илгээсэн. ${note}${skipped > 0 ? ` ${skipped} алгаслаа.` : ""}`);
     } catch (e) {
       setError(messageOf(e, "SMS илгээж чадсангүй."));

@@ -22,11 +22,11 @@ export function HandoverDetailSkeleton() {
   return <div aria-hidden className={frame}><Skeleton className="h-[72px] lg:m-6" /><Skeleton className="h-[230px] rounded-[14px] lg:rounded-none" /><Skeleton className="h-[230px] rounded-[14px] lg:mt-px lg:rounded-none" /></div>;
 }
 
-/** Утас, код. Утсан дээр хуудасны толгойд, компьютерт самбарын толгойд гарна. */
+/** Утас, захиалга. Утсан дээр хуудасны толгойд, компьютерт самбарын толгойд гарна. */
 export function TargetFacts({ target }: { target: GiveTarget }) {
   return (
     <>
-      <div className="tnum mt-0.5 text-[16px] text-ink">{phoneLabel(target.phone)}{target.code && <span className="text-ink-2">, {target.code}</span>}</div>
+      <div className="tnum mt-0.5 text-[16px] text-ink">{phoneLabel(target.phone)}{target.title && <span className="text-ink-2">, {target.title}</span>}</div>
       {target.email && <div className="text-[15px] wrap-anywhere text-ink-2">{target.email}</div>}
       {target.status && target.status !== "ARRIVED" && <div className="mt-1.5"><OrderBadge status={target.status} /></div>}
     </>

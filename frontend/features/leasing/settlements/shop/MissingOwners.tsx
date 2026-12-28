@@ -35,8 +35,8 @@ export function MissingOwners({ missing, operators, onOpen, onAssigned }: { miss
       <div className="flex flex-col gap-3.5 lg:flex-row lg:items-end lg:gap-6">
         <ul className="tnum m-0 flex max-h-[300px] min-w-0 flex-1 list-none flex-col gap-1 overflow-y-auto p-0">{missing.orders.map((order) => (
           <li key={order.id} className="flex items-start gap-3 py-1">
-            <input type="checkbox" aria-label={`${order.code} сонгох`} checked={picked.has(order.id)} onChange={() => toggle(order.id)} className="mt-1 size-5 shrink-0 cursor-pointer accent-secondary" />
-            <span className="min-w-0"><LinkButton className="max-sm:-my-2.5 text-[17px]! font-bold! text-ink! no-underline! hover:underline!" onClick={() => onOpen(order.id)}>{order.code}</LinkButton><span className="font-semibold wrap-anywhere">, {customerNameLabel(order.customerName)}</span><span className="block text-[16px] text-ink-2">Итгэлд авах {money(order.amount)}</span></span>
+            <input type="checkbox" aria-label={`${customerNameLabel(order.customerName)}, ${order.title} сонгох`} checked={picked.has(order.id)} onChange={() => toggle(order.id)} className="mt-1 size-5 shrink-0 cursor-pointer accent-secondary" />
+            <span className="min-w-0"><LinkButton className="max-sm:-my-2.5 text-[17px]! font-bold! text-ink! no-underline! hover:underline!" onClick={() => onOpen(order.id)}>{customerNameLabel(order.customerName)}</LinkButton><span className="block text-[15px] wrap-anywhere text-ink-2">{order.title}</span><span className="block text-[16px] text-ink-2">Итгэлд авах {money(order.amount)}</span></span>
           </li>
         ))}</ul>
         {!asking && (
@@ -48,7 +48,7 @@ export function MissingOwners({ missing, operators, onOpen, onAssigned }: { miss
       </div>
       {asking && (
         <div className="mt-3.5"><Confirm question={`${chosen.length} захиалгын тооцоог ${active.find((operator) => operator.id === owner)?.name ?? ""} дээр үүсгэх үү?`} yes="Тийм, үүсгэх" busyText="Үүсгэж байна…" onNo={() => setAsking(false)} onYes={assign}>
-          <span className="tnum">{chosen.slice(0, 5).map((order) => order.code).join(", ")}{chosen.length > 5 && ` болон ${chosen.length - 5} захиалга`}. Итгэлд авах {money(chosen.reduce((sum, order) => sum + order.amount, 0))} өр энэ хүн дээр бүртгэгдэнэ.</span>
+          <span className="tnum">{chosen.slice(0, 5).map((order) => customerNameLabel(order.customerName)).join(", ")}{chosen.length > 5 && ` болон ${chosen.length - 5} захиалга`}. Итгэлд авах {money(chosen.reduce((sum, order) => sum + order.amount, 0))} өр энэ хүн дээр бүртгэгдэнэ.</span>
         </Confirm></div>
       )}
       {error && <div className="mt-3"><ErrorNote>{error}</ErrorNote></div>}

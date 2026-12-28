@@ -89,7 +89,7 @@ function PartialPay({ page, orders, onClose, onLost }: { page: ItgelPage; orders
               <p className="mt-0 mb-2.5 text-[15px] leading-[1.45] text-ink-2">Хамгийн эрт өрөөс нь эхэлж төлнө. Сонгоогүй өрөнд орохгүй.</p>
               <ul className="tnum m-0 flex list-none flex-col gap-2 p-0 text-[15px] leading-[1.45]">{shown.allocations.map((line) => (
                 <li key={line.settlementId} className="flex flex-wrap items-baseline justify-between gap-x-4">
-                  <span className="min-w-0 flex-1 basis-48 wrap-anywhere"><strong className="font-semibold">{line.orderCode}</strong>, {line.productName}</span>
+                  <span className="min-w-0 flex-1 basis-48 wrap-anywhere"><strong className="font-semibold">{line.productName}</strong></span>
                   <span><strong className="font-semibold">{money(line.amount)}</strong><span className="text-ink-2">, үлдэгдэл {money(line.remainingAmount)}</span></span>
                 </li>
               ))}</ul>
