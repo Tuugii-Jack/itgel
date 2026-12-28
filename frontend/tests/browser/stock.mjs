@@ -106,9 +106,10 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
     if (long) stretch(server);
     const reply = (data, meta) => ({ delay: server.delay, body: { data, ...(meta && { meta }) } });
     Object.assign(server, { cash: [], counterDone: new Map(), qpayPaid: false });
+    server.deliver = (id, items) => { for (const entry of goodsFor(server.orders.find((row) => row.id === id))) if (items.includes(entry.id)) entry.fulfilment = "DELIVERY"; };
     const goodsFor = (order) => { if (!server.goods.has(order.id)) server.goods.set(order.id, goodsOf(order).map((entry) => (long ? { ...entry, name: LONG.product, selections: { Өнгө: LONG.name } } : entry))); return server.goods.get(order.id); };
     const found = (order) => {
-      const items = goodsFor(order).map(goodsView), pickable = items.filter((entry) => entry.pickableQty > 0);
+      const items = goodsFor(order).map(goodsView), pickable = items.filter((entry) => entry.pickableQty > 0 && entry.fulfilment !== "DELIVERY");
       const shopDueAmount = order.shopDueAmount ?? 0, held = (order.leasingPrincipalDue ?? 0) > 0;
       const blockReason = order.status === "HANDED_OVER" ? "Энэ захиалгыг аль хэдийн хүлээлгэн өгсөн байна." : held ? "Лизингийн үндсэн төлбөр дутуу. Лизингийн дансанд төлнө, дэлгүүрийн кассанд бүү ав." : shopDueAmount > 0 ? "Итгэлийн QPay-ээр үлдэгдлээ төлсний дараа бараагаа авна." : pickable.length === 0 ? "Авах боломжтой (ирсэн) бараа алга." : null;
       return { ...order, shopDueAmount, items, canHandOver: !blockReason, blockReason, pickableItemIds: pickable.map((entry) => entry.id) };

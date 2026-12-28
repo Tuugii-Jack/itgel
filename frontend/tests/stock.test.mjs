@@ -14,7 +14,7 @@ const { addedLines, correctedLines, draftKey, draftValid, fullDraft } = await im
 const { createReadGuard } = await import("../lib/readGuard.ts");
 const { progressLine, smsStage, unpaidQty } = await import("../features/batches/stage.ts");
 const { closingText } = await import("../features/orders/productOrderView.ts");
-const { counterWays, duesOf, payableLines } = await import("../features/handover/counter.ts");
+const { counterWays, duesOf, payableLines, seesCashbox } = await import("../features/handover/counter.ts");
 const { customerTarget, dueParts, orderTarget } = await import("../features/handover/target.ts");
 
 test("сар, өдөр URL-аас: буруу утгыг хаяна, сар солих жил дамжина", () => {
@@ -179,8 +179,12 @@ test("дэлгүүрт авах төлбөр: эрхээрээ, бүтэн үл�
   assert.deepEqual([...order().counter], [["PH-1", { orderId: "o1", amount: 18 }]]);
   assert.deepEqual([order().lines[0].give, payableLines(order())[0].give], [false, true]);
   assert.equal(order({ shopDueAmount: 0, dueAmount: 0 }).counter.size, 0);
-  assert.equal(order({}, [item("a"), item("b", { fulfilment: "DELIVERY" })]).counter.size, 0, "хүргэлтээр явах бараатай");
-  assert.equal(order({}, [item("a"), item("b", { fulfilment: "DELIVERY", handedOverQty: 2 })]).counter.size, 1, "хүргэгдсэн");
+  const mixed = order({}, [item("a"), item("b", { fulfilment: "DELIVERY" })]);
+  assert.deepEqual([...mixed.counter], [["PH-1", { orderId: "o1", amount: 18 }]], "заримыг нь хүргүүлэх захиалга бүтэн үлдэгдлээ төлнө");
+  assert.deepEqual(payableLines(mixed).map((line) => [line.id, line.give]), [["a", true], ["b", false]], "хүргэлтийн бараа олгогдохгүй");
+  assert.equal(order({}, [item("b", { fulfilment: "DELIVERY" })]).counter.size, 0, "зөвхөн хүргэлт");
+  assert.equal(order({}, [item("a", { pickableQty: 0 }), item("b", { fulfilment: "DELIVERY" })]).counter.size, 0, "дэлгүүрээс авах бараа нь ирээгүй");
+  assert.deepEqual(["ADMIN", "OWNER", "STAFF", "LEASING", undefined].map(seesCashbox), [true, true, true, false, false]);
   assert.equal(order({ isLeasing: true, leasingFeePaid: true, leasingPrincipalDue: 60 }).counter.size, 0, "лизингийн үлдэгдэл");
   const counter = new Map([["PH-1", { orderId: "o1", amount: 18 }], ["PH-2", { orderId: "o2", amount: 7 }]]);
   assert.deepEqual(duesOf([{ orderCode: "PH-1" }, { orderCode: "PH-1" }, { orderCode: "PH-3" }], counter), [{ orderId: "o1", amount: 18 }], "зөвхөн сонгосон барааны захиалга, нэг удаа");

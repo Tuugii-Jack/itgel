@@ -68,10 +68,10 @@ function lineOf(item: Item, orderCode: string, leasing: boolean, give: boolean):
   };
 }
 
-/** Хүргэлтээр явах бараатай, лизингийн үлдэгдэлтэй захиалгын мөнгийг дэлгүүрт авахгүй. Серверийн дүрэмтэй ижил. */
+/** Дэлгүүрээс авах бараагүй, лизингийн үлдэгдэлтэй захиалгын мөнгийг дэлгүүрт авахгүй. Зарим нь хүргэлтээр явах бол бүтэн үлдэгдлээ төлнө. Серверийн дүрэмтэй ижил. */
 function counterOf(orders: (DueOrderLine & { id: string })[], lines: { orderCode: string; item: Item }[]): ReadonlyMap<string, CounterDue> {
-  const delivering = new Set(lines.filter(({ item }) => !item.cancelled && item.fulfilment === "DELIVERY" && (item.handedOverQty ?? 0) < item.qty).map((line) => line.orderCode));
-  return new Map(orders.filter((order) => shopDueOf(order) > 0 && leasingAccountDue(order) <= 0 && !delivering.has(order.code)).map((order) => [order.code, { orderId: order.id, amount: shopDueOf(order) }]));
+  const here = new Set(lines.filter(({ item }) => !item.cancelled && item.fulfilment !== "DELIVERY" && (item.pickableQty ?? 0) > 0).map((line) => line.orderCode));
+  return new Map(orders.filter((order) => shopDueOf(order) > 0 && leasingAccountDue(order) <= 0 && here.has(order.code)).map((order) => [order.code, { orderId: order.id, amount: shopDueOf(order) }]));
 }
 
 export function orderTarget(order: Found): GiveTarget {

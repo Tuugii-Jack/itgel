@@ -176,7 +176,7 @@ export async function handOverItems(opts: {
       dues.set(orderId, due);
       totalDue += due;
     }
-    if (counter) await assertCounterPayment(tx, counter, dues);
+    if (counter) await assertCounterPayment(tx, itemIds, counter, dues);
     else if (totalDue > 0) {
       if (opts.collection?.qpayOnly) throw conflict('Төлбөрөө QPay-ээр бүрэн төлсний дараа барааг олгоно.', { code: 'QPAY_REQUIRED', dueAmount: totalDue });
       const collected = opts.collection?.autoCollectDue

@@ -102,7 +102,9 @@ adminHandoverRouter.get(
                 : leasingUnpaid
                   ? 'Лизингийн бэлэн барааны төлбөр дутуу. Лизингийн QPay-ээр төлнө.'
                   : shopDueAmount(fresh) > 0
-                    ? 'Итгэлийн QPay-ээр үлдэгдлээ төлсний дараа бараагаа авна.'
+                    ? pickable.length > 0 && !leasingHeld
+                      ? 'Үлдэгдлээ QPay-ээр, эсвэл дэлгүүрт карт, бэлнээр төлсний дараа бараагаа авна.'
+                      : 'Итгэлийн QPay-ээр үлдэгдлээ төлсний дараа бараагаа авна.'
                   : pickable.length === 0
                     ? deliveryHeld.length > 0
                       ? 'Эдгээр бараа хүргэлтээр авахаар сонгогдсон.'
@@ -350,7 +352,7 @@ adminHandoverRouter.post(
   }),
 );
 
-/** GET /handover/cashbox — «Өнөөдрийн касс». STAFF зөвхөн өөрийн бүртгэснийг, ADMIN бүгдийг. */
+/** GET /handover/cashbox — «Өнөөдрийн касс». STAFF зөвхөн өөрийн бүртгэснийг, ADMIN, OWNER бүгдийг. */
 adminHandoverRouter.get('/cashbox', asyncHandler(async (req, res) => {
   res.json({ data: await todayCashbox(req.auth?.role, actorOf(req)) });
 }));

@@ -13,7 +13,8 @@ const AUTO = 'Автоматаар';
  * тайланд давхардахгүй. Зөвхөн дэлгүүрийн мөнгө: лизингийн данс руу орсон нь энд гарахгүй.
  */
 export async function todayCashbox(role: string | undefined, actor: string, now = new Date()) {
-  if (role !== 'ADMIN' && role !== 'STAFF') throw forbidden('Өнөөдрийн кассыг ADMIN, STAFF харна.');
+  // OWNER бүгдийг харна, гэхдээ төлбөр бүртгэхгүй (`assertMayCollect`).
+  if (role !== 'ADMIN' && role !== 'OWNER' && role !== 'STAFF') throw forbidden('Өнөөдрийн кассыг ADMIN, OWNER, STAFF харна.');
   const from = startOfUbDay(now), own = role === 'STAFF';
   const where = {
     createdAt: { gte: from, lt: addDays(from, 1) },

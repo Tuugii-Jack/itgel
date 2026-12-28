@@ -15,7 +15,7 @@ import { useOnKeyChange } from "@/lib/syncKey";
 import { useToast } from "@/lib/toast";
 import { atWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { openTarget, orderCodeOf, useHandover } from "../hooks/useHandover";
-import { counterWays } from "../counter";
+import { seesCashbox } from "../counter";
 import type { ReceiptSource } from "../target";
 import { printReceipt } from "../utils";
 import { CashboxPanel } from "./CashboxPanel";
@@ -100,7 +100,7 @@ export function HandoverPage() {
   return (
     <div>
       <PageHead title="Хүлээлгэн өгөх" back={{ label: "Өнөөдрийн ажил", href: "/workspace/shop/today", phone: true }} />
-      <Tabs className="mb-3.5 lg:mb-5 lg:rounded-[14px] lg:border lg:bg-bg lg:px-3" label="Олголтын хэсэг" items={[{ id: "", label: "Олгох", count: pending?.total }, { id: "done", label: "Өгсөн түүх" }, ...(counterWays(user?.role).length > 1 || cash ? [{ id: "cash", label: "Өнөөдрийн касс" }] : [])]} value={history ? "done" : cash ? "cash" : ""} onChange={(next) => { setGiven(null); setTab(next); }} />
+      <Tabs className="mb-3.5 lg:mb-5 lg:rounded-[14px] lg:border lg:bg-bg lg:px-3" label="Олголтын хэсэг" items={[{ id: "", label: "Олгох", count: pending?.total }, { id: "done", label: "Өгсөн түүх" }, ...(seesCashbox(user?.role) || cash ? [{ id: "cash", label: "Өнөөдрийн касс" }] : [])]} value={history ? "done" : cash ? "cash" : ""} onChange={(next) => { setGiven(null); setTab(next); }} />
       {history ? <HistoryPanel store={store} /> : cash ? <CashboxPanel /> : (
         <div className="lg:grid lg:grid-cols-[minmax(340px,466fr)_minmax(0,636fr)] lg:items-start lg:gap-5">
           <div>

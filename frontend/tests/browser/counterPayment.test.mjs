@@ -177,7 +177,30 @@ test("нэг хүний хэд хэдэн захиалга: зөвхөн сон�
   assert.deepEqual(wrote()[0].body.dues, [{ orderId: "o0", amount: 18000 }]);
 });
 
-test("STAFF: карт, бэлэн л; зөвхөн өөрийн касс. OWNER: QPay л, касс байхгүй. Лизингийн үлдэгдэл, хүргэлттэй захиалгад QPay л", async () => {
+for (const size of SCREENS) {
+  test(`${size.width}: заримыг нь хүргүүлэх захиалга: бүтэн үлдэгдлээ картаар, хүргэлтийн бараа олгогдохгүй; зөвхөн хүргэлттэйд QPay л`, async () => {
+    const server = stockServer({ arrivedCount: 8 });
+    server.deliver("o1", ["o1-b"]);
+    await open(server, DUE, size);
+    await way("Карт");
+    await page.text("18,000₮ авч, 1 ш өгөх");
+    await flat();
+    await shot(`pay-mixed-${size.width}`);
+    await page.press("18,000₮ авч, 1 ш өгөх");
+    await page.text("18,000₮-ийг картаар авсан уу?");
+    await yes();
+    await page.text("18,000₮ картаар авч, 1 ширхэг өгсөн.");
+    assert.deepEqual(wrote().map((r) => [r.path, r.body.items, r.body.dues]), [["/admin/handover/pay", [ITEMS[0]], [{ orderId: "o1", amount: 18000 }]]]);
+    server.deliver("o5", ["o5-a", "o5-b", "o5-c"]);
+    await page.goto("/workspace/shop/handover?code=PH-005ABC");
+    await page.text("Эхлээд төлөх ёстой");
+    await page.settled();
+    assert.deepEqual(await ways(), []);
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test("STAFF: карт, бэлэн л; зөвхөн өөрийн касс. OWNER: QPay л, кассыг бүтнээр. Лизингийн үлдэгдэлтэй захиалгад QPay л", async () => {
   const staff = stockServer({ role: "STAFF" }), at = new Date().toISOString();
   staff.cash = [{ id: "1", at, kind: "PAYMENT", method: "CARD", amount: 7000, by: "Т. Админ", orderId: "o1", orderCode: "PH-001ABC" }, { id: "2", at, kind: "PAYMENT", method: "CARD", amount: 90000, by: "Өөр ажилтан", orderId: "o2", orderCode: "PH-002ABC" }];
   await open(staff, DUE, PHONE);
@@ -188,9 +211,17 @@ test("STAFF: карт, бэлэн л; зөвхөн өөрийн касс. OWNER:
   const text = await body();
   assert.ok(text.includes("7,000₮") && !text.includes("90,000₮") && !text.includes("Хэн бүртгэсэн"));
   await page.close();
-  await open(stockServer({ role: "OWNER" }), DUE);
+  const owner = stockServer({ role: "OWNER" });
+  owner.cash = staff.cash;
+  await open(owner, DUE);
   await page.text("Төлбөр орохыг хүлээж байна");
-  await page.waitFor("OWNER", () => !document.querySelector('nav[aria-label="Төлбөрийн арга"]') && !document.body.innerText.includes("Өнөөдрийн касс"));
+  await page.waitFor("OWNER төлбөр авахгүй", () => !document.querySelector('nav[aria-label="Төлбөрийн арга"]'));
+  await page.press("Өнөөдрийн касс");
+  await page.text("Дэлгүүрт орсон бүх төлбөр");
+  await page.text("Хэн бүртгэсэн");
+  assert.ok((await body()).includes("97,000₮"));
+  await shot("cashbox-owner-1280");
+  assert.deepEqual(wrote(), []);
   await page.close();
   const server = stockServer();
   await open(server, "?code=PH-003ABC");
