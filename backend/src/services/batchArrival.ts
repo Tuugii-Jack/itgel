@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { audit } from '../lib/audit.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
-import { lockOrders } from '../lib/orderLock.js';
+import { lockBatchArrival, lockOrders } from '../lib/orderLock.js';
 import {
   formatSelectionsLabel,
   itemSelections,
@@ -109,6 +109,14 @@ export type ArrivalVariant = {
   handedOverQty: number;
 };
 
+/**
+ * Багцад тооцогдох ширхэг. Барааны үнэ нь дутуу захиалга ирэлт хүлээхгүй, харин ирчихсэн ширхэг нь тоологдсоор: барааг нь үнэтэй
+ * сонголтоор сольж үлдэгдэл үүсэхэд багцын ирсэн тоо буурахгүй.
+ */
+function countedQtyOf(item: Parameters<typeof accountedQtyOf>[0] & { order: Parameters<typeof isProductPaid>[0] }): number {
+  return handedQtyOf(item) > 0 || isProductPaid(item.order) ? item.qty! : accountedQtyOf(item);
+}
+
 function eligibleOrderWhere(): Prisma.OrderWhereInput {
   return {
     deletedAt: null,
@@ -164,7 +172,8 @@ export async function summarizeRoundArrivals(
   const byRound = new Map<string, Map<string, Agg>>();
 
   for (const item of items) {
-    if (handedQtyOf(item) === 0 && !isProductPaid(item.order)) continue;
+    const counted = countedQtyOf(item);
+    if (counted === 0) continue;
     const selections = itemSelections(item);
     const key = variantKey(selections);
     let roundMap = byRound.get(item.roundId);
@@ -181,10 +190,10 @@ export async function summarizeRoundArrivals(
         handedOverQty: 0,
         waitingCustomers: new Set<string>(),
       } satisfies Agg);
-    agg.orderedQty += item.qty;
+    agg.orderedQty += counted;
     agg.arrivedQty += accountedQtyOf(item);
     agg.handedOverQty += handedQtyOf(item);
-    if (accountedQtyOf(item) < item.qty) {
+    if (accountedQtyOf(item) < counted) {
       agg.waitingCustomers.add(item.order.customerId);
     }
     roundMap.set(key, agg);
@@ -298,7 +307,7 @@ export async function registerBatchArrivals(
   if (lines.length === 0) throw badRequest('Ирсэн тоо оруулна уу.');
 
   const result = await lockedTransaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`batch-arrival:${batchId}`}))`;
+    await lockBatchArrival(tx, batchId);
     const batch = await tx.batch.findFirst({
       where: { id: batchId, deletedAt: null },
       include: { rounds: { where: { deletedAt: null }, select: { id: true } } },
@@ -380,8 +389,10 @@ export async function registerBatchArrivals(
     const out = await qtyWithCourier(tx, { roundId: { in: lines.map((line) => line.roundId) } });
     /** Агуулахаас гарсан: олгосон эсвэл жолоочид байгаа. Ирсэн тоог үүнээс доош буулгахгүй. */
     const goneQtyOf = (item: Row) => handedQtyOf(item) + (out.get(item.id) ?? 0);
-    for (const item of items) {
-      if (handedQtyOf(item) === 0 && !isProductPaid(item.order)) continue;
+    for (const row of items) {
+      const counted = countedQtyOf(row);
+      if (counted === 0) continue;
+      const item = { ...row, qty: counted };
       const key = `${item.roundId}\0${variantKey(itemSelections(item))}`;
       const list = byVariant.get(key) ?? [];
       list.push(item);
@@ -683,12 +694,9 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
 
   for (const line of lines) {
     if (line.addQty === 0) continue;
-    const pool = items.filter(
-      (item) =>
-        item.roundId === line.roundId &&
-        variantKey(itemSelections(item)) === variantKey(line.selections) &&
-        (handedQtyOf(item) > 0 || isProductPaid(item.order)),
-    );
+    const pool = items
+      .filter((item) => item.roundId === line.roundId && variantKey(itemSelections(item)) === variantKey(line.selections) && countedQtyOf(item) > 0)
+      .map((item) => ({ ...item, qty: countedQtyOf(item) }));
     const orderedQty = pool.reduce((s, i) => s + i.qty, 0);
     const currentArrived = pool.reduce((s, i) => s + accountedQtyOf(i), 0);
     const missing = Math.max(0, orderedQty - currentArrived);

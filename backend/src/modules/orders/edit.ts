@@ -14,7 +14,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { unpaidHoldCutoff } from '../../lib/expiredReadyHold.js';
 import { isLeasingOwned } from '../../lib/inventoryOwner.js';
 import { syncDeliveriesWithArrivals, syncOrderFulfilment } from '../../lib/itemFulfilment.js';
-import { lockOrder, lockRounds } from '../../lib/orderLock.js';
+import { lockBatchArrival, lockOrder, lockRounds } from '../../lib/orderLock.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
 import { syncOrderCargoFee } from '../../services/cargoFee.js';
@@ -26,30 +26,34 @@ import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { confirmPaidOrder, joinClosedRound } from './autoConfirm.js';
 import { assertCancelStillSafe, closeOrderInvoices, type ClosedInvoices } from './cancel.js';
 import { pickSelections } from './checkoutLines.js';
-import { addBlock, editVersion, isReady, lineEditBlock, orderEditBlock } from './editRules.js';
+import { addBlock, editVersion, isReady, lineEditBlock, orderEditBlock, swapBlock } from './editRules.js';
 import { advanceOrderInTx, batchForOrder, markReadyItemsArrived } from './lifecycle.js';
 import { snapshotOrderLines } from './lineSnapshots.js';
+import { planSwap, readyPlace, SWAP_ROUND, writeSwap, type SwapFacts, type SwapInput } from './swap.js';
 import { qtyWithCourier } from '../deliveries/withCourier.js';
 
 type Tx = Prisma.TransactionClient;
 
 /** `itemId`-тай бол байгаа мөр, үгүй бол шинэ бараа. `productId` нь тойргийн id; байхгүй бол зөвхөн тоо солигдоно. */
 export type EditLine = { itemId?: string; productId?: string; selections?: Record<string, string>; qty: number };
-export type EditRequest = { orderId: string; role: string | undefined; version: string; lines: EditLine[] };
+/** `swap` — «Солих»: мөрүүдийн оронд нэг барааг, ирсэн байсан ч. */
+export type EditRequest = { orderId: string; role: string | undefined; version: string; lines: EditLine[]; swap?: SwapInput };
 export type EditSave = EditRequest & {
   actorId: string;
   key: string;
   reason?: string;
   /** Баталгаажуулах цонхонд харсан дүн. */
-  expected: { total: number; dueAmount: number };
+  /** `waiting` — солих үед: шинэ өнгийг хүлээж байгаа хэдэн хүнийг харуулсан. */
+  expected: { total: number; dueAmount: number; waiting?: number };
 };
 
 export type LineView = { name: string; selections: Record<string, string>; qty: number; unitPrice: number };
 export type EditChange = { from: LineView | null; to: LineView[] };
 type Money = Pick<OrderTotals, 'subtotal' | 'cargoFee' | 'storageFee' | 'total' | 'netPaid' | 'dueAmount'>;
-export type EditOutcome = { changes: EditChange[]; before: Money; after: Money };
+export type EditOutcome = { changes: EditChange[]; before: Money; after: Money; swap?: SwapFacts };
 
 export const ORDER_EDIT = 'ORDER_EDIT';
+export const ORDER_SWAP = 'ORDER_SWAP';
 const WITH_ITEMS = { items: { orderBy: { id: 'asc' }, include: { round: true } } } satisfies Prisma.OrderInclude;
 const ROUND = {
   product: { include: { variants: true } }, optionPrices: true, skuStocks: true, batch: { select: { etaFrom: true, etaTo: true } },
@@ -117,10 +121,17 @@ async function giveBack(tx: Tx, item: Item, qty: number): Promise<void> {
   await (item.stockHold === 'RESERVED' ? releaseReadyStock : restoreReadyStock)(tx, round, qty, selectionsFromItem(item));
 }
 
+/** Агуулахад орсон багцын бараагаар солиход захиалга тэр багцад тоологдоно. */
+async function shippedBatch(tx: Tx, orderId: string): Promise<string | null> {
+  const items = await tx.orderItem.findMany({ where: { orderId, cancelledAt: null, round: { closeAt: { not: null } } }, select: { round: { select: { batchId: true, batch: { select: { deletedAt: true } } } } } });
+  const ids = new Set(items.map(({ round }) => (round.batch && !round.batch.deletedAt ? round.batchId : null)));
+  return ids.size === 1 ? [...ids][0]! : null;
+}
+
 /** Гаргалт солигдсоны дараах багц: хуучин багцын бараа үлдээгүй бол шинээр тодорхойлно. */
-async function settleBatch(tx: Tx, order: Order): Promise<void> {
+async function settleBatch(tx: Tx, order: Order, swapped = false): Promise<void> {
   if (order.batchId && (await tx.orderItem.count({ where: { orderId: order.id, cancelledAt: null, round: { batchId: order.batchId } } })) > 0) return;
-  const batchId = order.status === 'NEW' ? null : await batchForOrder(tx, order.id);
+  const batchId = order.status === 'NEW' ? null : (await batchForOrder(tx, order.id)) ?? (swapped ? await shippedBatch(tx, order.id) : null);
   if (batchId !== order.batchId) await tx.order.update({ where: { id: order.id }, data: { batchId, batchOmittedAt: null } });
 }
 
@@ -150,8 +161,17 @@ async function settleStatus(tx: Tx, order: Order, options: { actor: string; now:
   }, tx);
 }
 
+/** Барааны хуучин, шинэ гаргалтын багц. Ачаа бүртгэхтэй нэг түгжээ: тоо нь зэрэг хоёр талаас өөрчлөгдөхгүй. */
+async function lockSwapBatches(tx: Tx, orderId: string, swap: SwapInput): Promise<string[]> {
+  const rounds = await tx.productRound.findMany({ where: { OR: [{ id: swap.roundId ?? '' }, { orderItems: { some: { id: swap.itemId, orderId } } }] }, select: { batchId: true } });
+  const ids = [...new Set(rounds.flatMap((round) => (round.batchId ? [round.batchId] : [])))].sort();
+  for (const id of ids) await lockBatchArrival(tx, id);
+  return ids;
+}
+
 /** Түгжээн дотор бүгдийг бичнэ. Дуудагч нь хадгалах, эсвэл бүтнээр нь буцаахаа шийднэ. */
 async function applyEdit(tx: Tx, input: EditRequest, actor: string, now: Date): Promise<EditOutcome> {
+  if (input.swap) await lockSwapBatches(tx, input.orderId, input.swap);
   await lockOrder(tx, input.orderId);
   // Карго, хураамжийг эхэлж шинэчилнэ (карго нь хэрэглэгч захиалгаа нээхэд л нэмэгддэг): зөрүүд зөвхөн засвар орно.
   await syncOrderCargoFee(tx, input.orderId);
@@ -163,6 +183,7 @@ async function applyEdit(tx: Tx, input: EditRequest, actor: string, now: Date): 
   const out = await qtyWithCourier(tx, { orderId: order.id });
   if (editVersion(order, out) !== input.version) throw changed();
   const before = await recalcOrderTotals(tx, order.id);
+  if (input.swap) return applySwap(tx, order, input.swap, { out, before, actor, now });
   const items = order.items.filter((item) => !item.cancelledAt);
 
   const roundIds = [...new Set(input.lines.flatMap((line) => [line.productId, items.find((item) => item.id === line.itemId)?.roundId]).filter((id): id is string => Boolean(id)))];
@@ -241,6 +262,29 @@ async function applyEdit(tx: Tx, input: EditRequest, actor: string, now: Date): 
   return { changes, before: moneyOf(before), after: moneyOf(await recalcOrderTotals(tx, order.id)) };
 }
 
+/** «Солих»: үлдэгдэл, мөр, багц, төлөв, хүргэлт, дүн. Дүрмүүд нь `swap.ts`-д. */
+async function applySwap(tx: Tx, order: Prisma.OrderGetPayload<{ include: typeof WITH_ITEMS }>, swap: SwapInput, { out, before, actor, now }: { out: Map<string, number>; before: OrderTotals; actor: string; now: Date }): Promise<EditOutcome> {
+  const plan = await planSwap(tx, order, swap, out, assertSellable, changed);
+  const { item, round, qty, facts } = plan;
+  const ready = [...new Set([round.closeAt === null && round.id, isReady(item) && item.roundId, plan.dest?.id])].filter((id): id is string => Boolean(id));
+  if (ready.length > 0) {
+    await releaseExpiredReadyHoldsForRounds(tx, ready, unpaidHoldCutoff((await getSettingsCached()).unpaidCancelHours, now), 'system:order-swap', order.id);
+    await lockRounds(tx, ready);
+  }
+  const paid = (await tx.payment.count({ where: { orderId: order.id, kind: 'PAYMENT' } })) > 0;
+  const row = await writeSwap(tx, order, plan, paid, now);
+  await syncOrderCargoFee(tx, order.id);
+  if (round.id !== item.roundId) await settleBatch(tx, order, true);
+  if (facts.arrival === 'HERE') await advanceOrderInTx(tx, order, 'ARRIVED', { actor, now, reason: 'Ирсэн бараагаар сольсон' });
+  else {
+    await settleStatus(tx, order, { actor, now });
+    if (item.fulfilment || order.fulfilment) await syncOrderFulfilment(tx, order.id);
+  }
+  await syncDeliveriesWithArrivals(tx, [order.id]);
+  await syncOrderStorageFee(order.id, now, tx);
+  return { changes: [{ from: viewOf(item, qty), to: [viewOf(row)] }], before: moneyOf(before), after: moneyOf(await recalcOrderTotals(tx, order.id)), swap: facts };
+}
+
 class Rollback extends Error {
   constructor(readonly outcome: EditOutcome) { super('preview'); }
 }
@@ -269,7 +313,7 @@ async function closeOldInvoices(orderId: string): Promise<ClosedInvoices> {
 export async function saveOrderEdit(input: EditSave, now = new Date()): Promise<void> {
   assertMayEdit(input.role);
   const actor = `admin:${input.actorId}`;
-  const once = { kind: ORDER_EDIT, actorId: input.actorId, key: input.key, payloadHash: hashActorPayload([input.orderId, input.version, input.lines, input.reason ?? null, input.expected]) };
+  const once = { kind: ORDER_EDIT, actorId: input.actorId, key: input.key, payloadHash: hashActorPayload([input.orderId, input.version, input.swap ?? input.lines, input.reason ?? null, input.expected]) };
   const saved = async () => {
     const row = await loadActorIdempotency(prisma, once);
     return row?.payloadHash === once.payloadHash && row.response !== null;
@@ -277,6 +321,7 @@ export async function saveOrderEdit(input: EditSave, now = new Date()): Promise<
   if (!(await saved())) {
     try {
       const expect = (outcome: EditOutcome) => {
+        if ((outcome.swap?.waiting.length ?? 0) !== (input.expected.waiting ?? 0)) throw changed('Энэ өнгийг хүлээж байгаа хүмүүс энэ хооронд өөрчлөгдсөн байна. Шинэ жагсаалтыг хараад дахин хадгална уу.');
         if (outcome.after.total === input.expected.total && outcome.after.dueAmount === input.expected.dueAmount) return outcome;
         throw changed('Барааны үнэ эсвэл дүн энэ хооронд өөрчлөгдсөн байна. Шинэ дүнг хараад дахин хадгална уу.');
       };
@@ -284,17 +329,23 @@ export async function saveOrderEdit(input: EditSave, now = new Date()): Promise<
       const seen = expect(await previewOrderEdit(input, actor, now));
       const closed = seen.before.dueAmount === seen.after.dueAmount ? null : await closeOldInvoices(input.orderId);
       await lockedTransaction(async (tx) => {
+        const batches = input.swap ? await lockSwapBatches(tx, input.orderId, input.swap) : [];
         await lockOrder(tx, input.orderId);
         const { record, created } = await beginActorIdempotency(tx, once);
         if (!created) return;
         const outcome = expect(await applyEdit(tx, input, actor, now));
         if (closed) await assertCancelStillSafe(tx, input.orderId, closed, { doing: 'Засаж', again: 'Дахин хадгална уу.' });
         else if (outcome.before.dueAmount !== outcome.after.dueAmount) throw changed();
+        const after = { total: outcome.after.total, dueAmount: outcome.after.dueAmount, reason: input.reason || null, changes: outcome.changes };
         await audit({
-          actor, action: ORDER_EDIT, entity: 'Order', entityId: input.orderId,
+          actor, action: input.swap ? ORDER_SWAP : ORDER_EDIT, entity: 'Order', entityId: input.orderId,
           before: { total: outcome.before.total, dueAmount: outcome.before.dueAmount },
-          after: { total: outcome.after.total, dueAmount: outcome.after.dueAmount, reason: input.reason || null, changes: outcome.changes },
+          after: outcome.swap ? { ...after, swap: { ...outcome.swap, waiting: outcome.swap.waiting.length } } : after,
         }, tx);
+        if (input.swap && outcome.swap) {
+          const { code } = await tx.order.findUniqueOrThrow({ where: { id: input.orderId }, select: { code: true } });
+          for (const batchId of batches) await audit({ actor, action: ORDER_SWAP, entity: 'Batch', entityId: batchId, after: { orderCode: code, changes: outcome.changes, swap: { ...outcome.swap, waiting: outcome.swap.waiting.length }, note: input.reason || null } }, tx);
+        }
         await tx.actorIdempotency.update({ where: { id: record.id }, data: { response: { orderId: input.orderId } } });
       });
     } catch (error) {
@@ -306,12 +357,34 @@ export async function saveOrderEdit(input: EditSave, now = new Date()): Promise<
   await confirmPaidOrder(input.orderId, actor, { fresh: true });
 }
 
+/** «Солих» цонхонд: солих ширхэг, ирсэн нь, хуучин барааг зарж болох эсэх, энэ барааны гаргалтууд. */
+export async function swapInfo(orderId: string, itemId: string, role: string | undefined) {
+  assertMayEdit(role);
+  const order = await prisma.order.findFirst({ where: { id: orderId, deletedAt: null }, include: WITH_ITEMS });
+  const item = order?.items.find((row) => row.id === itemId);
+  if (!order || !item) throw notFound('Бараа олдсонгүй.');
+  const out = await qtyWithCourier(prisma, { orderId });
+  const rounds = await prisma.productRound.findMany({
+    where: { productId: item.productId, deletedAt: null, ownerKind: 'SHOP', OR: [{ id: item.roundId }, { status: { in: ['ACTIVE', 'CLOSED'] } }] },
+    include: SWAP_ROUND, orderBy: { roundNo: 'desc' },
+  });
+  return {
+    version: editVersion(order, out), blocked: swapBlock(order, item, out), qty: item.qty, arrivedQty: isReady(item) ? item.qty : Math.min(item.arrivedQty, item.qty),
+    readyBlocked: (await readyPlace(prisma, item)).blocked,
+    /** Энэ барааны гаргалтууд. `shipped` — багц нь замд гарсан: ирсэн гэж бүртгэж болно. */
+    rounds: rounds.map((round) => ({
+      id: round.id, roundNo: round.roundNo, own: round.id === item.roundId, ready: round.closeAt === null,
+      shipped: Boolean(round.batch && !round.batch.deletedAt && ['IN_TRANSIT', 'AT_WAREHOUSE', 'DONE'].includes(round.batch.stage)),
+    })),
+  };
+}
+
 /** Дэлгэцэд: засаж болох эсэх, өмнөх засварууд. */
 export async function orderEditInfo(orderId: string, role: string | undefined) {
   const [order, out, logs] = await Promise.all([
     prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: WITH_ITEMS }),
     qtyWithCourier(prisma, { orderId }),
-    prisma.auditLog.findMany({ where: { entity: 'Order', entityId: orderId, action: ORDER_EDIT }, orderBy: { createdAt: 'desc' }, take: 50 }),
+    prisma.auditLog.findMany({ where: { entity: 'Order', entityId: orderId, action: { in: [ORDER_EDIT, ORDER_SWAP] } }, orderBy: { createdAt: 'desc' }, take: 50 }),
   ]);
   const names = logs.length === 0 ? new Map<string, string>() : new Map((await prisma.adminUser.findMany({
     where: { id: { in: logs.map((log) => log.actor.replace('admin:', '')) } }, select: { id: true, name: true },
@@ -323,13 +396,15 @@ export async function orderEditInfo(orderId: string, role: string | undefined) {
       blocked: orderEditBlock(order),
       addBlocked: addBlock(order, out),
       lines: Object.fromEntries(order.items.map((item) => [item.id, lineEditBlock(item, out)])),
+      /** «Солих»: `null` — болно, бичвэр — яагаад болохгүй. */
+      swaps: Object.fromEntries(order.items.map((item) => [item.id, swapBlock(order, item, out)])),
     },
     edits: logs.map((log) => {
       const before = log.before as { total: number; dueAmount: number };
-      const after = log.after as { total: number; dueAmount: number; reason: string | null; changes: EditChange[] };
+      const after = log.after as { total: number; dueAmount: number; reason: string | null; changes: EditChange[]; swap?: Omit<SwapFacts, 'waiting'> };
       return {
         id: log.id, at: log.createdAt.toISOString(), by: names.get(log.actor.replace('admin:', '')) ?? null,
-        reason: after.reason, changes: after.changes, totalFrom: before.total, totalTo: after.total, dueTo: after.dueAmount,
+        reason: after.reason, changes: after.changes, totalFrom: before.total, totalTo: after.total, dueTo: after.dueAmount, ...(after.swap && { swap: after.swap }),
       };
     }),
   };

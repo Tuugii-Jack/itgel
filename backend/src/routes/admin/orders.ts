@@ -12,7 +12,7 @@ import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
 import { completionOf, LAST_PAYMENT, missingOf, ORDER_STAGES, stageWhere } from '../../modules/orders/completion.js';
-import { orderEditInfo, previewOrderEdit, saveOrderEdit } from '../../modules/orders/edit.js';
+import { orderEditInfo, previewOrderEdit, saveOrderEdit, swapInfo } from '../../modules/orders/edit.js';
 import { createOrder, createOrderOnce } from '../../services/createOrder.js';
 import { adminPaymentsRouter } from './payments.js';
 import { adminOrderQpayRouter } from './orderQpay.js';
@@ -490,6 +490,56 @@ adminOrdersRouter.post(
     const body = req.body as z.infer<typeof saveEditBody>;
     const orderId = param(req, 'id');
     await saveOrderEdit({ ...body, orderId, role: req.auth?.role, actorId: req.auth!.sub, key: readActorIdempotencyKey(req.headers['idempotency-key']) });
+    res.json({ data: await openOrder(orderId, req.auth?.role) });
+  }),
+);
+
+const swapBody = z.object({
+  version: z.string().min(1).max(64),
+  swap: z.object({
+    itemId: z.string().min(1),
+    roundId: z.string().min(1).optional(),
+    selections: z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(40)),
+    qty: z.number().int().min(1).max(10_000),
+    reason: z.enum(['WRONG', 'REQUEST']),
+    arrival: z.enum(['HERE', 'LATER']),
+    price: z.enum(['ORIGINAL', 'NEW']).optional(),
+    old: z.enum(['READY', 'NOTE']).optional(),
+  }),
+});
+
+/** GET /orders/:id/swap/:itemId — «Солих» цонхны мэдээлэл. Зөвхөн ADMIN. */
+adminOrdersRouter.get(
+  '/:id/swap/:itemId',
+  validate({ params: z.object({ id: z.string().min(1), itemId: z.string().min(1) }) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await swapInfo(param(req, 'id'), param(req, 'itemId'), req.auth?.role) });
+  }),
+);
+
+/** POST /orders/:id/swap/preview — юу болохыг харуулна, юу ч бичихгүй. Зөвхөн ADMIN. */
+adminOrdersRouter.post(
+  '/:id/swap/preview',
+  validate({ params: z.object({ id: z.string().min(1) }), body: swapBody }),
+  asyncHandler(async (req, res) => {
+    const body = req.body as z.infer<typeof swapBody>;
+    res.json({ data: await previewOrderEdit({ ...body, lines: [], orderId: param(req, 'id'), role: req.auth?.role }, actorOf(req)) });
+  }),
+);
+
+const saveSwapBody = swapBody.extend({
+  note: z.string().trim().max(300).optional(),
+  expected: z.object({ total: z.number().int(), dueAmount: z.number().int(), waiting: z.number().int().min(0) }),
+});
+
+/** POST /orders/:id/swap — барааг солино. `Idempotency-Key` заавал. Зөвхөн ADMIN. */
+adminOrdersRouter.post(
+  '/:id/swap',
+  validate({ params: z.object({ id: z.string().min(1) }), body: saveSwapBody }),
+  asyncHandler(async (req, res) => {
+    const { note, ...body } = req.body as z.infer<typeof saveSwapBody>;
+    const orderId = param(req, 'id');
+    await saveOrderEdit({ ...body, reason: note, lines: [], orderId, role: req.auth?.role, actorId: req.auth!.sub, key: readActorIdempotencyKey(req.headers['idempotency-key']) });
     res.json({ data: await openOrder(orderId, req.auth?.role) });
   }),
 );

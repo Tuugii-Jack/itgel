@@ -3,6 +3,7 @@
 import { Panel } from "@/components/admin/shared";
 import { money, recentLabel } from "@/lib/format";
 import { changeText } from "../lib/orderEdit";
+import { swapFacts } from "../lib/swap";
 import type { AdminOrderDetail, AdminOrderQpay, PaymentLedger } from "@/types";
 
 const METHOD_LABEL: Record<string, string> = { BANK_TRANSFER: "дансаар", QPAY: "QPay", CASH: "бэлэн", CARD: "карт", OTHER: "бусад", LEASING: "лизинг" };
@@ -24,12 +25,13 @@ function eventsOf(order: AdminOrderDetail, ledger: PaymentLedger, qpay: AdminOrd
     events.push({
       id: edit.id,
       at: edit.at,
-      title: "Захиалга зассан",
+      title: edit.swap ? "Бараа сольсон" : "Захиалга зассан",
       lines: [
         ...edit.changes.map(changeText),
+        ...(edit.swap ? swapFacts(edit.swap) : []),
         edit.totalFrom === edit.totalTo ? `Нийт дүн хэвээр, ${money(edit.totalTo)}` : `Нийт ${money(edit.totalFrom)} → ${money(edit.totalTo)}`,
-        ...(edit.reason ? [`Шалтгаан: ${edit.reason}`] : []),
-        `Зассан: ${edit.by ?? "ажилтан"}`,
+        ...(edit.reason ? [`${edit.swap ? "Тэмдэглэл" : "Шалтгаан"}: ${edit.reason}`] : []),
+        `${edit.swap ? "Сольсон" : "Зассан"}: ${edit.by ?? "ажилтан"}`,
       ],
     });
   }

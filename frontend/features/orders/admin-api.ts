@@ -10,6 +10,10 @@ import type {
   ArchiveSearch,
   OrderEditPreview,
   OrderEditRequestLine,
+  OrderSwapInfo,
+  OrderSwapPreview,
+  OrderSwapRequest,
+  SwapExpected,
   OrderTotals,
   OrdersByProductDate,
   OrdersByProductRow,
@@ -89,6 +93,13 @@ export const adminOrdersApi = {
 
   editOrder: (id: string, body: { version: string; lines: OrderEditRequestLine[]; reason?: string; expected: { total: number; dueAmount: number } }, idempotencyKey: string) =>
     request<AdminOrderDetail>(`/admin/orders/${id}/edit`, { ...adminAuth, method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body }).then((r) => r.data),
+
+  orderSwapInfo: (id: string, itemId: string) => request<OrderSwapInfo>(`/admin/orders/${id}/swap/${itemId}`, adminAuth).then((r) => r.data),
+  /** Юу болохыг серверээс асууна. Юу ч өөрчлөхгүй. */
+  previewOrderSwap: (id: string, body: { version: string; swap: OrderSwapRequest }) =>
+    request<OrderSwapPreview>(`/admin/orders/${id}/swap/preview`, { ...adminAuth, method: "POST", body, onlyAsks: true }).then((r) => r.data),
+  swapOrderItem: (id: string, body: { version: string; swap: OrderSwapRequest; note?: string; expected: SwapExpected }, idempotencyKey: string) =>
+    request<AdminOrderDetail>(`/admin/orders/${id}/swap`, { ...adminAuth, method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body }).then((r) => r.data),
 
   setOrderStatus: (
     id: string,

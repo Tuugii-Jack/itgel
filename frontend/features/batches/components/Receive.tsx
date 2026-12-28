@@ -7,12 +7,14 @@ import { Button, ErrorNote, Field, Input, LinkButton, Pressable } from "@/compon
 import { adminApi, ApiError } from "@/lib/api";
 import { fromCount } from "@/lib/format";
 import { createReadGuard } from "@/lib/readGuard";
+import { useAdminSession } from "@/lib/admin-session";
 import { useToast } from "@/lib/toast";
 import { useWide } from "@/lib/useWide";
 import { updateWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import type { AdminBatchDetail, ArrivalPreview, BatchArrivalVariant, BatchProduct } from "@/types";
 import { addedLines, correctedLines, draftKey, draftValid, fullDraft, variantName, type Draft } from "../arrivals";
 import { smsStage } from "../stage";
+import { WrongColour } from "./WrongColour";
 
 type NoteKind = "DAMAGED" | "SHORT" | "EXCESS";
 const NO_NOTE = { roundId: "", key: "", kind: "DAMAGED" as NoteKind, qty: "", text: "" };
@@ -32,6 +34,9 @@ export function Receive({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: 
   const [preview, setPreview] = useState<{ key: string; data: ArrivalPreview } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [received, setReceived] = useState(false);
+  /** «Өөр өнгө ирсэн»: зөвхөн ADMIN. */
+  const canSwap = useAdminSession().user?.role === "ADMIN";
+  const [wrong, setWrong] = useState<{ roundId: string; key: string } | null>(null);
   // Хуваарилалт гармагц «Хүлээн авах» яг дарсан байрлалд гарна.
   const [guard] = useState(() => createReadGuard(800));
 
@@ -109,8 +114,11 @@ export function Receive({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: 
     }
   };
 
+  const wrongProduct = products.find((product) => product.roundId === wrong?.roundId), wrongVariant = wrongProduct?.variants?.find((variant) => variant.key === wrong?.key);
+  if (wrongProduct && wrongVariant) return <WrongColour batch={batch} product={wrongProduct} variant={wrongVariant} onClose={() => { setWrong(null); setPreview(null); }} onSaved={onSaved} />;
+
   const open = products.filter((product) => correcting || missing(product) > 0), full = products.filter((product) => !open.includes(product));
-  const rows = (product: BatchProduct) => <ProductRows key={product.roundId} product={product} wide={wide} mode={correcting ? "total" : "add"} draft={draft} onlyMissing={onlyMissing && !correcting} onChange={(id, value) => change({ ...draft, [id]: value })} />;
+  const rows = (product: BatchProduct) => <ProductRows key={product.roundId} product={product} wide={wide} mode={correcting ? "total" : "add"} draft={draft} onlyMissing={onlyMissing && !correcting} onWrong={canSwap && !correcting ? (key) => setWrong({ roundId: product.roundId, key }) : undefined} onChange={(id, value) => change({ ...draft, [id]: value })} />;
   const heading = correcting ? "Нийт ирсэн тоог засах" : "Энэ удаа ирсэн тоо";
 
   return (
@@ -191,7 +199,7 @@ function QtyField({ label, inputLabel, value, max, onChange }: { label: string; 
   );
 }
 
-function ProductRows({ product, wide, mode, draft, onlyMissing, onChange }: { product: BatchProduct; wide: boolean; mode: "add" | "total"; draft: Draft; onlyMissing: boolean; onChange: (key: string, value: string) => void }) {
+function ProductRows({ product, wide, mode, draft, onlyMissing, onWrong, onChange }: { /** Дутуу мөрд «Өөр өнгө ирсэн». */ onWrong?: (key: string) => void; product: BatchProduct; wide: boolean; mode: "add" | "total"; draft: Draft; onlyMissing: boolean; onChange: (key: string, value: string) => void }) {
   const total = mode === "total";
   const variants = (product.variants ?? []).filter((variant) => !onlyMissing || variant.remainingQty > 0);
   const state = (variant: BatchArrivalVariant) => {
@@ -203,6 +211,7 @@ function ProductRows({ product, wide, mode, draft, onlyMissing, onChange }: { pr
     return { left, complete, field };
   };
   const given = (variant: BatchArrivalVariant) => (variant.handedOverQty ?? 0) > 0 && <span className="tnum block text-[14px] text-ink-2">{variant.handedOverQty} ш өгсөн</span>;
+  const wrong = (variant: BatchArrivalVariant) => onWrong && variant.remainingQty > 0 && product.variants!.some((one) => Object.keys(one.selections).length > 0) && <LinkButton className="text-[15px]" aria-label={`${product.name} ${variantName(variant)}: өөр өнгө ирсэн`} onClick={() => onWrong(variant.key)}>Өөр өнгө ирсэн</LinkButton>;
   const head = <div className="flex items-center gap-3"><ProductImage src={product.image} alt="" className="size-12 shrink-0 rounded-[9px]" /><h3 className="m-0 min-w-0 text-[17px] leading-tight font-bold wrap-anywhere">{product.name}</h3></div>;
   if (!wide) {
     return (
@@ -212,7 +221,7 @@ function ProductRows({ product, wide, mode, draft, onlyMissing, onChange }: { pr
           const { left, complete, field } = state(variant);
           return (
             <div key={variant.key} className="flex min-h-14 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-line px-3.5 py-2.5">
-              <div className="min-w-0 flex-1 basis-32"><div className="text-[16px] font-semibold wrap-anywhere">{variantName(variant)}</div><div className="tnum text-[15px] text-ink-2">{complete ? `${variant.orderedQty} захиалсан` : <>{fromCount(variant.orderedQty)} {variant.arrivedQty} ирсэн. <strong className={left > 0 ? "text-warn" : "text-ok"}>Дутуу {left}</strong></>}</div>{given(variant)}</div>
+              <div className="min-w-0 flex-1 basis-32"><div className="text-[16px] font-semibold wrap-anywhere">{variantName(variant)}</div><div className="tnum text-[15px] text-ink-2">{complete ? `${variant.orderedQty} захиалсан` : <>{fromCount(variant.orderedQty)} {variant.arrivedQty} ирсэн. <strong className={left > 0 ? "text-warn" : "text-ok"}>Дутуу {left}</strong></>}</div>{given(variant)}{wrong(variant)}</div>
               {field ?? <span className="text-[15px] font-semibold text-ok">Бүрэн ирсэн</span>}
             </div>
           );
@@ -228,7 +237,7 @@ function ProductRows({ product, wide, mode, draft, onlyMissing, onChange }: { pr
         <thead><tr className="bg-surface"><th className={`${th} w-[34%] pl-5 text-left`}>Сонголт</th><th className={`${th} w-[14%] text-right`}>Захиалсан</th><th className={`${th} w-[14%] text-right`}>Өмнө ирсэн</th><th className={`${th} text-center`}>{total ? "Нийт ирсэн" : "Энэ удаа ирсэн"}</th><th className={`${th} w-[12%] pr-5 text-right`}>Дутуу</th></tr></thead>
         <tbody>{variants.map((variant) => {
           const { left, complete, field } = state(variant);
-          return <tr key={variant.key}><td className={`${cell} pl-5 wrap-anywhere`}>{variantName(variant)}{given(variant)}</td><td className={`${cell} text-right`}>{variant.orderedQty}</td><td className={`${cell} text-right`}>{variant.arrivedQty}</td><td className={`${cell} text-center`}>{field ?? <span className="text-[15px] font-semibold text-ok">Бүрэн ирсэн</span>}</td><td className={`${cell} pr-5 text-right font-bold ${complete || left === 0 ? "text-ok" : "text-warn"}`}>{left}</td></tr>;
+          return <tr key={variant.key}><td className={`${cell} pl-5 wrap-anywhere`}>{variantName(variant)}{given(variant)}{wrong(variant) && <span className="block">{wrong(variant)}</span>}</td><td className={`${cell} text-right`}>{variant.orderedQty}</td><td className={`${cell} text-right`}>{variant.arrivedQty}</td><td className={`${cell} text-center`}>{field ?? <span className="text-[15px] font-semibold text-ok">Бүрэн ирсэн</span>}</td><td className={`${cell} pr-5 text-right font-bold ${complete || left === 0 ? "text-ok" : "text-warn"}`}>{left}</td></tr>;
         })}</tbody>
       </table>
     </section>

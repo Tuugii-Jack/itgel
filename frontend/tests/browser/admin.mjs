@@ -75,7 +75,7 @@ export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
     if (path === "/admin/auth/me") return { body: { data: user } };
     if (!full && /^\/admin\/(payment-alerts|reports|settings|products|leasing-settlements)/.test(path)) return { status: 403, body: { error: { code: "FORBIDDEN", message: "Хандах эрхгүй." } } };
     if (server.offline && method === "GET") return { drop: true };
-    const own = extra?.({ method, path, query, body, key });
+    const own = server.hook?.({ method, path, query, body, key, refuse, write }) ?? extra?.({ method, path, query, body, key });
     if (own) return own;
     if (path === "/admin/work/today" && !query.includes("card=")) return { delay: server.delay, body: { data: { day: new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10), cards: [
       card("collected_today", "Өнөөдөр орсон төлбөр", 9, 1284000), card("arrived_unhanded", "Ирсэн, олгоогүй", 14, 19, "/workspace/shop/handover"),
