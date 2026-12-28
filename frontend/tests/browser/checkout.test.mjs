@@ -753,7 +753,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) 
     const COUNTER = "эсвэл дэлгүүрт карт, бэлнээр төлж болно";
     await page.text(COUNTER);
     await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Баталгаажуулах").scrollIntoView({ block: "center" }));
-    await shot(`pickup-text-${size.width}`);
+    if (process.env.SHOTS) (await import("node:fs")).writeFileSync(`${process.env.SHOTS}/pickup-text-${size.width}.png`, await page.screenshot());
     await page.waitFor("хүргүүлэх", () => { const e = [...document.querySelectorAll("button")].find((b) => b.innerText.startsWith("Хүргүүлнэ")); e?.click(); return Boolean(e); });
     await page.waitFor("хүргэлтэд хэлэхгүй", (text) => !document.body.innerText.includes(text), COUNTER);
     assert.equal(await page.eval(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
@@ -761,7 +761,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) 
     Object.assign(order, { canChooseFulfilment: false, fulfilment: "PICKUP", dueAmount: 10000, unpaidCargoFee: 10000, paymentState: "PARTIAL", items: [{ ...item, fulfilment: "PICKUP" }] });
     await page.goto("/t/PH-CRG111");
     await page.text(COUNTER);
-    await shot(`pickup-due-${size.width}`);
+    if (process.env.SHOTS) (await import("node:fs")).writeFileSync(`${process.env.SHOTS}/pickup-due-${size.width}.png`, await page.screenshot());
   });
 }
 
