@@ -27,10 +27,10 @@ export function PaidOrder({ orders, store }: { orders: PublicOrder[]; store: Sto
         <div>
           <Slant className={`h-[76px] w-[92px] lg:h-[96px] lg:w-[116px] [&>svg]:size-10 ${cancelled ? "bg-danger-bg text-danger" : "bg-primary text-secondary"}`}>{cancelled ? <CloseIcon /> : <CheckIcon />}</Slant>
           <h1 className="m-0 mt-[22px] text-[36px] leading-[1.08] font-extrabold tracking-[-0.04em] text-secondary lg:text-[56px]">
-            {cancelled ? "Захиалга цуцлагдсан" : leasing ? "Шимтгэл орлоо, захиалга үүслээ" : "Захиалга баталгаажлаа"}
+            {cancelled ? "Захиалга цуцлагдсан" : leasing ? "Шимтгэл орлоо, баярлалаа" : "Төлбөр орлоо, баярлалаа"}
           </h1>
           <p className="tnum mt-3 mb-0 text-[18px] leading-[1.5] text-ink-2">
-            {cancelled ? (order.refundPayoutOn ? refundPayoutLabel(order.refundPayoutOn, order.refundPaid) : "Асуулт байвал бидэнтэй холбогдоно уу.") : `${money(paid)} төлсөн. Баярлалаа.`}
+            {cancelled ? (order.refundPayoutOn ? refundPayoutLabel(order.refundPayoutOn, order.refundPaid) : "Асуулт байвал бидэнтэй холбогдоно уу.") : `${money(paid)} төлсөн. Бараа тань «Миний захиалга»-д орлоо.`}
           </p>
           {!cancelled && <p className="mt-2 mb-0 text-[18px] leading-[1.5] font-semibold">Бараагаа авахдаа утасны дугаар, нэрээ хэлнэ.</p>}
         </div>

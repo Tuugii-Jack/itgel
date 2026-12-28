@@ -3,12 +3,12 @@
 import { usePathname } from "next/navigation";
 import { BottomNav } from "@/components/ui";
 import { BagIcon, HomeIcon, TruckIcon, UserIcon } from "@/components/ui/icons";
-import { useCart } from "@/lib/cart";
+import { useCartCount } from "@/lib/cartCount";
 import { trimTrailingSlash } from "@/lib/pathname";
 
 /** Утасны доод цэс. Өөрийн доод товчтой (`page-bar`) хуудсанд CSS нь нууна. */
 export function ShopNav() {
-  const { count } = useCart();
+  const count = useCartCount();
   const path = trimTrailingSlash(usePathname());
   if (path.startsWith("/success")) return null;
   return (

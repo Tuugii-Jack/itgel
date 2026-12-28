@@ -4,14 +4,14 @@ import { money, refundPayoutLabel } from "@/lib/format";
 import { itemStateOf } from "@/features/orders/lib/trackView";
 import { leasingHoldsGoods } from "@/lib/leasing";
 import { selectionValues } from "@/lib/options";
-import type { PublicOrder } from "@/types";
+import type { OrderItem, PublicOrder } from "@/types";
 
-export function OrderedItems({ order }: { order: PublicOrder }) {
+export function OrderedItems({ order, items }: { order: PublicOrder; items: OrderItem[] }) {
   const single = order.items.length === 1;
   const hold = leasingHoldsGoods(order);
   return (
     <ul className="m-0 list-none border-b border-line p-0">
-      {order.items.map((item) => {
+      {items.map((item) => {
         const off = item.cancelled || item.itemStatus === "cancelled";
         const { tone, text } = itemStateOf(item, hold);
         const detail = [selectionValues(item.selections, item.size, item.color), `${item.qty} ширхэг`].filter(Boolean).join(", ");

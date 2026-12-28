@@ -11,6 +11,9 @@ import type { BatchSummary } from "./batches";
 import type { LeasingPayKind, LeasingPayPlan } from "./leasing";
 
 export interface OrderItem {
+  /** Серверийн бодсон төлөв: «Замд», «2 нь ирсэн, 1 нь замд». */
+  stateLabel?: string;
+  states?: GoodsPart[];
   id: string;
   /** Хэсэгчилсэн цуцлалт — дүнд ордоггүй. */
   cancelled: boolean;
@@ -163,6 +166,59 @@ export interface PublicOrder {
     pickupQr: string | null;
     progress: { key: string; label: string; reached: boolean; current: boolean }[];
   };
+}
+
+/** «Миний захиалга»-ын нэг мөр: `GET /me/goods`. */
+export interface CustomerGoods {
+  id: string;
+  orderCode: string;
+  name: string;
+  image: string | null;
+  selections: Record<string, string>;
+  size: string | null;
+  color: string | null;
+  qty: number;
+  states: GoodsPart[];
+  /** Хамгийн хоцорсон ширхгийн төлөв. */
+  state: GoodsState;
+  /** Явцын зурвасын будагдсан хэсэг, 0–4. */
+  step: number;
+  stateLabel: string;
+  at: string | null;
+  eta: { from: string; to: string | null } | null;
+  delivery: { qty: number; out: number } | null;
+  refundPayoutOn: string | null;
+  refundPaid: boolean;
+  orderedAt: string;
+}
+/** Захиалсны дараа төлөх үлдсэн мөнгө. Карго энд ороогүй. */
+export interface GoodsBalance { orderCode: string; name: string; kind: "GOODS" | "LEASING"; amount: number; late: boolean; dueDay: string | null }
+export interface CustomerGoodsPage {
+  data: CustomerGoods[];
+  meta: { total: number; page: number; pageSize: number; pages: number; counts: Record<"all" | "ordered" | "arrived" | "taken", number> };
+  /** Ирсэн, авах аргаа сонгоогүй бараа, тэдгээрийн төлөх карго. */
+  arrived: { count: number; cargo: number };
+  balances: GoodsBalance[];
+}
+
+/** Сагсан дахь төлөөгүй захиалга: `GET /me/cart`. */
+export interface CartOrder {
+  code: string;
+  createdAt: string;
+  items: OrderItem[];
+  subtotal: number;
+  paidAmount: number;
+  dueAmount: number;
+  /** Одоо QPay-ээр төлөх дүн: лизингт шимтгэл, бусад нь бүтэн үлдэгдэл. */
+  payAmount: number;
+  isLeasing: boolean;
+  leasingFee: number;
+  payeeKind: InventoryOwnerKind;
+  canSwitch: boolean;
+  /** Төлөх боломжгүй шалтгаан: захиалга авах хугацаа дууссан. */
+  blocked: string | null;
+  /** Мөнгө огт ороогүй. */
+  removable: boolean;
 }
 
 export interface MyOrder {

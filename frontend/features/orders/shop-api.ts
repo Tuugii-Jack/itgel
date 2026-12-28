@@ -1,6 +1,6 @@
 import { request } from "@/lib/api/client";
 import type { CartQuote } from "@/lib/cartParse";
-import type { CreatedOrder, Fulfilment, PublicOrder, QpayInvoice } from "@/types";
+import type { CartOrder, CreatedOrder, CustomerGoods, CustomerGoodsPage, Fulfilment, PublicOrder, QpayInvoice } from "@/types";
 
 /** Авах аргаа сонгосны дараах захиалга: төлбөр нь захиалга бүрд тусдаа. */
 export type ChosenOrder = Pick<PublicOrder, "code" | "fulfilment" | "cargoPayMethod" | "deliveryFee" | "dueAmount" | "cargoFee" | "storageFee" | "delivery" | "canChooseFulfilment">;
@@ -36,7 +36,18 @@ export const shopOrdersApi = {
         : undefined,
     }).then((r) => r.data),
 
-    order: (code: string) =>
+  /** Төлөөгүй захиалгууд нь. `key` — хариу нь хүрээгүй сүүлийн захиалах хүсэлт. */
+  myCart: (key?: string) =>
+    request<{ orders: CartOrder[]; placed: Pick<CartOrder, "code" | "items">[] }>("/me/cart", { auth: "customer", ...(key && { headers: { "Idempotency-Key": key } }) }).then((r) => r.data),
+
+  /** Мөнгө огт ороогүй захиалгыг сагснаас хасаж цуцална. */
+  removeCartOrder: (code: string) => request<{ removed: true }>(`/me/cart/${encodeURIComponent(code)}`, { method: "DELETE", auth: "customer" }).then(() => undefined),
+
+  /** «Миний захиалга»: бараа бүр нэг мөр. Тоо, хуудаслалт серверт. */
+  myGoods: ({ state, page }: { state: string; page: number }) =>
+    request<CustomerGoods[]>(`/me/goods?state=${state}&page=${page}&pageSize=20`, { auth: "customer" }) as unknown as Promise<CustomerGoodsPage>,
+
+  order: (code: string) =>
     request<PublicOrder>(`/orders/${code}`, { auth: "customer" }).then(
       (r) => r.data,
     ),

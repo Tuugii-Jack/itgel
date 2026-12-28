@@ -83,6 +83,12 @@ export async function customerCart(customerId: string, gaps: number[] | null, ke
   };
 }
 
+/** Цэсний «Сагс» дээрх тоонд нэмэгдэх, төлөөгүй захиалгын ширхэг. */
+export async function cartPieces(customerId: string): Promise<number> {
+  const { _sum } = await prisma.orderItem.aggregate({ where: { cancelledAt: null, order: unpaidWhere(customerId) }, _sum: { qty: true } });
+  return _sum.qty ?? 0;
+}
+
 const RETRY = 'QPay одоо хариу өгөхгүй байна. Төлбөр орсон эсэхийг шалгаж чадаагүй тул хассангүй. Хэдэн минутын дараа дахин оролдоно уу.';
 
 /**

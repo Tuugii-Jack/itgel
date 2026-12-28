@@ -8,7 +8,7 @@ import { OrderContact } from "@/components/shop/OrderContact";
 import { PickupQrCard } from "@/components/shop/PickupQrCard";
 import { Badge, Button, buttonClass, ErrorNote, LinkPending, Notice, ProgressStrip, Skeleton } from "@/components/ui";
 import { SignInPage } from "@/features/auth/components/SignIn";
-import { useSettleOrder } from "@/features/checkout/useSettleOrder";
+import { placementOf } from "@/features/checkout/orderState";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { PaySchedule } from "@/features/payments/components/PaySchedule";
 import { ApiError } from "@/lib/api";
@@ -22,8 +22,10 @@ import type { PollStopReason } from "@/lib/poller";
 import { isNamed, useSession } from "@/lib/session";
 import { trackedOrderAfterError } from "@/lib/trackedOrders";
 import { usePolling } from "@/lib/usePolling";
-import type { PublicOrder, Store } from "@/types";
-import { headlineOf, STATUS_TONE, timelineOf } from "../../lib/trackView";
+import type { OrderItem, PublicOrder, Store } from "@/types";
+import { GOODS_STEPS } from "../../lib/goods";
+import { stepOf } from "../../lib/states";
+import { headlineOf, itemHeadline, itemTimeline, STATUS_TONE, timelineOf } from "../../lib/trackView";
 import { FulfilmentChooser } from "../FulfilmentChooser";
 import { OrderMoney } from "../OrderMoney";
 import { DeliveryInfo, PickupInfo, StorageNote } from "./HandoverInfo";
@@ -48,9 +50,10 @@ export function TrackPage({ code }: { code: string }) {
 
 function TrackDetail({ code }: { code: string }) {
   const { store, trackedOrders, syncOrder } = useTrackShell();
-  const settle = useSettleOrder();
   // Профайлын «Авах аргаа сонгох» шууд сонголт руу оруулна.
-  const wantsChoice = useSearchParams().get("choose") === "1";
+  const query = useSearchParams(), wantsChoice = query.get("choose") === "1";
+  /** «Миний захиалга»-аас нэг бараагаар нь орсон. */
+  const wantedItem = query.get("item");
   const [order, setOrder] = useState<PublicOrder | null>(() => trackedOrders.peek(code));
   const [choosing, setChoosing] = useState(wantsChoice);
   const [error, setError] = useState<string | null>(null);
@@ -92,10 +95,6 @@ function TrackDetail({ code }: { code: string }) {
   const polling = Boolean(order && store && shouldPollPayment(order, { prepayAttemptAtPaid: attemptAtPaid }));
   // Төлбөр бүртгэгдмэгц хуудас өөрөө шинэчлэгдэнэ.
   usePolling(load, 15_000, polling, { restartKey: restart, onStopped: setStopped });
-
-  useEffect(() => {
-    if (order) settle(order);
-  }, [order, settle]);
 
   if (error && !order) {
     return (
@@ -150,11 +149,13 @@ function TrackDetail({ code }: { code: string }) {
       }}
     />
   );
-  return <Tracked order={order} store={store} payment={payment} onChoose={canChoose ? () => setChoosing(true) : undefined} />;
+  const focus = wantedItem ? order.items.find((item) => item.id === wantedItem) : undefined;
+  return <Tracked order={order} focus={focus} store={store} payment={payment} onChoose={canChoose ? () => setChoosing(true) : undefined} />;
 }
 
-function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; store: Store | null; payment: ReactNode; onChoose?: () => void }) {
-  const { title, detail } = headlineOf(order);
+function Tracked({ order, focus, store, payment, onChoose }: { order: PublicOrder; /** Дарсан бараа: гарчиг, явц нь үүнийх. */ focus?: OrderItem; store: Store | null; payment: ReactNode; onChoose?: () => void }) {
+  const { title, detail } = focus ? itemHeadline(order, focus) : headlineOf(order);
+  const name = focus?.name ?? goodsLabel(order), others = focus ? order.items.filter((item) => item !== focus) : [];
   const stages = order.nextAction?.progress?.length ? order.nextAction.progress : buildOrderStages(order.status);
   const next = order.nextAction;
   const plan = order.status === "CANCELLED" ? null : order.payPlan;
@@ -162,9 +163,9 @@ function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; stor
   return (
     <article>
       <header className="bg-primary-soft text-secondary">
-        <div className="flex items-center gap-1 py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/t" /><span className="min-w-0 truncate text-[17px] font-bold">{goodsLabel(order)}</span></div>
+        <div className="flex items-center gap-1 py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/t" /><span className="min-w-0 truncate text-[17px] font-bold">{name}</span></div>
         <div className={`${WRAP} px-5 pt-2.5 pb-[30px] lg:pt-9 lg:pb-12`}>
-          <div className="hidden text-[20px] font-bold wrap-anywhere md:block">{goodsLabel(order)}</div>
+          <div className="hidden text-[20px] font-bold wrap-anywhere md:block">{name}</div>
           <h1 className="m-0 text-[34px] leading-[1.1] font-extrabold tracking-[-0.03em] md:mt-3 lg:text-[56px]">{title}</h1>
           <p className="tnum mt-2.5 mb-0 max-w-[60ch] text-[18px] leading-[1.4] text-ink-2 lg:text-[20px]">{detail}</p>
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
@@ -175,7 +176,8 @@ function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; stor
       </header>
 
       <div className={`${WRAP} flex flex-col gap-8 pt-6 pb-10 lg:gap-11 lg:pt-10 lg:pb-20`}>
-        {order.status !== "CANCELLED" && <ProgressStrip steps={stages.map((stage) => stage.label)} current={stages.filter((stage) => stage.reached).length - 1} />}
+        {focus?.states ? !focus.cancelled && order.status !== "CANCELLED" && <ProgressStrip steps={GOODS_STEPS} current={stepOf(focus.states) - 1} />
+          : order.status !== "CANCELLED" && <ProgressStrip steps={stages.map((stage) => stage.label)} current={stages.filter((stage) => stage.reached).length - 1} />}
 
         {onChoose && (
           <section className="flex flex-wrap items-center justify-between gap-4 rounded-[18px] border border-ok bg-ok-bg p-[18px]">
@@ -201,7 +203,7 @@ function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; stor
             <section>
               <h2 className={`${TITLE} mb-4`}>Явц</h2>
               <ol className="m-0 flex list-none flex-col gap-[18px] p-0">
-                {timelineOf(order).map((step) => (
+                {(focus?.states && order.items.length > 1 ? itemTimeline(order, focus) : timelineOf(order)).map((step) => (
                   <li key={step.key} aria-current={step.state === "current" ? "step" : undefined} className="grid grid-cols-[20px_minmax(0,1fr)_auto] items-start gap-3">
                     <span aria-hidden className={`slant-mark h-6 w-[18px] ${step.state === "current" ? "bg-secondary" : step.state === "done" ? "bg-primary" : "bg-[#d6d3d1]"}`} />
                     <span className={`text-[16px] ${step.state === "current" ? "font-bold" : step.state === "done" ? "font-medium" : "font-medium text-ink-2"}`}>{step.label}</span>
@@ -214,7 +216,8 @@ function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; stor
 
           <section className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
             <h2 className={`${TITLE} mb-2`}>Захиалсан бараа</h2>
-            <OrderedItems order={order} />
+            <OrderedItems order={order} items={focus ? [focus] : order.items} />
+            {others.length > 0 && <><h3 className="mt-6 mb-2 text-[17px] font-bold">Хамт захиалсан бараа</h3><OrderedItems order={order} items={others} /></>}
             <div className="pt-5"><OrderMoney order={order} /></div>
           </section>
 
@@ -241,7 +244,8 @@ function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; stor
 /** Өөр захиалга руу шилжих. Дээр нь очиход урьдчилж татна. */
 function OtherOrders({ current }: { current: string }) {
   const { myOrders, trackedOrders } = useTrackShell();
-  const others = myOrders.filter((order) => order.code !== current);
+  // Төлөөгүй захиалга зөвхөн сагсанд.
+  const others = myOrders.filter((order) => order.code !== current && (placementOf(order) === "placed" || order.paidAmount > 0) && !(order.status === "NEW" && placementOf(order) === "unpaid"));
   if (others.length === 0) return null;
   const names = orderNames(others);
   return (

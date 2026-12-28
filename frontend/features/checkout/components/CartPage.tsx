@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Button, buttonClass, ChoiceCard, Empty, LinkButton, LinkPending, Notice, Skeleton, Textarea } from "@/components/ui";
+import { Button, buttonClass, ChoiceCard, Empty, ErrorNote, LinkButton, LinkPending, Notice, Skeleton, Textarea } from "@/components/ui";
 import { BagIcon, BoxIcon, CheckIcon, TruckIcon } from "@/components/ui/icons";
 import { SignIn } from "@/features/auth/components/SignIn";
 import { api } from "@/lib/api";
@@ -12,11 +12,12 @@ import { money, phoneLabel, rangeLabel } from "@/lib/format";
 import { leasingChoiceHint, leasingFeeOf } from "@/lib/leasing";
 import { isNamed, useSession } from "@/lib/session";
 import { LEAD_TIME } from "@/lib/shopFacts";
-import type { Me, PublicOrder, Store } from "@/types";
+import type { Me, Store } from "@/types";
 import { useCartRefresh } from "../useCartRefresh";
-import { useCheckout, type CheckoutIntent } from "../useCheckout";
-import { heldBy, namesOf } from "../orderState";
+import { useCheckout } from "../useCheckout";
+import { heldBy, payable } from "../orderState";
 import { CartRow } from "./CartRow";
+import { UnpaidOrders } from "./UnpaidOrders";
 
 type Checkout = ReturnType<typeof useCheckout>;
 
@@ -28,17 +29,19 @@ export function CartPage() {
   const cart = useCart();
   const { me, loading } = useSession();
   const checkout = useCheckout(useCartRefresh());
-  if (!cart.ready) return <CartFrame><CartSkeleton /></CartFrame>;
-  // Захиалга үүсгээд хуудас солигдож байхад ч сагс хэвээр: төлбөр орсны дараа л хоосорно.
-  if (cart.lines.length === 0) return <EmptyCart orders={checkout.unpaid} />;
+  const { lines } = cart, { orders } = checkout;
+  if (!cart.ready || (lines.length === 0 && (loading || (!checkout.loaded && !checkout.loadError)))) return <CartFrame><CartSkeleton /></CartFrame>;
+  if (lines.length === 0 && orders.length === 0) return <EmptyCart signedIn={isNamed(me)} error={checkout.loadError} onRetry={checkout.reload} />;
   return (
     <CartFrame>
       <div className="lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-14">
         <div>
           <CartLines checkout={checkout} />
+          {checkout.loadError && <div className={SECTION}><ErrorNote onRetry={checkout.reload}>{checkout.loadError}</ErrorNote></div>}
+          {orders.length > 0 && <UnpaidOrders orders={orders} busy={checkout.busy} onRemove={checkout.remove} />}
           <section className={SECTION}>
             <Title>Захиалагч</Title>
-            {isNamed(me) ? <Customer key={me.id} me={me} /> : loading ? <Skeleton className="h-[52px] w-full" /> : <SignIn small />}
+            {isNamed(me) ? <Customer key={me.id} me={me} withNote={lines.length > 0} /> : loading ? <Skeleton className="h-[52px] w-full" /> : <SignIn small />}
           </section>
         </div>
         {isNamed(me) && <Payment key={me.id} me={me} checkout={checkout} />}
@@ -70,9 +73,11 @@ const CartSkeleton = () => (
   </div>
 );
 
-function EmptyCart({ orders }: { orders: PublicOrder[] }) {
+function EmptyCart({ signedIn, error, onRetry }: { signedIn: boolean; error: string | null; onRetry: () => unknown }) {
+  const [signing, setSigning] = useState(false);
   return (
     <div className="mx-auto w-full max-w-[560px] px-4 py-10 lg:py-16">
+      {error && <div className="mb-5"><ErrorNote onRetry={onRetry}>{error}</ErrorNote></div>}
       <Empty icon={<BagIcon />} title="Сагс хоосон байна">
         Таалагдсан бараагаа нэмээрэй.
         <Link href="/" className={`${buttonClass({ size: "bar" })} mt-3`}>
@@ -80,16 +85,15 @@ function EmptyCart({ orders }: { orders: PublicOrder[] }) {
           <LinkPending />
         </Link>
       </Empty>
-      {orders.map((order) => (
-        <Notice key={order.code} tone="warn" title={<span className="tnum wrap-anywhere">{namesOf([order])} захиалга төлбөрөө хүлээж байна</span>} action={<OrderLink code={order.code}>Төлөх</OrderLink>} />
-      ))}
+      {!signedIn && (
+        <div className="mt-6 border-t border-line pt-5">
+          <p className="mt-0 mb-2 text-center text-[16px] leading-[1.5] text-ink-2">Өөр утас, компьютероос захиалсан, төлөөгүй бараа нэвтэрмэгц энд гарна.</p>
+          {signing ? <SignIn small /> : <Button full variant="outline" size="bar" onClick={() => setSigning(true)}>Нэвтрэх</Button>}
+        </div>
+      )}
     </div>
   );
 }
-
-const OrderLink = ({ code, children }: { code: string; children: ReactNode }) => (
-  <Link href={`/success/${code}`} className={`${buttonClass({ variant: "outline", size: "sm" })} tnum`}>{children}<LinkPending /></Link>
-);
 
 const etaOf = (line: CartLine) => (line.arriveFrom ? `${rangeLabel(line.arriveFrom, line.arriveTo || line.arriveFrom)}-нд ирнэ` : `${LEAD_TIME} ирнэ`);
 
@@ -118,8 +122,7 @@ function CartLines({ checkout }: { checkout: Checkout }) {
               key={`${line.productId}-${JSON.stringify(line.selections)}`}
               line={line}
               note={etas.length > 1 ? etaOf(line) : undefined}
-              held={heldBy(line, checkout.unpaid)}
-              mine={checkout.same}
+              held={heldBy(line, checkout.orders)}
               onQty={(qty) => { checkout.clearNote(); cart.setQty(line, qty); }}
               onRemove={() => { checkout.clearNote(); cart.remove(line); }}
             />
@@ -130,7 +133,7 @@ function CartLines({ checkout }: { checkout: Checkout }) {
   });
 }
 
-function Customer({ me }: { me: Me }) {
+function Customer({ me, withNote }: { me: Me; /** Захиалгад үүссэн бараанд тэмдэглэл нэмэгдэхгүй. */ withNote: boolean }) {
   const { signOut } = useSession();
   const [note, setNote] = useState(() => readCheckoutDraft(me.id).note);
   return (
@@ -139,15 +142,15 @@ function Customer({ me }: { me: Me }) {
         <span className="hidden text-[15px] font-semibold lg:block">Утас</span>
         <div className="flex min-h-[52px] flex-wrap items-center justify-between gap-x-3 rounded-[12px] bg-surface-2 px-4 py-1.5">
           <span className="tnum text-[17px] font-semibold">{phoneLabel(me.phone)}</span>
-          {me.phone && <span className="flex items-center gap-1 text-[14px] font-semibold text-ok [&>svg]:size-[18px]"><CheckIcon />Баталгаажсан</span>}
+          {me.phone && <span className="flex items-center gap-1 text-[14px] font-semibold text-ok [&>svg]:size-[18px]"><CheckIcon />Нэвтэрсэн</span>}
         </div>
         <LinkButton onClick={signOut} className="w-fit py-1 text-[15px]">Өөр дугаараар нэвтрэх</LinkButton>
       </div>
-      <label className="flex flex-col gap-1.5">
+      {withNote && <label className="flex flex-col gap-1.5">
         <span className="text-[15px] font-semibold">Тэмдэглэл <span className="font-normal text-ink-2">(заавал биш)</span></span>
         {/* Бичих бүрд хадгална: сүлжээ тасарсан, хуудас дахин ачаалсан ч алга болохгүй. */}
         <Textarea value={note} rows={2} placeholder="Жишээ: орой 6 цагаас хойш залгана уу" onChange={(value) => { setNote(value); patchCheckoutDraft(me.id, { note: value }); }} />
-      </label>
+      </label>}
     </div>
   );
 }
@@ -178,10 +181,10 @@ function useSettled(shown: string): boolean {
 }
 
 function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
-  const cart = useCart();
-  const { busy, note, canChooseLeasing, unpaid, same, ready, submit } = checkout;
-  const [draft] = useState(() => readCheckoutDraft(me.id));
-  const [wantLeasing, setWantLeasing] = useState(draft.payMethod === "leasing");
+  const { lines } = useCart();
+  const { busy, note, canChooseLeasing, loaded, submit } = checkout;
+  /** Өөрөө сонгосон хэлбэр. Сонгоогүй бол төлөөгүй захиалга бүр өөрийнхөөрөө үлдэнэ. */
+  const [chosen, setChosen] = useState<boolean | null>(() => { const saved = readCheckoutDraft(me.id).payMethod; return saved && saved === "leasing"; });
   const [store, setStore] = useState<Store | null>(null);
   useEffect(() => {
     api.store().then(setStore, () => undefined);
@@ -199,20 +202,28 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
     };
   }, []);
 
-  const leasing = canChooseLeasing && wantLeasing;
-  const lineSum = (lines: CartLine[]) => lines.reduce((sum, line) => sum + line.price * line.qty, 0);
-  const orderSum = (orders: PublicOrder[]) => orders.reduce((sum, order) => sum + order.subtotal, 0);
-  // Захиалгаа үргэлжлүүлж байгаа бол дүн нь захиалсан үеийнх: сагсны үнэ түүнээс хойш өөрчлөгдсөн байж болно.
-  const ownedTotal = same ? orderSum(unpaid.filter((order) => order.payeeKind === "LEASING" && !order.isLeasing)) : lineSum(cart.lines.filter((line) => line.ownerKind === "LEASING"));
-  const total = same ? orderSum(unpaid) : cart.subtotal;
-  const shopTotal = total - ownedTotal;
-  const fee = store ? leasingFeeOf(shopTotal, store.leasing?.feeTiers) : 0;
-  const showsFee = leasing && fee > 0;
-  const press = (intent: CheckoutIntent) => () => submit(intent, wantLeasing);
-  const names = namesOf(unpaid);
-  // Ижил сагсны «үргэлжлүүлэх» нь хүний дарсан зүйлтэй нэг утгатай тул хүлээлгэхгүй.
-  const settled = useSettled(unpaid.length === 0 ? "order" : same ? "pay" : "choose");
-  const cancelNote = store && store.unpaidCancelHours > 0 ? ` Төлөхгүй бол захиалснаас хойш ${store.unpaidCancelHours} цагийн дараа өөрөө цуцлагдана.` : "";
+  const open = payable(checkout.orders), switchable = open.filter((order) => order.canSwitch);
+  const byDefault = lines.length === 0 && switchable.length > 0 && switchable.every((order) => order.isLeasing);
+  const leasing = canChooseLeasing && (chosen ?? byDefault);
+  const choose = (next: boolean) => { setChosen(next); patchCheckoutDraft(me.id, { payMethod: next ? "leasing" : "qpay" }); };
+
+  /** Лизингт шимтгэлийг одоо, барааны үнийг дараа. Захиалга бүрийн шимтгэл өөрийнх нь дүнгээс. */
+  const split = (subtotal: number) => ({ now: store ? leasingFeeOf(subtotal, store.leasing?.feeTiers) : 0, later: subtotal });
+  const lineSum = (rows: CartLine[]) => rows.reduce((sum, line) => sum + line.price * line.qty, 0);
+  const ownedTotal = lineSum(lines.filter((line) => line.ownerKind === "LEASING")), shopTotal = lineSum(lines) - ownedTotal;
+  const parts = [
+    { now: ownedTotal, later: 0 },
+    leasing ? split(shopTotal) : { now: shopTotal, later: 0 },
+    ...open.map((order) => {
+      const asLeasing = order.canSwitch && chosen !== null ? chosen : order.isLeasing;
+      return asLeasing === order.isLeasing ? { now: order.payAmount, later: asLeasing ? order.subtotal : 0 } : asLeasing ? split(order.subtotal) : { now: order.subtotal, later: 0 };
+    }),
+  ];
+  const now = parts.reduce((sum, part) => sum + part.now, 0), later = parts.reduce((sum, part) => sum + part.later, 0);
+  const leasingBase = shopTotal + switchable.reduce((sum, order) => sum + order.subtotal, 0);
+  // Дүн нь солигдох хоромд дарсан товшилт хараагүй дүнгээ төлөхгүй.
+  const settled = useSettled(`${loaded}-${now}`);
+  const cancelNote = store && store.unpaidCancelHours > 0 && lines.length === 0 ? `${store.unpaidCancelHours} цагийн дотор төлөөгүй захиалга өөрөө цуцлагдана.` : "";
 
   return (
     <section className="border-t-8 border-surface-2 px-4 py-5 lg:sticky lg:top-6 lg:rounded-[22px] lg:border-0 lg:bg-surface lg:p-[26px]">
@@ -220,8 +231,8 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
         <div id={PAY_METHOD} tabIndex={-1} className="scroll-mt-4 outline-none">
           <Title>Төлбөрийн хэлбэр</Title>
           <div className="flex flex-col gap-2.5">
-            <ChoiceCard selected={!leasing} onSelect={() => setWantLeasing(false)} disabled={busy} title="QPay-ээр төлөх">Барааны үнийг одоо бүрэн төлнө.</ChoiceCard>
-            <ChoiceCard selected={leasing} onSelect={() => setWantLeasing(true)} disabled={busy} title="Лизингээр авах">{leasingChoiceHint(shopTotal, store?.leasing)}</ChoiceCard>
+            <ChoiceCard selected={!leasing} onSelect={() => choose(false)} disabled={busy} title="QPay-ээр төлөх">Барааны үнийг одоо бүрэн төлнө.</ChoiceCard>
+            <ChoiceCard selected={leasing} onSelect={() => choose(true)} disabled={busy} title="Лизингээр авах">{leasingChoiceHint(leasingBase, store?.leasing)}</ChoiceCard>
           </div>
         </div>
       )}
@@ -238,38 +249,21 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
         data-bottom-bar
         className="page-bar fixed inset-x-0 bottom-0 z-20 flex flex-col gap-2.5 border-t border-line bg-bg px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:static lg:mt-6 lg:gap-4 lg:bg-transparent lg:p-0 lg:pt-5"
       >
-        {note && (
-          <Notice tone={note.tone} action={note.orderCode && <OrderLink code={note.orderCode}>Захиалгаа нээх</OrderLink>}>{note.text}</Notice>
-        )}
-        {unpaid.length > 0 && !note && (
-          <p role="status" className="tnum m-0 text-[15px] leading-[1.4] wrap-anywhere text-warn">
-            {same ? `${names} захиалга төлбөрөө хүлээж байна.` : `Сагс өөрчлөгдсөн. ${names} захиалга төлөгдөөгүй байна.${cancelNote}`}
-          </p>
-        )}
+        {note && <Notice tone={note.tone}>{note.text}</Notice>}
+        {cancelNote && !note && open.length > 0 && <p className="tnum m-0 text-[15px] leading-[1.4] text-ink-2">{cancelNote}</p>}
         <dl className="tnum m-0 flex flex-col gap-1.5">
-          {showsFee && <Sum label="Барааны үнэ, дараа хувааж төлнө" value={money(shopTotal)} />}
+          {later > 0 && <Sum label="Барааны үнэ, дараа хувааж төлнө" value={money(later)} />}
           <div className="hidden lg:block"><Sum label="Карго" value="Ирсний дараа бодогдоно" /></div>
           <div className="flex items-baseline justify-between gap-3">
             <dt className="text-[16px] font-bold lg:text-[18px]">
-              {showsFee ? "Одоо төлөх" : <>Нийт <span className="font-normal text-ink-2 lg:hidden">+ карго</span></>}
+              {later > 0 ? "Одоо төлөх" : <>Нийт <span className="font-normal text-ink-2 lg:hidden">+ карго</span></>}
               {/* Утсанд сонголт нь самбарын доор үлддэг: юугаар төлөхөө мэдэхгүй дарахгүй. */}
               {canChooseLeasing && <LinkButton onClick={showPayMethod} className="mt-0.5 block text-[14px] lg:hidden">Төлбөр: {leasing ? "Лизинг" : "QPay"}</LinkButton>}
             </dt>
-            <dd className="m-0 text-[27px] leading-tight font-extrabold tracking-[-0.03em] text-secondary lg:text-[36px]">{money(showsFee ? fee + ownedTotal : total)}</dd>
+            <dd className="m-0 text-[27px] leading-tight font-extrabold tracking-[-0.03em] text-secondary lg:text-[36px]">{money(now)}</dd>
           </div>
         </dl>
-        {unpaid.length === 0 ? (
-          <Button full size="bar" disabled={!ready || !settled} busyText="Захиалга үүсгэж байна…" onClick={press("order")}>Захиалаад төлөх</Button>
-        ) : same ? (
-          <Button full size="bar" busyText="Төлбөр рүү орж байна…" onClick={press("pay")}>Төлбөрөө үргэлжлүүлэх</Button>
-        ) : (
-          <>
-            <Button full size="bar" disabled={busy || !settled} busyText="Захиалга үүсгэж байна…" onClick={press("new")}>Өөрчилсөн сагсаараа захиалах</Button>
-            <Button full variant="outline" disabled={busy || !settled} busyText="Төлбөр рүү орж байна…" onClick={press("pay")} className="tnum">
-              Өмнөх захиалгаа төлөх, {money(unpaid.reduce((sum, order) => sum + order.dueAmount, 0))}
-            </Button>
-          </>
-        )}
+        <Button full size="bar" disabled={!loaded || !settled || now <= 0 || (leasing && !store)} busyText="Төлбөр рүү орж байна…" onClick={() => submit({ leasing, switchTo: chosen, shown: now })}>QPay-ээр төлөх</Button>
       </div>
     </section>
   );

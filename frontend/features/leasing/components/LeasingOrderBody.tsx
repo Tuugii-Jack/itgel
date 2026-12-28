@@ -12,7 +12,6 @@ import { OrderHistory } from "@/features/orders/components/OrderHistory";
 import { OrderItems } from "@/features/orders/components/OrderItems";
 import { PaymentLines, Sum } from "@/features/orders/components/PaymentSummary";
 import { RecordRefund } from "@/features/orders/components/RecordRefund";
-import { ORDER_FLOW } from "@/features/orders/components/StatusActions";
 import type { OrderWorkspaceApi, useOrderDetail } from "@/features/orders/hooks/useOrderDetail";
 import { money, recentInline } from "@/lib/format";
 import { leasingGoodsArrived, leasingPercentTag } from "@/lib/leasing";

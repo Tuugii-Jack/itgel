@@ -8,7 +8,7 @@ import { orderCanChooseFulfilment } from "../../lib/itemFulfilment.js";
 import { requireCustomer, resolveAuth } from "../../middleware/auth.js";
 import { asyncHandler, param, query, validate } from "../../middleware/validate.js";
 import { readCheckoutIdempotencyKey } from "../../lib/checkoutIdempotency.js";
-import { customerCart, removeFromCart } from "../../modules/orders/cart.js";
+import { cartPieces, customerCart, removeFromCart } from "../../modules/orders/cart.js";
 import { customerGoods, GOODS_TABS, type GoodsTab } from "../../modules/orders/goods.js";
 import { qtyWithCourier } from "../../modules/deliveries/withCourier.js";
 import { computeTotals, paymentState } from "../../services/money.js";
@@ -120,8 +120,8 @@ publicMeRouter.get(
       where: { id: req.auth!.sub },
     });
     if (!customer) throw notFound("Хэрэглэгч олдсонгүй.");
-    const workspace = await peekWorkspace(customer.phone);
-    res.json({ data: { ...serializeCustomer(customer), workspace } });
+    const [workspace, cartCount] = await Promise.all([peekWorkspace(customer.phone), cartPieces(customer.id)]);
+    res.json({ data: { ...serializeCustomer(customer), workspace, cartCount } });
   }),
 );
 
