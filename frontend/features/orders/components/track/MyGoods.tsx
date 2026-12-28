@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
+import { ProductImage } from "@/components/ProductImage";
 import { OrderThumb } from "@/components/shop/OrderThumb";
 import { Badge, Button, buttonClass, Empty, ErrorNote, LinkButton, LinkPending, Pressable, Skeleton, Stale } from "@/components/ui";
 import { BagIcon, BoxIcon, NextIcon } from "@/components/ui/icons";
@@ -12,7 +13,7 @@ import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery
 import type { CustomerGoods, CustomerGoodsPage, GoodsBalance } from "@/types";
 import { useGoodsList } from "../../hooks/useGoodsList";
 import { balanceText, deliveryLine, EMPTY_TAB, GOODS_STEPS, GOODS_TABS, goodsLine, goodsTabOf, type GoodsTab } from "../../lib/goods";
-import { payHref } from "../../lib/collect";
+import { collectPayHref } from "../../lib/collect";
 import { CollectPage } from "../CollectPage";
 
 /** Захиалсан бүх бараа нэг жагсаалтад, шинэ нь дээрээ. Төлөгдөөгүй нь энд биш, сагсанд. */
@@ -31,7 +32,7 @@ export function MyGoods() {
   return (
     <div className="mx-auto w-full max-w-[860px] px-4 pt-[18px] pb-10 lg:px-6 lg:pt-11 lg:pb-20">
       <h1 className="m-0 mb-5 text-[32px] leading-[1.1] font-extrabold tracking-[-0.03em] text-secondary lg:mb-7 lg:text-[44px]">Миний захиалга</h1>
-      {list?.toPay && <ToPay amount={list.toPay.amount} onPay={() => navigate(payHref(list.toPay!.codes))} onChange={() => open("change")} />}
+      {list?.toPay && <ToPay amount={list.toPay.amount} onPay={() => navigate(collectPayHref(list.toPay!.codes))} onChange={() => open("change")} />}
       {list && list.arrived.count > 0 && <Arrived arrived={list.arrived} onCollect={() => open("1")} />}
       {list?.balances.map((row) => <Balance key={`${row.orderCode}-${row.kind}`} row={row} />)}
       <Tiles tab={tab} counts={list?.meta.counts} onPick={(next) => setState(next === "all" ? null : next)} />
@@ -70,9 +71,11 @@ function ToPay({ amount, onPay, onChange }: { amount: number; onPay: () => unkno
 function Arrived({ arrived, onCollect }: { arrived: CustomerGoodsPage["arrived"]; onCollect: () => void }) {
   return (
     <section aria-label="Ирсэн бараа" className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-3.5 rounded-[18px] bg-ok-bg p-[18px]">
-      <div className="flex min-w-0 flex-[1_1_260px] items-center gap-3 text-ok">
-        <BoxIcon />
-        <div className="tnum text-[19px] leading-[1.3] font-bold">{arrived.count} бараа тань ирлээ{arrived.cargo > 0 && <span className="block text-[16px] font-semibold text-ink">карго нийт {money(arrived.cargo)}</span>}</div>
+      <div className="flex min-w-0 flex-[1_1_260px] items-center gap-3.5 text-ok">
+        {arrived.images.length > 0 ? (
+          <span className="flex shrink-0 gap-1.5">{arrived.images.map((src, i) => <ProductImage key={i} src={src} alt="" sizes="52px" className="block size-[52px] rounded-[10px] bg-bg" />)}</span>
+        ) : <BoxIcon />}
+        <div className="tnum min-w-0 text-[19px] leading-[1.3] font-bold">{arrived.count} бараа тань ирлээ{arrived.cargo > 0 && <span className="block text-[16px] font-semibold text-ink">карго нийт {money(arrived.cargo)}</span>}</div>
       </div>
       <Button size="bar" onClick={onCollect} className="w-full sm:w-auto">{arrived.count > 1 ? "Бүгдийг нэг дор авах" : "Бараагаа авах"}</Button>
     </section>

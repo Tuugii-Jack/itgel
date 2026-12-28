@@ -205,7 +205,7 @@ export interface CustomerGoodsPage {
   data: CustomerGoods[];
   meta: { total: number; page: number; pageSize: number; pages: number; counts: Record<"all" | "ordered" | "arrived" | "taken", number> };
   /** Ирсэн, авах аргаа сонгоогүй бараа, тэдгээрийн төлөх карго. */
-  arrived: { count: number; cargo: number };
+  arrived: { count: number; cargo: number; /** Эхний 3 барааных. */ images: (string | null)[] };
   /** Авах аргаа сонгоод төлөөгүй: бүгд нэг QR-аар. */
   toPay: { amount: number; codes: string[] } | null;
   balances: GoodsBalance[];

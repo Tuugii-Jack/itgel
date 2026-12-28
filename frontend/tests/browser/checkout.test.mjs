@@ -355,11 +355,13 @@ test("авах аргаа 5 удаа баталгаажуулахад нэг х�
     set(document.querySelector("main input:not([type=checkbox])"), "5-р хороо");
     set(document.querySelector("textarea"), "12-р байр, 40 тоот");
   });
-  await page.press("Баталгаажуулах");
+  const submit = (times = 1) => page.eval((n) => { const e = [...document.querySelectorAll(".page-bar button")].find((b) => b.innerText.trim() === "Хүргүүлнэ"); for (let i = 0; i < n; i += 1) e.click(); }, times);
+  await submit();
   await page.waitFor("алдаа", () => document.querySelector("[role=alert]")?.innerText.trim());
   assert.equal(await page.eval(() => document.querySelector("textarea").value), "12-р байр, 40 тоот");
   broken = false;
-  await page.press("Баталгаажуулах", 5);
+  await page.waitFor("товч дахин идэвхтэй", () => [...document.querySelectorAll(".page-bar button")].some((b) => b.innerText.trim() === "Хүргүүлнэ" && !b.disabled && !b.getAttribute("aria-busy")));
+  await submit(5);
   await page.text("Хүргэлтээр очно");
   const sent = page.requests.filter((r) => r.path === "/me/goods/fulfilment");
   assert.equal(sent.length, 2, "тасарсан нэг, амжилттай нэг");
@@ -436,7 +438,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) 
     await page.text(WARN);
     const warned = await page.eval((title) => [...document.querySelectorAll("div")].findLast((e) => e.innerText?.startsWith(title) && e.innerText !== title).innerText.split("\n").at(-1), WARN);
     assert.equal(warned, "Аяга", "жолоочид гарсан бараа хуучин хаягаараа явна");
-    await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Баталгаажуулах").scrollIntoView({ block: "center" }));
+    await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Солих" || e.innerText.trim() === "Хүргүүлнэ").scrollIntoView({ block: "center" }));
     await shot(`moved-${size.width}`);
     assert.equal(page.requests.filter((r) => r.method === "POST").length, 0);
   });
@@ -829,7 +831,7 @@ test("захиалгын бүх хуудас, жагсаалтад бараан�
     return at.startsWith("/orders/") ? { body: { data: { invoiceId: "I", qrText: "qr", qrImage: null, shortUrl: null, urls: [], amount: 1000, createdAt: null } } } : null;
   } };
   await open(server, { routes: { "GET /me/orders": () => ({ body: { data: all, meta: { totalSpent: 0, activeCount: 3 } } }) } });
-  for (const [at, wanted] of [["/success/PH-PAY111", 1], ["/success/PH-PAID11", 1], ["/t/PH-PAID11", 1], ["/t/PH-ARR111?choose=1", 1], ["/t", 2]]) {
+  for (const [at, wanted] of [["/success/PH-PAY111", 1], ["/success/PH-PAID11", 1], ["/t/PH-PAID11", 1], ["/t/PH-ARR111?choose=1", 1], ["/t", 3]]) {
     await page.goto(at);
     await page.waitFor(`${at}: ${wanted} зураг`, (src, n) => [...document.querySelectorAll("main img")].filter((e) => e.getAttribute("src") === src && e.getClientRects().length).length === n, image, wanted);
   }

@@ -126,6 +126,9 @@ describe('сонголт', () => {
   it('QR төлөлгүй гарвал дээд карт нэг дүнгээр үргэлжилнэ; дэлгүүрт төлөхийг сонговол карт гарахгүй; төлөгдвөл арилна', async () => {
     const one = await person(), a = await order(one), b = await order(one, { lines: 2 }), c = await order(one);
     expect((await goods(one)).toPay).toBeNull();
+    // Картын зураг: эхний 3 барааных, зураггүй нь null.
+    await prisma.product.update({ where: { id: (await c.row()).items[0]!.productId }, data: { images: ['https://img.test/c.png'] } });
+    expect((await goods(one)).arrived).toMatchObject({ count: 4, images: ['https://img.test/c.png', null, null] });
     await choose(one, [...a.ids, ...b.ids], HOME);
     await choose(one, c.ids, STORE);
     const page = await goods(one);

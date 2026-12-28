@@ -135,13 +135,17 @@ export async function customerGoods(customerId: string, q: { state: GoodsTab; pa
 
   const toPay = open.filter(paysNow);
   const choosable = open.filter((order) => orderCanChooseFulfilment(order) && !leasingHoldsGoods(order));
+  const waiting = choosable.flatMap((order) => order.items.filter(itemNeedsFulfilment)), first = waiting.slice(0, 3).map((item) => item.id);
+  const pictured = new Map((first.length > 0 ? await prisma.orderItem.findMany({ where: { id: { in: first } }, include: { product: LINE_PRODUCT } }) : []).map((item) => [item.id, publicOrderItem(item).image]));
   return {
     data: ids.flatMap(({ id }) => (byId.has(id) ? [goodsRow(byId.get(id)!, courier.get(id) ?? 0, paidIds)] : [])),
     meta: { total, page: q.page, pageSize: q.pageSize, pages: Math.max(1, Math.ceil(total / q.pageSize)), counts },
     /** Ирсэн, авах аргаа сонгоогүй бараа, төлөх карго, хураамж. */
     arrived: {
-      count: choosable.reduce((sum, order) => sum + order.items.filter(itemNeedsFulfilment).length, 0),
+      count: waiting.length,
       cargo: choosable.reduce((sum, order) => sum + unpaidCargoFee(order), 0),
+      /** Эхний 3 барааны зураг. */
+      images: first.map((id) => pictured.get(id) ?? null),
     },
     /** Сонголтоо хадгалаад төлөөгүй гарсан: дээд карт нэг товчоор үргэлжлүүлнэ. */
     toPay: toPay.length > 0 ? { amount: toPay.reduce((sum, order) => sum + collectDue(order), 0), codes: toPay.map((order) => order.code) } : null,

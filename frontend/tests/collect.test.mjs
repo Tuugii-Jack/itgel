@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./helpers/tsImports.mjs";
 
-const { collectSum, keepPicked, movedAlong, orderedDays, payHref, startingPick } = await import("../features/orders/lib/collect.ts");
+const { collectPayHref, collectSum, keepPicked, movedAlong, orderedDays, payHref, startingPick } = await import("../features/orders/lib/collect.ts");
 const { payGroups, payPartOf } = await import("../features/payments/lib/payParts.ts");
 
 const line = (id, extra = {}) => ({ id, name: id, qty: 1, selections: {}, size: null, color: null, image: null, arrivedQty: 1, pickableQty: 1, cargo: 3000, storage: 0, method: null, ...extra });
@@ -51,6 +51,7 @@ test("захиалсан өдөр: ганц захиалгад хэрэггүй,
   assert.equal(orderedDays([same("A", "2026-12-20T02:05:00.000Z")]).size, 0);
   assert.deepEqual([...orderedDays([same("A", "2026-12-20T02:05:00.000Z"), same("B", "2026-12-20T06:30:00.000Z"), same("C", "2026-12-22T06:30:00.000Z")]).values()], ["12-р сарын 20, 10:05-нд захиалсан", "12-р сарын 20, 14:30-нд захиалсан", "12-р сарын 22-нд захиалсан"]);
   assert.deepEqual([payHref(["A"]), payHref(["A", "B", "C"])], ["/success/A", "/success/A?also=B,C"]);
+  assert.deepEqual([collectPayHref(["A"]), collectPayHref(["A", "B", "C"])], ["/t/pay/A", "/t/pay/A?also=B,C"]);
 });
 
 test("төлбөрийн хуудас: дэлгүүрийн дансных нэг QR, лизингийн дансных тусдаа", () => {

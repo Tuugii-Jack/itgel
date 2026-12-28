@@ -77,6 +77,8 @@ const settledRows = (count) => page.waitFor(`${count} мөр`, (n) => !document.
 /** Сонгох алхам дахь нүд. */
 const pick = (name) => page.waitFor(`${name}: сонгох`, (text) => { const e = [...document.querySelectorAll('main input[type="checkbox"]')].find((b) => (b.closest("label, li")?.innerText ?? b.getAttribute("aria-label") ?? "").includes(text)); e?.click(); return Boolean(e); }, name);
 const bills = () => page.eval(() => [...document.querySelectorAll("main section[aria-label]")].filter((e) => e.querySelector('a[href^="/t/"]') && !e.querySelector("li")).map((e) => e.innerText.split("\n").map((t) => t.trim()).filter(Boolean).join(" | ")));
+/** Каргоны үлдэгдлийн картууд яг эдгээр болтол хүлээнэ: үйлдлийн дараах уншилт ачаалалтай үед хоцордог. */
+const cargoBills = (wanted) => page.waitFor("каргоны үлдэгдэл", (rows) => JSON.stringify([...document.querySelectorAll("main section[aria-label]")].filter((e) => e.querySelector('a[href^="/t/"]') && !e.querySelector("li")).map((e) => e.innerText.split("\n").map((t) => t.trim()).filter(Boolean).join(" | ")).filter((row) => row.startsWith("Карго"))) === JSON.stringify(rows), wanted);
 const press = (start) => page.waitFor(`«${start}»`, (text) => { const e = [...document.querySelectorAll("button")].find((b) => b.getClientRects().length && !b.disabled && b.innerText.trim().startsWith(text)); e?.click(); return Boolean(e); }, start);
 const button = (text) => page.waitFor(`товч «${text}»`, (t) => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === t && !e.disabled), text);
 const chosen = () => page.requests.filter((r) => r.path === "/me/goods/fulfilment");
@@ -165,6 +167,15 @@ for (const size of SCREENS) {
     assert.ok(!text.includes("Хөргөгч"), "лизингийн үлдэгдэлтэй бараа сонгогдохгүй");
     await address();
     await flat();
+    if (size === PHONE) {
+      // Дүн, товч эхнээсээ харагдана; төгсгөлд нь гүйлгэхэд самбарын ард юу ч үлдэхгүй, доод цэс давхцахгүй.
+      const bar = () => page.eval(() => { const e = document.querySelector(".page-bar").getBoundingClientRect(), last = [...document.querySelectorAll("main dl, main p")].filter((row) => row.getClientRects().length && !row.closest(".page-bar")).at(-1).getBoundingClientRect(); return { seen: e.top > 0 && Math.round(e.bottom) === innerHeight, text: document.querySelector(".page-bar").innerText, covered: last.bottom > e.top, nav: document.querySelector(".bottom-nav")?.getClientRects().length ?? 0 }; });
+      const top = await bar();
+      assert.deepEqual([top.seen, top.nav, /8,000₮/.test(top.text)], [true, 0, true]);
+      await page.eval(() => window.scrollTo(0, document.body.scrollHeight));
+      assert.deepEqual([(await bar()).seen, (await bar()).covered], [true, false]);
+      await page.eval(() => window.scrollTo(0, 0));
+    }
     await shot(`collect-${size.width}`);
     await shotEnd(`collect-end-${size.width}`);
     server.delay = 200;
@@ -172,7 +183,9 @@ for (const size of SCREENS) {
     await page.text("Банкны апп-аараа уншуулна уу");
     server.delay = 0;
     assert.deepEqual(chosen().map((r) => r.body), [{ type: "DELIVERY", itemIds: ["c", "d"], payMethod: "QPAY", district: "Хан-Уул", khoroo: "5-р хороо", address: "12-р байр, 40 тоот" }]);
-    assert.equal(await page.eval(() => location.pathname + location.search), "/success/PH-ARR111?also=PH-ARR222");
+    assert.equal(await page.eval(() => location.pathname + location.search), "/t/pay/PH-ARR111?also=PH-ARR222");
+    // Цэсэнд «Миний захиалга» идэвхтэй, «Сагс» биш.
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('header [aria-current="page"], nav[aria-label="Үндсэн цэс"] [aria-current="page"]')].filter((e) => e.getClientRects().length).map((e) => e.innerText.trim())), ["Миний захиалга"]);
     // Хоёр захиалга, нэг QR, нийлбэр дүн.
     assert.deepEqual(server.qrs.map((qr) => [qr.codes, qr.amount]), [[["PH-ARR111", "PH-ARR222"], 8000]]);
     assert.equal(await page.eval(() => document.querySelectorAll('[role="img"][aria-label="QPay QR код"], img[alt="QPay QR код"]').length), 1);
@@ -185,7 +198,7 @@ for (const size of SCREENS) {
     await page.goto("/t");
     await page.text("Сонголт хадгалагдсан");
     await settledRows(10);
-    assert.deepEqual((await bills()).filter((row) => row.startsWith("Карго")), [], "дээд картын дүн доор давтагдахгүй");
+    await cargoBills([]);
     assert.ok((await rows())[2].endsWith("Хүргэлтэд бэлдэж байна"));
     await page.text("1 бараа тань ирлээ");
     await flat();
@@ -230,11 +243,12 @@ for (const size of SCREENS) {
     await flat();
     await press("Очиж авна");
     await press("Дэлгүүрт төлөх");
-    await press("Баталгаажуулах");
+    await press("Дэлгүүрээс авна");
     await page.text("Авах арга хадгалагдлаа.");
+    // Хуучин жагсаалт дэлгэцэд үлдсэн байж болно: шинэ хариу ирэхийг хүлээнэ.
+    await cargoBills(["Карго, дэлгүүрт төлнө | 5,000₮ | Ус буцалгагч ба 1 бараа | Төлөх", "Карго, дэлгүүрт төлнө | 5,000₮ | Гутлын шүүгээ | Төлөх"]);
     await settledRows(10);
-    assert.deepEqual(chosen().map((r) => r.body), [{ type: "PICKUP", itemIds: ["b", "c", "d"], payMethod: "STORE" }]);
-    assert.deepEqual([server.qrs, (await bills()).filter((row) => row.startsWith("Карго"))], [[], ["Карго, дэлгүүрт төлнө | 5,000₮ | Ус буцалгагч ба 1 бараа | Төлөх", "Карго, дэлгүүрт төлнө | 5,000₮ | Гутлын шүүгээ | Төлөх"]]);
+    assert.deepEqual([chosen().map((r) => r.body), server.qrs], [[{ type: "PICKUP", itemIds: ["b", "c", "d"], payMethod: "STORE" }], []]);
     assert.ok(!(await body()).includes("Сонголт хадгалагдсан"));
     assert.deepEqual(page.errors, []);
   });
@@ -275,7 +289,7 @@ test("төлөх дүн 0 бол QR-гүй шууд дуусна", async () => {
   await press("Бүгдийг нэг дор авах");
   await press("Хүргүүлнэ");
   await page.text("Байр 1, 20 тоот");
-  await press("Баталгаажуулах");
+  await page.eval(() => [...document.querySelectorAll(".page-bar button")].find((e) => e.innerText.trim() === "Хүргүүлнэ").click());
   await page.text("Хүргэлт сонгогдлоо.");
   await settledRows(2);
   assert.deepEqual([server.qrs, await page.eval(() => location.pathname + location.search)], [[], "/t"]);
@@ -297,7 +311,7 @@ test("жолоочид өгөөгүй бол сонголтоо солино: д
   await pick("Хувцасны өлгүүр");
   await press("Очиж авна");
   await press("Дэлгүүрт төлөх");
-  await press("Баталгаажуулах");
+  await press("Дэлгүүрээс авна");
   await page.text("Авах арга хадгалагдлаа.");
   await settledRows(10);
   assert.deepEqual(chosen()[1].body, { type: "PICKUP", itemIds: ["b", "c", "d"], changing: ["b", "c", "d"], payMethod: "STORE" });
@@ -309,7 +323,7 @@ test("жолоочид өгөөгүй бол сонголтоо солино: д
   await page.text("Аль барааг авах вэ");
   await press("Хүргүүлнэ");
   await press("3,000₮ төлөх");
-  await page.waitFor("төлбөр", () => location.pathname === "/success/PH-ARR222");
+  await page.waitFor("төлбөр", () => location.pathname === "/t/pay/PH-ARR222");
   await page.text("Банкны апп-аараа уншуулна уу");
   assert.deepEqual(chosen()[2].body.changing, ["d"]);
   // Ганц захиалга өөрийн QR-аар.
@@ -349,7 +363,7 @@ test("лизингийн захиалгын карго нийтийн QR-т ор
     order("PH-SHP111", [picked("b", "Ширээ")], { ...cargo, dueAmount: 3000, shopDue: 3000 }),
     order("PH-RSL111", [picked("c", "Буйдан")], { ...cargo, payeeKind: "LEASING", dueAmount: 6000, shopDue: 0 }),
   ]);
-  await open(server, WIDE, "/success/PH-LSC111?also=PH-SHP111,PH-RSL111");
+  await open(server, WIDE, "/t/pay/PH-LSC111?also=PH-SHP111,PH-RSL111");
   await page.text("2 тусдаа төлбөр байна");
   await page.text("2 захиалга, нэг QR-аар");
   await page.waitFor("нэг QR", () => document.querySelectorAll('[aria-label="QPay QR код"]').length > 0);
@@ -394,9 +408,9 @@ test("хариу нь тасарвал дахин дарахад алдаа би
   await press("Бүгдийг нэг дор авах");
   await press("Дэлгүүрт төлөх");
   server.lose = 1;
-  await page.press("Баталгаажуулах");
+  await page.press("Дэлгүүрээс авна");
   await page.waitFor("алдаа", () => document.querySelector('main [role="alert"]')?.innerText.trim());
-  await page.press("Баталгаажуулах");
+  await page.press("Дэлгүүрээс авна");
   await page.text("Авах арга хадгалагдлаа.");
   assert.equal(chosen().length, 2);
   assert.deepEqual(chosen()[0].body, chosen()[1].body);

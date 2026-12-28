@@ -56,5 +56,8 @@ export function orderedDays(orders: readonly ArrivedOrder[]): ReadonlyMap<string
   return new Map(named.map((order) => [order.code, `${names.get(order.code)!.endsWith(dayTimeLabel(order.createdAt)) ? dayTimeLabel(order.createdAt) : dayLabel(order.createdAt)}-нд захиалсан`]));
 }
 
-/** Төлбөрийн хуудас: хэд хэдэн захиалга нэг дор. */
-export const payHref = ([first, ...also]: readonly string[]): string => (also.length > 0 ? `/success/${first}?also=${also.join(",")}` : `/success/${first}`);
+const hrefTo = (page: string) => ([first, ...also]: readonly string[]): string => `${page}/${first}${also.length > 0 ? `?also=${also.join(",")}` : ""}`;
+/** Сагсны төлбөрийн хуудас: хэд хэдэн захиалга нэг дор. */
+export const payHref = hrefTo("/success");
+/** Ирсэн барааны карго, хураамж: «Миний захиалга» хэсэгт. */
+export const collectPayHref = hrefTo("/t/pay");

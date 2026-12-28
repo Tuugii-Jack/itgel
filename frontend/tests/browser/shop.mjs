@@ -97,7 +97,7 @@ export function goodsReply(orders, query = "", more = {}) {
   const counts = Object.fromEntries(Object.entries(has).map(([key, test]) => [key, rows.filter(test).length])), shown = rows.filter(has[state]);
   const open = orders.filter((order) => order.canChooseFulfilment && !(order.isLeasing && order.leasingPrincipalDue > 0)), choosable = open.flatMap((order) => order.items.filter((item) => (item.pickableQty ?? 0) > 0 && !item.fulfilment));
   const owed = orders.filter(paysNow), toPay = owed.length > 0 ? { amount: owed.reduce((sum, order) => sum + order.dueAmount, 0), codes: owed.map((order) => order.code) } : null;
-  return { toPay, data: shown.slice((page - 1) * pageSize, page * pageSize), meta: { total: shown.length, page, pageSize, pages: Math.max(1, Math.ceil(shown.length / pageSize)), counts }, arrived: { count: choosable.length, cargo: choosable.reduce((sum, item) => sum + (item.cargoFee ?? 0), 0) }, balances: orders.filter((order) => !isUnpaid(order) && order.status !== "CANCELLED").flatMap((order) => balancesOf(order)), ...more };
+  return { toPay, data: shown.slice((page - 1) * pageSize, page * pageSize), meta: { total: shown.length, page, pageSize, pages: Math.max(1, Math.ceil(shown.length / pageSize)), counts }, arrived: { images: choosable.slice(0, 3).map((item) => item.image ?? null), count: choosable.length, cargo: choosable.reduce((sum, item) => sum + (item.cargoFee ?? 0), 0) }, balances: orders.filter((order) => !isUnpaid(order) && order.status !== "CANCELLED").flatMap((order) => balancesOf(order)), ...more };
 }
 
 const feesOf = (order) => {

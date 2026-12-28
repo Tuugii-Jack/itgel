@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { OrderThumb } from "@/components/shop/OrderThumb";
 import { LocationFields } from "@/components/LocationFields";
 import { Button, ChoiceCard, Empty, ErrorNote, IconButton, LinkButton, Notice, Skeleton, Textarea } from "@/components/ui";
@@ -14,9 +14,10 @@ import { UB_DISTRICTS } from "@/lib/locations";
 import { selectionValues } from "@/lib/options";
 import { useSession } from "@/lib/session";
 import { useToast } from "@/lib/toast";
+import { useBarHeight } from "@/lib/useBarHeight";
 import { useNavigate } from "@/lib/useNavigate";
 import type { ArrivedGoods, ArrivedLine, Fulfilment, Store } from "@/types";
-import { collectSum, keepPicked, movedAlong, orderedDays, payHref, startingPick, type CollectMode } from "../lib/collect";
+import { collectPayHref, collectSum, keepPicked, movedAlong, orderedDays, startingPick, type CollectMode } from "../lib/collect";
 
 const WRAP = "mx-auto w-full max-w-[1200px] px-4 lg:px-6";
 const TITLE = "m-0 text-[20px] leading-tight font-bold tracking-[-0.02em] text-secondary lg:text-[24px]";
@@ -53,7 +54,7 @@ export function CollectPage(props: Props) {
         <IconButton label="Буцах" onClick={props.onBack} className="rounded-full! text-secondary!"><BackIcon /></IconButton>
         Бараагаа авах
       </div>
-      <div className={`${WRAP} pt-1 pb-10 lg:pt-11 lg:pb-20`}>
+      <div className={`${WRAP} pt-1 pb-[calc(var(--page-bar,0rem)+1.5rem)] lg:pt-11 lg:pb-20`}>
         <LinkButton onClick={props.onBack} className="mb-4 hidden text-[16px] md:inline-block">{code ? "Захиалга руу буцах" : "Жагсаалт руу буцах"}</LinkButton>
         {error ? <ErrorNote onRetry={load}>{error}</ErrorNote>
           : !loaded ? <CollectSkeleton />
@@ -75,6 +76,8 @@ function Collect({ code, mode = "new", onDone, goods, store, refresh }: Props & 
   const [address, setAddress] = useState(saved?.addressText ?? "");
   const [editing, setEditing] = useState(!saved?.khoroo || !saved.addressText || saved.addressText.length < 5);
   const [error, setError] = useState<string | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  useBarHeight(bar);
 
   const chosen = lines.filter((line) => picked.has(line.id)), sum = collectSum(orders, picked, type), days = orderedDays(orders);
   const fresh = lines.filter((line) => !line.method), again = lines.filter((line) => line.method);
@@ -109,7 +112,7 @@ function Collect({ code, mode = "new", onDone, goods, store, refresh }: Props & 
         await api.updateMe({ district, khoroo: khoroo.trim(), addressText: address.trim() }).catch(() => undefined);
       }
       const owed = type === "DELIVERY" || when === "QPAY" ? result.filter((row) => row.toPay > 0).map((row) => row.code) : [];
-      if (owed.length > 0) return void (await navigate(payHref(owed)));
+      if (owed.length > 0) return void (await navigate(collectPayHref(owed)));
       toast.success(type === "DELIVERY" ? "Хүргэлт сонгогдлоо." : "Авах арга хадгалагдлаа.");
       await onDone();
     } catch (e) {
@@ -205,10 +208,6 @@ function Collect({ code, mode = "new", onDone, goods, store, refresh }: Props & 
             {sum.goods > 0 && <Sum label="Барааны үлдэгдэл" value={money(sum.goods)} />}
             <Sum label="Карго" value={sum.cargo > 0 ? money(sum.cargo) : "Төлсөн"} ok={sum.cargo <= 0} />
             {sum.storage > 0 ? <Sum label="Агуулахын хураамж" value={money(sum.storage)} /> : type === "PICKUP" && goods.freeDaysLeft != null && <Sum label="Хадгалалт" value={`${goods.freeDaysLeft} хоног үнэгүй`} />}
-            <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-line pt-4">
-              <dt className="text-[17px] font-bold">{sum.total > 0 && !payNow ? "Дэлгүүрт төлөх" : "Одоо төлөх"}</dt>
-              <dd className="m-0 text-[32px] leading-tight font-extrabold tracking-[-0.03em] text-secondary">{money(sum.total)}</dd>
-            </div>
           </dl>
           {(sum.whole || (payNow && sum.leasing > 0)) && (
             <p className="tnum mt-2 mb-0 text-[15px] leading-[1.5] text-ink-2">
@@ -216,9 +215,14 @@ function Collect({ code, mode = "new", onDone, goods, store, refresh }: Props & 
               {payNow && sum.leasing > 0 && sum.leasing < sum.total && `Үүнээс ${money(sum.leasing)} нь лизингийн дансанд, тусдаа QR-аар төлөгдөнө.`}
             </p>
           )}
-          <div className="mt-5 flex flex-col gap-3">
+          {/* Утсанд дүн, товч үргэлж харагдана. */}
+          <div ref={bar} data-bottom-bar className="page-bar fixed inset-x-0 bottom-0 z-20 flex flex-col gap-2.5 border-t border-line bg-bg px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:static lg:mt-4 lg:gap-4 lg:bg-transparent lg:p-0 lg:pt-4">
             {error && <ErrorNote>{error}</ErrorNote>}
-            <Button full size="lg" onClick={submit} disabled={chosen.length === 0} busyText="Хадгалж байна…">{payNow ? `${money(sum.total)} төлөх` : "Баталгаажуулах"}</Button>
+            <div className="tnum flex items-baseline justify-between gap-3">
+              <span className="text-[16px] font-bold lg:text-[17px]">{sum.total > 0 && !payNow ? "Дэлгүүрт төлөх" : "Одоо төлөх"}</span>
+              <strong className="text-[27px] leading-tight font-extrabold tracking-[-0.03em] text-secondary lg:text-[32px]">{money(sum.total)}</strong>
+            </div>
+            <Button full size="bar" onClick={submit} disabled={chosen.length === 0} busyText="Хадгалж байна…">{payNow ? `${money(sum.total)} төлөх` : type === "PICKUP" ? "Дэлгүүрээс авна" : "Хүргүүлнэ"}</Button>
           </div>
         </section>
       </div>
