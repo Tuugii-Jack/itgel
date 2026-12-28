@@ -67,6 +67,7 @@ async function order(one: Person, kind: Kind = 'cart', extra: Record<string, unk
       ...extra,
     }, include: { items: true },
   });
+  if (kind === 'cart') await prisma.auditLog.create({ data: { actor: `customer:${one.id}`, action: 'CREATE', entity: 'Order', entityId: made.id } });
   return { id: made.id, code: made.code, itemId: made.items[0]!.id, roundId: round.id, productId: product.id, buyer: one.buyer, row: () => prisma.order.findUniqueOrThrow({ where: { id: made.id }, include: { payments: true, moneyExceptions: true, items: true } }) };
 }
 type Made = Awaited<ReturnType<typeof order>>;
@@ -365,6 +366,11 @@ describe('зэрэгцээ', () => {
         expect(bank.status(id)).toBe('CANCELLED');
       }
     });
+    // Сагсандаа өөрчилсөн: төлөгдөөгүй захиалга бүрийн бараа шинэ тоогоор сагсанд, төлөгдсөнийх нь захиалгадаа.
+    if (_ === 'сагсандаа тоог нь солих') {
+      const kept = await prisma.cartLine.findMany({ where: { fromOrderId: { in: all.map((row) => row.id) } } });
+      expect(kept.map((line) => line.qty)).toEqual(Array(seen.closed).fill(2));
+    }
     expect(seen.paid).toBeGreaterThan(20);
     expect(seen.closed).toBeGreaterThan(5);
     await reconcile(all);
@@ -379,6 +385,7 @@ function actions4(): [string, Kind, (made: Made) => Promise<{ status: number; me
       return seen.status === 200 ? send(who.ADMIN, 'POST', `/admin/orders/${made.id}/edit`, { ...body, expected: { total: seen.data.after.total, dueAmount: seen.data.after.dueAmount } }) : seen;
     }],
     ['цуцлах', 'cart', (made) => send(made.buyer, 'DELETE', `/me/cart/${made.code}`)],
+    ['сагсандаа тоог нь солих', 'cart', (made) => send(made.buyer, 'PATCH', `/me/cart/${made.code}`, { itemId: made.itemId, qty: 2 })],
     ['касс дээр төлөх', 'cargo', (made) => send(who.STAFF, 'POST', '/admin/handover/pay', { items: [{ itemId: made.itemId, qty: 1, expectedHandedQty: 0 }], method: 'CARD', dues: [{ orderId: made.id, amount: 3_000 }] })],
     ['гараар бүртгэх', 'cart', (made) => send(who.ADMIN, 'POST', `/admin/orders/${made.id}/payments`, { method: 'CASH', amount: 20_000, due: 20_000 })],
   ];

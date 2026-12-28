@@ -31,10 +31,10 @@ const names = { [COAT]: "өлгүүр", [CUP]: "аяга" };
 /** Хадгалагдсан сагс: «өлгүүр 1, аяга 2». */
 const saved = (page) => page.eval((key) => JSON.parse(localStorage.getItem(key) ?? "[]").map((line) => [line.productId, line.qty]), KEY)
   .then((lines) => lines.map(([id, qty]) => `${names[id]} ${qty}`).join(", "));
-/** Дэлгэц дээрх сагс. */
-const shown = (page) => page.eval(() => [...document.querySelectorAll('[role="group"][aria-label$="тоо ширхэг"]')].filter((e) => e.getClientRects().length)
+/** Дэлгэц дээрх сагс: төлөөгүй захиалгын хэсэггүй. */
+const shown = (page) => page.eval(() => [...document.querySelectorAll('[role="group"][aria-label$="тоо ширхэг"]')].filter((e) => e.getClientRects().length && !e.closest('[aria-label="Төлөөгүй бараа"]'))
   .map((e) => `${e.getAttribute("aria-label").startsWith("Аяга") ? "аяга" : "өлгүүр"} ${e.querySelector("span").innerText}`).join(", "));
-const shows = (page, text) => page.waitFor(`сагс «${text}»`, (t) => [...document.querySelectorAll('[role="group"][aria-label$="тоо ширхэг"]')].filter((e) => e.getClientRects().length)
+const shows = (page, text) => page.waitFor(`сагс «${text}»`, (t) => [...document.querySelectorAll('[role="group"][aria-label$="тоо ширхэг"]')].filter((e) => e.getClientRects().length && !e.closest('[aria-label="Төлөөгүй бараа"]'))
   .map((e) => `${e.getAttribute("aria-label").startsWith("Аяга") ? "аяга" : "өлгүүр"} ${e.querySelector("span").innerText}`).join(", ") === t, text);
 /** Мөрийн «Нэмэх», «Хасах» эсвэл хогийн сав. */
 const tap = (page, name, action) => page.waitFor(`${name}: ${action}`, ([start, what]) => {

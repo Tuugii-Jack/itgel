@@ -8,7 +8,8 @@ import { orderCanChooseFulfilment } from "../../lib/itemFulfilment.js";
 import { requireCustomer, resolveAuth } from "../../middleware/auth.js";
 import { asyncHandler, param, query, validate } from "../../middleware/validate.js";
 import { readCheckoutIdempotencyKey } from "../../lib/checkoutIdempotency.js";
-import { cartPieces, customerCart, removeFromCart } from "../../modules/orders/cart.js";
+import { cartPieces, customerCart, changeCartOrder, removeFromCart } from "../../modules/orders/cart.js";
+import { MAX_LINE_QTY, setCartLine } from "../../modules/orders/cartLines.js";
 import { issueCombinedQr, MAX_COMBINED, verifyCombinedQr } from "../../modules/orders/combinedQr.js";
 import { customerGoods, GOODS_TABS, type GoodsTab } from "../../modules/orders/goods.js";
 import { qtyWithCourier } from "../../modules/deliveries/withCourier.js";
@@ -364,6 +365,41 @@ publicMeRouter.get(
   asyncHandler(async (req, res) => {
     const key = readCheckoutIdempotencyKey(req.headers["idempotency-key"]);
     res.json({ data: await customerCart(req.auth!.sub, await currentLeasingPayGaps(), key ?? undefined) });
+  }),
+);
+
+const qtyBody = (min: number) => z.object({ qty: z.number().int().min(min).max(MAX_LINE_QTY) });
+const cartLineId = z.object({ id: z.string().min(1).max(60) });
+
+/** PATCH /api/me/cart/lines/:id — сагсанд буцсан барааны тоо. */
+publicMeRouter.patch(
+  "/cart/lines/:id",
+  requireCustomer,
+  validate({ params: cartLineId, body: qtyBody(1) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await setCartLine(req.auth!.sub, param(req, "id"), (req.body as { qty: number }).qty) });
+  }),
+);
+
+/** DELETE /api/me/cart/lines/:id */
+publicMeRouter.delete(
+  "/cart/lines/:id",
+  requireCustomer,
+  validate({ params: cartLineId }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await setCartLine(req.auth!.sub, param(req, "id"), 0) });
+  }),
+);
+
+/** PATCH /api/me/cart/:code — төлөөгүй захиалгын нэг барааг хасах (0), тоог солих. Үлдсэн бараа сагсанд буцна. */
+publicMeRouter.patch(
+  "/cart/:code",
+  requireCustomer,
+  removeLimiter,
+  validate({ params: z.object({ code: z.string().min(3).max(20) }), body: qtyBody(0).extend({ itemId: z.string().min(1) }) }),
+  asyncHandler(async (req, res) => {
+    const { itemId, qty } = req.body as { itemId: string; qty: number };
+    res.json({ data: await changeCartOrder(param(req, "code").toUpperCase(), req.auth!.sub, itemId, qty) });
   }),
 );
 

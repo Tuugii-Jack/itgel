@@ -1,6 +1,7 @@
 import cron, { type ScheduledTask } from 'node-cron';
 import { env } from '../env.js';
 import { prisma } from '../prisma.js';
+import { returnToCart } from '../modules/orders/cartLines.js';
 import { audit } from '../lib/audit.js';
 import { sweepAll } from '../lib/rateLimit.js';
 import { addDays, startOfUbDay, ubDateString, UB_TZ } from '../lib/date.js';
@@ -142,6 +143,7 @@ export async function cancelUnpaidOrders(
         now,
         cancelMode: 'auto',
         cancelRun: run,
+        whenCancelled: (tx) => returnToCart(tx, order.id),
       });
       await prisma.order.update({
         where: { id: order.id },

@@ -242,7 +242,8 @@ export interface CombinedQpay extends QpayInvoice { shares: { code: string; name
 export interface CartOrder {
   code: string;
   createdAt: string;
-  items: OrderItem[];
+  /** `stock` — бэлэн барааны авч болох дээд тоо. Урьдчилсан захиалгад null. */
+  items: (OrderItem & { stock?: number | null })[];
   subtotal: number;
   paidAmount: number;
   dueAmount: number;
@@ -256,6 +257,31 @@ export interface CartOrder {
   blocked: string | null;
   /** Мөнгө огт ороогүй. */
   removable: boolean;
+  /** Өөрийн үүсгэсэн, мөнгө огт ороогүй: барааг нь нэг нэгээр хасаж, тоог нь солино. */
+  editable: boolean;
+}
+
+/** Захиалгаас буцаж серверийн сагсанд үлдсэн бараа, одоогийн үнэ, үлдэгдлээр. `productId` нь тойргийн дугаар. */
+export interface SavedCartLine {
+  id: string;
+  productId: string;
+  name: string;
+  image: string | null;
+  type: "order" | "ready";
+  selections: Record<string, string>;
+  size: string | null;
+  color: string | null;
+  qty: number;
+  price: number;
+  /** Захиалсан үеийн үнэ нь өөр байсан бол. */
+  priceWas: number | null;
+  arriveFrom: string;
+  arriveTo: string;
+  stock: number;
+  ownerKind: InventoryOwnerKind;
+  /** Захиалга нь хаагдсан, дууссан бол `false`. */
+  available: boolean;
+  noCombo: boolean;
 }
 
 export interface MyOrder {

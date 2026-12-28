@@ -19,6 +19,7 @@ import { notifyOrderPlaced } from './notify.js';
 import { freshOrder, syncTransit } from './transit.js';
 import { isCancelDeferred, startCancelRun, type CancelMode, type CancelRun } from './cancelRun.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
+import { returnToCart, takeBackFromCart } from './cartLines.js';
 import { qtyWithCourier, WITH_COURIER_WORDS } from '../deliveries/withCourier.js';
 
 export type OrderWithItems = Order & {
@@ -51,6 +52,8 @@ export interface StatusChangeOptions {
   role?: string;
   /** Зөвхөн CANCELLED: админ (анхдагч) эсвэл систем. `cancel.ts`-ийг үзнэ үү. */
   cancelMode?: CancelMode;
+  /** Зөвхөн CANCELLED: цуцлалттай нэг transaction-д. Хэрэглэгчийн барааг сагсанд нь буцаахад. */
+  whenCancelled?: (tx: Prisma.TransactionClient) => Promise<void>;
   /** Олон захиалга дараалуулан цуцлахад QPay-ийн хугацааг хуваалцана. */
   cancelRun?: CancelRun;
 }
@@ -203,7 +206,10 @@ export async function applyOrderStatus(
 
     // Захиалга бүтнээрээ цуцлагдвал бэлэн барааны үлдэгдлийг буцаана.
     // Эс бөгөөс цуцалсан бүрд агуулахын тоо худал багасаж үлдэнэ.
-    if (to === 'CANCELLED') await releaseOrderReadyStock(tx, orderId);
+    if (to === 'CANCELLED') {
+      await releaseOrderReadyStock(tx, orderId);
+      await options.whenCancelled?.(tx);
+    }
 
     await audit(
       {
@@ -311,6 +317,7 @@ async function cancelRoundOrder(
   try {
     await changeOrderStatus(order.id, 'CANCELLED', {
       actor: opts.actor, reason: opts.reason, now, cancelMode: 'auto', cancelRun: opts.run,
+      whenCancelled: (tx) => returnToCart(tx, order.id),
     });
     await prisma.order.update({
       where: { id: order.id },
@@ -477,6 +484,7 @@ export async function revertOrderStatusInTx(
     data.cancelledAt = null;
     data.deletedAt = null;
     await reholdOrderReadyStock(tx, orderId);
+    await takeBackFromCart(tx, orderId);
   }
 
   const next = await tx.order.update({ where: { id: orderId }, data });
