@@ -116,7 +116,7 @@ export function CustomerOrders({ orders, due }: { orders: CustomerOrder[]; due: 
             <tbody>{rows.map((order) => (
               <tr key={order.id} className="hover:bg-surface">
                 <td className={`${cell} pl-5`}><strong className="tnum block text-[16px] font-bold">{order.code}</strong><Goods order={order} /></td>
-                <td className={cell}><span className="flex flex-wrap gap-1"><OrderBadge status={order.status} />{order.isLeasing && <LeasingBadge />}</span></td>
+                <td className={cell}><span className="flex flex-wrap gap-1"><OrderBadge status={order.status} label={order.statusLabel} />{order.isLeasing && <LeasingBadge />}</span></td>
                 <td className={cell}><Money order={order} /></td>
                 <td className={`${cell} pr-5 text-right`}>{button(order)}</td>
               </tr>
@@ -125,7 +125,7 @@ export function CustomerOrders({ orders, due }: { orders: CustomerOrder[]; due: 
         ) : (
           <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2">{rows.map((order) => (
             <li key={order.id} className="flex min-w-0 flex-col rounded-[14px] border border-line bg-bg">
-              <div className="min-w-0 flex-1 p-3.5"><strong className="tnum block text-[17px] leading-[1.3] font-bold">{order.code}</strong><Goods order={order} /><span className="mt-2 flex flex-wrap gap-1.5"><OrderBadge status={order.status} />{order.isLeasing && <LeasingBadge />}</span></div>
+              <div className="min-w-0 flex-1 p-3.5"><strong className="tnum block text-[17px] leading-[1.3] font-bold">{order.code}</strong><Goods order={order} /><span className="mt-2 flex flex-wrap gap-1.5"><OrderBadge status={order.status} label={order.statusLabel} />{order.isLeasing && <LeasingBadge />}</span></div>
               <div className="flex items-center justify-between gap-3 border-t border-line px-3.5 py-2.5"><Money order={order} />{button(order)}</div>
             </li>
           ))}</ul>

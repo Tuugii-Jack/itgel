@@ -34,7 +34,7 @@ export interface Payment {
 export type ManualMethod = "CARD" | "CASH" | "BANK_TRANSFER";
 export interface ManualPaymentBody { method: ManualMethod; amount: number; due: number; reference?: string; payeeKind: "SHOP" | "LEASING" }
 /** «Буруу бүртгэсэн» гэвэл юу болох. */
-export interface CorrectionPreview { amount: number; method: ManualMethod; paidAmount: number; dueAmount: number; dueAfter: number; handedQty: number; courierQty: number; settled: boolean }
+export interface CorrectionPreview { amount: number; method: ManualMethod; paidAmount: number; dueAmount: number; dueAfter: number; handedQty: number; courierQty: number; settled: boolean; /** Бүтэн төлөгдөөгүй болж, хэрэглэгчийн сагс руу буцна. */ toCart?: boolean }
 
 export interface OrderTotals {
   subtotal: number;

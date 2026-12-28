@@ -29,7 +29,7 @@ import {
 import { combosOf, selectionImage, unavailableIn } from '../lib/combos.js';
 import { leasingFeeHold } from '../lib/leasing.js';
 import { itemQtyStatusOf, qtySnapshotOf } from '../lib/itemQty.js';
-import { CUSTOMER_STATE_LABEL, isOrdered, TRANSIT_ROUND } from '../modules/orders/state.js';
+import { CUSTOMER_STATE_LABEL, isOrdered, orderParts, partsText, TRANSIT_ROUND } from '../modules/orders/state.js';
 import { BATCH_STAGE_LABEL, ORDER_STATUS_LABEL } from '../lib/orderStatus.js';
 import { publicSkuStocks } from '../lib/skuStock.js';
 import { lineCargoFee } from './cargoFee.js';
@@ -349,8 +349,9 @@ export function batchSummary(batch: Batch | null | undefined) {
 export const orderStatusLabel = (status: Order['status']) => ORDER_STATUS_LABEL[status];
 
 /** Хэрэглэгчид: «Захиалсан», «Замд», «Ирсэн», «Авсан», «Цуцлагдсан». Шимтгэл төлөгдөхөөс өмнө лизингийн захиалга үүсээгүй. */
-export function customerFacingStatusLabel(order: Parameters<typeof leasingFeeHold>[0] & Parameters<typeof isOrdered>[0]): string {
+export function customerFacingStatusLabel(order: Parameters<typeof leasingFeeHold>[0] & Parameters<typeof isOrdered>[0], goods?: Parameters<typeof orderParts>[0]): string {
   if (leasingFeeHold(order)) return 'Шимтгэл хүлээгдэж байна';
+  if (goods) return partsText(orderParts(goods), CUSTOMER_STATE_LABEL);
   if (order.status === 'NEW') return CUSTOMER_STATE_LABEL[isOrdered(order) ? 'ORDERED' : 'UNPAID'];
   return order.status === 'HANDED_OVER' ? CUSTOMER_STATE_LABEL.TAKEN : orderStatusLabel(order.status);
 }

@@ -11,7 +11,7 @@ export function validCustomerContact(email: string, phone: string): boolean {
   return Boolean(mail || number) && (!mail || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mail)) && (!number || /^[5-9]\d{7}$/.test(number));
 }
 export function adminOrderPaymentChoice(value: "unpaid" | "confirmed_unpaid" | "paid_now") {
-  // «Одоо төлсөн» захиалга ч шинэ хэвээр: ажилтан өөрөө баталгаажуулна.
+  // «Одоо төлсөн» бүтэн бол сервер өөрөө «Захиалсан» болгоно.
   return { status: value === "confirmed_unpaid" ? "CONFIRMED" as const : "NEW" as const, markPaid: false };
 }
 export function appendOptionValues(current: string[], raw: string): string[] {

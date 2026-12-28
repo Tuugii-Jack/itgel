@@ -9,7 +9,8 @@ import { summarizeRoundArrivals } from '../../services/batchArrival.js';
 import { unitCargoFee } from '../../services/cargoFee.js';
 import { computeTotals, paymentState, PAYMENT_STATE_LABEL } from '../../services/money.js';
 import { roundStats } from '../../services/roundStats.js';
-import { batchSummary, orderStatusLabel } from '../../services/serialize.js';
+import { batchSummary } from '../../services/serialize.js';
+import { orderParts, partsText, TRANSIT_ROUND } from '../orders/state.js';
 import { EMPTY_BATCH_QTY, qtyByBatchIds } from './list.js';
 import { batchProgressLabel, batchProgressOf } from './progress.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
@@ -67,6 +68,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
                 handedOverAt: true,
                 handedOverQty: true,
                 cancelledAt: true,
+                round: TRANSIT_ROUND,
               },
             },
           },
@@ -90,7 +92,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
       id: order.id,
       code: order.code,
       status: order.status,
-      statusLabel: orderStatusLabel(order.status),
+      statusLabel: partsText(orderParts(order)),
       subtotal: order.subtotal,
       dueAmount: order.dueAmount,
       cargoFee: order.cargoFee,
@@ -160,6 +162,8 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
         status: round.status,
         closeAt: round.closeAt?.toISOString() ?? null,
         orderedQty: s?.qty ?? 0,
+        /** Төлөөгүй, багцад ороогүй ширхэг. */
+        unpaidQty: s?.unpaidQty ?? 0,
         customerCount: s?.customerCount ?? 0,
         variants,
       };

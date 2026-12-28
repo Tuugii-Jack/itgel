@@ -40,7 +40,7 @@ export function OrderItems({ order, canCancelItems, busy, failure, onCancel, onE
                 <div className="min-w-0 flex-1 basis-44">
                   <div className={`text-[16px] leading-[1.35] font-semibold wrap-break-word lg:text-[17px] ${item.cancelled ? "text-ink-2 line-through" : ""}`}>{item.name}</div>
                   <div className="tnum mt-0.5 text-[15px] text-ink-2">{[picks, `${item.qty} ширхэг`, item.qty > 1 ? `нэг нь ${money(item.unitPrice)}` : null].filter(Boolean).join(", ")}</div>
-                  {!item.cancelled && (arrived > 0 || handed > 0) && <div className="tnum mt-0.5 text-[15px] font-semibold text-ok">Ирсэн {arrived} / {item.qty}{handed > 0 ? `, олгосон ${handed} / ${item.qty}` : ""}</div>}
+                  {!item.cancelled && <div className={`tnum mt-0.5 text-[15px] font-semibold ${arrived > 0 || handed > 0 ? "text-ok" : "text-ink-2"}`}>{item.stateLabel ?? `Ирсэн ${arrived} / ${item.qty}`}</div>}
                   {item.cancelled && <div className="mt-0.5 text-[15px] text-danger">{item.transferredAt ? "Бэлэн бараанд шилжүүлсэн" : "Цуцлагдсан"}{item.cancelReason ? `: ${item.cancelReason}` : ""}</div>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-between">

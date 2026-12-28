@@ -446,7 +446,7 @@ publicMeRouter.get(
         return {
           code: order.code,
           status: order.status,
-          statusLabel: customerFacingStatusLabel(order),
+          statusLabel: customerFacingStatusLabel(order, order),
           subtotal: order.subtotal,
           deliveryFee: order.deliveryFee,
           storageFee: order.storageFee,

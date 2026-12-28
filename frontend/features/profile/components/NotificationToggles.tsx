@@ -10,7 +10,7 @@ export function NotificationToggles() {
   return (
     <FormBlock hint='И-мэйлээр ирэх мэдэгдэл.'>
       <Toggle
-        label='Төлбөр баталгаажсан'
+        label='Төлбөр орсон'
         checked={notif.payment}
         onChange={(v) => toggle("notifyPayment", "payment", v)}
       />

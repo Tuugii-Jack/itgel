@@ -343,7 +343,7 @@ publicOrdersRouter.get(
       data: {
         code: order.code,
         status: order.status,
-        statusLabel: customerFacingStatusLabel(order),
+        statusLabel: customerFacingStatusLabel(order, order),
         subtotal,
         deliveryFee: 0,
         storageFee,

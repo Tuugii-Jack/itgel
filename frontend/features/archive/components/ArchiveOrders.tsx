@@ -7,7 +7,7 @@ import { PAYMENT_LABEL_SHORT, PAYMENT_TONE } from "@/lib/payment";
 import { useWide } from "@/lib/useWide";
 import type { ArchiveOrder } from "@/types";
 
-const Marks = ({ order }: { order: ArchiveOrder }) => <span className="flex flex-wrap gap-1.5"><OrderBadge status={order.status} />{order.deleted && <Badge tone="danger">Устгасан</Badge>}</span>;
+const Marks = ({ order }: { order: ArchiveOrder }) => <span className="flex flex-wrap gap-1.5"><OrderBadge status={order.status} label={order.statusLabel} />{order.deleted && <Badge tone="danger">Устгасан</Badge>}</span>;
 
 function Who({ order, hideCustomer }: { order: ArchiveOrder; hideCustomer?: boolean }) {
   return (

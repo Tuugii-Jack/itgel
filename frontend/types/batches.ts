@@ -56,6 +56,8 @@ export interface BatchProduct {
   status: ProductStatus;
   closeAt: string | null;
   orderedQty: number;
+  /** Төлөөгүй, багцад ороогүй ширхэг. */
+  unpaidQty?: number;
   customerCount: number;
   /** Сонголт (өнгө/хэмжээ) бүрийн захиалсан vs ирсэн. */
   variants?: BatchArrivalVariant[];

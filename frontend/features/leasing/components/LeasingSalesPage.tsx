@@ -44,7 +44,7 @@ export function LeasingSalesPage() {
     <div>
       <PageHead
         title="Борлуулалт"
-        hint={<span className="block max-w-[640px]">{isOwner(user?.role) ? "Бүх эзний бэлэн барааны борлуулалт. Орлого давхар тооцогдохгүй." : "Зөвхөн лизингийн өөрийн бэлэн барааны борлуулалт. Холимог захиалгаас хуваарилсан дүн баталгаажсан орлого биш."}</span>}
+        hint={<span className="block max-w-[640px]">{isOwner(user?.role) ? "Бүх эзний бэлэн барааны борлуулалт. Орлого давхар тооцогдохгүй." : "Зөвхөн лизингийн өөрийн бэлэн барааны борлуулалт. Холимог захиалгаас хуваарилсан дүн орсон орлого биш."}</span>}
         back={{ label: "Цэс", href: "/workspace/leasing/menu", phone: true }}
         actions={<>
           <Button size="sm" variant="outline" onClick={() => Promise.all([reload(), stock.reload()])}><RefreshCw className="size-[18px]" aria-hidden />Шинэчлэх</Button>
@@ -59,7 +59,7 @@ export function LeasingSalesPage() {
             <Field label="Дуусах өдөр"><Input type="date" value={to} onChange={filter("to")} /></Field>
             <Field label="Төлөв">
               <Select value={status} onChange={filter("status")}>
-                <option value="">Бүгд</option><option value="NEW">Шинэ</option><option value="CONFIRMED">Баталгаажсан</option><option value="CANCELLED">Цуцлагдсан</option><option value="HANDED_OVER">Хүлээлгэсэн</option>
+                <option value="">Бүгд</option><option value="NEW">Төлөөгүй</option><option value="CONFIRMED">Захиалсан</option><option value="CANCELLED">Цуцлагдсан</option><option value="HANDED_OVER">Хүлээлгэсэн</option>
               </Select>
             </Field>
           </div>

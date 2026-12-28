@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { conflict, notFound } from '../../lib/errors.js';
-import { ORDER_STATUS_LABEL } from '../../lib/orderStatus.js';
+import { orderParts, partsText } from '../../modules/orders/state.js';
 import { parsePickupLookup } from '../../lib/pickupQr.js';
 import { isLeasingResale } from '../../lib/inventoryOwner.js';
 import { leasingFeeHold, leasingHoldsGoods, leasingView, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
@@ -196,7 +196,7 @@ adminHandoverRouter.get(
             orderId: order.id,
             code: order.code,
             status: order.status,
-            statusLabel: ORDER_STATUS_LABEL[order.status],
+            statusLabel: partsText(orderParts(order)),
             subtotal: order.subtotal,
             deliveryFee: order.deliveryFee,
             storageFee: order.storageFee,
@@ -221,7 +221,7 @@ adminHandoverRouter.get(
               orderId: order.id,
               orderCode: order.code,
               orderStatus: order.status,
-              orderStatusLabel: ORDER_STATUS_LABEL[order.status],
+              orderStatusLabel: partsText(orderParts(order)),
               dueAmount: order.dueAmount,
               shopDueAmount: shopDue,
               leasingDueAmount: leasingDue,

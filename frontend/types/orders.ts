@@ -228,11 +228,18 @@ export type OrderMissing =
   | { kind: "WAITING" | "TO_HAND" | "TO_DELIVER"; name: string; qty: number }
   | { kind: "SHOP_DUE" | "LEASING_DUE"; amount: number };
 
+/** Нэг ширхгийн харагдах төлөв. Дотоод `status`-аас ялгаатай: бараа бүрээр, ачааны багцаар бодогдоно. */
+export type GoodsState = "UNPAID" | "ORDERED" | "ON_THE_WAY" | "ARRIVED" | "TAKEN" | "CANCELLED";
+/** Урагшилснаас нь эхэлсэн ширхгүүд. */
+export interface GoodsPart { state: GoodsState; qty: number }
+
 export interface AdminOrderRow {
   id: string;
   code: string;
   status: OrderStatus;
+  /** «Замд», «2 нь ирсэн, 1 нь замд». */
   statusLabel: string;
+  states?: GoodsPart[];
   customer: {
     id: string;
     name: string | null;
@@ -283,8 +290,12 @@ export interface AdminOrderRow {
 }
 
 export interface AdminOrderDetail extends Omit<AdminOrderRow, "itemCount" | "completion"> {
+  /** Бүтэн төлөгдөөгүй байхад ADMIN «Захиалсан»-д оруулсан. */
+  placedByAdminAt?: string | null;
   completion?: (OrderCompletion & { missing: OrderMissing[] }) | null;
   items: (OrderItem & {
+    stateLabel?: string;
+    states?: GoodsPart[];
     costPriceSnapshot: number;
     profit: number;
     cancelledAt: string | null;
