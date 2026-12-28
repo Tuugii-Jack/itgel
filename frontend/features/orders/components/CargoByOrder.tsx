@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Button, buttonClass, LinkPending } from "@/components/ui";
+import { Button, buttonClass, LinkPending, Notice } from "@/components/ui";
 import { dayLabel, money } from "@/lib/format";
 import type { ChosenOrder } from "../shop-api";
 
@@ -28,3 +28,6 @@ export function CargoByOrder({ orders, onDone }: { orders: ChosenOrder[]; onDone
     </section>
   );
 }
+
+/** Шинэ хаяг бичвэл хамт очих, бэлдэж байгаа бараа. */
+export const MovedNotice = ({ goods }: { goods: string[] }) => (goods.length > 0 ? <Notice tone="warn" title="Бэлдэж байгаа бараа ч энэ хаягаар очно">{goods.join(", ")}</Notice> : null);
