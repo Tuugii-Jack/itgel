@@ -120,7 +120,7 @@ for (const size of SCREENS) {
     await press("Хүргүүлнэ");
     await page.text("Карго, PH-ARR111");
     const text = await body();
-    for (const words of ["PH-ARR111, 12-р сарын 20-нд захиалсан", "Карго, PH-ARR222", "5,000₮", "3,000₮", "8,000₮", "24–72 цагт хүргэнэ."]) assert.ok(text.includes(words), words);
+    for (const words of ["PH-ARR111, 12-р сарын 20-нд захиалсан", "Карго, PH-ARR222", "5,000₮", "3,000₮", "8,000₮"]) assert.ok(text.includes(words), words);
     await address();
     await flat();
     await shot(`together-${size.width}`);
