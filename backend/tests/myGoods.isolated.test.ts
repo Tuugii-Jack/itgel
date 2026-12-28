@@ -75,7 +75,8 @@ describe('өөр өөр захиалгын барааг хамт', () => {
     ] as const) {
       const result = await choose(good.customer, [...good.ids, id]);
       expect([result.status, result.details]).toEqual([409, { code, orderCode: bad.code }]);
-      expect(result.message).toContain(`${bad.code}: `);
+      expect(result.message).toMatch(bad === partly ? /^«Бараа 1 ба 1 бараа»: / : /^«Бараа 1»: /);
+      expect(result.message).not.toContain(bad.code);
       expect(result.message).toContain(words);
       expect(await modes(good)).toEqual([[null]]);
       expect((await good.now()).delivery).toBeNull();

@@ -71,7 +71,7 @@ const limit = 3_000;
 
 describe('QPay хариу өгөхгүй', () => {
   const calls: [string, () => Promise<unknown>][] = [
-    ['нэхэмжлэл үүсгэх', () => qpay.createQpayInvoice({ orderCode: 'T', amount: 100 })],
+    ['нэхэмжлэл үүсгэх', () => qpay.createQpayInvoice({ orderCode: 'T', amount: 100, description: 'Итгэл' })],
     ['нэхэмжлэл шалгах', () => qpay.checkQpayInvoice('x')],
     ['нэхэмжлэл цуцлах', () => qpay.cancelQpayInvoice('x')],
     ['нэхэмжлэл хайх', () => qpay.listQpayInvoices({ senderInvoiceNo: 'x' })],

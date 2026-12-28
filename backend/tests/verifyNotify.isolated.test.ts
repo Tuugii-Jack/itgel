@@ -199,8 +199,7 @@ describe('төлөв', () => {
     // Мэдэгдсэн тэмдэг алга болсон ч оператор авсан мессежийг давтахгүй.
     await prisma.order.update({ where: { id }, data: { arrivalNotifiedAt: null } });
     expect((await preview()).recipients).toEqual([]);
-    const again = await dispatchSms({ channel: 'shop', purpose: 'arrival', phone, text: 'x', template: { type: 'order.ready', data: { orderId: orders[0]!.code } }, relatedType: 'order', relatedId: id });
-    expect(again.skipped).toBe(true);
+    expect((await send()).data).toMatchObject({ sent: 0, spent: 0 });
     expect(verify.calls).toEqual([]);
   });
 
@@ -267,12 +266,12 @@ describe('«бараа ирлээ» багц', () => {
     const { batch, orders, preview, send } = await arrivedBatch(2);
     const draft = await preview();
     expect(draft).toMatchObject({ template: true, priceEach: 70 });
-    expect(draft.recipients.map((row) => row.text).sort()).toEqual(orders.map((o) => `Tany ${o.code} dugaartai zahialga belen bolloo.`).sort());
+    expect(draft.recipients.map((row) => row.text).sort()).toEqual(orders.map((o) => `Tany ${o.phone} dugaartai zahialga belen bolloo.`).sort());
     expect((await post(`/admin/batches/${batch.id}/arrival-sms/preview`, { commonText: 'өөр' }, admin.headers)).status).toBe(400);
     expect((await send({ commonText: 'өөр' })).status).toBe(400);
     expect(verify.calls).toEqual([]);
     expect((await send()).data).toMatchObject({ sent: 2, pending: 2, delivered: 0, unsent: 0, stopped: null });
-    expect(verify.calls.map((call) => [call.type, call.data.orderId]).sort()).toEqual(orders.map((o) => ['order.ready', o.code]).sort());
+    expect(verify.calls.map((call) => [call.type, call.data.orderId]).sort()).toEqual(orders.map((o) => ['order.ready', o.phone]).sort());
   });
 
   it('самбар нээгдэхэд хүлээгдэж буй мессежийн төлөвийг шууд асууна, cron хүлээхгүй', async () => {

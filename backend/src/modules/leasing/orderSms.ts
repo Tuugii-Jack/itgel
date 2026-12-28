@@ -57,7 +57,7 @@ export async function payReminderPreview(orderId: string, auth: LeasingAuth) {
   return {
     order,
     amount,
-    text: stripSmsUrls(dueToday ?? overdue ?? smsTemplates.leasingPay(order.code, amount)),
+    text: stripSmsUrls(dueToday ?? overdue ?? smsTemplates.leasingPay(order.customer.phone, amount)),
   };
 }
 

@@ -385,6 +385,8 @@ model SmsDispatch {
   errorCode         String?
   relatedType       String?
   relatedId         String?
+  /// «Бараа ирлээ» хүнд нэг явдаг: `{ захиалгын id: хэлсэн ирсэн ширхэг }`. Бусад SMS, хуучин мөрд null.
+  covers            Json?
   idempotencyKey    String    @unique
   checkCount        Int       @default(0)
   nextCheckAt       DateTime?

@@ -2,6 +2,7 @@ import { prisma } from '../../prisma.js';
 import { notFound } from '../../lib/errors.js';
 import { arrivedQtyOf, handedQtyOf } from '../../lib/itemQty.js';
 import { isArrivalSmsEligible } from '../../lib/arrivalSms.js';
+import { arrivalStatusByOrder } from './arrivalNotice.js';
 import { canEditBatchComposition, nextBatchStage, previousBatchStage } from '../../lib/orderStatus.js';
 import { attachOrdersForRound, findOrderIdsForBatch } from '../../services/batches.js';
 import { summarizeRoundArrivals } from '../../services/batchArrival.js';
@@ -47,7 +48,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
   ]);
   const allIds = [...new Set([...activeIds, ...omittedIds])];
   const qty = qtyMap.get(batch.id) ?? EMPTY_BATCH_QTY;
-  const [stats, arrivals, orderRows, arrivalDispatches, arrivalNotes] = await Promise.all([
+  const [stats, arrivals, orderRows, arrivalNotes] = await Promise.all([
     roundStats(roundIds),
     summarizeRoundArrivals(prisma, roundIds),
     !includeOrders || allIds.length === 0
@@ -71,13 +72,6 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
           },
           orderBy: { createdAt: 'asc' },
         }),
-    !includeOrders || allIds.length === 0
-      ? Promise.resolve([])
-      : prisma.smsDispatch.findMany({
-          where: { relatedType: 'order', relatedId: { in: allIds }, purpose: 'arrival' },
-          orderBy: { createdAt: 'desc' },
-          select: { relatedId: true, status: true, error: true },
-        }),
     prisma.batchArrivalNote.findMany({
       where: { batchId: batch.id },
       orderBy: { createdAt: 'desc' },
@@ -85,11 +79,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
     }),
   ]);
 
-  const arrivalSmsByOrder = new Map<string, { status: string; error: string | null }>();
-  for (const row of arrivalDispatches) {
-    if (!row.relatedId || arrivalSmsByOrder.has(row.relatedId)) continue;
-    arrivalSmsByOrder.set(row.relatedId, { status: row.status, error: row.error });
-  }
+  const arrivalSmsByOrder = await arrivalStatusByOrder(orderRows);
 
   const serializeOrder = (order: (typeof orderRows)[number]) => {
     const state = paymentState(computeTotals(order));

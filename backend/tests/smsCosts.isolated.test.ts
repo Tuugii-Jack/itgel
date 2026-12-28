@@ -29,7 +29,7 @@ const call = async (method: string, path: string, body?: unknown, headers = admi
   return { status: response.status, data: ((await response.json()) as { data: any }).data };
 };
 
-/** Нэг мөр — нэг захиалга. `who` ижил бол нэг хүн. */
+/** Нэг мөр — нэг захиалга. `who` ижил бол нэг хүн: түүнд нэг SMS. */
 type Row = { who: string; phone?: null; arrived?: false; handed?: true; notified?: true };
 async function batchOf(rows: Row[]) {
   const batch = await prisma.batch.create({ data: { name: `C-${randomUUID()}`, stage: 'AT_WAREHOUSE' } });
@@ -61,13 +61,12 @@ describe('бараа ирсэн SMS', () => {
     ]);
     const draft = await preview();
     expect(draft).toMatchObject({ priceEach: 70, template: true, lowBalance: false });
-    expect(draft.recipients).toHaveLength(4);
-    expect(new Set(draft.recipients.map((row: any) => row.customerId)).size).toBe(2);
+    expect(draft.recipients.map((row: any) => [row.name, row.orders.length])).toEqual([['Болд', 3], ['Сувд', 1]]);
     expect(new Set(draft.recipients.map((row: any) => row.phone)).size).toBe(2);
     const kinds: Record<string, Set<string>> = {};
     for (const row of draft.skipped) (kinds[row.kind] ??= new Set()).add(row.customerId);
     expect(Object.fromEntries(Object.entries(kinds).map(([kind, ids]) => [kind, ids.size]))).toEqual({ no_phone: 1, already_sent: 1, not_arrived: 1, handed_over: 1 });
-    expect(draft.skipped.filter((row: any) => row.kind === 'not_arrived')).toHaveLength(2);
+    expect(draft.skipped.filter((row: any) => row.kind === 'not_arrived'), 'хоёр захиалгатай нэг хүн').toHaveLength(1);
   });
 
   it('дууссаны дараа явсан, яваагүй, тодорхойгүй, зарцуулсан дүн тус тусдаа', async () => {
@@ -93,11 +92,9 @@ describe('бараа ирсэн SMS', () => {
     expect((await send(key)).data.spent).toBe(70);
     // Хариу нь тасарч захиалгад тэмдэглэгдээгүй: өөр түлхүүрээр дахин дарсан.
     const last = await prisma.smsDispatch.findFirstOrThrow({ where: { idempotencyKey: { contains: key } } });
-    await prisma.order.update({ where: { id: last.relatedId! }, data: { arrivalNotifiedAt: null } });
+    await prisma.order.updateMany({ where: { customerId: last.relatedId! }, data: { arrivalNotifiedAt: null } });
     await prisma.smsDispatch.update({ where: { id: last.id }, data: { status: 'sent' } });
-    const { notifyArrival } = await import('../src/modules/orders/notify.js');
-    const order = await prisma.order.findUniqueOrThrow({ where: { id: last.relatedId! } });
-    expect(await notifyArrival(order, { confirmKey: randomUUID() })).toMatchObject({ ok: true, charged: false });
+    expect((await send()).data).toMatchObject({ sent: 0, spent: 0 });
     expect(verify.delivered(last.phone)).toBe(1);
   });
 });

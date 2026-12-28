@@ -13,6 +13,10 @@ export type FakeInvoice = {
   status: 'OPEN' | 'CANCELLED';
   paidAmount: number;
   paymentId: string | null;
+  /** Банкны хуулгад гарах утга. */
+  description?: string;
+  /** Манай дотоод дугаар: хүнд харагдахгүй. */
+  senderNo?: string;
 };
 type Hook = (invoiceId: string) => void | Promise<void>;
 
@@ -59,7 +63,7 @@ export async function startFakeQpay() {
       if (op === 'create') {
         const id = `fake-${randomUUID()}`;
         await hooks.beforeCreate?.(id);
-        invoices.set(id, { account, amount: Number(body.amount), status: 'OPEN', paidAmount: 0, paymentId: null });
+        invoices.set(id, { account, amount: Number(body.amount), status: 'OPEN', paidAmount: 0, paymentId: null, description: body.invoice_description, senderNo: body.sender_invoice_no });
         calls.push({ op, invoiceId: id, account });
         await hooks.afterCreate?.(id);
         return send(200, { invoice_id: id, qr_text: `qr:${id}`, qr_image: null, urls: [] });
