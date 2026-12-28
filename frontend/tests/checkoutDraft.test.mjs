@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  checkoutOrderCodes,
   clearCheckoutDraft,
-  finishCheckoutOrder,
   forgetCheckoutOrder,
   patchCheckoutDraft,
   readCheckoutDraft,
-  rememberCheckoutOrder,
   resolveCheckoutStep,
   writeCheckoutDraft,
 } from "../lib/checkoutDraft.ts";
@@ -115,37 +114,15 @@ test("cart note patch keeps payMethod, step, and pending order", () => {
   assert.deepEqual(draft.pendingAlso, ["PH-SPLIT"]);
 });
 
-test("a finished order is forgotten once; the rest of the split order stays", () => {
+test("өмнөх хувилбарт санасан захиалга нэг удаа мартагдана", () => {
   store.clear();
-  patchCheckoutDraft("cust-a", { note: "x", payMethod: "qpay" });
-  rememberCheckoutOrder("cust-a", "PH-MAIN", ["PH-EXTRA"]);
+  patchCheckoutDraft("cust-a", { note: "x", payMethod: "qpay", pendingOrderCode: "PH-MAIN", pendingAlso: ["PH-EXTRA"], earlier: ["PH-OLD"] });
+  assert.deepEqual(checkoutOrderCodes(readCheckoutDraft("cust-a")), ["PH-MAIN", "PH-EXTRA", "PH-OLD"]);
   assert.equal(forgetCheckoutOrder("cust-a", "PH-OTHER"), false);
   assert.equal(forgetCheckoutOrder("cust-b", "PH-MAIN"), false);
   assert.equal(forgetCheckoutOrder("cust-a", "PH-MAIN"), true);
   assert.equal(forgetCheckoutOrder("cust-a", "PH-MAIN"), false);
-  const draft = readCheckoutDraft("cust-a");
-  assert.deepEqual([draft.pendingOrderCode, draft.pendingAlso, draft.note], ["PH-EXTRA", [], "x"]);
-});
-
-test("төлсөн захиалгын тэмдэглэл, лизингийн сонголт дараагийн захиалгад үлдэхгүй", () => {
-  store.clear();
-  patchCheckoutDraft("cust-a", { note: "Орой 6-аас хойш", payMethod: "leasing" });
-  rememberCheckoutOrder("cust-a", "PH-MAIN", ["PH-EXTRA"]);
-  assert.equal(finishCheckoutOrder("cust-a", "PH-OTHER"), false);
-  assert.equal(finishCheckoutOrder("cust-a", "PH-MAIN"), true);
-  assert.equal(readCheckoutDraft("cust-a").payMethod, "leasing", "хосынх нь нэг нь төлөгдөөгүй хэвээр");
-  assert.equal(finishCheckoutOrder("cust-a", "PH-EXTRA"), true);
-  assert.deepEqual(readCheckoutDraft("cust-a"), emptyDraft("cust-a"));
-});
-
-test("ordering a changed cart keeps the earlier unpaid order known", () => {
-  store.clear();
-  rememberCheckoutOrder("cust-a", "PH-ONE", ["PH-SPLIT"]);
-  rememberCheckoutOrder("cust-a", "PH-TWO");
-  assert.deepEqual(readCheckoutDraft("cust-a").earlier, ["PH-ONE", "PH-SPLIT"]);
-  assert.equal(forgetCheckoutOrder("cust-a", "PH-ONE"), true);
-  const draft = readCheckoutDraft("cust-a");
-  assert.deepEqual([draft.pendingOrderCode, draft.earlier], ["PH-TWO", ["PH-SPLIT"]]);
+  assert.deepEqual([checkoutOrderCodes(readCheckoutDraft("cust-a")), readCheckoutDraft("cust-a").note], [["PH-EXTRA", "PH-OLD"], "x"]);
 });
 
 test("writeCheckoutDraft without payMethod does not stay on pay step", () => {

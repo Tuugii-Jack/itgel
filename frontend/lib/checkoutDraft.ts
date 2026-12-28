@@ -96,16 +96,7 @@ export function patchCheckoutDraft(customerId: string, patch: Partial<CheckoutDr
   return next;
 }
 
-/** Сагснаас үүссэн захиалга. Өмнөх төлөөгүйг нь ч санана: хожим төлбөл барааг нь сагснаас хасна. */
-export function rememberCheckoutOrder(customerId: string, code: string, also: string[] = []): void {
-  const now = [code, ...also];
-  patchCheckoutDraft(customerId, {
-    pendingOrderCode: code,
-    pendingAlso: also,
-    earlier: checkoutOrderCodes(readCheckoutDraft(customerId)).filter((row) => !now.includes(row)).slice(0, 5),
-  });
-}
-
+/** Өмнөх хувилбарт сагсны захиалгыг хөтчид санаж байсан. Одоо төлөөгүй захиалга серверээс ирнэ: эндхийг нэг удаа шалгаад мартана. */
 export const checkoutOrderCodes = (draft: CheckoutDraft): string[] =>
   [draft.pendingOrderCode, ...draft.pendingAlso, ...draft.earlier].filter(Boolean);
 
@@ -115,13 +106,6 @@ export function forgetCheckoutOrder(customerId: string, code: string): boolean {
   if (!checkoutOrderCodes(draft).includes(code)) return false;
   const [pendingOrderCode = "", ...pendingAlso] = [draft.pendingOrderCode, ...draft.pendingAlso].filter((row) => row && row !== code);
   patchCheckoutDraft(customerId, { pendingOrderCode, pendingAlso, earlier: draft.earlier.filter((row) => row !== code) });
-  return true;
-}
-
-/** Төлөгдсөн захиалга. Төлөх зүйл үлдээгүй бол тэмдэглэл, төлбөрийн хэлбэр нь дараагийн захиалгад үлдэхгүй. */
-export function finishCheckoutOrder(customerId: string, code: string): boolean {
-  if (!forgetCheckoutOrder(customerId, code)) return false;
-  if (!readCheckoutDraft(customerId).pendingOrderCode) patchCheckoutDraft(customerId, { note: "", payMethod: null });
   return true;
 }
 

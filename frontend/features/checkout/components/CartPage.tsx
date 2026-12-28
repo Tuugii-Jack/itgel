@@ -31,7 +31,7 @@ export function CartPage() {
   const checkout = useCheckout(useCartRefresh());
   const { lines } = cart, { orders } = checkout;
   if (!cart.ready || (lines.length === 0 && (loading || (!checkout.loaded && !checkout.loadError)))) return <CartFrame><CartSkeleton /></CartFrame>;
-  if (lines.length === 0 && orders.length === 0) return <EmptyCart signedIn={isNamed(me)} error={checkout.loadError} onRetry={checkout.reload} />;
+  if (lines.length === 0 && orders.length === 0 && !checkout.busy) return <EmptyCart signedIn={isNamed(me)} error={checkout.loadError} onRetry={checkout.reload} />;
   return (
     <CartFrame>
       <div className="lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-14">
@@ -231,7 +231,7 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
         <div id={PAY_METHOD} tabIndex={-1} className="scroll-mt-4 outline-none">
           <Title>Төлбөрийн хэлбэр</Title>
           <div className="flex flex-col gap-2.5">
-            <ChoiceCard selected={!leasing} onSelect={() => choose(false)} disabled={busy} title="QPay-ээр төлөх">Барааны үнийг одоо бүрэн төлнө.</ChoiceCard>
+            <ChoiceCard selected={!leasing} onSelect={() => choose(false)} disabled={busy} title="Бүтнээр төлөх">Барааны үнийг одоо QPay-ээр бүрэн төлнө.</ChoiceCard>
             <ChoiceCard selected={leasing} onSelect={() => choose(true)} disabled={busy} title="Лизингээр авах">{leasingChoiceHint(leasingBase, store?.leasing)}</ChoiceCard>
           </div>
         </div>

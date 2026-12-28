@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { useCart, type CartLine } from "@/lib/cart";
 import { patchCheckoutDraft, readCheckoutDraft } from "@/lib/checkoutDraft";
-import { checkoutIdempotencyKey, clearCheckoutIdempotencyKey } from "@/lib/checkoutIdempotency";
+import { checkoutIdempotencyKey } from "@/lib/checkoutIdempotency";
 import { selectionValues } from "@/lib/options";
 import { useSession } from "@/lib/session";
 import { useNavigate } from "@/lib/useNavigate";
@@ -50,12 +50,11 @@ export function useCheckout(refreshCart: () => void) {
         return false;
       }
       const body = { note: readCheckoutDraft(customer).note.trim() || undefined, leasing, items: orderItems(cart.lines) };
-      const order = await api.createOrder(body, { idempotencyKey: checkoutIdempotencyKey() });
-      cart.removeOrdered(order.code, cart.lines.map((line) => ({ roundId: line.productId, qty: line.qty, selections: line.selections })));
-      clearCheckoutIdempotencyKey();
+      await api.createOrder(body, { idempotencyKey: checkoutIdempotencyKey() });
       // Тэмдэглэл нь энэ захиалгад явсан: дараагийн сагсанд үлдэхгүй.
       patchCheckoutDraft(customer, { note: "" });
     }
+    // Дөнгөж үүссэн захиалгын барааг түлхүүрээр нь таньж хөтчийн сагснаас хасаад, төлөөгүй захиалга болгож харуулна.
     let now = (await server.load()).orders;
     const switching = switchTo === null ? [] : payable(now).filter((order) => order.canSwitch && order.isLeasing !== switchTo);
     for (const order of switching) await api.setOrderPayMethod(order.code, { leasing: switchTo! });
@@ -75,7 +74,6 @@ export function useCheckout(refreshCart: () => void) {
     if (lostOrderOf(e)) {
       // Хариу нь тасарсан хүсэлт захиалга үүсгэчихсэн, тэр хооронд сагс нь өөрчлөгдсөн: тэр захиалгыг нь харуулна.
       await server.load().catch(() => undefined);
-      clearCheckoutIdempotencyKey();
       setNote({ tone: "warn", text: "Өмнөх хүсэлтээр захиалга тань үүссэн байсан. Бараа, дүнгээ шалгаад дахин дарна уу." });
       return;
     }

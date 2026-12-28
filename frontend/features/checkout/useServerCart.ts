@@ -25,7 +25,8 @@ export function useServerCart(customerId: string | undefined) {
     try {
       const { orders, placed } = await api.myCart(key ?? undefined);
       for (const order of placed) removeOrdered(order.code, order.items);
-      if (placed.length > 0) clearCheckoutIdempotencyKey();
+      // Энэ хооронд шинэ хүсэлтийн түлхүүр үүссэн бол түүнийг устгахгүй.
+      if (placed.length > 0 && pendingCheckoutKey() === key) clearCheckoutIdempotencyKey();
       // Өмнөх хувилбарт захиалсан бараа төлөгдөх хүртлээ хөтчийн сагсанд үлддэг байсан.
       for (const code of checkoutOrderCodes(readCheckoutDraft(customerId))) {
         const order = orders.find((row) => row.code === code) ?? (await api.order(code).catch(() => null));
