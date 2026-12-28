@@ -1,5 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
+import { afterCommit } from '../lib/afterCommit.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { leasingFeeOf, leasingFeeSnapshot, leasingView } from '../lib/leasing.js';
 import { getSettingsCached, leasingTiersOf } from './settings.js';
@@ -45,7 +47,7 @@ export interface OrderTotals {
 /** Захиалгын дүнг дэвтэр ба мөрүүдээс дахин бодож, кэшийг шинэчилнэ. */
 export async function recalcOrderTotals(tx: Tx, orderId: string): Promise<OrderTotals> {
   if (tx === prisma) {
-    return prisma.$transaction(async (lockedTx) => {
+    return lockedTransaction(async (lockedTx) => {
       await lockOrder(lockedTx, orderId);
       return recalcOrderTotals(lockedTx, orderId);
     });
@@ -60,6 +62,7 @@ export async function recalcOrderTotals(tx: Tx, orderId: string): Promise<OrderT
       leasingFee: true,
       subtotal: true,
       writtenOffAmount: true,
+      dueAmount: true,
     },
   });
   if (!order) throw notFound('Захиалга олдсонгүй.');
@@ -130,8 +133,23 @@ export async function recalcOrderTotals(tx: Tx, orderId: string): Promise<OrderT
       dueAmount: totals.dueAmount,
     },
   });
+  // Төлөх дүн нь өөрчлөгдсөн: хуучин дүнгээр гарсан нийтийн QR төлөгдөхөд захиалга бүрийн мөнгө зөрнө.
+  if (totals.dueAmount !== order.dueAmount) afterCommit(tx, closeStaleQr, orderId);
 
   return totals;
+}
+
+const closeStaleQr = async (orderIds: string[]) => (await import('../integrations/qpay/combined.js')).closeStaleCombined({ orderIds });
+
+/**
+ * Нийтийн QR-т орох хэсэг: дэлгүүрийн дансанд төлөх бүтэн үлдэгдэл. Лизингийн захиалгаас зөвхөн карго, хураамж (барааны үнэ нь лизингийн данс).
+ * Лизингийн эзний бэлэн бараа өөр данс тул `null`.
+ */
+export function shopShareOf(order: ShopDueInput & { status: string; dueAmount: number; deletedAt?: Date | null; debtClosedAt?: Date | null }): { amount: number; purpose: 'ORDER' | 'CARGO' } | null {
+  if (order.payeeKind === 'LEASING' && !order.isLeasing) return null;
+  const purpose = order.isLeasing ? 'CARGO' as const : 'ORDER' as const;
+  if (order.status === 'CANCELLED' || order.deletedAt || order.debtClosedAt) return { amount: 0, purpose };
+  return { amount: Math.max(0, order.isLeasing ? shopDueAmount(order) : order.dueAmount), purpose };
 }
 
 /** Цэвэр тооцоо — өгөгдлийн сангаас хамааралгүй тул тестлэхэд хялбар. */

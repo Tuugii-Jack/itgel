@@ -25,8 +25,8 @@ const paidEnough = (order: Order): boolean => isProductPaid(order) && (!order.is
 async function mayConfirm(tx: Tx, order: Order): Promise<boolean> {
   if (order.status !== 'NEW' || order.deletedAt || order.debtClosedAt || !paidEnough(order)) return false;
   const [alerts, short] = await Promise.all([
-    // Илүү төлсөн мөнгө бараа явахад саад болохгүй: буцаалтыг нь тусад нь шийднэ.
-    tx.moneyException.count({ where: { orderId: order.id, status: 'OPEN', kind: { not: 'QPAY_OVERPAID' } } }),
+    // Илүү төлсөн, дутууг нь дараа нь гүйцээсэн мөнгө бараа явахад саад болохгүй: тусад нь шийднэ.
+    tx.moneyException.count({ where: { orderId: order.id, status: 'OPEN', kind: { notIn: ['QPAY_OVERPAID', 'QPAY_SHORT'] } } }),
     tx.orderItem.count({ where: { orderId: order.id, cancelledAt: null, stockShortfall: true } }),
   ]);
   return alerts === 0 && short === 0;

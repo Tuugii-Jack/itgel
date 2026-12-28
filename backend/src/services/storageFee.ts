@@ -5,6 +5,7 @@ import { remainingStoredQtyOf } from '../lib/itemQty.js';
 import { getSettingsCached } from './settings.js';
 import { recalcOrderTotals } from './money.js';
 import { lockOrder, lockOrders } from '../lib/orderLock.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -188,7 +189,7 @@ export async function syncOrderStorageFee(
   client: Tx | typeof prisma = prisma,
 ): Promise<StorageFeeBreakdown> {
   if (client === prisma) {
-    return prisma.$transaction((tx) => syncOrderStorageFee(orderId, now, tx));
+    return lockedTransaction((tx) => syncOrderStorageFee(orderId, now, tx));
   }
   await lockOrder(client, orderId);
   const settings = await getSettingsCached();

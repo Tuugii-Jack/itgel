@@ -6,6 +6,7 @@ import { audit } from '../../lib/audit.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { closeOrderInvoices } from '../../modules/orders/cancel.js';
+import { invoicesOf, OPEN_COMBINED } from '../../integrations/qpay/combined.js';
 import { assertCartPayable } from '../../modules/orders/cart.js';
 import { ORDER_EDIT } from '../../modules/orders/edit.js';
 import { qpayDescription } from '../../lib/orderWords.js';
@@ -230,7 +231,7 @@ publicQpayRouter.post(
 
     const replacedId = invoicePurpose === 'CARGO' ? order.qpayCargoInvoiceId : order.qpayInvoiceId;
     if (replacedId) await rememberQpayInvoice(order.id, replacedId, kind, prisma, { purpose: invoicePurpose });
-    await closeReplacedInvoices(order.id, invoicePurpose, { deadlineMs: REPLACED_CANCEL_MS });
+    await closeReplacedInvoices([{ orderId: order.id, purpose: invoicePurpose }], { deadlineMs: REPLACED_CANCEL_MS });
 
     // Лизингийн мөнгө лизингийн дансанд ордог тул нэрээр нь ялгана.
     const title =
@@ -271,7 +272,8 @@ publicQpayRouter.post(
       // Ажилтан захиалгыг яг энэ хооронд зассан: хуучин дүнтэй QR төлүүлэхгүй. Карго, хураамж өөрөө шинэчлэгдсэнийг засвар гэж үзэхгүй.
       if (current.subtotal !== order.subtotal || (current.dueAmount !== order.dueAmount && (await editedSince(tx, order.id, startedAt)))) return 'ORDER_CHANGED' as const;
       const active = invoicePurpose === 'CARGO' ? current.qpayCargoInvoiceId : current.qpayInvoiceId;
-      raced = Boolean(active && active !== replacedId);
+      // Энэ хооронд гарсан нийтийн QR ч захиалгын мөнгийг хоёр дахин авна.
+      raced = Boolean(active && active !== replacedId) || (await tx.qpayInvoice.count({ where: { ...OPEN_COMBINED, shares: { some: { orderId: order.id } } } })) > 0;
       await tx.order.update({
         where: { id: order.id },
         data:
@@ -302,7 +304,7 @@ publicQpayRouter.post(
       );
     }
     // Сүүлд гарсан QR л үлдэнэ: хоёулаа нээлттэй бол хоёр төлөгдөнө.
-    if (raced) await closeReplacedInvoices(order.id, invoicePurpose, { deadlineMs: REPLACED_CANCEL_MS, keep: invoice.invoiceId });
+    if (raced) await closeReplacedInvoices([{ orderId: order.id, purpose: invoicePurpose }], { deadlineMs: REPLACED_CANCEL_MS, keep: invoice.invoiceId });
 
     await audit({
       actor: `customer:${order.customerId}`,
@@ -394,7 +396,7 @@ publicQpayRouter.post(
     // Солигдсон ч QPay дээр хаагдаагүй QR-аар төлсөн байж болно.
     const replaced = await prisma.qpayInvoice.findMany({
       where: {
-        orderId: order.id, purpose: { in: ['ORDER', 'CARGO'] }, cancelledAt: null,
+        ...invoicesOf(order.id), cancelledAt: null,
         id: { notIn: invoices.map((row) => row.id) }, payments: { none: { kind: 'PAYMENT' } },
       },
       orderBy: { createdAt: 'desc' },
