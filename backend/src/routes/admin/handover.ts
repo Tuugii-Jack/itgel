@@ -14,6 +14,9 @@ import { asyncHandler, param, query, validate } from '../../middleware/validate.
 import { handOverItems, HANDOVER_MONEY_SELECT } from '../../services/orders.js';
 import { isProductPaid, shopDueAmount } from '../../services/money.js';
 import { handoverHistory } from '../../services/handoverHistory.js';
+import { todayCashbox } from '../../services/cashbox.js';
+import { COUNTER_METHODS, payAndHandOver, type CounterMethod } from '../../modules/orders/counterPayment.js';
+import type { HandOverLine } from '../../modules/orders/handover.js';
 import { adminOrderItem, LINE_PRODUCT, publicOrderItem } from '../../services/serialize.js';
 import { syncOrderCargoFee, syncOrdersCargoFees } from '../../services/cargoFee.js';
 import { syncOrderStorageFee, syncOrdersStorageFees } from '../../services/storageFee.js';
@@ -99,7 +102,9 @@ adminHandoverRouter.get(
                 : leasingUnpaid
                   ? 'Лизингийн бэлэн барааны төлбөр дутуу. Лизингийн QPay-ээр төлнө.'
                   : shopDueAmount(fresh) > 0
-                    ? 'Итгэлийн QPay-ээр үлдэгдлээ төлсний дараа бараагаа авна.'
+                    ? pickable.length > 0 && !leasingHeld
+                      ? 'Үлдэгдлээ QPay-ээр, эсвэл дэлгүүрт карт, бэлнээр төлсний дараа бараагаа авна.'
+                      : 'Итгэлийн QPay-ээр үлдэгдлээ төлсний дараа бараагаа авна.'
                   : pickable.length === 0
                     ? deliveryHeld.length > 0
                       ? 'Эдгээр бараа хүргэлтээр авахаар сонгогдсон.'
@@ -323,6 +328,34 @@ adminHandoverRouter.post(
     });
   }),
 );
+
+/** POST /handover/pay — дэлгүүрт карт, бэлэн, дансаар бүтэн үлдэгдлээ төлөөд барааг авна. Төлбөр, олголт нэг transaction. */
+adminHandoverRouter.post(
+  '/pay',
+  validate({
+    body: z.object({
+      items: z.array(z.object({ itemId: z.string().min(1), qty: z.number().int().min(1).max(10_000), expectedHandedQty: z.number().int().min(0).max(10_000) })).min(1).max(200),
+      method: z.enum(COUNTER_METHODS),
+      /** Дэлгэц дээр харагдсан үлдэгдэл. Зөрвөл хадгалахгүй, шинэ дүнг буцаана. */
+      dues: z.array(z.object({ orderId: z.string().min(1), amount: z.number().int().min(1) })).min(1).max(100),
+      reference: z.string().trim().max(120).optional(),
+      note: z.string().trim().max(300).optional(),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const { items, dues, ...body } = req.body as { items: HandOverLine[]; method: CounterMethod; dues: { orderId: string; amount: number }[]; reference?: string; note?: string };
+    const { paymentIds, ...result } = await payAndHandOver({
+      ...body, lines: items, dues: Object.fromEntries(dues.map((row) => [row.orderId, row.amount])),
+      role: req.auth?.role, actor: actorOf(req), key: readActorIdempotencyKey(req.headers['idempotency-key']),
+    });
+    res.json({ data: { ...result, payments: paymentIds.length } });
+  }),
+);
+
+/** GET /handover/cashbox — «Өнөөдрийн касс». STAFF зөвхөн өөрийн бүртгэснийг, ADMIN, OWNER бүгдийг. */
+adminHandoverRouter.get('/cashbox', asyncHandler(async (req, res) => {
+  res.json({ data: await todayCashbox(req.auth?.role, actorOf(req)) });
+}));
 
 /** POST /handover/:orderId/complete — үлдэгдэл төлбөр авч хүлээлгэн өгнө. */
 adminHandoverRouter.post(

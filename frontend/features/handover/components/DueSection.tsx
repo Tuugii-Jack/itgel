@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { Button, Row } from "@/components/ui";
 import { CheckIcon, RetryIcon } from "@/components/ui/icons";
 import { money } from "@/lib/format";
@@ -9,8 +10,8 @@ import { dueParts, type GiveTarget } from "../target";
 const box = "p-4 max-lg:rounded-[14px] max-lg:border lg:border-t lg:px-6 lg:py-5";
 const sum = (target: GiveTarget, of: (order: GiveTarget["orders"][number]) => number) => target.orders.reduce((total, order) => total + of(order), 0);
 
-/** Барааг өгөхөөс өмнөх төлбөр. Мөнгө энд авахгүй: хэрэглэгч өөрөө QPay-ээр төлнө, лизинг нь тусдаа данс. */
-export function DueSection({ target, checked, onCheck }: { target: GiveTarget; /** «Шалгах» дарсны дараах хариу. */ checked: boolean; onCheck: () => Promise<unknown> }) {
+/** Барааг өгөхөөс өмнөх төлбөр: хэрэглэгч QPay-ээр, эсвэл дэлгүүрт. Лизинг нь тусдаа данс, энд авахгүй. */
+export function DueSection({ target, checked, onCheck, qpay = true, children }: { target: GiveTarget; /** «Шалгах» дарсны дараах хариу. */ checked: boolean; onCheck: () => Promise<unknown>; /** Хэрэглэгч QPay-ээр төлнө. */ qpay?: boolean; /** Төлбөрийн арга сонгох. */ children?: ReactNode }) {
   const { shopDue, leasingDue, orders } = target;
   const unpaid = orders.filter((order) => shopDueOf(order) > 0);
   if (shopDue <= 0 && leasingDue <= 0) {
@@ -27,8 +28,9 @@ export function DueSection({ target, checked, onCheck }: { target: GiveTarget; /
       {shopDue > 0 && <>
         <div className="text-[16px] font-semibold">Эхлээд төлөх ёстой</div>
         <div className={amount}>{money(shopDue)}</div>
-        <p className="mt-1.5 mb-0 text-[15px] leading-[1.45]">{dueParts(orders)}. Хэрэглэгч захиалгынхаа хуудаснаас QPay-ээр төлнө. Төлбөр орсны дараа бараагаа өгнө.</p>
+        <p className="mt-1.5 mb-0 text-[15px] leading-[1.45]">{dueParts(orders)}.{qpay && " Хэрэглэгч захиалгынхаа хуудаснаас QPay-ээр төлнө. Төлбөр орсны дараа бараагаа өгнө."}</p>
         {unpaid.length > 1 && <ul className="tnum mt-2 mb-0 list-none p-0 text-[15px] font-semibold">{unpaid.map((order) => <li key={order.code}>{order.code}, {money(shopDueOf(order))}</li>)}</ul>}
+        {children}
       </>}
       {leasingDue > 0 && <div className={shopDue > 0 ? "mt-4 border-t border-warn-bd pt-4" : ""}>
         <div className="text-[16px] font-semibold">Лизингийн үлдэгдэл</div>

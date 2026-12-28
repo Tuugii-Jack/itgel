@@ -133,7 +133,7 @@ function TrackDetail({ code }: { code: string }) {
     <section className="flex flex-wrap items-center justify-between gap-4 rounded-[18px] border border-warn-bd bg-warn-bg p-[18px]">
       <div className="min-w-0 flex-[1_1_260px]">
         <div className="tnum text-[19px] leading-tight font-bold text-warn">Үлдэгдэл {money(order.dueAmount)}</div>
-        <div className="mt-1 text-[16px]">Карго, хураамжаа төлсний дараа бараагаа авна. Дэлгүүрт очоод ч эндээс төлж болно.</div>
+        <div className="mt-1 text-[16px]">Карго, хураамжаа QPay-ээр төлнө, эсвэл дэлгүүрт карт, бэлнээр төлж болно. Төлсний дараа бараагаа авна.</div>
       </div>
       <Button size="bar" onClick={() => setPayingPickup(true)} className="w-full sm:w-auto">QPay-ээр төлөх</Button>
     </section>

@@ -6,6 +6,7 @@ import { QrCode } from "lucide-react";
 import { SearchField } from "@/components/admin/SearchField";
 import { CallButton, PageHead, Panel } from "@/components/admin/shared";
 import { Button, Empty, ErrorNote, Notice, Skeleton, Stale, Tabs } from "@/components/ui";
+import { useAdminSession } from "@/lib/admin-session";
 import { handoverSearchKind } from "@/lib/adminWorkflow";
 import { api } from "@/lib/api";
 import { customerNameLabel } from "@/lib/format";
@@ -14,8 +15,10 @@ import { useOnKeyChange } from "@/lib/syncKey";
 import { useToast } from "@/lib/toast";
 import { atWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { openTarget, orderCodeOf, useHandover } from "../hooks/useHandover";
+import { seesCashbox } from "../counter";
 import type { ReceiptSource } from "../target";
 import { printReceipt } from "../utils";
+import { CashboxPanel } from "./CashboxPanel";
 import { HandoverDetail, HandoverDetailSkeleton, TargetFacts } from "./HandoverDetail";
 import { HistoryPanel } from "./HistoryPanel";
 import { PendingList, PeopleList } from "./PendingList";
@@ -38,8 +41,9 @@ function useReceiptStore(needed: boolean) {
 export function HandoverPage() {
   const toast = useToast();
   const [tab, setTab] = useWorkspaceQuery("tab");
-  const history = tab === "done";
-  const page = useHandover(!history);
+  const { user } = useAdminSession();
+  const history = tab === "done", cash = tab === "cash";
+  const page = useHandover(!history && !cash);
   const { target, people, wide, wanted, looking, lookError, pending } = page;
   const [text, setText] = useState(page.q || page.code);
   const [scanning, setScanning] = useState(false);
@@ -75,8 +79,8 @@ export function HandoverPage() {
       checkError={lookError}
       onCheck={page.look}
       onPrint={(rows) => print(target.receipt, rows)}
-      onGiven={(pieces) => {
-        setGiven(`${pieces} ширхэг өгсөн.`);
+      onGiven={(pieces, paid) => {
+        setGiven(paid ? `${paid} авч, ${pieces} ширхэг өгсөн.` : `${pieces} ширхэг өгсөн.`);
         // Хариу иртэл дараагийн хүнээ нээсэн байж болно: түүнийг хаахгүй.
         if (atWorkspaceQuery({ code: page.code, q: page.q, customer: page.customerId })) openTarget({}, true);
         return page.reloadPending();
@@ -84,7 +88,7 @@ export function HandoverPage() {
     />
   ) : null;
   // Утсанд хүний бараа бүтэн дэлгэцээр. Кодоор нээж байхад ч жагсаалт анивчихгүй.
-  if (!wide && !history && (target || (page.code && looking))) {
+  if (!wide && !history && !cash && (target || (page.code && looking))) {
     return (
       <>
         <PageHead title={target ? customerNameLabel(target.name) : orderCodeOf(page.code)} hint={target && <TargetFacts target={target} />} back={{ label: "Хүлээлгэн өгөх", onClick: () => openTarget({}) }} actions={target && <CallButton name={target.name} phone={target.phone} className="size-[52px]" />} />
@@ -96,8 +100,8 @@ export function HandoverPage() {
   return (
     <div>
       <PageHead title="Хүлээлгэн өгөх" back={{ label: "Өнөөдрийн ажил", href: "/workspace/shop/today", phone: true }} />
-      <Tabs className="mb-3.5 lg:mb-5 lg:rounded-[14px] lg:border lg:bg-bg lg:px-3" label="Олголтын хэсэг" items={[{ id: "", label: "Олгох", count: pending?.total }, { id: "done", label: "Өгсөн түүх" }]} value={history ? "done" : ""} onChange={(next) => { setGiven(null); setTab(next); }} />
-      {history ? <HistoryPanel store={store} /> : (
+      <Tabs className="mb-3.5 lg:mb-5 lg:rounded-[14px] lg:border lg:bg-bg lg:px-3" label="Олголтын хэсэг" items={[{ id: "", label: "Олгох", count: pending?.total }, { id: "done", label: "Өгсөн түүх" }, ...(seesCashbox(user?.role) || cash ? [{ id: "cash", label: "Өнөөдрийн касс" }] : [])]} value={history ? "done" : cash ? "cash" : ""} onChange={(next) => { setGiven(null); setTab(next); }} />
+      {history ? <HistoryPanel store={store} /> : cash ? <CashboxPanel /> : (
         <div className="lg:grid lg:grid-cols-[minmax(340px,466fr)_minmax(0,636fr)] lg:items-start lg:gap-5">
           <div>
             {given && <div role="status" className="mb-3.5"><Notice tone="ok" title={given}>Жагсаалт шинэчлэгдсэн.</Notice></div>}

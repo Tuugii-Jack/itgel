@@ -737,12 +737,33 @@ test("өөрөө авахаар сонгосон хүн каргогоо зах�
   const order = { ...myOrder("PH-PICK11", 3), status: "ARRIVED", paymentState: "PARTIAL", subtotal: 100000, paidAmount: 100000, refundedAmount: 0, dueAmount: 10000, cargoFee: 10000, unpaidCargoFee: 10000, fulfilment: "PICKUP", canChooseFulfilment: false, items: [item] };
   await open({ dynamic: ({ path: at }) => (at === "/orders/PH-PICK11" ? { body: { data: order } } : at.startsWith("/orders/") ? { body: { data: { invoiceId: "I", qrText: "qr", qrImage: null, shortUrl: null, urls: [], amount: 10000, createdAt: null } } } : null) }, { path: "/t/PH-PICK11" });
   await page.text("Үлдэгдэл 10,000₮");
+  await page.text("Карго, хураамжаа QPay-ээр төлнө, эсвэл дэлгүүрт карт, бэлнээр төлж болно.");
   await sleep(400);
   assert.deepEqual(page.requests.filter((r) => r.path.includes("qpay")), []);
   await page.press("QPay-ээр төлөх", 5);
   await page.text("Банкны апп-аараа уншуулна уу");
   assert.equal(page.requests.filter((r) => r.method === "POST" && r.path === "/orders/PH-PICK11/qpay/invoice").length, 1);
 });
+
+for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+  test(`${size.width}: өөрөө очиж авахад дэлгүүрт карт, бэлнээр төлж болохыг хэлнэ; хүргүүлэхэд хэлэхгүй`, async () => {
+    const item = { id: "a", productId: "a", roundId: "a", name: "Ширээ", qty: 1, total: 100000, selections: {}, cancelled: false, itemStatus: "arrived", arrivedQty: 1, pickableQty: 1, waitingQty: 0, cargoFee: 10000, fulfilment: null };
+    const order = { ...myOrder("PH-CRG111", 3), status: "ARRIVED", subtotal: 100000, paidAmount: 100000, dueAmount: 0, cargoFee: 10000, canChooseFulfilment: true, items: [item] };
+    await open({ dynamic: ({ path: at }) => (at === "/orders/PH-CRG111" ? { body: { data: order } } : null) }, { path: "/t/PH-CRG111?choose=1", ...size });
+    const COUNTER = "эсвэл дэлгүүрт карт, бэлнээр төлж болно";
+    await page.text(COUNTER);
+    await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Баталгаажуулах").scrollIntoView({ block: "center" }));
+    if (process.env.SHOTS) (await import("node:fs")).writeFileSync(`${process.env.SHOTS}/pickup-text-${size.width}.png`, await page.screenshot());
+    await page.waitFor("хүргүүлэх", () => { const e = [...document.querySelectorAll("button")].find((b) => b.innerText.startsWith("Хүргүүлнэ")); e?.click(); return Boolean(e); });
+    await page.waitFor("хүргэлтэд хэлэхгүй", (text) => !document.body.innerText.includes(text), COUNTER);
+    assert.equal(await page.eval(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+    // Очиж авахаар сонгосны дараах захиалгын хуудас.
+    Object.assign(order, { canChooseFulfilment: false, fulfilment: "PICKUP", dueAmount: 10000, unpaidCargoFee: 10000, paymentState: "PARTIAL", items: [{ ...item, fulfilment: "PICKUP" }] });
+    await page.goto("/t/PH-CRG111");
+    await page.text(COUNTER);
+    if (process.env.SHOTS) (await import("node:fs")).writeFileSync(`${process.env.SHOTS}/pickup-due-${size.width}.png`, await page.screenshot());
+  });
+}
 
 test("төлсний дараа хуудсаа дахин ачаалахад шинэ QR биш, төлөгдсөн захиалга харагдана", async () => {
   const order = { ...myOrder("PH-LATE11", 0), status: "NEW", paymentState: "UNPAID", subtotal: 50000, paidAmount: 0, dueAmount: 50000, items: [{ id: "a", productId: "a", roundId: "a", name: "Ширээ", qty: 1, total: 50000, selections: {}, cancelled: false, itemStatus: "waiting" }] };

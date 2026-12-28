@@ -61,6 +61,17 @@ export interface HandoverCustomer {
 /** Хүлээлгэн өгөх үед авсан үлдэгдэл. */
 export type HandoverPayMethod = "CASH" | "CARD" | "BANK_TRANSFER";
 
+/** «Өнөөдрийн касс»-ын нэг аргын дүн. Буцаалт тусдаа. */
+export interface CashboxSum { method: "CARD" | "CASH" | "BANK_TRANSFER" | "QPAY" | "OTHER" | "LEASING"; count: number; amount: number; refundCount: number; refundAmount: number }
+export interface Cashbox {
+  date: string;
+  /** Зөвхөн өөрийн бүртгэсэн (STAFF). */
+  own: boolean;
+  methods: CashboxSum[];
+  people: { name: string; methods: CashboxSum[] }[];
+  rows: { id: string; at: string; kind: "PAYMENT" | "REFUND"; method: CashboxSum["method"]; amount: number; by: string; orderId: string; orderCode: string }[];
+}
+
 export interface HandoverHistoryItem {
   name: string;
   selections: Record<string, string>;

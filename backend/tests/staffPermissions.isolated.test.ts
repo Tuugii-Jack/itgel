@@ -119,6 +119,7 @@ const STAFF_REQUESTS: Record<string, () => string[]> = {
   '/batches/:id/audit': () => [`/batches/${fx.batch.id}/audit`],
   '/handover/history': () => [`/handover/history?${ym}`],
   '/handover/lookup': () => [`/handover/lookup?code=${fx.open.code}`],
+  '/handover/cashbox': () => ['/handover/cashbox'],
   '/handover/customer': () => [`/handover/customer?q=${fx.customer.phone}`],
   '/deliveries': () => ['/deliveries', `/deliveries?day=${today}`],
   '/deliveries/board': () => ['/deliveries/board', '/deliveries/board?stage=out', '/deliveries/board?stage=done'],

@@ -105,9 +105,11 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
     Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), trips: [], busy: false, refuseTrip: {}, couriers: couriersOf(), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), sms: new Set(), smsExtra: 0, smsDraft: null, smsReply: null, slow: {} });
     if (long) stretch(server);
     const reply = (data, meta) => ({ delay: server.delay, body: { data, ...(meta && { meta }) } });
+    Object.assign(server, { cash: [], counterDone: new Map(), qpayPaid: false });
+    server.deliver = (id, items) => { for (const entry of goodsFor(server.orders.find((row) => row.id === id))) if (items.includes(entry.id)) entry.fulfilment = "DELIVERY"; };
     const goodsFor = (order) => { if (!server.goods.has(order.id)) server.goods.set(order.id, goodsOf(order).map((entry) => (long ? { ...entry, name: LONG.product, selections: { Өнгө: LONG.name } } : entry))); return server.goods.get(order.id); };
     const found = (order) => {
-      const items = goodsFor(order).map(goodsView), pickable = items.filter((entry) => entry.pickableQty > 0);
+      const items = goodsFor(order).map(goodsView), pickable = items.filter((entry) => entry.pickableQty > 0 && entry.fulfilment !== "DELIVERY");
       const shopDueAmount = order.shopDueAmount ?? 0, held = (order.leasingPrincipalDue ?? 0) > 0;
       const blockReason = order.status === "HANDED_OVER" ? "Энэ захиалгыг аль хэдийн хүлээлгэн өгсөн байна." : held ? "Лизингийн үндсэн төлбөр дутуу. Лизингийн дансанд төлнө, дэлгүүрийн кассанд бүү ав." : shopDueAmount > 0 ? "Итгэлийн QPay-ээр үлдэгдлээ төлсний дараа бараагаа авна." : pickable.length === 0 ? "Авах боломжтой (ирсэн) бараа алга." : null;
       return { ...order, shopDueAmount, items, canHandOver: !blockReason, blockReason, pickableItemIds: pickable.map((entry) => entry.id) };
@@ -175,6 +177,27 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         for (const order of server.orders) if (server.goods.has(order.id) && goodsFor(order).every((entry) => entry.handedOverQty >= entry.arrivedQty)) order.status = "HANDED_OVER";
         return { body: { data: { itemCount: lines.length, pieceCount: sum(body.items, (line) => line.qty), orderIds: [], completedOrderIds: [] } } };
       });
+      // Дүрэм нь backend/src/modules/orders/counterPayment.ts-тэй ижил: бүтэн үлдэгдэл, төлбөр ба олголт хамт.
+      if (path === "/admin/handover/pay") return write(() => {
+        const again = server.counterDone.get(JSON.stringify(body));
+        if (again) return again;
+        if (role !== "ADMIN" && (role !== "STAFF" || body.method === "BANK_TRANSFER")) return { status: 403, body: { error: { code: "FORBIDDEN", message: "Хандах эрхгүй." } } };
+        const due = body.dues.map((row) => ({ row, order: server.orders.find((entry) => entry.id === row.orderId) }));
+        if (server.qpayPaid) { server.qpayPaid = false; for (const { order } of due) Object.assign(order, { shopDueAmount: 0, dueAmount: 0, cargoFee: 0, paymentState: "PAID" }); return refuse(409, "Энэ захиалгад QPay төлбөр орж, бүртгэгдлээ. Дахин мөнгө бүү ав. Үлдэгдлийг шинээр хараад олгоно уу."); }
+        if (due.some(({ row, order }) => order.shopDueAmount !== row.amount)) return refuse(409, "Төлөх дүн өөрчлөгдсөн байна. Төлбөр бүртгээгүй, бараа олгоогүй. Шинэ дүнг хараад дахин дарна уу.");
+        for (const { row, order } of due) { server.cash.push({ id: `c${server.cash.length}`, at: new Date().toISOString(), kind: "PAYMENT", method: body.method, amount: row.amount, by: "Т. Админ", orderId: order.id, orderCode: order.code }); Object.assign(order, { shopDueAmount: 0, dueAmount: 0, paymentState: "PAID" }); }
+        const lines = body.items.map((line) => ({ line, goods: [...server.goods.values()].flat().find((entry) => entry.id === line.itemId) }));
+        for (const { line, goods: entry } of lines) entry.handedOverQty += line.qty;
+        for (const order of server.orders) if (server.goods.has(order.id) && goodsFor(order).every((entry) => entry.handedOverQty >= entry.arrivedQty)) order.status = "HANDED_OVER";
+        const done = { body: { data: { itemCount: lines.length, pieceCount: sum(body.items, (line) => line.qty), orderIds: [], completedOrderIds: [], payments: due.length } } };
+        server.counterDone.set(JSON.stringify(body), done);
+        return done;
+      });
+      if (path === "/admin/handover/cashbox") {
+        const sums = (rows) => ["CARD", "CASH", "BANK_TRANSFER", "QPAY"].map((method) => { const own = rows.filter((row) => row.method === method), of = (kind) => own.filter((row) => row.kind === kind); return { method, count: of("PAYMENT").length, amount: sum(of("PAYMENT"), (row) => row.amount), refundCount: of("REFUND").length, refundAmount: sum(of("REFUND"), (row) => row.amount) }; });
+        const own = role === "STAFF", rows = own ? server.cash.filter((row) => row.by === "Т. Админ") : server.cash;
+        return reply({ date: ubDay(), own, methods: sums(rows), people: own ? [] : [...new Set(rows.map((row) => row.by))].map((name) => ({ name, methods: sums(rows.filter((row) => row.by === name)) })), rows: rows.filter((row) => row.method !== "QPAY") });
+      }
       if (path === "/admin/handover/history") {
         const month = monthOf(query), today = ubDay(), at = noon(today);
         const rows = [{ customerId: "c1", name: "О. Сувд", phone: "88005566", at, orderCodes: ["PH-3C8NRE"], items: [{ name: KETTLE, selections: { Өнгө: "Цэнхэр" }, size: null, color: "Цэнхэр", qty: 1 }], cash: 18000, card: 0, bank: 0 }];

@@ -309,7 +309,7 @@ export function FulfilmentChooser({ order, orders: listed, only, store, onBack, 
                 <dd className="m-0 text-[32px] leading-tight font-extrabold tracking-[-0.03em] text-secondary">{money(needsCargoPay ? cargoDue : 0)}</dd>
               </div>
             </dl>
-            {type === "PICKUP" && cargoDue > 0 && <p className="mt-2 mb-0 text-[15px] leading-[1.5] text-ink-2">Каргогоо захиалгынхаа хуудаснаас QPay-ээр төлнө. Төлсний дараа бараагаа авна.</p>}
+            {type === "PICKUP" && cargoDue > 0 && <p className="mt-2 mb-0 text-[15px] leading-[1.5] text-ink-2">Каргогоо захиалгынхаа хуудаснаас QPay-ээр төлнө, эсвэл дэлгүүрт карт, бэлнээр төлж болно. Төлсний дараа бараагаа авна.</p>}
             <div className="mt-5 flex flex-col gap-3">
               {type === "DELIVERY" && <MovedAlong order={order} place={{ district, khoroo, address }} />}
               {error && <ErrorNote>{error}</ErrorNote>}
