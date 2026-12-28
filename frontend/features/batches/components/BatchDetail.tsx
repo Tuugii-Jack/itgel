@@ -78,7 +78,7 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
 
         {unlinked > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`${unlinked} ш захиалсан бараа энэ багцад холбогдоогүй`}>Ирсэн, дутууг бүрэн гэж тооцохгүй. Ирэлт бүртгэхийн өмнө «Бараа» хэсгээс тухайн барааг нэмнэ.</Notice></div>}
 
-        {unpaid > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`${unpaid} ш захиалга багцад ороогүй, төлбөр нь дутуу`}>{batch.stage === "IN_TRANSIT" ? "Барааны үнэ бүрэн төлөгдмөгц багцад өөрөө орно. «Агуулахад» шатанд шилжүүлснээс хойш нэмэгдэхгүй." : "Багц «Зам дээр» байхад барааны үнэ нь төлөгдсөн захиалга л багцад ордог."}</Notice></div>}
+        {unpaid > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`${unpaid} ш захиалга багцад ороогүй, төлбөр нь дутуу`}>{batch.stage === "IN_TRANSIT" ? "Барааны үнэ бүрэн төлөгдмөгц, эсвэл ADMIN «Захиалсан»-д оруулмагц багцад өөрөө орно. «Агуулахад» шатанд шилжүүлснээс хойш нэмэгдэхгүй." : "Багц «Зам дээр» байхад захиалсан бараа л багцад ордог."}</Notice></div>}
 
         <Stale busy={loading}>
           <div hidden={tab !== "receive"}>{batch.products.length === 0 ? <Panel className="p-5"><p className="mt-0 mb-3 text-[16px]">Эхлээд багцад бараагаа холбоно.</p><Button onClick={addProducts}>Бараа нэмэх</Button></Panel> : <Receive batch={batch} onSaved={() => { onListChanged(); return load(); }} />}</div>

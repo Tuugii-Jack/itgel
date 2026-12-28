@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startFakeQpay } from './helpers/fakeQpay.js';
 
 /** Дотоод захиалгын код хэрэглэгчийн QPay-ийн утга, и-мэйл, SMS, алдааны бичвэрт гарахгүй. Жинхэнэ үйлчилгээ рүү юу ч гарахгүй. */
-const CODE = /PH-/;
+/** Дотоод код, хуучин «Баталгаажсан» төлөв хоёул хүнд харагдахгүй. */
+const CODE = /PH-|[Бб]аталгааж(?:сан|лаа)/;
 const mail = vi.hoisted(() => ({ sent: [] as { to: string; subject: string; text: string; html?: string }[] }));
 vi.mock('../src/services/mail.js', async (original) => ({ ...await original<typeof import('../src/services/mail.js')>(), sendMail: async (letter: (typeof mail.sent)[number]) => { mail.sent.push(letter); return { ok: true }; } }));
 

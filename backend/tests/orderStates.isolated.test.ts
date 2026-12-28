@@ -389,12 +389,12 @@ describe('«Миний захиалга»', () => {
 
   it('хүргэлтийн байдал, ирсэн барааны карт', async () => {
     const one = await person(), item = await goods(), order = await typed(one, [item]);
-    await prisma.productRound.update({ where: { id: item.id }, data: { cargoFee: 3_000 } });
-    await cash(order, (await order.row()).dueAmount);
+    await cash(order, 20_000);
     const batch = await batchWith(item);
+    expect((await send(who.ADMIN, 'POST', `/admin/batches/${batch.id}/cargo-fees`, { items: [{ roundId: item.id, cargoFee: 3_000 }] })).message).toBe('');
     expect((await one.goods()).arrived).toEqual({ count: 0, cargo: 0 });
     await batch.arrive(1);
-    const [line] = (await order.row()).items, due = (await order.row()).dueAmount;
+    const [line] = (await order.row()).items, due = 3_000;
     expect((await one.goods()).arrived).toEqual({ count: 1, cargo: due });
     await prisma.orderItem.update({ where: { id: line!.id }, data: { fulfilment: 'DELIVERY' } });
     const now = await one.goods();

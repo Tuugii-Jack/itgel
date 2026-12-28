@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { ADMIN, adminOrder, cartOf, CUP, myOrder, products, shopApi, SHOPPER } from "./shop.mjs";
+import { ADMIN, adminOrder, cartOf, orderServer, CUP, myOrder, products, shopApi, SHOPPER } from "./shop.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -47,15 +47,14 @@ async function waitsUntil(target, waiting) {
 }
 
 test("захиалга үүссэн ч төлбөрийн хуудас нээгдтэл дарсан товч хүлээнэ", async () => {
-  await open("/cart", {
-    storage: { ...SHOPPER, ...cartOf(products[1]) },
-    routes: { "POST /orders": () => ({ delay: 300, body: { data: { code: "PH-NEW111", splitOrders: [] } } }) },
-  });
+  const server = orderServer();
+  server.delay = 300;
+  await open("/cart", { storage: { ...SHOPPER, ...cartOf(products[1]) }, routes: { ...server.routes, dynamic: server.dynamic } });
   await page.text("QPay-ээр төлөх");
   page.slowPages = 1_500;
   await page.press("QPay-ээр төлөх", 5);
-  await waitsUntil("/success/PH-NEW111", "Төлбөр рүү орж байна…");
-  assert.deepEqual(writes(), ["POST /orders"]);
+  await waitsUntil("/success/PH-NEW1", "Төлбөр рүү орж байна…");
+  assert.deepEqual(writes().filter((row) => row === "POST /orders"), ["POST /orders"]);
 });
 
 test("захиалга үүсээгүй бол товч идэвхжиж, алдаа нэг л удаа харагдана", async () => {

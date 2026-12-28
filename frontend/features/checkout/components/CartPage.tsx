@@ -247,7 +247,7 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
       <div
         ref={bar}
         data-bottom-bar
-        className="page-bar fixed inset-x-0 bottom-0 z-20 flex flex-col gap-2.5 border-t border-line bg-bg px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:static lg:mt-6 lg:gap-4 lg:bg-transparent lg:p-0 lg:pt-5"
+        className="page-bar fixed inset-x-0 bottom-0 z-20 flex flex-col gap-2.5 border-t border-line bg-bg px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:static lg:mt-6 lg:gap-4 lg:bg-transparent lg:p-0 lg:pt-5 lg:first:mt-0 lg:first:border-t-0 lg:first:pt-0"
       >
         {note && <Notice tone={note.tone}>{note.text}</Notice>}
         {cancelNote && !note && open.length > 0 && <p className="tnum m-0 text-[15px] leading-[1.4] text-ink-2">{cancelNote}</p>}
