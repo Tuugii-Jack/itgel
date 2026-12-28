@@ -333,28 +333,31 @@ describe('сагс', () => {
   });
 
   it('хасах, QPay төлөлт яг зэрэг 60 удаа: мөнгө алдагдахгүй, төлсөн захиалга цуцлагдахгүй', async () => {
+    // Хүн яг аль агшинд төлөх вэ: QR-ыг шалгахын өмнө, шалгаснаас хойш хаахын өмнө, хаасны дараа (банк мөнгө авахгүй).
+    const moments = ['beforeCheck', 'beforeCancel', 'afterCancel'] as const, due = new Map<string, { at: (typeof moments)[number]; pay: () => void }>();
+    for (const at of moments) bank.hooks[at] = (id) => { const plan = due.get(id); if (plan?.at === at) { due.delete(id); plan.pay(); } };
     const people = await Promise.all(Array.from({ length: 6 }, async () => ({ one: await person(), item: await goods() })));
     const outcomes: string[] = [];
     await Promise.all(people.map(async ({ one, item }, lane) => {
       for (let i = 0; i < 10; i += 1) {
-        const order = await bought(one, [item]), qr = await order.qr(), id = qr.data.invoiceId as string;
-        const pay = async () => {
-          await new Promise((done) => setTimeout(done, ((i * 7 + lane * 3) % 12)));
-          // Хаагдчихсан QR-аар банк мөнгө авахгүй.
-          if (bank.status(id) !== 'OPEN') return false;
+        const order = await bought(one, [item]), id = (await order.qr()).data.invoiceId as string, at = moments[(i + lane) % 3]!;
+        let paid = false, notices: Promise<unknown>[] = [];
+        due.set(id, { at, pay: () => {
+          if (bank.status(id) !== 'OPEN') return;
           bank.pay(id);
-          await Promise.all([order.verify(), send({}, 'GET', `/orders/qpay/callback?invoice_id=${id}`).catch(() => null)]);
-          return true;
-        };
-        const [removed, paid] = await Promise.all([send(one.buyer, 'DELETE', `/me/cart/${order.code}`), pay()]);
-        const row = await order.row(), sum = row.payments.filter((payment) => payment.kind === 'PAYMENT').reduce((total, payment) => total + payment.amount, 0);
-        expect(removed.status, removed.message).toBeLessThan(500);
-        expect([paid, sum, row.payments.length, row.status, removed.status]).toEqual(paid ? [true, 20_000, 1, 'CONFIRMED', 409] : [false, 0, 0, 'CANCELLED', 200]);
-        outcomes.push(paid ? 'төлсөн' : 'хассан');
+          paid = true;
+          // Банкны мэдэгдэл, хэрэглэгчийн «Төлбөр шалгах» цуцлалттай зэрэг.
+          notices = [order.verify(), fetch(`${app.url}/api/orders/qpay/callback?invoice_id=${id}`), order.verify()];
+        } });
+        const removed = await send(one.buyer, 'DELETE', `/me/cart/${order.code}`);
+        await Promise.all(notices);
+        const row = await order.row(), sum = row.payments.reduce((total, payment) => total + payment.amount, 0);
+        expect(paid, at).toBe(at !== 'afterCancel');
+        expect([sum, row.payments.length, row.status, removed.status], `${at}: ${removed.message}`).toEqual(paid ? [20_000, 1, 'CONFIRMED', 409] : [0, 0, 'CANCELLED', 200]);
+        outcomes.push(at);
       }
     }));
-    expect(outcomes).toHaveLength(60);
-    expect(new Set(outcomes).size, 'хоёр үр дүн хоёулаа гарсан').toBe(2);
+    expect(moments.map((at) => outcomes.filter((row) => row === at).length)).toEqual([20, 20, 20]);
   }, 60_000);
 });
 
