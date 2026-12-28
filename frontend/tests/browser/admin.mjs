@@ -48,16 +48,23 @@ export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
   };
   const refunds = new Set();
   const user = { id: role, name: "Т. Админ", email: "admin@example.test", role, hasLoginPhone: true, loginPhones: ["99000001"], destinations: ["shop"] };
+  /** Дүрэм нь backend/src/modules/orders/completion.ts-тэй ижил: бүгд очсон, бүрэн төлсөн бол дууссан. */
+  const completion = (order) => {
+    if (order.status === "CANCELLED") return null;
+    const handed = order.status === "HANDED_OVER", done = handed && order.dueAmount <= 0;
+    return { done, handed, completedAt: done ? order.handedOverAt ?? order.createdAt : null, by: handed ? order.by ?? "PICKUP" : null, courierName: order.courier ?? null };
+  };
+  const inStage = (order, stage) => !stage || (order.status === "CANCELLED" ? "cancelled" : completion(order).done ? "done" : "active") === stage;
   const list = (query) => {
     const q = new URLSearchParams(query);
     const text = (q.get("q") ?? "").toLowerCase();
-    const found = server.orders.filter((order) => Boolean(order.deletedAt) === (q.get("deleted") === "true") && (!q.get("status") || order.status === q.get("status")) && (!q.get("batch") || order.batch?.id === q.get("batch"))
+    const found = server.orders.map((order) => ({ ...order, completion: completion(order) })).filter((order) => inStage(order, q.get("stage")) && Boolean(order.deletedAt) === (q.get("deleted") === "true") && (!q.get("status") || order.status === q.get("status")) && (!q.get("batch") || order.batch?.id === q.get("batch"))
       && (q.get("claimed") !== "true" || (order.paymentClaimedAt && order.dueAmount > 0)) && (!text || `${order.code} ${order.customer.name} ${order.customer.phone}`.toLowerCase().includes(text)));
     const page = Number(q.get("page") ?? 1), size = Number(q.get("pageSize") ?? 30);
     return { delay: server.delay, body: { data: found.slice((page - 1) * size, page * size), meta: { total: found.length, page, pageSize: size, pages: Math.ceil(found.length / size) } } };
   };
   const detail = (order) => ({
-    ...order, items: [item(`${order.id}-1`, server.productName, order.subtotal - 100000, { selections: { Хэмжээ: "160 см", Өнгө: "хар, модон" } }), item(`${order.id}-2`, "Итали хос ширээ", 100000)],
+    ...order, completion: order.status === "CANCELLED" ? null : { ...completion(order), missing: order.missing ?? (order.dueAmount > 0 ? [{ kind: "SHOP_DUE", amount: order.dueAmount }] : []) }, items: [item(`${order.id}-1`, server.productName, order.subtotal - 100000, { selections: { Хэмжээ: "160 см", Өнгө: "хар, модон" } }), item(`${order.id}-2`, "Итали хос ширээ", 100000)],
     total: order.subtotal, netPaid: order.paidAmount, paymentStateLabel: order.dueAmount > 0 ? "Төлөгдөөгүй" : "Бүрэн төлсөн", payeeKind: "SHOP", writtenOffAmount: 0, debtClosedAt: null, isResale: false, payPlan: order.payPlan ?? null, qpayInvoiceId: "INV-1", qpayInvoiceAt: order.createdAt, note: "Орой 6 цагаас хойш залгана уу.", delivery: null,
     timeline: [{ key: "placed", label: "Захиалга үүссэн", at: order.createdAt, status: "done" }],
   });

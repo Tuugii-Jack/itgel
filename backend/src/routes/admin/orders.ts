@@ -11,6 +11,7 @@ import { profitOf, moneyText } from '../../lib/money.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
+import { completionOf, LAST_PAYMENT, missingOf, ORDER_STAGES, stageWhere } from '../../modules/orders/completion.js';
 import { orderEditInfo, previewOrderEdit, saveOrderEdit } from '../../modules/orders/edit.js';
 import { createOrder, createOrderOnce } from '../../services/createOrder.js';
 import { adminPaymentsRouter } from './payments.js';
@@ -58,6 +59,8 @@ const listQuery = z.object({
   q: z.string().trim().min(1).max(60).optional(),
   batch: z.string().min(1).optional(),
   fulfilment: z.enum(['PICKUP', 'DELIVERY']).optional(),
+  /** Идэвхтэй, Дууссан, Цуцлагдсан. Заагаагүй бол бүгд: өмнөх холбоосууд хэвээр. */
+  stage: z.enum(ORDER_STAGES).optional(),
   /** Хэрэглэгч "шилжүүлсэн" гэж мэдэгдсэн, гэвч мөнгө нь ороогүй захиалгууд. */
   claimed: z.coerce.boolean().optional(),
   /** Soft-deleted («Устсан») захиалгууд — 10 хоног, мөнгөний ул мөртэй бол үүрд хадгална. */
@@ -75,6 +78,7 @@ adminOrdersRouter.get(
     const where: Prisma.OrderWhereInput = {
       deletedAt: q.deleted ? { not: null } : null,
       ...SHOP_STAFF_ORDER_WHERE,
+      AND: stageWhere(q.stage),
       ...(q.status ? { status: q.status } : {}),
       ...(q.batch ? { batchId: q.batch } : {}),
       ...(q.fulfilment ? { fulfilment: q.fulfilment } : {}),
@@ -95,15 +99,17 @@ adminOrdersRouter.get(
       prisma.order.count({ where }),
       prisma.order.findMany({
         where,
-        orderBy: q.deleted ? { deletedAt: 'desc' } : { createdAt: 'desc' },
+        orderBy: q.deleted ? { deletedAt: 'desc' } : q.stage === 'done' ? [{ handedOverAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }] : { createdAt: 'desc' },
         skip: (q.page - 1) * q.pageSize,
         take: q.pageSize,
         include: {
           customer: { select: { id: true, name: true, phone: true, email: true } },
           items: {
-            select: { qty: true, unitPrice: true, costPriceSnapshot: true, cancelledAt: true },
+            select: { qty: true, unitPrice: true, costPriceSnapshot: true, cancelledAt: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, fulfilment: true },
           },
           batch: true,
+          delivery: { select: { courierName: true } },
+          payments: LAST_PAYMENT,
           ...moneyTrailCount,
         },
       }),
@@ -151,6 +157,7 @@ adminOrdersRouter.get(
           paymentClaimedAt: order.paymentClaimedAt?.toISOString() ?? null,
           profit: profitOf(order.items.filter((i) => i.cancelledAt === null)),
           fulfilment: order.fulfilment,
+          completion: completionOf(order),
           batch: batchSummary(order.batch),
           createdAt: order.createdAt.toISOString(),
           deletedAt: order.deletedAt?.toISOString() ?? null,
@@ -168,6 +175,8 @@ const exportQuery = z.object({
   q: z.string().trim().min(1).max(60).optional(),
   batch: z.string().min(1).optional(),
   fulfilment: z.enum(['PICKUP', 'DELIVERY']).optional(),
+  /** Идэвхтэй, Дууссан, Цуцлагдсан. Заагаагүй бол бүгд: өмнөх холбоосууд хэвээр. */
+  stage: z.enum(ORDER_STAGES).optional(),
   claimed: z.coerce.boolean().optional(),
   deleted: z.coerce.boolean().optional(),
   /** Сонгосон захиалгын id — таслалаар (шүүлтээс илүү чухал). */
@@ -194,6 +203,7 @@ adminOrdersRouter.get(
       : {
           deletedAt: q.deleted ? { not: null } : null,
           ...SHOP_STAFF_ORDER_WHERE,
+          AND: stageWhere(q.stage),
           ...(q.status ? { status: q.status } : {}),
           ...(q.batch ? { batchId: q.batch } : {}),
           ...(q.fulfilment ? { fulfilment: q.fulfilment } : {}),
@@ -436,12 +446,14 @@ async function openOrder(orderId: string, role: string | undefined) {
       items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
       batch: true,
       delivery: true,
+      payments: LAST_PAYMENT,
     },
   });
   if (!order) throw notFound('Захиалга олдсонгүй.');
   const detail = adminOrderDetail(order, leasingPayGapsOf(await getSettingsCached()));
   const [items, edits] = await Promise.all([attachItgelToItems(detail.items, order.id), orderEditInfo(order.id, role)]);
-  return { ...detail, items, ...edits };
+  const completion = completionOf(order);
+  return { ...detail, items, ...edits, completion: completion && { ...completion, missing: missingOf(order) } };
 }
 
 const editBody = z.object({

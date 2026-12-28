@@ -215,6 +215,19 @@ export interface CreatedOrder {
   splitOrders?: CreatedOrder[];
 }
 
+/** Дууссан эсэх: бүх ширхэг очсон, бүх төлбөр бүрэн. Сервер тооцно, гараар тэмдэглэдэггүй. */
+export interface OrderCompletion {
+  done: boolean;
+  /** Бараа бүгд очсон. `done` биш бол төлбөр нь дутуу. */
+  handed: boolean;
+  completedAt: string | null;
+  by: "PICKUP" | "DELIVERY" | "BOTH" | null;
+  courierName: string | null;
+}
+export type OrderMissing =
+  | { kind: "WAITING" | "TO_HAND" | "TO_DELIVER"; name: string; qty: number }
+  | { kind: "SHOP_DUE" | "LEASING_DUE"; amount: number };
+
 export interface AdminOrderRow {
   id: string;
   code: string;
@@ -259,6 +272,8 @@ export interface AdminOrderRow {
   paymentClaimedAt: string | null;
   profit: number;
   fulfilment: Fulfilment | null;
+  /** Цуцлагдсан бол `null`. */
+  completion?: OrderCompletion | null;
   batch: BatchSummary | null;
   createdAt: string;
   deletedAt?: string | null;
@@ -267,7 +282,8 @@ export interface AdminOrderRow {
   daysLeft?: number | null;
 }
 
-export interface AdminOrderDetail extends Omit<AdminOrderRow, "itemCount"> {
+export interface AdminOrderDetail extends Omit<AdminOrderRow, "itemCount" | "completion"> {
+  completion?: (OrderCompletion & { missing: OrderMissing[] }) | null;
   items: (OrderItem & {
     costPriceSnapshot: number;
     profit: number;
