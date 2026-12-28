@@ -20,7 +20,7 @@ import type { MyOrder, OrderItem, PublicOrder, Store } from "@/types";
 import { lineCargo, unpaidTowardCargo } from "../lib/cargo";
 import { movedGoods } from "../lib/goods";
 import type { ChosenOrder } from "../shop-api";
-import { CargoByOrder, OrderHeading } from "./CargoByOrder";
+import { CargoByOrder, MovedNotice, OrderHeading } from "./CargoByOrder";
 
 type AnyOrder = PublicOrder | MyOrder;
 const WRAP = "mx-auto w-full max-w-[1200px] px-4 lg:px-6";
@@ -291,7 +291,7 @@ export function FulfilmentChooser({ order, orders: listed, only, store, onBack, 
                     <span className="text-[16px] font-semibold">Байр, орц, тоот</span>
                     <Textarea value={address} onChange={setAddress} placeholder="Жишээ: 12-р байр, 2 орц, 40 тоот" rows={2} />
                   </label>
-                  {moved.length > 0 && <Notice tone="warn" title="Бэлдэж байгаа бараа ч энэ хаягаар очно">{moved.join(", ")}</Notice>}
+                  <MovedNotice goods={moved} />
                 </div>
               )}
             </section>
