@@ -1,6 +1,6 @@
 import { request } from "@/lib/api/client";
 import type { CartQuote } from "@/lib/cartParse";
-import type { CartOrder, CreatedOrder, CustomerGoods, CustomerGoodsPage, Fulfilment, PublicOrder, QpayInvoice } from "@/types";
+import type { CartOrder, CreatedOrder, CustomerGoods, CustomerGoodsPage, Fulfilment, PublicOrder, QpayInvoice, SavedCartLine } from "@/types";
 
 /** Авах аргаа сонгосны дараах захиалга: төлбөр нь захиалга бүрд тусдаа. */
 export type ChosenOrder = Pick<PublicOrder, "code" | "fulfilment" | "cargoPayMethod" | "deliveryFee" | "dueAmount" | "cargoFee" | "storageFee" | "delivery" | "canChooseFulfilment">;
@@ -24,6 +24,8 @@ export const shopOrdersApi = {
         /** Хэрэглэгчийн харж байгаа нэгж үнэ. Зөрвөл сервер захиалга үүсгэхгүй. */
         expectedPrice?: number;
       }[];
+      /** Серверийн сагснаас орж байгаа мөрүүд: захиалга үүсэхтэй хамт сагснаас гарна. */
+      cartLines?: { id: string; qty: number }[];
     },
     opts?: { idempotencyKey?: string },
   ) =>
@@ -36,9 +38,17 @@ export const shopOrdersApi = {
         : undefined,
     }).then((r) => r.data),
 
-  /** Төлөөгүй захиалгууд нь. `key` — хариу нь хүрээгүй сүүлийн захиалах хүсэлт. */
+  /** Төлөөгүй захиалгууд, буцсан бараа. `key` — хариу нь хүрээгүй сүүлийн захиалах хүсэлт. */
   myCart: (key?: string) =>
-    request<{ orders: CartOrder[]; placed: Pick<CartOrder, "code" | "items">[] }>("/me/cart", { auth: "customer", ...(key && { headers: { "Idempotency-Key": key } }) }).then((r) => r.data),
+    request<{ orders: CartOrder[]; lines: SavedCartLine[]; placed: Pick<CartOrder, "code" | "items">[] }>("/me/cart", { auth: "customer", ...(key && { headers: { "Idempotency-Key": key } }) }).then((r) => r.data),
+
+  /** Төлөөгүй захиалгын нэг барааг хасах (0), тоог солих: захиалга цуцлагдаж, үлдсэн бараа сагсанд буцна. */
+  changeCartOrder: (code: string, body: { itemId: string; qty: number }) =>
+    request<{ changed: boolean; note: string | null }>(`/me/cart/${encodeURIComponent(code)}`, { method: "PATCH", body, auth: "customer" }).then((r) => r.data),
+
+  /** Серверийн сагсны мөрийн тоо, 0 бол хасна. */
+  setCartLine: (id: string, qty: number) =>
+    request<{ changed: boolean }>(`/me/cart/lines/${encodeURIComponent(id)}`, { method: qty > 0 ? "PATCH" : "DELETE", auth: "customer", ...(qty > 0 && { body: { qty } }) }).then((r) => r.data),
 
   /** Мөнгө огт ороогүй захиалгыг сагснаас хасаж цуцална. */
   removeCartOrder: (code: string) => request<{ removed: true }>(`/me/cart/${encodeURIComponent(code)}`, { method: "DELETE", auth: "customer" }).then(() => undefined),

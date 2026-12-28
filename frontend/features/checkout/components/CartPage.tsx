@@ -16,6 +16,7 @@ import type { Me, Store } from "@/types";
 import { useCartRefresh } from "../useCartRefresh";
 import { useCheckout } from "../useCheckout";
 import { heldBy, payable } from "../orderState";
+import { isSkipped } from "../savedLines";
 import { CartRow } from "./CartRow";
 import { UnpaidOrders } from "./UnpaidOrders";
 
@@ -29,7 +30,7 @@ export function CartPage() {
   const cart = useCart();
   const { me, loading } = useSession();
   const checkout = useCheckout(useCartRefresh());
-  const { lines } = cart, { orders } = checkout;
+  const { lines, orders } = checkout;
   if (!cart.ready || (lines.length === 0 && (loading || (!checkout.loaded && !checkout.loadError)))) return <CartFrame><CartSkeleton /></CartFrame>;
   if (lines.length === 0 && orders.length === 0 && !checkout.busy) return <EmptyCart signedIn={isNamed(me)} error={checkout.loadError} onRetry={checkout.reload} />;
   return (
@@ -38,10 +39,10 @@ export function CartPage() {
         <div>
           <CartLines checkout={checkout} />
           {checkout.loadError && <div className={SECTION}><ErrorNote onRetry={checkout.reload}>{checkout.loadError}</ErrorNote></div>}
-          {orders.length > 0 && <UnpaidOrders orders={orders} busy={checkout.busy} onRemove={checkout.remove} />}
+          {orders.length > 0 && <UnpaidOrders orders={orders} busy={checkout.busy || checkout.changing !== null} changing={checkout.changing} onChange={checkout.change} onRemove={checkout.remove} />}
           <section className={SECTION}>
             <Title>Захиалагч</Title>
-            {isNamed(me) ? <Customer key={me.id} me={me} withNote={lines.length > 0} /> : loading ? <Skeleton className="h-[52px] w-full" /> : <SignIn small />}
+            {isNamed(me) ? <Customer key={`${me.id}-${checkout.noteVersion}`} me={me} withNote={lines.length > 0} /> : loading ? <Skeleton className="h-[52px] w-full" /> : <SignIn small />}
           </section>
         </div>
         {isNamed(me) && <Payment key={me.id} me={me} checkout={checkout} />}
@@ -98,13 +99,13 @@ function EmptyCart({ signedIn, error, onRetry }: { signedIn: boolean; error: str
 const etaOf = (line: CartLine) => (line.arriveFrom ? `${rangeLabel(line.arriveFrom, line.arriveTo || line.arriveFrom)}-нд ирнэ` : `${LEAD_TIME} ирнэ`);
 
 function CartLines({ checkout }: { checkout: Checkout }) {
-  const cart = useCart();
+  const { lines } = checkout;
   const groups = useMemo(() => {
     return [
-      { key: "order", title: "Захиалгын бараа", icon: <TruckIcon />, tone: "text-secondary", rows: cart.lines.filter((line) => line.type !== "ready") },
-      { key: "ready", title: "Бэлэн бараа", icon: <BoxIcon />, tone: "text-ok", rows: cart.lines.filter((line) => line.type === "ready") },
+      { key: "order", title: "Захиалгын бараа", icon: <TruckIcon />, tone: "text-secondary", rows: lines.filter((line) => line.type !== "ready") },
+      { key: "ready", title: "Бэлэн бараа", icon: <BoxIcon />, tone: "text-ok", rows: lines.filter((line) => line.type === "ready") },
     ].filter((group) => group.rows.length > 0);
-  }, [cart.lines]);
+  }, [lines]);
   return groups.map((group) => {
     const etas = group.key === "order" ? [...new Set(group.rows.map(etaOf))] : ["Төлсний дараа шууд авч болно"];
     return (
@@ -123,8 +124,8 @@ function CartLines({ checkout }: { checkout: Checkout }) {
               line={line}
               note={etas.length > 1 ? etaOf(line) : undefined}
               held={heldBy(line, checkout.orders)}
-              onQty={(qty) => { checkout.clearNote(); cart.setQty(line, qty); }}
-              onRemove={() => { checkout.clearNote(); cart.remove(line); }}
+              onQty={(qty) => checkout.setQty(line, qty)}
+              onRemove={() => checkout.removeLine(line)}
             />
           ))}
         </ul>
@@ -181,8 +182,7 @@ function useSettled(shown: string): boolean {
 }
 
 function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
-  const { lines } = useCart();
-  const { busy, note, canChooseLeasing, loaded, submit } = checkout;
+  const { busy, note, canChooseLeasing, loaded, submit, wasLeasing } = checkout, lines = checkout.lines.filter((line) => !isSkipped(line));
   /** Өөрөө сонгосон хэлбэр. Сонгоогүй бол төлөөгүй захиалга бүр өөрийнхөөрөө үлдэнэ. */
   const [chosen, setChosen] = useState<boolean | null>(() => { const saved = readCheckoutDraft(me.id).payMethod; return saved && saved === "leasing"; });
   const [store, setStore] = useState<Store | null>(null);
@@ -203,7 +203,7 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
   }, []);
 
   const open = payable(checkout.orders), switchable = open.filter((order) => order.canSwitch);
-  const byDefault = lines.length === 0 && switchable.length > 0 && switchable.every((order) => order.isLeasing);
+  const byDefault = (lines.length > 0 && wasLeasing) || (lines.length === 0 && switchable.length > 0 && switchable.every((order) => order.isLeasing));
   const leasing = canChooseLeasing && (chosen ?? byDefault);
   const choose = (next: boolean) => { setChosen(next); patchCheckoutDraft(me.id, { payMethod: next ? "leasing" : "qpay" }); };
 
@@ -223,7 +223,7 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
   const leasingBase = shopTotal + switchable.reduce((sum, order) => sum + order.subtotal, 0);
   // Дүн нь солигдох хоромд дарсан товшилт хараагүй дүнгээ төлөхгүй.
   const settled = useSettled(`${loaded}-${now}`);
-  const cancelNote = store && store.unpaidCancelHours > 0 && lines.length === 0 ? `${store.unpaidCancelHours} цагийн дотор төлөөгүй захиалга өөрөө цуцлагдана.` : "";
+  const cancelNote = store && store.unpaidCancelHours > 0 && lines.length === 0 ? `${store.unpaidCancelHours} цагийн дотор төлөөгүй бол захиалга цуцлагдаж, бараа сагсандаа үлдэнэ.` : "";
 
   return (
     <section className="border-t-8 border-surface-2 px-4 py-5 lg:sticky lg:top-6 lg:rounded-[22px] lg:border-0 lg:bg-surface lg:p-[26px]">
@@ -263,7 +263,7 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
             <dd className="m-0 text-[27px] leading-tight font-extrabold tracking-[-0.03em] text-secondary lg:text-[36px]">{money(now)}</dd>
           </div>
         </dl>
-        <Button full size="bar" disabled={!loaded || !settled || now <= 0 || (leasing && !store)} busyText="Төлбөр рүү орж байна…" onClick={() => submit({ leasing, switchTo: chosen, shown: now })}>QPay-ээр төлөх</Button>
+        <Button full size="bar" disabled={!loaded || !settled || checkout.changing !== null || now <= 0 || (leasing && !store)} busyText="Төлбөр рүү орж байна…" onClick={() => submit({ leasing, switchTo: chosen, shown: now })}>QPay-ээр төлөх</Button>
       </div>
     </section>
   );

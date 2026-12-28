@@ -49,6 +49,8 @@ interface CartContext {
   /** `false` — давхар даралт байсан тул нэмээгүй. */
   add: (line: CartLine) => boolean;
   setQty: (line: CartLine, qty: number) => void;
+  /** Энэ хөтчийн ширхгийг яг `qty` болгоно: байхгүй бол нэмнэ, 0 бол хасна. */
+  put: (line: CartLine, qty: number) => void;
   remove: (line: CartLine) => void;
   applyQuotes: (quotes: CartQuote[]) => void;
   removeOrdered: (code: string, items: OrderedGoods[]) => void;
@@ -203,6 +205,13 @@ export function CartProvider({ children }: { children: ReactNode }) {
     change((latest) => latest.map((line) => (sameCartLine(line, target) ? { ...line, qty: Math.max(1, qty) } : line)));
   }, []);
 
+  const put = useCallback((target: CartLine, qty: number) => {
+    change((latest) => {
+      if (qty <= 0) return latest.filter((line) => !sameCartLine(line, target));
+      return latest.some((line) => sameCartLine(line, target)) ? latest.map((line) => (sameCartLine(line, target) ? { ...line, qty } : line)) : [...latest, { ...target, qty }];
+    });
+  }, []);
+
   const remove = useCallback((target: CartLine) => {
     change((latest) => latest.filter((line) => !sameCartLine(line, target)));
   }, []);
@@ -226,11 +235,12 @@ export function CartProvider({ children }: { children: ReactNode }) {
       subtotal: lines.reduce((sum, l) => sum + l.price * l.qty, 0),
       add,
       setQty,
+      put,
       remove,
       applyQuotes,
       removeOrdered,
     }),
-    [lines, ready, add, setQty, remove, applyQuotes, removeOrdered],
+    [lines, ready, add, setQty, put, remove, applyQuotes, removeOrdered],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

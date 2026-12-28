@@ -60,8 +60,10 @@ export const cartOf = (...items) => ({
 const isUnpaid = (order) => order.status === "NEW" && order.paidAmount < order.subtotal;
 /** `GET /me/cart`-ийн нэг захиалга (backend/src/modules/orders/cart.ts). Лизингийн шимтгэл 10%. */
 export const cartOrder = (order) => ({
-  code: order.code, createdAt: order.createdAt, items: order.items, subtotal: order.subtotal, paidAmount: order.paidAmount, dueAmount: order.dueAmount, isLeasing: Boolean(order.isLeasing), leasingFee: order.isLeasing ? order.subtotal / 10 : 0,
+  code: order.code, createdAt: order.createdAt, items: order.items.map((item) => ({ ...item, stock: products.find((p) => p.id === item.roundId)?.type === "ready" ? 4 + item.qty : null })), subtotal: order.subtotal, paidAmount: order.paidAmount, dueAmount: order.dueAmount, isLeasing: Boolean(order.isLeasing), leasingFee: order.isLeasing ? order.subtotal / 10 : 0,
   payAmount: order.isLeasing ? order.subtotal / 10 : order.dueAmount, payeeKind: order.payeeKind ?? "SHOP", canSwitch: order.paidAmount === 0 && order.payeeKind !== "OWNED", blocked: order.blocked ?? null, removable: order.paidAmount === 0,
+  /** `typed` — админ шивсэн захиалга: бүхэлд нь л хасна. */
+  editable: order.paidAmount === 0 && !order.typed,
 });
 
 const partsOf = (order, item) => {
@@ -98,7 +100,17 @@ export function goodsReply(orders, query = "", more = {}) {
  * давтвал 409. `net` хариуг яаж хүргэхийг шийднэ: "ok" | "lost" (захиалга үүссэн, хариу тасарсан) | "offline" (огт хүрээгүй).
  */
 export function orderServer() {
-  const server = { orders: [], net: "ok", delay: 0 };
+  /** `lines` — захиалгаас буцаж серверийн сагсанд үлдсэн бараа (backend/src/modules/orders/cartLines.ts). */
+  const server = { orders: [], lines: [], net: "ok", delay: 0 };
+  const saveLine = (item, qty) => {
+    const same = server.lines.find((line) => line.productId === item.roundId && JSON.stringify(line.selections) === JSON.stringify(item.selections)), product = products.find((p) => p.id === item.roundId);
+    if (same) same.qty += qty;
+    else server.lines.push({ id: `L${item.id}-${server.lines.length}`, qty, productId: item.roundId, name: item.name, image: null, type: product?.type ?? "order", selections: item.selections, size: null, color: null, ownerKind: "SHOP", arriveFrom: "", arriveTo: "", price: item.total / item.qty, priceWas: null, stock: product?.type === "ready" ? 4 : 0, available: true, noCombo: false });
+  };
+  /** Захиалга цуцлагдахтай хамт бараа нь сагсанд буцна. `itemId`-ийн тоо `qty` болно, 0 бол хассан. */
+  const giveBack = (order, itemId, qty) => { for (const item of order.items) { const next = item.id === itemId ? qty : item.qty; if (next > 0) saveLine(item, next); } };
+  /** Хугацаа нь дуусаж өөрөө цуцлагдсан. */
+  server.expire = (code) => { const order = server.orders.find((row) => row.code === code); server.cancel(code); giveBack(order); };
   const byKey = new Map();
   const send = (reply) => ({ delay: server.delay, ...(server.net === "ok" ? reply : { drop: true }) });
   server.routes = {
@@ -108,18 +120,21 @@ export function orderServer() {
       const saved = byKey.get(key);
       if (saved && saved.text !== text) return send({ status: 409, body: { error: { code: "CONFLICT", message: "Энэ Idempotency-Key өөр захиалгад ашиглагдсан.", details: { code: "IDEMPOTENCY_KEY_REUSED", orderCode: saved.order.code, splitCodes: [] } } } });
       if (saved) return send({ status: 201, body: { data: saved.order } });
+      const taken = (body.cartLines ?? []).map((ref) => server.lines.find((line) => line.id === ref.id && line.qty === ref.qty));
+      if (taken.some((line) => !line)) return send({ status: 409, body: { error: { code: "CONFLICT", message: "Сагс тань өөр төхөөрөмж дээр өөрчлөгдсөн байна. Бараа, тоогоо шалгаад дахин дарна уу.", details: { code: "CART_CHANGED" } } } });
+      server.lines = server.lines.filter((line) => !taken.includes(line));
       const order = {
         ...myOrder(`PH-NEW${server.orders.length + 1}`, 0), status: "NEW", statusLabel: "Төлөөгүй", paymentState: "UNPAID", paidAmount: 0,
         isLeasing: Boolean(body.leasing), payeeKind: body.leasing ? "LEASING" : "SHOP", items: body.items.map((item, i) => ({ id: `i${i}`, productId: item.productId, roundId: item.productId, qty: item.qty, selections: item.selections ?? {}, name: products.find((product) => product.id === item.productId)?.name ?? "Бараа", total: item.expectedPrice * item.qty, cancelled: false, itemStatus: "waiting" })),
       };
       order.subtotal = order.dueAmount = order.items.reduce((sum, item) => sum + item.total, 0);
       server.orders.push(order);
-      if (key) byKey.set(key, { text, order });
+      if (key) byKey.set(key, { text, order, taken });
       return send({ status: 201, body: { data: order } });
     },
     "GET /me/orders": () => ({ body: { data: server.orders, meta: { totalSpent: 0, activeCount: server.orders.length } } }),
     // Сагс нээх нь `net`-ээс хамаарахгүй: туршилт захиалах хүсэлтийн хариуг л таслана.
-    "GET /me/cart": (_, { key }) => ({ body: { data: { orders: server.orders.filter((row) => isUnpaid(row) && row.code !== server.removed).map(cartOrder).toReversed(), placed: byKey.has(key) ? [byKey.get(key).order] : [] } } }),
+    "GET /me/cart": (_, { key }) => ({ body: { data: { orders: server.orders.filter((row) => isUnpaid(row) && row.code !== server.removed).map(cartOrder).toReversed(), lines: server.lines, placed: byKey.has(key) ? [{ ...byKey.get(key).order, items: byKey.get(key).order.items.map((item) => ({ ...item, qty: item.qty - (byKey.get(key).taken.find((line) => line.productId === item.roundId)?.qty ?? 0) })).filter((item) => item.qty > 0) }] : [] } } }),
   };
   const change = (code, patch) => Object.assign(server.orders.find((row) => row.code === code), patch);
   /** Хугацаа нь дуусч устсан захиалга: 404 (backend/src/cron). */
@@ -133,6 +148,18 @@ export function orderServer() {
   };
   /** Хожуу үүссэн захиалгын зам: `/orders/PH-NEW1`, `/orders/PH-NEW1/pay-method`. */
   server.dynamic = ({ method, path, body }) => {
+    const line = /^\/me\/cart\/lines\/(.+)$/.exec(path);
+    if (line) {
+      const found = server.lines.find((row) => row.id === line[1]);
+      if (method === "DELETE") server.lines = server.lines.filter((row) => row !== found); else if (found) found.qty = body.qty;
+      return { delay: server.delay, body: { data: { changed: Boolean(found) } } };
+    }
+    if (method === "PATCH" && path.startsWith("/me/cart/")) {
+      if (server.refuse) { server.refuse.effect?.(); return { status: 409, body: { error: { code: "CONFLICT", message: server.refuse.message, details: { code: "ALREADY_ORDERED" } } } }; }
+      const order = server.orders.find((row) => row.code === path.split("/").at(-1)), open = order.status !== "CANCELLED";
+      if (open) { server.cancel(order.code); giveBack(order, body.itemId, body.qty); }
+      return server.loseChange ? { drop: true } : { delay: server.delay, body: { data: { changed: open, note: null } } };
+    }
     if (method === "DELETE" && path.startsWith("/me/cart/")) {
       const code = path.split("/").at(-1);
       if (server.refuse) { server.refuse.effect?.(); return { status: 409, body: { error: { code: "CONFLICT", message: server.refuse.message, details: { code: "ALREADY_ORDERED" } } } }; }
