@@ -9,7 +9,7 @@ import { formatPlaceLine } from "@/lib/locations";
 import { selectionValues } from "@/lib/options";
 import { createReadGuard } from "@/lib/readGuard";
 import type { CourierBoard, StageDelivery } from "@/types";
-import { ageOf, ageText, hoursSince } from "../stages";
+import { ageOf, ageText, hoursSince, unpaid } from "../stages";
 import { CourierSelect } from "./CourierSelect";
 
 type Shared = {
@@ -26,9 +26,10 @@ type Shared = {
 };
 
 const AGE_TONE = { ok: "bg-surface-2 text-ink-2", warn: "bg-warn-bg text-warn", late: "bg-danger-bg text-danger" } as const;
-/** Сонгосноос хойш: 48 цагаас шар, 72 цагаас улаан. */
+/** Хугацаа эхэлснээс хойш: 48 цагаас шар, 72 цагаас улаан. Төлбөр хүлээж байгаа нь тоологдохгүй. */
 function AgeBadge({ row, now }: { row: StageDelivery; now: number }) {
   if (row.deliveredAt) return <span className="tnum text-[15px] font-semibold text-ok">{recentLabel(row.deliveredAt)} хүргэсэн</span>;
+  if (unpaid(row)) return <span data-age="unpaid" className="inline-block rounded-[6px] bg-surface-2 px-2 py-0.5 text-[15px] font-semibold text-ink-2">Төлбөр хүлээж байна</span>;
   const hours = hoursSince(row.chosenAt, now), age = ageOf(hours);
   return <span data-age={age} className={`tnum inline-block rounded-[6px] px-2 py-0.5 text-[15px] font-semibold ${AGE_TONE[age]}`}>{ageText(hours)}</span>;
 }
@@ -59,7 +60,7 @@ function Row({ row, now, canWrite, locked, picked, board, failures, onPick, onCo
     <article aria-label={`${name}, ${order.code}`} className="border-line p-3.5 not-first:border-t lg:px-5">
       <div className="grid gap-x-4 gap-y-2.5 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.4fr)_minmax(0,1.3fr)_minmax(170px,0.9fr)] lg:items-start">
         <div className="flex items-start gap-3">
-          {canWrite && row.stage !== "done" && <input type="checkbox" aria-label={`${name}, ${order.code}: сонгох`} className="m-0 mt-0.5 size-6 shrink-0 accent-secondary" checked={picked.has(row.id)} disabled={locked} onChange={(event) => onPick([row.id], event.target.checked)} />}
+          {canWrite && row.stage !== "done" && !unpaid(row) && <input type="checkbox" aria-label={`${name}, ${order.code}: сонгох`} className="m-0 mt-0.5 size-6 shrink-0 accent-secondary" checked={picked.has(row.id)} disabled={locked} onChange={(event) => onPick([row.id], event.target.checked)} />}
           <div className="min-w-0 flex-1">
             <div className="text-[17px] leading-tight font-bold wrap-anywhere">{name}</div>
             <div className="tnum text-[15px] text-ink-2">{phoneLabel(order.customer.phone)}, <span className="whitespace-nowrap">{order.code}</span></div>
@@ -70,7 +71,7 @@ function Row({ row, now, canWrite, locked, picked, board, failures, onPick, onCo
         <div className="text-[16px] leading-[1.4] wrap-anywhere">
           <strong className="block">{formatPlaceLine(row.district, row.khoroo)}</strong>{row.addressText}
           {order.note && <span className="mt-1 block text-[15px] font-semibold text-warn">{order.note}</span>}
-          {order.dueAmount > 0 && row.stage !== "done" && <span className="tnum mt-1 block text-[15px] font-semibold text-warn">Төлбөр дутуу {money(order.dueAmount)}</span>}
+          {order.shopDueAmount > 0 && row.stage !== "done" && <span className={`tnum mt-1 block text-[15px] font-semibold ${unpaid(row) ? "text-ink-2" : "text-warn"}`}>Төлбөр дутуу {money(order.shopDueAmount)}</span>}
         </div>
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-[15px]">
           {order.items.map((item) => (

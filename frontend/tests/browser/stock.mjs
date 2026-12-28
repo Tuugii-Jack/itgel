@@ -32,7 +32,7 @@ const PLACES = [["Баянзүрх", "26-р хороо", "Хүннү хотхо�
 export const drop = (i, ahead = 0, extra = {}) => ({
   id: `d${i}`, scheduledDay: noon(ubDay(ahead)), district: PLACES[i % 6][0], khoroo: PLACES[i % 6][1], addressText: PLACES[i % 6][2], courierId: i % 6 < 2 ? "k1" : null, courierName: i % 6 < 2 ? "Б. Жолооч" : null, courierManual: false, status: i % 6 > 3 ? "DELIVERED" : i % 6 < 2 ? "ASSIGNED" : "PENDING",
   chosenAt: new Date(Date.now() - (Math.max(0, -ahead) * 24 + 6 - (i % 6)) * HOUR).toISOString(),
-  order: { id: `o${i}`, code: `PH-${String(i).padStart(3, "0")}DEL`, status: "ARRIVED", dueAmount: 0, cargoFee: 0, note: i % 6 === 0 ? "Орой 18 цагаас хойш" : null, customer: { name: NAMES[(i + 3) % NAMES.length], phone: `88${String(110000 + i)}` }, items: [{ name: ["Модон ор", "Хувцасны өлгүүр тавиур", "Гутлын шүүгээ"][i % 3], itemId: `d${i}-1`, qty: 1, selections: {}, size: null, color: null }] }, ...extra,
+  order: { id: `o${i}`, code: `PH-${String(i).padStart(3, "0")}DEL`, status: "ARRIVED", dueAmount: 0, shopDueAmount: 0, cargoFee: 0, note: i % 6 === 0 ? "Орой 18 цагаас хойш" : null, customer: { name: NAMES[(i + 3) % NAMES.length], phone: `88${String(110000 + i)}` }, items: [{ name: ["Модон ор", "Хувцасны өлгүүр тавиур", "Гутлын шүүгээ"][i % 3], itemId: `d${i}-1`, qty: 1, selections: {}, size: null, color: null }] }, ...extra,
 });
 const deliveriesOf = (n) => [...Array.from({ length: n }, (_, i) => drop(i)), drop(1002, 1), drop(1003, 1), drop(1004, -1, { status: "DELIVERED", courierId: "k1", courierName: "Б. Жолооч" })];
 /** Хүргэгчид. Дүрэм нь backend/src/modules/deliveries/couriers.ts-тэй ижил: нэг газар нэг хүнд, гараар сонгосон нь дагахгүй. */
@@ -225,16 +225,16 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
       }
       if (path === "/admin/deliveries/board") {
         const stage = query.get("stage"), rows = stageRows[stage]();
-        return { delay: server.slow.board ?? server.delay, body: { data: stage === "done" ? rows.reverse() : oldest(rows), meta: { counts: Object.fromEntries(Object.entries(stageRows).map(([key, of]) => [key, of().length])), pages: 1, busy: server.busy } } };
+        return { delay: server.slow.board ?? server.delay, body: { data: stage === "done" ? rows.reverse() : [false, true].flatMap((owing) => oldest(rows.filter((row) => (stage === "prepare" && row.order.shopDueAmount > 0) === owing))), meta: { counts: Object.fromEntries(Object.entries(stageRows).map(([key, of]) => [key, of().length])), pages: 1, busy: server.busy } } };
       }
       if (path === "/admin/deliveries/busy") return write(() => (full ? { body: { data: { busy: (server.busy = body.busy) } } } : denied));
       if (path === "/admin/deliveries/give") return write(() => {
         if (!full) return denied;
         const givenAt = server.trips.find((trip) => trip.batchId === key)?.givenAt ?? new Date().toISOString(), done = [], failed = [];
-        for (const { id, courierId, items } of body.deliveries) {
+        for (const { id, courierId, items, ...place } of body.deliveries) {
           const entry = server.deliveries.find((row) => row.id === id);
           if (server.trips.some((trip) => trip.deliveryId === id && trip.batchId === key)) { done.push(id); continue; }
-          const message = server.refuseTrip[id] ?? (entry.courierId !== courierId ? `Хүргэгч нь ${entry.courierName} болж солигдсон байна. Дахин хэвлэж өгнө үү.` : items.some((it) => !waitingItems(entry).some((row) => row.itemId === it.itemId)) ? "Бараа нь аль хэдийн өгөгдсөн эсвэл өөрчлөгдсөн байна. Хуудсаа шинэчилнэ үү." : null);
+          const message = server.refuseTrip[id] ?? (entry.courierId !== courierId ? `Хүргэгч нь ${entry.courierName} болж солигдсон байна. Дахин хэвлэж өгнө үү.` : ["district", "khoroo", "addressText"].some((key) => place[key] !== entry[key]) ? "Хаяг нь солигдсон. Дахин хэвлэнэ үү." : entry.order.shopDueAmount > 0 ? `Төлбөр ${entry.order.shopDueAmount.toLocaleString("en-US")}₮ дутуу байна. Бүрэн төлсний дараа жолоочид өгнө.` : items.some((it) => !waitingItems(entry).some((row) => row.itemId === it.itemId)) ? "Бараа нь аль хэдийн өгөгдсөн эсвэл өөрчлөгдсөн байна. Хуудсаа шинэчилнэ үү." : null);
           if (message) { failed.push({ id, code: entry.order.code, message }); continue; }
           server.trips.push({ id: `t${server.trips.length + 1}`, deliveryId: id, batchId: key, givenAt, deliveredAt: null, returnedAt: null, chosenAt: entry.chosenAt, courierId: entry.courierId, courierName: entry.courierName, itemIds: items.map((it) => it.itemId) });
           done.push(id);

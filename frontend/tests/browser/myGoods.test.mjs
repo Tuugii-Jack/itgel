@@ -141,6 +141,36 @@ for (const size of SCREENS) {
   });
 }
 
+for (const size of SCREENS) {
+  test(`${size.width}: хүргэлтээр очиж байгааг бэлдэж байгаа, жолоочид өгсөн гэж ялгана; өөр хаяг бичвэл хамт очихыг нь хэлнэ`, async () => {
+    const place = { district: "Хан-Уул", khoroo: "5-р хороо", addressText: "12-р байр, 40 тоот" }, ship = { fulfilment: "DELIVERY" };
+    const server = goodsServer([
+      order("PH-MIX111", [item("a", "Сандал", { qty: 3, itemStatus: "arrived", arrivedQty: 3, pickableQty: 3, waitingQty: 0, ...ship }), here("b", "Ширээ")], { ...ARRIVED, delivery: { ...place, status: "ASSIGNED" }, withCourier: { a: 2 } }),
+      order("PH-OUT111", [here("c", "Аяга", ship)], { ...ARRIVED, canChooseFulfilment: false, withCourier: { c: 1 } }),
+      order("PH-OLD111", [here("d", "Дэнлүү", ship)], { ...ARRIVED, canChooseFulfilment: false }),
+    ]);
+    await open(server, size);
+    await page.text("Дэнлүү");
+    const rows = () => page.eval(() => [...document.querySelectorAll('section[aria-label="Хүргэлтээр очиж байгаа"] li > div:first-child > a')].map((e) => { const text = e.innerText.split("\n").map((t) => t.trim()).filter(Boolean); return [text[0], text[1], text.at(-1)].join(" | "); }));
+    assert.deepEqual(await rows(), ["Сандал | 3 ширхгээс 2 | Жолоочид өгсөн", "Сандал | 3 ширхгээс 1 | Бэлдэж байна", "Аяга | 1 ширхэг | Жолоочид өгсөн", "Дэнлүү | 1 ширхэг | Хүргэлтээр очно"]);
+    await flat();
+    await page.eval(() => document.querySelector('section[aria-label="Хүргэлтээр очиж байгаа"]').scrollIntoView({ block: "center" }));
+    await shot(`delivering-${size.width}`);
+    await press("Авах аргаа сонгох (1)");
+    await press("Хүргүүлнэ");
+    await page.waitFor("хаяг", () => Boolean(document.querySelector("main select")));
+    await address();
+    await page.waitFor("ижил хаягт анхааруулахгүй", () => !document.body.innerText.includes("Бэлдэж байгаа бараа ч энэ хаягаар очно"));
+    await page.eval(() => { const e = document.querySelector("main textarea"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); });
+    await page.type(", 2 орц");
+    await page.text("Бэлдэж байгаа бараа ч энэ хаягаар очно");
+    await page.text("Сандал (PH-MIX111)");
+    assert.deepEqual(chosen(), []);
+    await flat();
+    assert.deepEqual(page.errors, []);
+  });
+}
+
 test("өөрөө очиж авна: хоёр захиалга хамт; төлөх каргог захиалга бүрд нь жагсаалтад үзүүлнэ", async () => {
   const server = everything();
   await open(server);

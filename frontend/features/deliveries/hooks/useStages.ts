@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
+import { rememberCounts } from "@/lib/workspaceCounts";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import type { CourierBoard, DeliveryStage, StageDelivery, StageMeta, StageResult } from "@/types";
 
@@ -36,6 +37,7 @@ export function useStages() {
       const next = await adminApi.deliveryStage(stage, page);
       if (current !== request.current) return;
       setNow(Date.now());
+      rememberCounts({ deliveries: next.counts.prepare });
       setList((before) => ({ ...next, stage, page, rows: page > 1 && before?.stage === stage ? [...before.rows, ...next.rows.filter((row) => !before.rows.some((old) => old.id === row.id))] : next.rows }));
     } catch (e) {
       if (current === request.current) setError(messageOf(e));

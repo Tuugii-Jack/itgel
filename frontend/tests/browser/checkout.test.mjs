@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { cartOf, CUP, myOrder, orderServer, products, shopApi, SHOPPER, store } from "./shop.mjs";
+import { cartOf, CUP, me, myOrder, orderServer, products, shopApi, SHOPPER, store } from "./shop.mjs";
 
 const PAY = "Захиалаад төлөх";
 let build, web, chrome, page;
@@ -326,7 +326,7 @@ test("авах аргаа 5 удаа баталгаажуулахад нэг х�
   assert.deepEqual(sent[1].body, { type: "DELIVERY", itemIds: ["a", "b"], district: "Хан-Уул", khoroo: "5-р хороо", address: "12-р байр, 40 тоот" });
 });
 
-const TERMS = "24–72 цагт хүргэнэ. Хугацааг хүргэлт сонгосон цагаас тооцно. Яг хэдэн цагт очихыг урьдчилж хэлэх боломжгүй. Ачаалал ихтэй үед 72 цагаас удаж болно.";
+const TERMS = "Каргогоо төлсний дараа 24–72 цагт хүргэнэ. Яг хэдэн цагт очихыг урьдчилж хэлэх боломжгүй. Ачаалал ихтэй үед 72 цагаас удаж болно.";
 const BUSY = "Одоо хүргэлтийн ачаалал ихтэй байна.";
 const shot = async (name) => { if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/${name}.png`, await page.screenshot()); };
 for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
@@ -370,6 +370,33 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) 
     assert.deepEqual((await steps()).map((row) => row.split(" > ")[1]), ["Таны гарт очсон"]);
     assert.ok(!(await text()).includes(TERMS) && !(await text()).includes(BUSY));
     assert.deepEqual(page.errors, []);
+  });
+}
+
+for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+  test(`өөр хаяг бичвэл бэлдэж байгаа бараа ч тийш очихыг баталгаажуулахаас өмнө хэлнэ: ${size.width}`, async () => {
+    const item = (id, name, fulfilment) => ({ id, productId: id, roundId: id, name, qty: 1, total: 1000, selections: {}, cancelled: false, itemStatus: "arrived", arrivedQty: 1, handedOverQty: 0, pickableQty: 1, waitingQty: 0, cargoFee: 0, fulfilment });
+    const place = { district: "Хан-Уул", khoroo: "5-р хороо", addressText: "12-р байр, 40 тоот" }, at = "2026-12-26T04:00:00.000Z";
+    const order = { ...myOrder("PH-MOV111", 3), status: "ARRIVED", statusLabel: "Ирсэн", canChooseFulfilment: true, fulfilment: "DELIVERY", items: [item("a", "Ширээ", "DELIVERY"), item("b", "Аяга", "DELIVERY"), item("c", "Сандал", null)],
+      delivery: { ...place, status: "ASSIGNED", scheduledDay: at, courierName: "Б. Болд" }, deliveries: [
+        { id: "t1", stage: "given", chosenAt: at, givenAt: at, deliveredAt: null, courierName: "Б. Болд", ...place, items: [{ name: "Ширээ", qty: 1 }] },
+        { id: "d1", stage: "chosen", chosenAt: at, givenAt: null, deliveredAt: null, courierName: null, ...place, items: [{ name: "Аяга", qty: 1 }] },
+      ] };
+    const account = { ...me, address: place };
+    const server = { dynamic: ({ path: at }) => (at === "/orders/PH-MOV111" ? { body: { data: order } } : at === "/me" ? { body: { data: account } } : null) };
+    const WARN = "Бэлдэж байгаа бараа ч энэ хаягаар очно", text = () => page.eval(() => document.body.innerText);
+    await open(server, { path: "/t/PH-MOV111?choose=1", ...size });
+    await page.waitFor("хүргүүлэх", () => { const e = [...document.querySelectorAll("button")].find((b) => b.innerText.startsWith("Хүргүүлнэ")); e?.click(); return Boolean(e); });
+    await page.waitFor("хаяг", () => document.querySelector("textarea")?.value === "12-р байр, 40 тоот");
+    assert.ok(!(await text()).includes(WARN), "ижил хаяг");
+    await page.eval(() => { const e = document.querySelector("textarea"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); });
+    await page.type(", 2 орц");
+    await page.text(WARN);
+    const warned = await page.eval((title) => [...document.querySelectorAll("div")].findLast((e) => e.innerText?.startsWith(title) && e.innerText !== title).innerText.split("\n").at(-1), WARN);
+    assert.equal(warned, "Аяга", "жолоочид гарсан бараа хуучин хаягаараа явна");
+    await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Баталгаажуулах").scrollIntoView({ block: "center" }));
+    await shot(`moved-${size.width}`);
+    assert.equal(page.requests.filter((r) => r.method === "POST").length, 0);
   });
 }
 
