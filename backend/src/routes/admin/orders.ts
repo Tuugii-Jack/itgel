@@ -3,6 +3,7 @@ import { OrderStatus, type Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { normalizePhone, PHONE_RE } from '../../lib/code.js';
+import { orderTitle, TITLE_ITEMS } from '../../lib/orderWords.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
 import { hashActorPayload, readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
 import { canonicalCheckoutPayload, isUniqueConstraintError, readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
@@ -108,7 +109,8 @@ adminOrdersRouter.get(
         include: {
           customer: { select: { id: true, name: true, phone: true, email: true } },
           items: {
-            select: { qty: true, unitPrice: true, costPriceSnapshot: true, cancelledAt: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, fulfilment: true, round: TRANSIT_ROUND },
+            orderBy: { id: 'asc' },
+            select: { nameSnapshot: true, qty: true, unitPrice: true, costPriceSnapshot: true, cancelledAt: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, fulfilment: true, round: TRANSIT_ROUND },
           },
           batch: true,
           delivery: { select: { courierName: true } },
@@ -138,6 +140,7 @@ adminOrdersRouter.get(
         return {
           id: order.id,
           code: order.code,
+          title: orderTitle(order),
           status: order.status,
           statusLabel: partsText(states),
           states,
@@ -730,12 +733,15 @@ adminOrdersRouter.post(
         refundedAmount: true,
         leasingFee: true,
         shopPaidAmount: true,
+        createdAt: true,
+        items: TITLE_ITEMS,
+        customer: { select: { name: true } },
       },
     });
     const byId = new Map(orders.map((o) => [o.id, o]));
 
     const succeeded: string[] = [];
-    const failed: { id: string; code?: string; message: string }[] = [];
+    const failed: { id: string; code?: string; name?: string | null; title?: string; message: string }[] = [];
 
     const cancelRun = startCancelRun();
     // Цуцлалт бүр QPay-гээс асуудаг тул 4-өөр зэрэг явуулж, вэбийн хүлээх хугацаанд багтаана.
@@ -758,6 +764,8 @@ adminOrdersRouter.post(
         failed.push({
           id,
           code: order.code,
+          name: order.customer.name,
+          title: orderTitle(order),
           message: error instanceof AppError ? error.message : 'Тодорхойгүй алдаа.',
         });
       }

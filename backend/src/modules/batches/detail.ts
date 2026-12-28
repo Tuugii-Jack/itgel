@@ -1,3 +1,4 @@
+import { orderTitle } from '../../lib/orderWords.js';
 import { prisma } from '../../prisma.js';
 import { notFound } from '../../lib/errors.js';
 import { arrivedQtyOf, handedQtyOf } from '../../lib/itemQty.js';
@@ -60,7 +61,9 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
             customer: { select: { id: true, name: true, phone: true } },
             items: {
               where: { cancelledAt: null },
+              orderBy: { id: 'asc' },
               select: {
+                nameSnapshot: true,
                 qty: true,
                 roundId: true,
                 arrivedQty: true,
@@ -91,6 +94,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
     return {
       id: order.id,
       code: order.code,
+      title: orderTitle(order),
       status: order.status,
       statusLabel: partsText(orderParts(order)),
       subtotal: order.subtotal,

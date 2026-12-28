@@ -1,3 +1,4 @@
+import { orderTitle } from '../lib/orderWords.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { audit } from '../lib/audit.js';
@@ -78,7 +79,7 @@ async function recordOwnerMissing(
       kind: 'SETTLEMENT_OWNER_MISSING',
       orderId: order.id,
       amount,
-      note: `${order.code}: Итгэлд төлөх хариуцагч тохируулаагүй тул өр үүсгэсэнгүй.`,
+      note: `Итгэлд төлөх хариуцагч тохируулаагүй тул өр үүсгэсэнгүй.`,
       actor: 'system:leasing-confirm',
     },
   });
@@ -205,6 +206,7 @@ async function insertMissingSettlements(
 export type MissingSettlementOrder = {
   id: string;
   code: string;
+  title: string;
   customerName: string;
   confirmedAt: string | null;
   amount: number;
@@ -228,7 +230,8 @@ export async function listMissingSettlementOrders(): Promise<MissingSettlementOr
         customer: { select: { name: true } },
         items: {
           where: { cancelledAt: null, qty: { gt: 0 }, itgelSettlement: { is: null } },
-          select: { qty: true, unitPrice: true },
+          orderBy: { id: 'asc' },
+          select: { nameSnapshot: true, qty: true, unitPrice: true },
         },
       },
       orderBy: { confirmedAt: 'asc' },
@@ -247,6 +250,7 @@ export async function listMissingSettlementOrders(): Promise<MissingSettlementOr
       return {
         id: order.id,
         code: order.code,
+        title: orderTitle(order),
         customerName: order.customer.name?.trim() || 'Нэргүй',
         confirmedAt: order.confirmedAt?.toISOString() ?? null,
         amount,

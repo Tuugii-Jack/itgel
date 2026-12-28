@@ -623,6 +623,8 @@ export type ArrivalAddLine = {
 export type ArrivalPreviewOrder = {
   orderId: string;
   code: string;
+  /** Хүний нэр: дэлгэцэд кодын оронд гарна. */
+  name: string;
   add: number;
   remainingAfter: number;
   fullyArrived: boolean;
@@ -636,7 +638,7 @@ export type ArrivalPreviewLine = {
   orderedQty: number;
   addQty: number;
   allocations: ArrivalPreviewOrder[];
-  stillWaiting: { orderId: string; code: string; remaining: number }[];
+  stillWaiting: { orderId: string; code: string; name: string; remaining: number }[];
 };
 
 type ArrivedCount = { roundId: string; selections: Record<string, string>; arrivedQty: number };
@@ -687,6 +689,7 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
           refundedAmount: true,
           leasingFee: true,
           shopPaidAmount: true,
+          customer: { select: { name: true, phone: true } },
         },
       },
     },
@@ -724,6 +727,8 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
         orderCreatedAt: i.order.createdAt,
       }));
     const { allocations } = allocateFifo(waiting, line.addQty);
+    /** Хэнд очихыг нэрээр нь: дотоод код гарахгүй. */
+    const nameOf = new Map(pool.map((i) => [i.order.id, i.order.customer.name?.trim() || i.order.customer.phone || 'Нэргүй']));
     const remainingById = new Map(waiting.map((w) => [w.orderId, w.qty - w.arrivedQty]));
     for (const row of allocations) {
       remainingById.set(row.orderId, (remainingById.get(row.orderId) ?? 0) - row.add);
@@ -738,6 +743,7 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
       allocations: allocations.map((row) => ({
         orderId: row.orderId,
         code: row.orderCode ?? row.orderId,
+        name: nameOf.get(row.orderId) ?? 'Нэргүй',
         add: row.add,
         remainingAfter: remainingById.get(row.orderId) ?? 0,
         fullyArrived: row.fullyArrived,
@@ -746,7 +752,7 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
         .filter(([, remaining]) => remaining > 0)
         .map(([orderId, remaining]) => {
           const item = waiting.find((w) => w.orderId === orderId);
-          return { orderId, code: item?.orderCode ?? orderId, remaining };
+          return { orderId, code: item?.orderCode ?? orderId, name: nameOf.get(orderId) ?? 'Нэргүй', remaining };
         }),
     });
     expected.push({ roundId: line.roundId, selections: line.selections, arrivedQty: currentArrived });

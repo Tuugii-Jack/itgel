@@ -16,6 +16,9 @@ export function dayWords(date: Date): string {
   return `${Number(month)}-р сарын ${Number(day)}`;
 }
 
+/** Хуучин автомат тэмдэглэл «PH-…: шалтгаан» гэж эхэлдэг байсан: кодыг нь дэлгэцэд гаргахгүй. */
+export const withoutCode = <T extends string | null>(text: T): T => (text?.replace(/^PH-[A-Z0-9]{6}: /, '') ?? null) as T;
+
 type Dated = { createdAt: Date; items: readonly Named[] };
 /** Захиалгын гарчиг: «Модон ор ба 1 бараа, 12-р сарын 28». Дэлгэцийн тал: frontend/lib/orderName.ts. */
 export const orderTitle = (order: Dated): string => `${goodsLabel(order.items)}, ${dayWords(order.createdAt)}`;

@@ -201,10 +201,10 @@ export async function handOverItems(opts: {
         throw conflict(`"${item.nameSnapshot}" цуцлагдсан тул өгөх боломжгүй.`);
       }
       if (item.order.deletedAt || item.order.status === 'CANCELLED') {
-        throw conflict(`${item.order.code} захиалга хүчингүй.`);
+        throw conflict(`"${item.nameSnapshot}" барааны захиалга цуцлагдсан, эсвэл устсан байна.`);
       }
       if (item.order.status === 'HANDED_OVER') {
-        throw conflict(`${item.order.code} аль хэдийн бүтнээр өгсөн.`);
+        throw conflict(`"${item.nameSnapshot}" барааны захиалгыг аль хэдийн бүтнээр өгсөн.`);
       }
       const currentHanded = handedQtyOf(item);
       if (!idemCreated && currentHanded === line.expectedHandedQty + line.qty) {

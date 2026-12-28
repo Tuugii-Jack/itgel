@@ -1,3 +1,5 @@
+import { orderTitle, TITLE_ITEMS } from '../../lib/orderWords.js';
+import { orderTitles } from '../orders/titles.js';
 import { REAL_PAYMENT } from '../../lib/realPayment.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prisma.js';
@@ -13,6 +15,10 @@ import { daySummary } from '../../services/itgelSettlement.js';
 import { currentLeasingPayGaps } from '../../services/settings.js';
 import { alertLabel } from '../../services/paymentAlertKinds.js';
 import { isVerifyBlocked, VERIFY_BLOCKED_CODES, verifyErrorText } from '../../services/verifyMn.js';
+
+/** Мөрийг хүн, бараагаар нь нэрлэнэ: дотоод код гарахгүй. */
+const ROW_ORDER = { id: true, createdAt: true, items: TITLE_ITEMS, customer: { select: { name: true, phone: true } } } as const;
+const personName = (customer: { name: string | null; phone: string | null }) => customer.name?.trim() || customer.phone || 'Нэргүй';
 
 export type TodayCardKey =
   | 'due_today'
@@ -570,10 +576,10 @@ export async function loadTodayCardRows(input: {
         handedOverQty: true,
         handedOverAt: true,
         cancelledAt: true,
-        order: { select: { id: true, code: true, status: true, arrivedAt: true } },
+        order: { select: { id: true, status: true, arrivedAt: true, customerId: true, customer: { select: { name: true, phone: true } } } },
       },
     });
-    const byOrder = new Map<string, { id: string; code: string; status: string; at: string | null; pieces: number }>();
+    const byOrder = new Map<string, { id: string; customerId: string; title: string; status: string; at: string | null; pieces: number }>();
     for (const item of items) {
       const pieces = pickableQtyOf(item);
       if (pieces <= 0) continue;
@@ -582,7 +588,8 @@ export async function loadTodayCardRows(input: {
       else {
         byOrder.set(item.orderId, {
           id: item.order.id,
-          code: item.order.code,
+          customerId: item.order.customerId,
+          title: personName(item.order.customer),
           status: item.order.status,
           at: item.order.arrivedAt?.toISOString() ?? null,
           pieces,
@@ -592,16 +599,18 @@ export async function loadTodayCardRows(input: {
     // A DB scan without ordering can change between page requests. Keep a
     // stable order so every pickable order is returned exactly once.
     const matched = [...byOrder.values()].sort((a, b) => a.id.localeCompare(b.id));
+    const shown = matched.slice(skip, skip + pageSize), titles = await orderTitles(shown.map((row) => row.id));
     return {
       card: input.card,
       meta: pageMeta(matched.length, page, pageSize),
-      data: matched.slice(skip, skip + pageSize).map((row) => ({
+      data: shown.map((row) => ({
         id: row.id,
-        code: row.code,
+        title: row.title,
+        label: titles.get(row.id),
         status: row.status,
         amount: row.pieces,
         at: row.at,
-        href: `/workspace/shop/handover?code=${row.code}`,
+        href: `/workspace/shop/handover?person=${row.customerId}`,
       })),
     };
   }
@@ -617,8 +626,9 @@ export async function loadTodayCardRows(input: {
       },
       select: {
         id: true,
-        code: true,
         createdAt: true,
+        items: TITLE_ITEMS,
+        customer: { select: { name: true, phone: true } },
         subtotal: true,
         leasingFee: true,
         paidAmount: true,
@@ -635,7 +645,8 @@ export async function loadTodayCardRows(input: {
       if (steps.length === 0) return [];
       return [{
         id: order.id,
-        code: order.code,
+        title: personName(order.customer),
+        label: orderTitle(order),
         amount: steps.reduce((sum, step) => sum + step.amount, 0),
         paidAmount: steps.reduce((sum, step) => sum + step.paidAmount, 0),
         remainingAmount: steps.reduce((sum, step) => sum + step.remaining, 0),
@@ -672,7 +683,7 @@ export async function loadTodayCardRows(input: {
           id: true,
           amount: true,
           createdAt: true,
-          order: { select: { id: true, code: true } },
+          order: { select: ROW_ORDER },
         },
       }),
     ]);
@@ -681,11 +692,12 @@ export async function loadTodayCardRows(input: {
       meta: pageMeta(total, page, pageSize),
       data: rows.map((row) => ({
         id: row.id,
-        code: row.order.code,
+        title: personName(row.order.customer),
+        label: orderTitle(row.order),
         amount: row.amount,
         at: row.createdAt.toISOString(),
         href: shop
-          ? `/workspace/shop?q=${row.order.code}`
+          ? `/workspace/shop?order=${row.order.id}`
           : `/workspace/leasing?order=${row.order.id}`,
       })),
     };
@@ -705,7 +717,7 @@ export async function loadTodayCardRows(input: {
         take: pageSize,
         select: {
           id: true,
-          sourceOrderCode: true,
+          customerName: true,
           remainingAmount: true,
           productName: true,
         },
@@ -716,7 +728,7 @@ export async function loadTodayCardRows(input: {
       meta: pageMeta(total, page, pageSize),
       data: rows.map((row) => ({
         id: row.id,
-        code: row.sourceOrderCode,
+        title: row.customerName.trim() || 'Нэргүй',
         amount: row.remainingAmount,
         label: row.productName,
         href: '/workspace/shop/leasing-settlements?remaining=1',
@@ -745,7 +757,7 @@ export async function loadTodayCardRows(input: {
       return [
         {
           id: batch.id,
-          code: batch.name,
+          title: batch.name,
           amount: input.card === 'short_cargo' ? row.linkedQty - row.arrivedQty : row.unlinkedQty,
           href: `/workspace/shop/batches/${batch.id}`,
         },
@@ -775,7 +787,7 @@ export async function loadTodayCardRows(input: {
           kind: true,
           amount: true,
           createdAt: true,
-          order: { select: { id: true, code: true } },
+          order: { select: ROW_ORDER },
         },
       }),
     ]);
@@ -784,9 +796,9 @@ export async function loadTodayCardRows(input: {
       meta: pageMeta(total, page, pageSize),
       data: rows.map((row) => ({
         id: row.id,
-        code: row.order?.code,
+        title: row.order ? personName(row.order.customer) : alertLabel(row.kind),
         amount: row.amount,
-        label: alertLabel(row.kind),
+        label: row.order ? `${alertLabel(row.kind)}, ${orderTitle(row.order)}` : undefined,
         at: row.createdAt.toISOString(),
         href: row.order && opensPaymentAlerts(input) ? `/workspace/shop?order=${row.order.id}` : alertsHref(input),
       })),

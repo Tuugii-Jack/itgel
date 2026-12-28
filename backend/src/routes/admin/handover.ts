@@ -1,3 +1,4 @@
+import { orderTitle } from '../../lib/orderWords.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
@@ -195,6 +196,7 @@ adminHandoverRouter.get(
           return {
             orderId: order.id,
             code: order.code,
+            title: orderTitle(order),
             status: order.status,
             statusLabel: partsText(orderParts(order)),
             subtotal: order.subtotal,
@@ -220,6 +222,7 @@ adminHandoverRouter.get(
               ...adminOrderItem(item),
               orderId: order.id,
               orderCode: order.code,
+              orderTitle: orderTitle(order),
               orderStatus: order.status,
               orderStatusLabel: partsText(orderParts(order)),
               dueAmount: order.dueAmount,
