@@ -2,11 +2,13 @@ import { Prisma } from '@prisma/client';
 import { toIso } from '../../lib/date.js';
 import { notFound } from '../../lib/errors.js';
 import { pickableQtyOf } from '../../lib/itemQty.js';
-import { leasingFeeHold, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
+import { leasingFeeHold, leasingView, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
 import { goodsLabel, orderTitle } from '../../lib/orderWords.js';
 import { prisma } from '../../prisma.js';
 import { shopDueAmount } from '../../services/money.js';
 import { LINE_PRODUCT, publicOrderItem } from '../../services/serialize.js';
+import { qtyWithCourier } from '../deliveries/withCourier.js';
+import { swapBlock } from './editRules.js';
 import { orderHistory } from './history.js';
 import { goodsParts, isOrdered, ORDERED_SQL, STATE_LABEL, TRANSIT_ROUND, type GoodsState } from './state.js';
 
@@ -58,7 +60,7 @@ function piecesOf(q: string | undefined): Prisma.Sql {
 }
 
 type PageRow = {
-  customerId: string; pieces: number; amount: bigint; first_at: Date; last_at: Date; names: number; top: string[]; due: bigint; total: number;
+  customerId: string; pieces: number; amount: bigint; first_at: Date; last_at: Date; names: number; top: string[]; orders: string[]; total: number;
   waiting: number | null; transit: number | null; none: number | null; pickup: number | null; delivery: number | null;
 };
 
@@ -79,20 +81,23 @@ export async function listPeople(input: { tab: PeopleTab; sub?: PeopleSub; q?: s
         FROM p WHERE ${only} GROUP BY p."customerId" HAVING bool_or(p.hit OR p.person_hit)
         ORDER BY ${order} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
       )
-      SELECT page."customerId", page.pieces, page.amount, page.first_at, page.last_at, page.names, page.top, page.total, page.waiting, page.transit, page."none", page.pickup, page.delivery,
-             (SELECT COALESCE(SUM(GREATEST(0, o."dueAmount")), 0) FROM "Order" o WHERE o.id = ANY(page.orders) AND o."debtClosedAt" IS NULL) AS due
+      SELECT page."customerId", page.pieces, page.amount, page.first_at, page.last_at, page.names, page.top, page.orders, page.total, page.waiting, page.transit, page."none", page.pickup, page.delivery
       FROM page ORDER BY ${order}`,
   ]);
-  const [customers, items] = rows.length === 0 ? [[], []] : await Promise.all([
+  const [customers, items, owing] = rows.length === 0 ? [[], [], []] : await Promise.all([
     prisma.customer.findMany({ where: { id: { in: rows.map((row) => row.customerId) } }, select: { id: true, name: true, phone: true } }),
     prisma.orderItem.findMany({ where: { id: { in: rows.flatMap((row) => row.top) } }, include: { product: LINE_PRODUCT } }),
+    prisma.order.findMany({ where: { id: { in: rows.flatMap((row) => row.orders) }, dueAmount: { gt: 0 }, debtClosedAt: null } }),
   ]);
+  /** Дэлгүүрт ба лизингийн дансанд төлөх нь тусдаа: лизингийнхийг дэлгүүрийн кассанд авахгүй. */
+  const dues = new Map(owing.map((order) => { const { feeDue, principalDue } = leasingView(order); return [order.id, { due: order.dueAmount, shop: shopDueAmount(order), leasing: feeDue + principalDue }]; }));
   const people = new Map(customers.map((row) => [row.id, row])), goods = new Map(items.map((row) => [row.id, row]));
   const countOf = (key: PeopleTab, part: string | null) => counted.find((row) => row.tab === key && row.sub === part)?.people ?? 0;
   return {
     data: rows.map((row) => {
       const { name, phone } = people.get(row.customerId)!, first = row.top.map((id) => goods.get(id)!);
       // Өөр өөр барааны зураг: ижил барааг гурав давтахгүй.
+      const owed = (key: 'due' | 'shop' | 'leasing') => row.orders.reduce((sum, id) => sum + (dues.get(id)?.[key] ?? 0), 0);
       const shown = [...new Map(first.map((item) => [item.nameSnapshot, item])).values()].slice(0, 3);
       return {
         customer: { id: row.customerId, name: name?.trim() || null, phone },
@@ -103,7 +108,7 @@ export async function listPeople(input: { tab: PeopleTab; sub?: PeopleSub; q?: s
         parts: SUBS_OF[tab].flatMap((key) => (row[key] ? [{ key, qty: row[key]! }] : [])),
         /** Захиалсан, Олгосон: сүүлийнх. Ирсэн: хамгийн удаан хүлээсэн барааных. */
         at: (tab === 'arrived' ? row.first_at : row.last_at).toISOString(),
-        amount: Number(row.amount), due: Number(row.due),
+        amount: Number(row.amount), due: owed('due'), shopDue: owed('shop'), leasingDue: owed('leasing'),
       };
     }),
     meta: {
@@ -112,6 +117,15 @@ export async function listPeople(input: { tab: PeopleTab; sub?: PeopleSub; q?: s
       subs: Object.fromEntries(SUBS_OF[tab].map((key) => [key, countOf(tab, key)])) as Partial<Record<PeopleSub, number>>,
     },
   };
+}
+
+/** Тухайн цэс, шүүлт, хайлтад орсон захиалгууд: Excel, хэвлэхэд дэлгэц дээрхтэй ижил хүрээ. */
+export async function peopleOrderIds({ tab, sub, q }: { tab: PeopleTab; sub?: PeopleSub; q?: string }, limit: number): Promise<string[]> {
+  const part = sub && SUBS_OF[tab].includes(sub) ? Prisma.sql` AND p.sub = ${sub}` : Prisma.empty;
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    ${piecesOf(q?.trim() || undefined)}, found AS (SELECT p."customerId" FROM p WHERE p.tab = ${tab}${part} GROUP BY p."customerId" HAVING bool_or(p.hit OR p.person_hit))
+    SELECT p."orderId" AS id FROM p JOIN found USING ("customerId") WHERE p.tab = ${tab}${part} GROUP BY p."orderId" ORDER BY MAX(p.at) DESC, p."orderId" LIMIT ${limit}`;
+  return rows.map((row) => row.id);
 }
 
 const PERSON_ORDER = {
@@ -128,13 +142,15 @@ export async function personOrders(customerId: string, role: string | undefined)
   ]);
   if (!customer) throw notFound('Хэрэглэгч олдсонгүй.');
   const visible = orders.filter((order) => !leasingFeeHold(order));
+  // «Солих» зөвхөн ADMIN-д, сольж болох мөрөнд л. Дүрэм нь солих дэлгэцийнхтэй нэг.
+  const out = role === 'ADMIN' ? await qtyWithCourier(prisma, { orderId: { in: visible.map((order) => order.id) } }) : null;
   const goods = visible.flatMap((order) => order.items.flatMap((item) => goodsParts(order, item).flatMap((part) => {
     const tab = SECTION[part.state];
     if (!tab) return [];
     const { name, image, selections, size, color } = publicOrderItem(item);
     return [{
       key: `${item.id}-${part.state}`, itemId: item.id, orderId: order.id, tab, state: part.state, stateLabel: STATE_LABEL[part.state], name, image, selections, size, color, qty: part.qty, amount: part.qty * item.unitPrice,
-      method: part.state === 'ARRIVED' ? item.fulfilment : null, orderedAt: order.createdAt.toISOString(),
+      swap: out !== null && part.state !== 'TAKEN' && swapBlock(order, item, out) === null, method: part.state === 'ARRIVED' ? item.fulfilment : null, orderedAt: order.createdAt.toISOString(),
       at: toIso(part.state === 'TAKEN' ? item.handedOverAt ?? order.handedOverAt : part.state === 'ARRIVED' ? item.arrivedAt ?? order.arrivedAt : null),
     }];
   })));

@@ -10,6 +10,7 @@ import { orderPayLine, PAY_TEXT } from "@/lib/orderPayLine";
 import { useWide } from "@/lib/useWide";
 import type { AdminOrderRow } from "@/types";
 import { doneAt, gotBy, owes } from "../lib/stage";
+import { UnpaidActions } from "./UnpaidActions";
 
 type Shared = {
   deleted: boolean;
@@ -19,6 +20,8 @@ type Shared = {
   locked: boolean;
   onToggle: (id: string) => void;
   onOpen: (id: string) => void;
+  /** ADMIN «Төлөөгүй» жагсаалтад: мөрөөс нь төлбөр бүртгэнэ, «Захиалсан»-д оруулна. */
+  onUnpaidChanged?: () => unknown;
 };
 type RowProps = Shared & { order: AdminOrderRow; selected: boolean };
 
@@ -52,14 +55,15 @@ function OpenLink({ order, onOpen, className, children, label }: { order: AdminO
   return <a href={`/workspace/shop?order=${order.id}`} aria-label={label} onClick={open} className={className}>{children}</a>;
 }
 
-function Action({ order, deleted, onOpen }: { order: AdminOrderRow; deleted: boolean; onOpen: (id: string) => void }) {
+function Action({ order, deleted, onOpen, onUnpaidChanged }: { order: AdminOrderRow; deleted: boolean } & Pick<Shared, "onOpen" | "onUnpaidChanged">) {
+  if (onUnpaidChanged && !deleted && order.status === "NEW" && order.dueAmount > 0) return <span className="flex flex-wrap justify-end gap-2"><UnpaidActions id={order.id} title={order.title} customer={order.customer.name} due={order.dueAmount} onChanged={onUnpaidChanged} /></span>;
   if (!deleted && order.status === "ARRIVED") {
     return <Link href={`/workspace/shop/handover?person=${order.customer.id}`} prefetch={false} className={buttonClass({ size: "sm" })}>Олгох<LinkPending /></Link>;
   }
   return <OpenLink order={order} onOpen={onOpen} className={buttonClass({ size: "sm", variant: "outline" })} label={`${labelOf(order)} нээх`}>Нээх</OpenLink>;
 }
 
-const TableRow = memo(function TableRow({ order, selected, selectable, locked, deleted, onToggle, onOpen }: RowProps) {
+const TableRow = memo(function TableRow({ order, selected, selectable, locked, deleted, onToggle, onOpen, onUnpaidChanged }: RowProps) {
   const pay = orderPayLine(order);
   const cell = "border-b border-line p-3 align-middle";
   return (
@@ -75,13 +79,13 @@ const TableRow = memo(function TableRow({ order, selected, selectable, locked, d
       </td>
       <td className={cell}><div className="tnum text-[16px] font-bold">{sumOf(order)}</div><div className={`tnum font-semibold ${PAY_TEXT[pay.tone]}`}>{pay.label}</div></td>
       <td className={cell}><StageBadge order={order} /><div className="mt-1 max-w-[230px] truncate text-[14px] text-ink-2">{progressNote(order, deleted)}</div></td>
-      <td className={`${cell} pr-5 text-right`}><Action order={order} deleted={deleted} onOpen={onOpen} /></td>
+      <td className={`${cell} pr-5 text-right`}><Action order={order} deleted={deleted} onOpen={onOpen} onUnpaidChanged={onUnpaidChanged} /></td>
     </tr>
   );
 });
 
-const OrderCard = memo(function OrderCard({ order, selected, selectable, locked, deleted, onToggle, onOpen }: RowProps) {
-  const pay = orderPayLine(order);
+const OrderCard = memo(function OrderCard({ order, selected, selectable, locked, deleted, onToggle, onOpen, onUnpaidChanged }: RowProps) {
+  const pay = orderPayLine(order), unpaid = onUnpaidChanged && order.status === "NEW" && order.dueAmount > 0;
   return (
     <li className={`flex flex-col rounded-[14px] border bg-bg ${selected ? "border-secondary" : "border-line"}`}>
       <div className="flex flex-1 items-center gap-3 pr-3.5 pl-3.5">
@@ -93,9 +97,9 @@ const OrderCard = memo(function OrderCard({ order, selected, selectable, locked,
         </OpenLink>
         {order.customer.phone && <a href={`tel:${order.customer.phone}`} aria-label={`${customerNameLabel(order.customer.name)} руу залгах`} className="press grid size-12 shrink-0 place-items-center rounded-[12px] bg-primary-soft text-secondary active:bg-primary-muted"><PhoneIcon /></a>}
       </div>
-      <div className="flex min-h-14 items-center justify-between gap-2.5 border-t border-line px-3.5 py-1.5">
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-2.5 border-t border-line px-3.5 py-1.5">
         <span className="tnum min-w-0"><strong className="text-[17px] font-bold">{sumOf(order)}</strong> <span className={`text-[14px] font-semibold ${PAY_TEXT[pay.tone]}`}>{pay.label}</span></span>
-        {!deleted && order.status === "ARRIVED" && <Action order={order} deleted={deleted} onOpen={onOpen} />}
+        {!deleted && (unpaid || order.status === "ARRIVED") && <Action order={order} deleted={deleted} onOpen={onOpen} onUnpaidChanged={onUnpaidChanged} />}
       </div>
     </li>
   );

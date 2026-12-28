@@ -14,7 +14,7 @@ import { asyncHandler, param, query, validate } from '../../middleware/validate.
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
 import { completionOf, LAST_PAYMENT, missingOf, ORDER_STAGES, stageWhere } from '../../modules/orders/completion.js';
 import { orderEditInfo, previewOrderEdit, saveOrderEdit, swapInfo } from '../../modules/orders/edit.js';
-import { listPeople, PEOPLE_SUBS, PEOPLE_TABS, personOrders } from '../../modules/orders/people.js';
+import { listPeople, PEOPLE_SUBS, PEOPLE_TABS, peopleOrderIds, personOrders } from '../../modules/orders/people.js';
 import { COUNTER_METHODS } from '../../modules/orders/counterPayment.js';
 import { assertMayRecord, referenceOf } from '../../modules/orders/manualPayment.js';
 import { MAX_INT } from '../../lib/inputs.js';
@@ -214,6 +214,9 @@ const exportQuery = z.object({
   stage: z.enum(ORDER_STAGES).optional(),
   claimed: z.coerce.boolean().optional(),
   deleted: z.coerce.boolean().optional(),
+  /** «Захиалга» хуудасны цэс, дэд шүүлт: дэлгэц дээрх хүмүүсийн тэр төлөвийн захиалгууд. */
+  tab: z.enum(PEOPLE_TABS).optional(),
+  sub: z.enum(PEOPLE_SUBS).optional(),
   /** Сонгосон захиалгын id — таслалаар (шүүлтээс илүү чухал). */
   ids: z.string().trim().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(500),
@@ -231,7 +234,7 @@ adminOrdersRouter.get(
     const q = query<z.infer<typeof exportQuery>>(req);
     const ids = q.ids
       ? [...new Set(q.ids.split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 500)
-      : null;
+      : q.tab ? await peopleOrderIds({ tab: q.tab, sub: q.sub, q: q.q }, q.limit) : null;
 
     const where: Prisma.OrderWhereInput = ids
       ? { id: { in: ids }, ...SHOP_STAFF_ORDER_WHERE }

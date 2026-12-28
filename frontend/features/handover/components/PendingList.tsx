@@ -3,11 +3,10 @@
 import { memo, type MouseEvent } from "react";
 import { Button, Pressable } from "@/components/ui";
 import { customerNameLabel, money, phoneLabel } from "@/lib/format";
-import { leasingAccountDue, shopDueOf } from "@/lib/leasing";
-import type { AdminOrderRow, HandoverCustomer } from "@/types";
+import { partsText, whenText } from "@/features/orders/lib/people";
+import type { HandoverCustomer, PersonRow } from "@/types";
 
 const rowLook = "press grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-t border-line px-3.5 py-3 text-left text-ink no-underline active:bg-primary-soft lg:px-5";
-const FULFILMENT = { PICKUP: "Өөрөө авна", DELIVERY: "Хүргэлт" } as const;
 
 /** Дэлгүүрт авах мөнгө, лизингийн үлдэгдэл хоёр өөр данс: хольж нэмэхгүй. */
 function Due({ shop, leasing, note }: { shop: number; leasing: number; note: string }) {
@@ -19,31 +18,32 @@ function Due({ shop, leasing, note }: { shop: number; leasing: number; note: str
   );
 }
 
-const PendingRow = memo(function PendingRow({ order, current, onOpen }: { order: AdminOrderRow; current: boolean; onOpen: (code: string) => void }) {
+const PendingRow = memo(function PendingRow({ row, current, onOpen }: { row: PersonRow; current: boolean; onOpen: (id: string) => void }) {
   const open = (event: MouseEvent) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
     event.preventDefault();
-    onOpen(order.code);
+    onOpen(row.customer.id);
   };
   return (
     <li>
-      <a href={`/workspace/shop/handover?code=${encodeURIComponent(order.code)}`} aria-current={current || undefined} onClick={open} className={`${rowLook} ${current ? "bg-primary-soft" : "hover:bg-surface"}`}>
+      <a href={`/workspace/shop/handover?person=${encodeURIComponent(row.customer.id)}`} aria-current={current || undefined} onClick={open} className={`${rowLook} ${current ? "bg-primary-soft" : "hover:bg-surface"}`}>
         <span className="min-w-0">
-          <span className="block text-[17px] font-bold wrap-anywhere">{customerNameLabel(order.customer.name)}</span>
-          <span className="tnum block text-[15px] text-ink-2">{phoneLabel(order.customer.phone)}, {order.code}, {order.itemCount} ш</span>
+          <span className="block text-[17px] font-bold wrap-anywhere">{customerNameLabel(row.customer.name)}</span>
+          <span className="tnum block text-[15px] text-ink-2">{phoneLabel(row.customer.phone)}</span>
+          <span className="tnum block text-[15px] wrap-anywhere text-ink-2">{row.goods}, {partsText(row)}</span>
         </span>
-        <Due shop={shopDueOf(order)} leasing={leasingAccountDue(order)} note={order.fulfilment ? FULFILMENT[order.fulfilment] : "Авах арга сонгоогүй"} />
+        <Due shop={row.shopDue} leasing={row.leasingDue} note={whenText("arrived", row.at)} />
       </a>
     </li>
   );
 });
 
-/** Агуулахад ирсэн, хараахан олгоогүй захиалга. */
-export function PendingList({ rows, total, currentCode, onOpen, onMore }: { rows: AdminOrderRow[]; total: number; currentCode: string | null; onOpen: (code: string) => void; onMore: () => Promise<void> }) {
+/** Дэлгүүрт ирсэн, олгоогүй бараатай хүмүүс. Удаан хүлээсэн нь дээрээ. */
+export function PendingList({ rows, total, currentId, onOpen, onMore }: { rows: PersonRow[]; total: number; currentId: string | null; onOpen: (id: string) => void; onMore: () => Promise<void> }) {
   return (
     <>
-      <h2 className="tnum m-0 px-3.5 pt-1.5 pb-2.5 text-[16px] font-bold text-secondary lg:px-5">Хүлээж байгаа {total} захиалга</h2>
-      <ul className="m-0 list-none p-0">{rows.map((order) => <PendingRow key={order.id} order={order} current={order.code === currentCode} onOpen={onOpen} />)}</ul>
+      <h2 className="tnum m-0 px-3.5 pt-1.5 pb-2.5 text-[16px] font-bold text-secondary lg:px-5">Хүлээж байгаа {total} хүн</h2>
+      <ul className="m-0 list-none p-0">{rows.map((row) => <PendingRow key={row.customer.id} row={row} current={row.customer.id === currentId} onOpen={onOpen} />)}</ul>
       {rows.length < total && <div className="border-t border-line p-3 text-center"><Button variant="ghost" onClick={onMore}>{`Цааш үзэх, ${total - rows.length} үлдсэн`}</Button></div>}
     </>
   );

@@ -352,6 +352,45 @@ export type GoodsState = "UNPAID" | "ORDERED" | "ON_THE_WAY" | "ARRIVED" | "TAKE
 /** Урагшилснаас нь эхэлсэн ширхгүүд. */
 export interface GoodsPart { state: GoodsState; qty: number }
 
+export type PeopleTab = "ordered" | "arrived" | "taken";
+export type PeopleSub = "waiting" | "transit" | "none" | "pickup" | "delivery";
+/** Админы «Захиалга»-ын нэг мөр: нэг хүн, зөвхөн тухайн цэсний бараа, дүнгээрээ. */
+export interface PersonRow {
+  customer: { id: string; name: string | null; phone: string };
+  images: (string | null)[];
+  /** «Модон ор ба 1 бараа» */
+  goods: string;
+  pieces: number;
+  parts: { key: PeopleSub; qty: number }[];
+  at: string;
+  amount: number;
+  due: number;
+  /** Дэлгүүрт авах нь. Лизингийнхийг лизингийн дансанд төлнө. */
+  shopDue: number;
+  leasingDue: number;
+}
+export interface PeopleMeta { total: number; page: number; pageSize: number; pages: number; counts: Record<PeopleTab, number>; subs: Partial<Record<PeopleSub, number>> }
+export interface PersonGoods {
+  key: string; itemId: string; orderId: string; tab: PeopleTab; state: GoodsState; stateLabel: string; name: string; image: string | null;
+  selections: Record<string, string>; size: string | null; color: string | null; qty: number; amount: number;
+  /** ADMIN-д, сольж болох мөрөнд л. */
+  swap: boolean;
+  method: "PICKUP" | "DELIVERY" | null; orderedAt: string; at: string | null;
+}
+/** Хүний нэг худалдан авалт. `ordered` — төлөөгүй биш, «Захиалсан» болсон. */
+export interface PersonPurchase { id: string; title: string; goods: string; createdAt: string; status: OrderStatus; ordered: boolean; isLeasing: boolean; subtotal: number; due: number; shopDue: number; claimed: boolean }
+export interface PersonEvent { id: string; at: string; by: string; orderId: string; order: string; title: string; detail: string | null }
+export interface PersonOrders {
+  customer: { id: string; name: string | null; phone: string; email: string | null };
+  goods: PersonGoods[];
+  orders: PersonPurchase[];
+  due: number;
+  /** Дэлгүүрт олгоход бэлэн ширхэг. */
+  ready: number;
+  /** Зөвхөн ADMIN, OWNER-т. */
+  history: PersonEvent[] | null;
+}
+
 export interface AdminOrderRow {
   id: string;
   code: string;

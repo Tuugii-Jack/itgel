@@ -30,6 +30,7 @@ export type CounterDue = { orderId: string; amount: number };
 /** Кодоор олсон захиалга, нэр утсаар олсон хүн хоёулаа нэг дэлгэцтэй. */
 export type GiveTarget = {
   key: string;
+  customerId: string;
   name: string | null;
   phone: string | null;
   email: string | null;
@@ -90,6 +91,7 @@ export function orderTarget(order: Found): GiveTarget {
   const orders = [{ code: order.code, title, subtotal: order.subtotal, deliveryFee: order.deliveryFee, storageFee: order.storageFee, cargoFee: order.cargoFee, paidAmount: order.paidAmount, dueAmount: order.dueAmount, isLeasing: order.isLeasing, shopDueAmount: shopDue, leasingDueAmount: leasingAccountDue(order) }];
   return {
     key: order.id,
+    customerId: order.customer.id,
     name: order.customer.name,
     phone: order.customer.phone,
     email: order.customer.email ?? null,
@@ -110,6 +112,7 @@ export function orderTarget(order: Found): GiveTarget {
 export function customerTarget(customer: HandoverCustomer): GiveTarget {
   return {
     key: customer.id,
+    customerId: customer.id,
     name: customer.name,
     phone: customer.phone,
     email: customer.email,

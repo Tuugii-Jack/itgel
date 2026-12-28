@@ -10,6 +10,7 @@ import { isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
 import { downloadOrdersExcel, printOrders, type OrderExportSelection } from "@/lib/printing/orderExport";
 import { orderAttempts, orderReplyLost } from "@/lib/orderAttempt";
+import { CHECK_AGAIN, outdated } from "../lib/outdated";
 import { hasCustomizedSms, markCustomizedSms, smsTextsEqual } from "@/lib/smsEditOnce";
 import { smsStatusLabel } from "@/lib/smsStatus";
 import { useToast } from "@/lib/toast";
@@ -35,13 +36,6 @@ export type OrderWorkspaceApi = {
   cancelOrderQpayPayment: typeof adminApi.cancelOrderQpayPayment;
   refundOrderQpayPayment: typeof adminApi.refundOrderQpayPayment;
 };
-
-/** Цуцлах, төлбөр бүртгэх гэтэл мөнгө орсон, эсвэл төлөв нь аль хэдийн өөр болсон: дэлгэц дээрх нь хуучин тул дахин ачаална. */
-function outdated(error: unknown): boolean {
-  const code = error instanceof ApiError ? (error.details as { code?: string } | undefined)?.code : undefined;
-  return code !== undefined && ["CANCEL_ORDER_PAID", "STATUS_CHANGED", "DUE_CHANGED", "QPAY_PAID"].includes(code);
-}
-const CHECK_AGAIN = "Захиалгыг дахин уншлаа: бүртгэгдсэн эсэхийг хараад, болоогүй бол дахин дарна уу.";
 
 const messageOf = (error: unknown, fallback = "Гүйцэтгэж чадсангүй."): string => (error instanceof ApiError ? error.message : fallback);
 

@@ -25,11 +25,23 @@ import type {
   PaymentLedger,
   PaymentMethod,
   OrderStatus,
+  PeopleMeta,
+  PeopleSub,
+  PeopleTab,
+  PersonOrders,
+  PersonRow,
 } from "@/types";
 
 export const adminOrdersApi = {
   orders: (query?: Query) =>
     request<AdminOrderRow[]>("/admin/orders", { ...adminAuth, query }),
+
+  /** Нэг хүн нэг мөр: Захиалсан, Ирсэн, Олгосон. */
+  orderPeople: async (query: { tab: PeopleTab; sub?: PeopleSub; q?: string; page?: number; pageSize?: number }) => {
+    const { data, meta } = await request<PersonRow[]>("/admin/orders/people", { ...adminAuth, query });
+    return { data, meta: meta as unknown as PeopleMeta };
+  },
+  personOrders: (customerId: string) => request<PersonOrders>(`/admin/orders/people/${encodeURIComponent(customerId)}`, adminAuth).then((r) => r.data),
 
   /** Шүүлт/сонголтын дагуу дэлгэрэнгүй захиалга (Excel, хэвлэх). */
   exportOrders: (query?: Query) =>
@@ -130,7 +142,7 @@ export const adminOrdersApi = {
     request<{
       requested: number;
       succeeded: number;
-      failed: { id: string; code?: string; message: string }[];
+      failed: { id: string; name?: string | null; title?: string; message: string }[];
       status: string;
     }>("/admin/orders/bulk-status", {
       ...adminAuth,

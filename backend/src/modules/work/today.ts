@@ -1,5 +1,4 @@
-import { orderTitle, TITLE_ITEMS } from '../../lib/orderWords.js';
-import { orderTitles } from '../orders/titles.js';
+import { goodsLabel, orderTitle, TITLE_ITEMS } from '../../lib/orderWords.js';
 import { REAL_PAYMENT } from '../../lib/realPayment.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prisma.js';
@@ -318,7 +317,7 @@ export async function loadTodayWork(input: {
             order: { deletedAt: null, status: { not: 'CANCELLED' }, ...SHOP_STAFF_ORDER_WHERE },
           },
           select: {
-            orderId: true,
+            order: { select: { customerId: true } },
             qty: true,
             arrivedQty: true,
             handedOverQty: true,
@@ -327,12 +326,12 @@ export async function loadTodayWork(input: {
           },
         });
         const pickable = items.filter((item) => pickableQtyOf(item) > 0);
-        const orderIds = new Set(pickable.map((item) => item.orderId));
+        const people = new Set(pickable.map((item) => item.order.customerId));
         const pieceCount = pickable.reduce((sum, item) => sum + pickableQtyOf(item), 0);
         return {
           key: 'arrived_unhanded' as const,
           label: 'Ирсэн, олгоогүй',
-          count: orderIds.size,
+          count: people.size,
           amount: pieceCount,
           href: '/workspace/shop/handover',
         };
@@ -569,49 +568,34 @@ export async function loadTodayCardRows(input: {
         arrivedQty: { gt: 0 },
         order: { deletedAt: null, status: { not: 'CANCELLED' }, ...SHOP_STAFF_ORDER_WHERE },
       },
+      orderBy: { id: 'asc' },
       select: {
-        orderId: true,
         qty: true,
         arrivedQty: true,
         handedOverQty: true,
         handedOverAt: true,
         cancelledAt: true,
-        order: { select: { id: true, status: true, arrivedAt: true, customerId: true, customer: { select: { name: true, phone: true } } } },
+        nameSnapshot: true,
+        order: { select: { arrivedAt: true, customerId: true, customer: { select: { name: true, phone: true } } } },
       },
     });
-    const byOrder = new Map<string, { id: string; customerId: string; title: string; status: string; at: string | null; pieces: number }>();
+    // Нэг хүн нэг мөр: олголтын жагсаалт, цэсний тоотой ижил.
+    const people = new Map<string, { title: string; at: Date | null; pieces: number; items: { nameSnapshot: string }[] }>();
     for (const item of items) {
       const pieces = pickableQtyOf(item);
       if (pieces <= 0) continue;
-      const current = byOrder.get(item.orderId);
-      if (current) current.pieces += pieces;
-      else {
-        byOrder.set(item.orderId, {
-          id: item.order.id,
-          customerId: item.order.customerId,
-          title: personName(item.order.customer),
-          status: item.order.status,
-          at: item.order.arrivedAt?.toISOString() ?? null,
-          pieces,
-        });
-      }
+      const { customerId, customer, arrivedAt } = item.order, row = people.get(customerId) ?? { title: personName(customer), at: arrivedAt, pieces: 0, items: [] };
+      row.pieces += pieces;
+      row.items.push(item);
+      if (arrivedAt && (!row.at || arrivedAt < row.at)) row.at = arrivedAt;
+      people.set(customerId, row);
     }
-    // A DB scan without ordering can change between page requests. Keep a
-    // stable order so every pickable order is returned exactly once.
-    const matched = [...byOrder.values()].sort((a, b) => a.id.localeCompare(b.id));
-    const shown = matched.slice(skip, skip + pageSize), titles = await orderTitles(shown.map((row) => row.id));
+    // Хуудас солиход дараалал хэвээр: удаан хүлээсэн нь дээрээ.
+    const matched = [...people].sort(([a, x], [b, y]) => (x.at?.getTime() ?? 0) - (y.at?.getTime() ?? 0) || a.localeCompare(b));
     return {
       card: input.card,
       meta: pageMeta(matched.length, page, pageSize),
-      data: shown.map((row) => ({
-        id: row.id,
-        title: row.title,
-        label: titles.get(row.id),
-        status: row.status,
-        amount: row.pieces,
-        at: row.at,
-        href: `/workspace/shop/handover?person=${row.customerId}`,
-      })),
+      data: matched.slice(skip, skip + pageSize).map(([id, row]) => ({ id, title: row.title, label: goodsLabel(row.items), amount: row.pieces, at: row.at?.toISOString() ?? null, href: `/workspace/shop/handover?person=${id}` })),
     };
   }
 

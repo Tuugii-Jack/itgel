@@ -2,6 +2,7 @@
 
 import { customerNameLabel } from "@/lib/format";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, MoreHorizontal, Plus, Printer, Trash2 } from "lucide-react";
 import { OrderExportPanel } from "@/components/admin/OrderExportPanel";
@@ -18,27 +19,44 @@ import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery
 import type { AdminOrderRow, OrderStatus } from "@/types";
 import { orderQuery, useOrderList } from "../hooks/useOrderList";
 import { STAGE_LABEL, stageOf, stageParam, type OrderStage } from "../lib/stage";
+import { usePeople } from "../hooks/usePeople";
+import { subOf, tabOf } from "../lib/people";
 import { OrderDetail } from "./OrderDetail";
+import { PeoplePage } from "./people/PeoplePage";
+import { PersonPage } from "./people/PersonPage";
 import { OrdersList } from "./OrdersList";
 
 type Tab = "all" | "claimed" | OrderStatus;
 type ExportMode = "print" | "excel";
+/** Шүүлтээ бүгдийг арилгасан ч захиалгаар харах жагсаалтдаа үлдэнэ. */
+const STAY = { list: "1" };
 const CLEAR = { stage: null, status: null, claimed: null, deleted: null };
 
+/** Захиалгаар нь харах хуучин жагсаалт руу заасан холбоосууд. Бусад нь хүнээр нэгтгэсэн шинэ хуудас. */
+const LIST_KEYS = ["status", "stage", "claimed", "deleted", "batch", "list"] as const;
+
 export function OrdersPage() {
-  const [openId, setOpenId] = useWorkspaceQuery("order");
-  const scroll = useRef(0);
-  const open = useCallback((id: string) => {
-    scroll.current = window.scrollY;
-    setOpenId(id);
-  }, [setOpenId]);
-  // Дэлгэрэнгүйгээс буцахад жагсаалт өмнөх байрлалдаа.
+  const query = useSearchParams();
+  const openId = query.get("order") ?? "", person = query.get("person") ?? "", byOrder = LIST_KEYS.some((key) => query.get(key));
+  const shown = openId ? "order" : person ? "person" : byOrder ? "list" : "people";
+  /** Жагсаалт бүр өөрийн гүйлгэсэн байрлалтай: дэлгэрэнгүйгээс буцахад хэвээр. */
+  const scroll = useRef<Record<string, number>>({});
+  const keep = useCallback(() => { scroll.current[shown] = window.scrollY; }, [shown]);
   useEffect(() => {
-    window.scrollTo(0, openId ? 0 : scroll.current);
-  }, [openId]);
-  const page = useOrdersState(!openId);
-  if (openId) return <OrderDetail orderId={openId} workspace="shop" onClose={() => setOpenId(null)} onChanged={page.markChanged} />;
-  return <List {...page} onOpen={open} />;
+    window.scrollTo(0, scroll.current[shown] ?? 0);
+    if (shown === "people") delete scroll.current.person;
+  }, [shown]);
+  const openOrder = useCallback((id: string, swapItem?: string) => { keep(); updateWorkspaceQuery({ order: id, swap: swapItem ?? null }); }, [keep]);
+  const openPerson = useCallback((id: string) => { keep(); updateWorkspaceQuery({ person: id }); }, [keep]);
+  const page = useOrdersState(shown === "list");
+  const tab = tabOf(query.get("tab") ?? ""), search = query.get("q") ?? "";
+  const filters = { tab, sub: subOf(tab, query.get("sub") ?? ""), q: search.trim() };
+  const people = usePeople(filters, shown === "people");
+  const changed = () => { page.markChanged(); people.markChanged(); };
+  if (openId) return <OrderDetail orderId={openId} workspace="shop" backLabel={person ? "Хүний хуудас" : "Захиалга"} onClose={() => updateWorkspaceQuery({ order: null, edit: null, swap: null })} onChanged={changed} />;
+  if (person) return <PersonPage key={person} id={person} onBack={() => updateWorkspaceQuery({ person: null })} onOpenOrder={openOrder} onChanged={changed} />;
+  if (byOrder) return <List {...page} onOpen={openOrder} onPeopleChanged={people.markChanged} />;
+  return <PeoplePage filters={filters} search={search} people={people} onOpen={openPerson} />;
 }
 
 /** Жагсаалтын төлөв дэлгэрэнгүй нээлттэй байхад ч хадгалагдана. */
@@ -53,10 +71,10 @@ function useOrdersState(visible: boolean) {
   const asked = { status, batch, claimed: claimed === "1", deleted: deleted === "1", q: search.trim() };
   const filters = { ...asked, stage: stageOf({ ...asked, stage: wanted }) };
   const data = useOrderList(filters, { withSummary: canViewReports(user?.role), visible });
-  return { ...data, filters, search, canWrite: isFullAdmin(user?.role), full: canViewReports(user?.role), markChanged: useDeferredReload(data.reload, visible) };
+  return { ...data, filters, search, role: user?.role, canWrite: isFullAdmin(user?.role), full: canViewReports(user?.role), markChanged: useDeferredReload(data.reload, visible) };
 }
 
-function List({ list, loading, fresh, moreLoading, error, summary, batches, selected, pick, toggle, load, reload, loadMore, filters, search, canWrite, full, onOpen }: ReturnType<typeof useOrdersState> & { onOpen: (id: string) => void }) {
+function List({ list, loading, fresh, moreLoading, error, summary, batches, selected, pick, toggle, load, reload, loadMore, filters, search, role, canWrite, full, onOpen, onPeopleChanged }: ReturnType<typeof useOrdersState> & { onOpen: (id: string) => void; onPeopleChanged: () => void }) {
   const toast = useToast();
   const [exportOpen, setExportOpen] = useState<ExportMode | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -75,10 +93,10 @@ function List({ list, loading, fresh, moreLoading, error, summary, batches, sele
   const stages: TabItem<OrderStage>[] = (["all", "active", "done", "cancelled"] as const).filter((id) => id !== "all" || stage === "all")
     .map((id) => ({ id, label: STAGE_LABEL[id], count: id === stage && fresh && (tab === "all" || stage === "cancelled") ? list?.total : undefined }));
   const { batch, q } = filters;
-  const setStage = (next: OrderStage) => updateWorkspaceQuery({ stage: stageParam(next, { status: "", batch, q }), status: null, claimed: null });
+  const setStage = (next: OrderStage) => updateWorkspaceQuery({ ...STAY, stage: stageParam(next, { status: "", batch, q }), status: null, claimed: null });
   const setTab = (next: Tab) => {
     const status = next === "all" || next === "claimed" ? "" : next;
-    updateWorkspaceQuery({ stage: stageParam(stage, { status, batch, q }), status: status || null, claimed: next === "claimed" ? "1" : null });
+    updateWorkspaceQuery({ ...STAY, stage: stageParam(stage, { status, batch, q }), status: status || null, claimed: next === "claimed" ? "1" : null });
   };
 
   const runExport = async (columns: OrderExportSelection) => {
@@ -102,8 +120,8 @@ function List({ list, loading, fresh, moreLoading, error, summary, batches, sele
 
   const toolbar = (
     <>
-      {!deleted && <Select value={filters.batch} onChange={(value) => updateWorkspaceQuery({ batch: value || null })} placeholder="Бүх багц" options={batches.map((row) => ({ value: row.id, label: row.name }))} className="max-lg:basis-full lg:max-w-[180px] lg:border-[#d6d3d1] lg:font-semibold" />}
-      <Button size="sm" variant={deleted ? "primary" : "outline"} aria-pressed={deleted} onClick={() => updateWorkspaceQuery({ ...CLEAR, batch: null, deleted: deleted ? null : "1" })}><Trash2 className="size-[18px]" aria-hidden />Устсан</Button>
+      {!deleted && <Select value={filters.batch} onChange={(value) => updateWorkspaceQuery({ ...STAY, batch: value || null })} placeholder="Бүх багц" options={batches.map((row) => ({ value: row.id, label: row.name }))} className="max-lg:basis-full lg:max-w-[180px] lg:border-[#d6d3d1] lg:font-semibold" />}
+      <Button size="sm" variant={deleted ? "primary" : "outline"} aria-pressed={deleted} onClick={() => updateWorkspaceQuery({ ...STAY, ...CLEAR, batch: null, deleted: deleted ? null : "1" })}><Trash2 className="size-[18px]" aria-hidden />Устсан</Button>
       <Button size="sm" variant={exportOpen === "print" ? "primary" : "outline"} aria-expanded={exportOpen === "print"} onClick={() => showExport("print")}><Printer className="size-[18px]" aria-hidden />Хэвлэх{amount}</Button>
       <Button size="sm" variant={exportOpen === "excel" ? "primary" : "outline"} aria-expanded={exportOpen === "excel"} onClick={() => showExport("excel")}><Download className="size-[18px]" aria-hidden />Excel{amount}</Button>
     </>
@@ -112,7 +130,8 @@ function List({ list, loading, fresh, moreLoading, error, summary, batches, sele
   return (
     <div>
       <PageHead
-        title={deleted ? "Устсан захиалга" : "Захиалга"}
+        title={deleted ? "Устсан захиалга" : filters.claimed ? "Төлбөр шалгах" : tab === "NEW" ? "Төлөөгүй захиалга" : stage === "cancelled" ? "Цуцлагдсан захиалга" : "Захиалга бүрээр"}
+        back={{ label: "Захиалга", onClick: () => updateWorkspaceQuery({ ...CLEAR, batch: null, list: null }) }}
         hint={deleted ? "10 хоног хадгалаад бүрмөсөн устгана. Төлбөр эсвэл QPay нэхэмжлэлтэй захиалга устахгүй." : undefined}
         actions={<>
           <div className="hidden flex-wrap gap-2 lg:flex">{toolbar}</div>
@@ -138,15 +157,15 @@ function List({ list, loading, fresh, moreLoading, error, summary, batches, sele
         {(filters.q || filters.batch) && (
           <div className="flex flex-wrap items-center justify-between gap-2 pb-3 text-[15px] text-ink-2 lg:border-b lg:border-line lg:px-5 lg:py-1.5">
             <span className="tnum">{fresh ? `${list!.total} захиалга олдсон` : "Хайж байна…"}</span>
-            <Button size="sm" variant="ghost" onClick={() => updateWorkspaceQuery({ q: null, batch: null })}>Шүүлт цэвэрлэх</Button>
+            <Button size="sm" variant="ghost" onClick={() => updateWorkspaceQuery({ ...STAY, q: null, batch: null })}>Шүүлт цэвэрлэх</Button>
           </div>
         )}
-        {canWrite && !deleted && <BulkBar rows={rows} selected={selected} fresh={fresh} batches={batches} pick={pick} reload={reload} />}
+        {canWrite && !deleted && <BulkBar rows={rows} selected={selected} fresh={fresh} batches={batches} pick={pick} reload={() => { onPeopleChanged(); return reload(); }} />}
         {error && <div className="mb-3 lg:m-4"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
         <Stale busy={list !== null && (loading || !fresh) && !error}>
           {list === null ? !error && <div aria-hidden className="flex flex-col gap-2.5 lg:gap-0">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-[131px] rounded-[14px] lg:m-3 lg:h-[53px]" />)}</div>
             : rows.length === 0 ? <Empty>{stage === "done" && !filters.q && !filters.batch ? "Дууссан захиалга алга. Бүх бараа нь очиж, төлбөр нь бүрэн болмогц энд өөрөө гарна." : "Захиалга олдсонгүй."}</Empty>
-            : <OrdersList orders={rows} selected={selected} deleted={deleted} locked={!fresh} picking={{ allowed: canWrite && !deleted, onPhone: picking }} onToggle={toggle} onToggleAll={(checked) => pick(() => new Set(checked ? rows.map((row) => row.id) : []))} onOpen={onOpen} />}
+            : <OrdersList orders={rows} selected={selected} deleted={deleted} locked={!fresh} picking={{ allowed: canWrite && !deleted, onPhone: picking }} onToggle={toggle} onToggleAll={(checked) => pick(() => new Set(checked ? rows.map((row) => row.id) : []))} onOpen={onOpen} onUnpaidChanged={role === "ADMIN" && tab === "NEW" ? () => { onPeopleChanged(); return reload(); } : undefined} />}
         </Stale>
         {list && fresh && list.page < list.pages && <div className="flex justify-center pt-4 lg:py-4"><Button variant="outline" onClick={loadMore} loading={moreLoading}>Цааш үзэх, {list.total - rows.length} үлдсэн</Button></div>}
       </div>
