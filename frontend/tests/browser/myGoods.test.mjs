@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { authServer, goodsReply, myOrder, shopApi, SHOPPER, store } from "./shop.mjs";
+import { arrivedReply, authServer, collectApi, goodsReply, myOrder, shopApi, SHOPPER, store } from "./shop.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -24,9 +24,8 @@ const here = (id, name, extra = {}) => item(id, name, { itemStatus: "arrived", a
 const order = (code, items, extra = {}) => ({ ...myOrder(code, 1), items, itemCount: items.length, handedOverAt: null, ...extra });
 const ARRIVED = { status: "ARRIVED", statusLabel: "Ирсэн", canChooseFulfilment: true };
 
-/** Дүрэм нь backend/src/modules/orders/chooseFulfilment.ts-тэй ижил: бүгд, эсвэл аль нь ч үгүй. */
 function goodsServer(orders) {
-  const server = { orders, delay: 0, lose: 0, fail: null };
+  const server = { orders, delay: 0, lose: 0, fail: null, address: null }, collect = collectApi(server);
   server.api = shopApi({
     "GET /store": () => ({ body: { data: { ...store, deliveryDistricts: ["Баянгол", "Хан-Уул"] } } }),
     dynamic: ({ method, path, query, body }) => {
@@ -35,19 +34,13 @@ function goodsServer(orders) {
         return { delay: server.delay, body: { data: orders.slice((page - 1) * size, page * size), meta: { page, pages: Math.ceil(orders.length / size), total: orders.length, activeCount: orders.filter((row) => !["HANDED_OVER", "CANCELLED"].includes(row.status)).length, totalSpent: 0 } } };
       }
       if (path === "/me/goods") return server.broken ? server.broken : { delay: server.delay, body: goodsReply(orders, query) };
-      if (method === "POST" && path === "/me/goods/fulfilment") {
-        if (server.fail) return { delay: server.delay, ...server.fail };
-        const own = orders.filter((row) => row.items.some((it) => body.itemIds.includes(it.id))), same = own.every((row) => row.items.every((it) => !body.itemIds.includes(it.id) || it.fulfilment === body.type));
-        const taken = own.find((row) => row.items.some((it) => body.itemIds.includes(it.id) && it.fulfilment));
-        if (taken && !same) return { status: 409, body: { error: { code: "CONFLICT", message: `«${taken.items[0].name}»: "${taken.items[0].name}" аль хэдийн авах аргатай эсвэл ирээгүй байна. Хуудсаа шинэчлээд дахин сонгоно уу.`, details: { code: "ORDER_CHANGED", orderCode: taken.code } } } };
-        for (const row of own) {
-          row.items = row.items.map((it) => (body.itemIds.includes(it.id) ? { ...it, fulfilment: body.type } : it));
-          row.dueAmount = row.cargoFee = row.items.reduce((sum, it) => sum + it.cargoFee, 0);
-          row.canChooseFulfilment = row.items.some((it) => it.pickableQty > 0 && !it.fulfilment);
-        }
-        if (server.lose) { server.lose -= 1; return { drop: true }; }
-        return { delay: server.delay, body: { data: { orders: own.map((row) => ({ code: row.code, fulfilment: body.type, cargoPayMethod: null, deliveryFee: 0, dueAmount: row.dueAmount, cargoFee: row.cargoFee, storageFee: 0, delivery: null, canChooseFulfilment: row.canChooseFulfilment })) } } };
+      if (path === "/me/goods/arrived") {
+        const code = new URLSearchParams(query).get("code");
+        return { body: { data: arrivedReply(orders.filter((row) => !code || row.code === code), server.address) } };
       }
+      const shared = collect({ method, path, body });
+      if (shared) return shared;
+      if (path.endsWith("/qpay/invoice")) return { body: { data: { invoiceId: "ONE", qrText: "qr", qrImage: null, shortUrl: null, urls: [], amount: orders.find((row) => path.includes(row.code)).dueAmount, createdAt: null } } };
       const one = orders.find((row) => path === `/orders/${row.code}`);
       return one ? { body: { data: { ...one, paymentClaimedAt: null, batch: null } } } : null;
     },
@@ -83,6 +76,7 @@ const settledRows = (count) => page.waitFor(`${count} мөр`, (n) => !document.
 const pick = (name) => page.waitFor(`${name}: сонгох`, (text) => { const e = [...document.querySelectorAll('main input[type="checkbox"]')].find((b) => (b.closest("label, li")?.innerText ?? b.getAttribute("aria-label") ?? "").includes(text)); e?.click(); return Boolean(e); }, name);
 const bills = () => page.eval(() => [...document.querySelectorAll("main section[aria-label]")].filter((e) => e.querySelector('a[href^="/t/"]') && !e.querySelector("li")).map((e) => e.innerText.split("\n").map((t) => t.trim()).filter(Boolean).join(" | ")));
 const press = (start) => page.waitFor(`«${start}»`, (text) => { const e = [...document.querySelectorAll("button")].find((b) => b.getClientRects().length && !b.disabled && b.innerText.trim().startsWith(text)); e?.click(); return Boolean(e); }, start);
+const button = (text) => page.waitFor(`товч «${text}»`, (t) => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === t && !e.disabled), text);
 const chosen = () => page.requests.filter((r) => r.path === "/me/goods/fulfilment");
 const address = () => page.eval(() => {
   const set = (element, value) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value").set.call(element, value); element.dispatchEvent(new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true })); };
@@ -153,33 +147,91 @@ for (const size of SCREENS) {
     assert.deepEqual(page.errors, []);
   });
 
-  test(`${size.width}: ирсэн барааны карт: өөр өөр захиалгын барааг нэг хаягаар, 5 даралт нэг хүсэлт; карго нь үлдэгдэлд гарна`, async () => {
+  test(`${size.width}: бүгдийг нэг дор: бүх ирсэн бараа сонгогдсон, хасаж болно; 5 даралт нэг хүсэлт; нэг QR; төлөлгүй гарвал дээд карт үргэлжлүүлнэ`, async () => {
     const server = everything();
     await open(server, size);
     await page.text("3 бараа тань ирлээ");
-    await press("Авах аргаа сонгох");
-    await page.text("3 бараа тань ирлээ");
+    await shot(`card-${size.width}`);
+    await press("Бүгдийг нэг дор авах");
+    await page.text("Аль барааг авах вэ");
+    assert.equal(await page.eval(() => location.search), "?collect=1");
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('main input[type="checkbox"]')].map((e) => e.checked)), [true, true, true, false], "өмнө сонгосон нь тусдаа, сонголтгүй");
     await pick("Ус буцалгагч");
     await press("Хүргүүлнэ");
     const text = await body();
-    for (const words of ["Ус буцалгагч ба 1 бараа, 12-р сарын 20-нд захиалсан", "Карго, Гутлын шүүгээ, 12-р сарын 20", "5,000₮", "3,000₮", "8,000₮"]) assert.ok(text.includes(words), words);
+    for (const words of ["Карго 5,000₮", "Карго 3,000₮", "2 бараа", "8,000₮", "12-р сарын 20", "72 цагаас удаж болно"]) assert.ok(text.includes(words), words);
     assert.ok(!text.includes("Хөргөгч"), "лизингийн үлдэгдэлтэй бараа сонгогдохгүй");
     await address();
     await flat();
-    await shot(`together-${size.width}`);
+    await shot(`collect-${size.width}`);
     server.delay = 200;
-    await page.press("Карго төлөөд баталгаажуулах", 5);
-    await page.text("Хүргэлт сонгогдлоо");
+    await page.press("8,000₮ төлөх", 5);
+    await page.text("Банкны апп-аараа уншуулна уу");
     server.delay = 0;
     assert.deepEqual(chosen().map((r) => r.body), [{ type: "DELIVERY", itemIds: ["c", "d"], payMethod: "QPAY", district: "Хан-Уул", khoroo: "5-р хороо", address: "12-р байр, 40 тоот" }]);
-    assert.deepEqual(await page.eval(() => [...document.querySelectorAll("main li")].map((e) => e.innerText.replace(/\s+/g, " ").trim())), ["Ус буцалгагч ба 1 бараа, 12-р сарын 20, карго 5,000₮ Төлөх", "Гутлын шүүгээ, 12-р сарын 20, карго 3,000₮ Төлөх"]);
+    assert.equal(await page.eval(() => location.pathname + location.search), "/success/PH-ARR111?also=PH-ARR222");
+    // Хоёр захиалга, нэг QR, нийлбэр дүн.
+    assert.deepEqual(server.qrs.map((qr) => [qr.codes, qr.amount]), [[["PH-ARR111", "PH-ARR222"], 8000]]);
+    assert.equal(await page.eval(() => document.querySelectorAll('[role="img"][aria-label="QPay QR код"], img[alt="QPay QR код"]').length), 1);
+    const pay = await body();
+    for (const words of ["Карго, хураамж", "2 захиалга, нэг QR-аар", "Ус буцалгагч ба 1 бараа, 12-р сарын 20", "Гутлын шүүгээ, 12-р сарын 20"]) assert.ok(pay.includes(words), words);
+    assert.ok(!/тусдаа төлбөр|цуцлагдана/.test(pay));
     await flat();
-    await page.press("Дараа төлөх");
-    await page.text("Карго, хураамж");
+    await shot(`one-qr-${size.width}`);
+
+    await page.goto("/t");
+    await page.text("Сонголт хадгалагдсан");
     await settledRows(10);
-    assert.deepEqual((await bills()).filter((row) => row.startsWith("Карго")), ["Карго, хураамж | 5,000₮ | Ус буцалгагч ба 1 бараа | Төлөх", "Карго, хураамж | 3,000₮ | Гутлын шүүгээ | Төлөх"]);
+    assert.deepEqual((await bills()).filter((row) => row.startsWith("Карго")), [], "дээд картын дүн доор давтагдахгүй");
     assert.ok((await rows())[2].endsWith("Хүргэлтэд бэлдэж байна"));
     await page.text("1 бараа тань ирлээ");
+    await flat();
+    await shot(`to-pay-${size.width}`);
+    await press("8,000₮ төлөх");
+    await page.text("Банкны апп-аараа уншуулна уу");
+    assert.deepEqual(server.qrs.map((qr) => qr.open), [false, true]);
+    server.payQr(server.qrs[1]);
+    await page.eval(() => window.dispatchEvent(new Event("focus")));
+    await page.text("Төлбөр орлоо, баярлалаа");
+    await page.text("Карго, хураамж 8,000₮ төлсөн.");
+    await flat();
+    await shot(`collect-paid-${size.width}`);
+    await page.eval(() => [...document.querySelectorAll("main a")].find((e) => e.innerText.trim() === "Миний захиалга").click());
+    await settledRows(10);
+    assert.ok(!(await body()).includes("Сонголт хадгалагдсан"));
+    assert.deepEqual(page.errors, []);
+  });
+
+  test(`${size.width}: очиж авах: хураамж мөр дээрээ, «Дэлгүүрт төлөх» QR-гүй дуусна; хадгалсан хаяг шууд гарч «Солих» товчтой; хүргүүлэхэд хураамжгүй`, async () => {
+    const server = everything();
+    server.address = { district: "Баянгол", khoroo: "3", addressText: "Байр 1, 20 тоот" };
+    server.orders.find((row) => row.code === "PH-ARR222").items[0].storage = 2000;
+    await open(server, size);
+    await press("Бүгдийг нэг дор авах");
+    await page.text("Хураамж 2,000₮");
+    let text = await body();
+    for (const words of ["Агуулахын хураамж", "10,000₮", "Одоо төлөх", "Дэлгүүрт төлөх"]) assert.ok(text.includes(words), words);
+    assert.ok(!text.includes("Байр 1, 20 тоот"));
+    await flat();
+    await shot(`pickup-${size.width}`);
+    await press("Хүргүүлнэ");
+    await page.text("Баянгол, 3, Байр 1, 20 тоот");
+    text = await body();
+    assert.ok(!text.includes("Агуулахын хураамж") && !text.includes("Дэлгүүрт төлөх"), "хүргүүлэхэд карго одоо QR-аар, хураамжгүй");
+    await button("8,000₮ төлөх");
+    assert.equal(await page.eval(() => document.querySelectorAll("main select, main textarea").length), 0);
+    await shot(`saved-address-${size.width}`);
+    await press("Солих");
+    await page.waitFor("хаяг", () => document.querySelector("main textarea")?.value === "Байр 1, 20 тоот");
+    await flat();
+    await press("Очиж авна");
+    await press("Дэлгүүрт төлөх");
+    await press("Баталгаажуулах");
+    await page.text("Авах арга хадгалагдлаа.");
+    await settledRows(10);
+    assert.deepEqual(chosen().map((r) => r.body), [{ type: "PICKUP", itemIds: ["b", "c", "d"], payMethod: "STORE" }]);
+    assert.deepEqual([server.qrs, (await bills()).filter((row) => row.startsWith("Карго"))], [[], ["Карго, дэлгүүрт төлнө | 5,000₮ | Ус буцалгагч ба 1 бараа | Төлөх", "Карго, дэлгүүрт төлнө | 5,000₮ | Гутлын шүүгээ | Төлөх"]]);
+    assert.ok(!(await body()).includes("Сонголт хадгалагдсан"));
     assert.deepEqual(page.errors, []);
   });
 
@@ -195,32 +247,111 @@ for (const size of SCREENS) {
     assert.deepEqual((await rows()).map((row) => [row.split(" | ")[0], row.split(" | ")[3] ?? ""]), [["Сандал", "2 нь жолоочид өгсөн, 1 нь бэлдэгдэж байна"], ["Ширээ", ""], ["Аяга", "Жолоочид өгсөн"], ["Дэнлүү", "Хүргэлтэд бэлдэж байна"]]);
     await flat();
     await shot(`delivering-${size.width}`);
-    await press("Авах аргаа сонгох");
+    await press("Бараагаа авах");
     await press("Хүргүүлнэ");
-    await page.waitFor("хаяг", () => Boolean(document.querySelector("main select")));
-    await address();
-    await page.waitFor("ижил хаягт анхааруулахгүй", () => !document.body.innerText.includes("Бэлдэж байгаа бараа ч энэ хаягаар очно"));
-    await page.eval(() => { const e = document.querySelector("main textarea"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); });
+    // Бэлдэж байгаа барааныхаа хаягаар.
+    await page.text("Хан-Уул, 5-р хороо, 12-р байр, 40 тоот");
+    assert.ok(!(await body()).includes("Бэлдэж байгаа бараа ч энэ хаягаар очно"), "ижил хаягт анхааруулахгүй");
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('main label:has(input[type="checkbox"])')].map((e) => [e.innerText.split("\n")[0], e.querySelector("input").checked])), [["Ширээ", true], ["Дэнлүү", false]], "жолоочид өгсөн бараа гарахгүй");
+    await press("Солих");
+    await page.waitFor("хаяг", () => { const e = document.querySelector("main textarea"); if (!e) return false; e.focus(); e.setSelectionRange(e.value.length, e.value.length); return true; });
     await page.type(", 2 орц");
     await page.text("Бэлдэж байгаа бараа ч энэ хаягаар очно");
-    await page.text("Сандал (12-р сарын 20)");
+    assert.ok((await body()).split("\n").includes("Сандал"), "жолоочид өгөөгүй үлдсэн ширхэг нь");
     assert.deepEqual(chosen(), []);
     await flat();
     assert.deepEqual(page.errors, []);
   });
 }
 
-test("өөрөө очиж авна: хоёр захиалга хамт; төлөх карго нь үлдэгдэлд гарна", async () => {
-  await open(everything());
-  await press("Авах аргаа сонгох");
-  await page.text("Бараагаа авах");
-  await page.press("Баталгаажуулах");
+test("төлөх дүн 0 бол QR-гүй шууд дуусна", async () => {
+  const server = goodsServer([order("PH-ZER111", [here("a", "Ширээ")], ARRIVED), order("PH-ZER222", [here("b", "Сандал")], ARRIVED)]);
+  server.address = { district: "Хан-Уул", khoroo: "5", addressText: "Байр 1, 20 тоот" };
+  await open(server);
+  await press("Бүгдийг нэг дор авах");
+  await press("Хүргүүлнэ");
+  await page.text("Байр 1, 20 тоот");
+  await press("Баталгаажуулах");
+  await page.text("Хүргэлт сонгогдлоо.");
+  await settledRows(2);
+  assert.deepEqual([server.qrs, await page.eval(() => location.pathname + location.search)], [[], "/t"]);
+  assert.ok(!/бараа тань ирлээ|төлөх/.test(await body()));
+});
+
+test("жолоочид өгөөгүй бол сонголтоо солино: дээд картнаас, барааны хуудаснаас; утасны буцах товч жагсаалт руу", async () => {
+  const server = everything();
+  server.address = { district: "Хан-Уул", khoroo: "5", addressText: "Байр 1, 20 тоот" };
+  await open(server);
+  await press("Бүгдийг нэг дор авах");
+  await press("Хүргүүлнэ");
+  await press("8,000₮ төлөх");
+  await page.text("Банкны апп-аараа уншуулна уу");
+  await page.goto("/t");
+  await press("Авах аргаа солих");
+  await page.text("Жолоочид өгөөгүй байгаа тул сольж болно.");
+  assert.deepEqual(await page.eval(() => [...document.querySelectorAll('main input[type="checkbox"]')].map((e) => e.checked)), [true, true, true, true], "өмнө сонгосон нь бүгд, төлсөн хүргэлт ч");
+  await pick("Хувцасны өлгүүр");
+  await press("Очиж авна");
+  await press("Дэлгүүрт төлөх");
+  await press("Баталгаажуулах");
   await page.text("Авах арга хадгалагдлаа.");
-  await page.text("Карго, хураамж");
   await settledRows(10);
-  assert.deepEqual(chosen().map((r) => r.body), [{ type: "PICKUP", itemIds: ["b", "c", "d"] }]);
-  assert.ok(!(await body()).includes("бараа тань ирлээ"));
-  assert.deepEqual((await bills()).filter((row) => row.startsWith("Карго")), ["Карго, хураамж | 5,000₮ | Ус буцалгагч ба 1 бараа | Төлөх", "Карго, хураамж | 3,000₮ | Гутлын шүүгээ | Төлөх"]);
+  assert.deepEqual(chosen()[1].body, { type: "PICKUP", itemIds: ["b", "c", "d"], changing: ["b", "c", "d"], payMethod: "STORE" });
+  assert.ok(!(await body()).includes("Сонголт хадгалагдсан"));
+
+  await page.eval(() => [...document.querySelectorAll('main li > a[href*="?item="]')].find((e) => e.innerText.includes("Гутлын")).click());
+  await page.text("Дэлгүүрээс өөрөө авна");
+  await press("Авах аргаа солих");
+  await page.text("Аль барааг авах вэ");
+  await press("Хүргүүлнэ");
+  await press("3,000₮ төлөх");
+  await page.waitFor("төлбөр", () => location.pathname === "/success/PH-ARR222");
+  await page.text("Банкны апп-аараа уншуулна уу");
+  assert.deepEqual(chosen()[2].body.changing, ["d"]);
+  // Ганц захиалга өөрийн QR-аар.
+  assert.equal(server.qrs.length, 1);
+
+  await page.goto("/t");
+  await press("Авах аргаа солих");
+  await page.text("Аль барааг авах вэ");
+  await page.eval(() => history.back());
+  await settledRows(10);
+  assert.deepEqual(page.errors, []);
+});
+
+test("өөр төхөөрөмж шинэ QR гаргасан бол энэ нь хүчингүйг хэлж, товчоор шинийг авна; өөрөө дахин үүсгэхгүй", async () => {
+  const server = everything();
+  await open(server);
+  await press("Бүгдийг нэг дор авах");
+  await press("8,000₮ төлөх");
+  await page.text("Банкны апп-аараа уншуулна уу");
+  await page.press("Төлбөр шалгах");
+  await page.text("Төлбөр хараахан ирээгүй байна");
+  server.qrs[0].open = false;
+  await page.eval(() => window.dispatchEvent(new Event("focus")));
+  await page.text("Энэ QR хүчингүй болсон");
+  await sleep(600);
+  assert.equal(server.qrs.length, 1);
+  assert.equal(await page.eval(() => document.querySelectorAll('[aria-label="QPay QR код"]').length), 0);
+  await press("Шинэ QR авах");
+  await page.text("Банкны апп-аараа уншуулна уу");
+  assert.deepEqual(server.qrs.map((qr) => qr.open), [false, true]);
+});
+
+test("лизингийн захиалгын карго нийтийн QR-т орно; лизингийн эзний бараа тусдаа QR, тусдаа товчтой", async () => {
+  const cargo = { ...ARRIVED, canChooseFulfilment: false, fulfilment: "PICKUP", cargoPayMethod: "QPAY", paymentState: "PARTIAL" }, picked = (id, name) => here(id, name, { fulfilment: "PICKUP", cargoFee: 3000 });
+  const server = goodsServer([
+    order("PH-LSC111", [picked("a", "Хөргөгч")], { ...cargo, isLeasing: true, payeeKind: "LEASING", leasingFee: 1000, leasingFeePaid: true, leasingPrincipalDue: 0, nextPayKind: null, dueAmount: 3000, shopDue: 3000, unpaidCargoFee: 3000 }),
+    order("PH-SHP111", [picked("b", "Ширээ")], { ...cargo, dueAmount: 3000, shopDue: 3000 }),
+    order("PH-RSL111", [picked("c", "Буйдан")], { ...cargo, payeeKind: "LEASING", dueAmount: 6000, shopDue: 0 }),
+  ]);
+  await open(server, WIDE, "/success/PH-LSC111?also=PH-SHP111,PH-RSL111");
+  await page.text("2 тусдаа төлбөр байна");
+  await page.text("2 захиалга, нэг QR-аар");
+  await page.waitFor("нэг QR", () => document.querySelectorAll('[aria-label="QPay QR код"]').length > 0);
+  assert.deepEqual(server.qrs.map((qr) => [qr.codes, qr.amount]), [[["PH-LSC111", "PH-SHP111"], 6000]]);
+  assert.ok((await body()).includes("Энэ барааны мөнгө лизингийн дансанд орно."));
+  await flat();
 });
 
 test("солилтын зөрүү «Төлөх үлдэгдэл» болж төлөх товчтой гарна; бараа нь жагсаалтдаа хэвээр", async () => {
@@ -234,17 +365,21 @@ test("солилтын зөрүү «Төлөх үлдэгдэл» болж тө�
 test("өөр төхөөрөмж түрүүлсэн бол шалтгааныг нь хэлж, сонголт, хаяг хэвээр; буцахад шинэ байдал", async () => {
   const server = everything();
   await open(server);
-  await press("Авах аргаа сонгох");
+  await press("Бүгдийг нэг дор авах");
   await press("Хүргүүлнэ");
   await page.waitFor("хаяг", () => Boolean(document.querySelector("main select")));
   await address();
   const taken = server.orders.find((row) => row.code === "PH-ARR222");
   taken.items = [{ ...taken.items[0], fulfilment: "PICKUP" }];
   taken.canChooseFulfilment = false;
-  await page.press("Карго төлөөд баталгаажуулах");
+  await page.press("8,000₮ төлөх");
   await page.waitFor("алдаа", () => document.querySelector('main [role="alert"]')?.innerText.includes('«Гутлын шүүгээ»: "Гутлын шүүгээ" аль хэдийн авах аргатай'));
   assert.equal(await page.eval(() => document.querySelector("main textarea").value), "12-р байр, 40 тоот");
   assert.deepEqual(server.orders.find((row) => row.code === "PH-ARR111").items.map((it) => it.fulfilment), [null, null], "нөгөө захиалга нь ч хадгалагдаагүй");
+  // Одоогийн байдал шууд гарна: солигдсон мөр сонголтоос хасагдсан.
+  await page.text("Өмнө сонгосон бараа");
+  assert.deepEqual(await page.eval(() => [...document.querySelectorAll('main input[type="checkbox"]')].map((e) => e.checked)), [true, true, false, false]);
+  await button("5,000₮ төлөх");
   await press("Жагсаалт руу буцах").catch(() => page.eval(() => document.querySelector('button[aria-label="Буцах"]').click()));
   await page.text("2 бараа тань ирлээ");
 });
@@ -252,7 +387,8 @@ test("өөр төхөөрөмж түрүүлсэн бол шалтгааныг �
 test("хариу нь тасарвал дахин дарахад алдаа биш, нэг л удаа хадгалагдана", async () => {
   const server = everything();
   await open(server);
-  await press("Авах аргаа сонгох");
+  await press("Бүгдийг нэг дор авах");
+  await press("Дэлгүүрт төлөх");
   server.lose = 1;
   await page.press("Баталгаажуулах");
   await page.waitFor("алдаа", () => document.querySelector('main [role="alert"]')?.innerText.trim());
@@ -276,7 +412,8 @@ test("хуудаслалт: 20-оор, давхардахгүй; сонгох а
   await settledRows(45);
   assert.equal(new Set(await rows()).size, 45);
   assert.ok(!(await body()).includes("Цааш үзэх"));
-  await press("Авах аргаа сонгох");
+  await press("Бараагаа авах");
+  await page.text("Аль барааг авах вэ");
   await page.text("Ус буцалгагч");
   await page.goto("/t");
   await settledRows(20);
@@ -320,9 +457,9 @@ test("ижил бараатай, ижил өдрийн хоёр захиалга
     order("PH-TRE111", [here("c", "Модон ор", { cargoFee: 45000 })], { ...cargo, createdAt: "2026-12-22T06:30:00.000Z" }),
   ]));
   await page.text("карго нийт 135,000₮");
-  await press("Авах аргаа сонгох");
-  await page.text("3 захиалгаас");
-  assert.deepEqual(await page.eval(() => [...document.querySelectorAll("main h3")].map((e) => e.innerText)), ["Модон ор, 12-р сарын 20, 10:05-нд захиалсан", "Модон ор, 12-р сарын 20, 14:30-нд захиалсан", "Модон ор, 12-р сарын 22-нд захиалсан"]);
+  await press("Бүгдийг нэг дор авах");
+  await page.text("Аль барааг авах вэ");
+  assert.deepEqual(await page.eval(() => [...document.querySelectorAll('main label:has(input[type="checkbox"])')].map((e) => e.innerText.split("\n")[1])), ["1 ширхэг, 12-р сарын 20, 10:05-нд захиалсан", "1 ширхэг, 12-р сарын 20, 14:30-нд захиалсан", "1 ширхэг, 12-р сарын 22-нд захиалсан"]);
 });
 
 test("профайлаас «Миний захиалга» нээгдэнэ, жагсаалт давхардахгүй", async () => {

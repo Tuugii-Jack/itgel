@@ -71,10 +71,13 @@ const partsOf = (order, item) => {
 };
 const WORDS = { ORDERED: "Захиалсан", ON_THE_WAY: "Замд", ARRIVED: "Ирсэн", TAKEN: "Авсан", CANCELLED: "Цуцлагдсан" }, STEP = { ORDERED: 1, ON_THE_WAY: 2, ARRIVED: 3, TAKEN: 4, CANCELLED: 0 };
 export const wordsOf = (parts) => (parts.length === 1 ? WORDS[parts[0].state] : parts.map((part) => `${part.qty} нь ${WORDS[part.state].toLowerCase()}`).join(", "));
+/** Авах аргаа сонгоод QPay-ээр төлөхөөр болсон ч төлөөгүй: дээд картын нэг QR-т. */
+const paysNow = (order) => order.status === "ARRIVED" && order.cargoPayMethod === "QPAY" && !order.isLeasing && order.dueAmount > 0 && order.items.some((item) => item.fulfilment && (item.pickableQty ?? 0) > 0);
 const balancesOf = (order) => {
   const goods = order.isLeasing ? 0 : Math.max(0, order.subtotal - order.paidAmount), base = { orderCode: order.code, name: order.items.length > 1 ? `${order.items[0].name} ба ${order.items.length - 1} бараа` : order.items[0]?.name, late: false, dueDay: null };
   const chosen = order.items.some((item) => item.fulfilment && (item.pickableQty ?? 0) > 0), cargo = chosen && !order.isLeasing ? order.dueAmount - goods : 0;
-  return [...(goods > 0 ? [{ ...base, kind: "GOODS", amount: goods }] : []), ...(order.isLeasing && order.leasingPrincipalDue > 0 ? [{ ...base, kind: "LEASING", amount: order.leasingPrincipalDue }] : []), ...(cargo > 0 ? [{ ...base, kind: "CARGO", amount: cargo }] : [])];
+  if (paysNow(order)) return [];
+  return [...(goods > 0 ? [{ ...base, kind: "GOODS", amount: goods }] : []), ...(order.isLeasing && order.leasingPrincipalDue > 0 ? [{ ...base, kind: "LEASING", amount: order.leasingPrincipalDue }] : []), ...(cargo > 0 ? [{ ...base, kind: "CARGO", amount: cargo, atStore: order.cargoPayMethod === "CASH" }] : [])];
 };
 /** `GET /me/goods` (backend/src/modules/orders/goods.ts): төлөөгүй захиалга орохгүй. */
 export function goodsReply(orders, query = "", more = {}) {
@@ -84,13 +87,83 @@ export function goodsReply(orders, query = "", more = {}) {
     return {
       id: item.id, orderCode: order.code, name: item.name, image: item.image ?? null, selections: item.selections ?? {}, size: null, color: null, qty: item.qty, states, state: last, step: STEP[last], stateLabel: wordsOf(states),
       at: item.at ?? order.createdAt, eta: last === "ON_THE_WAY" && order.nextAction?.etaFrom ? { from: order.nextAction.etaFrom, to: order.nextAction.etaTo } : null, delivery: ship > 0 ? { qty: ship, out: courier } : null,
+      method: item.fulfilment ?? null, canRechoose: Boolean(item.fulfilment) && (item.pickableQty ?? 0) > 0 && courier === 0,
       refundPayoutOn: item.refundPayoutOn ?? null, refundPaid: Boolean(item.refundPaid), orderedAt: order.createdAt,
     };
   }));
   const has = { all: () => true, ordered: (row) => row.states.some((part) => part.state === "ORDERED" || part.state === "ON_THE_WAY"), arrived: (row) => row.states.some((part) => part.state === "ARRIVED"), taken: (row) => row.states.some((part) => part.state === "TAKEN") };
   const counts = Object.fromEntries(Object.entries(has).map(([key, test]) => [key, rows.filter(test).length])), shown = rows.filter(has[state]);
   const open = orders.filter((order) => order.canChooseFulfilment && !(order.isLeasing && order.leasingPrincipalDue > 0)), choosable = open.flatMap((order) => order.items.filter((item) => (item.pickableQty ?? 0) > 0 && !item.fulfilment));
-  return { data: shown.slice((page - 1) * pageSize, page * pageSize), meta: { total: shown.length, page, pageSize, pages: Math.max(1, Math.ceil(shown.length / pageSize)), counts }, arrived: { count: choosable.length, cargo: choosable.reduce((sum, item) => sum + (item.cargoFee ?? 0), 0) }, balances: orders.filter((order) => !isUnpaid(order) && order.status !== "CANCELLED").flatMap((order) => balancesOf(order)), ...more };
+  const owed = orders.filter(paysNow), toPay = owed.length > 0 ? { amount: owed.reduce((sum, order) => sum + order.dueAmount, 0), codes: owed.map((order) => order.code) } : null;
+  return { toPay, data: shown.slice((page - 1) * pageSize, page * pageSize), meta: { total: shown.length, page, pageSize, pages: Math.max(1, Math.ceil(shown.length / pageSize)), counts }, arrived: { count: choosable.length, cargo: choosable.reduce((sum, item) => sum + (item.cargoFee ?? 0), 0) }, balances: orders.filter((order) => !isUnpaid(order) && order.status !== "CANCELLED").flatMap((order) => balancesOf(order)), ...more };
+}
+
+const feesOf = (order) => {
+  const sum = (key) => order.items.filter((item) => !item.cancelled).reduce((total, item) => total + (item[key] ?? 0), 0), goods = Math.max(0, order.subtotal - order.paidAmount), credit = Math.max(0, order.paidAmount - order.subtotal);
+  return { goods: order.isLeasing ? 0 : goods, cargo: sum("cargoFee"), of: (storage) => Math.max(0, (order.isLeasing ? 0 : goods) + sum("cargoFee") + storage - (order.isLeasing ? (order.shopPaid ?? 0) : credit)) };
+};
+/** `GET /me/goods/arrived` (backend/src/modules/orders/collect.ts). `item.storage` — өөрөө авбал агуулахын хураамж. */
+export function arrivedReply(orders, address) {
+  const rows = orders.filter((order) => order.status === "ARRIVED" && !(order.isLeasing && order.leasingPrincipalDue > 0)).flatMap((order) => {
+    const lines = order.items.filter((item) => !item.cancelled && (item.pickableQty ?? 0) > 0 && (!item.fulfilment || !order.withCourier?.[item.id])), fees = feesOf(order);
+    return lines.length === 0 ? [] : [{
+      code: order.code, createdAt: order.createdAt, account: order.payeeKind === "LEASING" && !order.isLeasing ? "LEASING" : "SHOP", goodsDue: fees.goods, payAtStore: order.cargoPayMethod === "CASH",
+      due: { PICKUP: fees.of(lines.reduce((sum, item) => sum + (item.storage ?? 0), 0)), DELIVERY: fees.of(0) },
+      place: order.delivery ? { district: order.delivery.district, khoroo: order.delivery.khoroo, addressText: order.delivery.addressText } : null,
+      preparing: order.items.filter((item) => !item.cancelled && item.fulfilment === "DELIVERY" && (item.pickableQty ?? 0) > (order.withCourier?.[item.id] ?? 0)).map((item) => ({ id: item.id, name: item.name })),
+      lines: lines.map((item) => ({ id: item.id, name: item.name, image: item.image ?? null, selections: item.selections ?? {}, size: null, color: null, qty: item.qty, arrivedQty: item.arrivedQty, pickableQty: item.pickableQty, cargo: item.cargoFee ?? 0, storage: item.storage ?? 0, method: item.fulfilment ?? null })),
+    }];
+  });
+  const place = rows.find((row) => row.place && row.preparing.length > 0)?.place ?? (address?.district ? address : null);
+  return { orders: rows, place, freeDaysLeft: 7 };
+}
+
+/**
+ * Авах аргаа сонгох, нэг QR (backend/src/modules/orders/{chooseFulfilment,combinedQr}.ts): бүгд эсвэл аль нь ч үгүй; шинэ QR хуучныг хаана.
+ * `server.orders` — захиалгууд, `server.qrs` — гарсан QR-ууд, `server.payQr(id)` — банкнаас төлсөн.
+ */
+export function collectApi(server) {
+  server.qrs = [];
+  const conflict = (message, details) => ({ status: 409, body: { error: { code: "CONFLICT", message, details } } });
+  server.payQr = (qr) => {
+    qr.paid = true;
+    for (const order of server.orders.filter((row) => qr.codes.includes(row.code))) Object.assign(order, { shopPaid: (order.shopPaid ?? 0) + (order.shopDue ?? order.dueAmount), paidAmount: order.paidAmount + order.dueAmount, dueAmount: 0, shopDue: 0, paymentState: "PAID", ...(order.status === "NEW" && { status: "CONFIRMED", statusLabel: "Захиалсан" }) });
+  };
+  return ({ method, path, body }) => {
+    if (method === "POST" && path === "/me/goods/fulfilment") {
+      if (server.fail) return { delay: server.delay, ...server.fail };
+      const own = server.orders.filter((row) => row.items.some((it) => body.itemIds.includes(it.id))), pay = body.type === "DELIVERY" || body.payMethod === "QPAY" ? "QPAY" : body.payMethod === "STORE" ? "CASH" : null;
+      const same = own.every((row) => row.items.every((it) => !body.itemIds.includes(it.id) || it.fulfilment === body.type) && (!pay || row.dueAmount <= 0 || row.cargoPayMethod === pay));
+      const taken = own.find((row) => row.items.some((it) => body.itemIds.includes(it.id) && it.fulfilment && !body.changing?.includes(it.id)));
+      if (taken && !same) return conflict(`«${taken.items[0].name}»: "${taken.items[0].name}" аль хэдийн авах аргатай эсвэл ирээгүй байна. Хуудсаа шинэчлээд дахин сонгоно уу.`, { code: "ORDER_CHANGED", orderCode: taken.code });
+      for (const row of own) {
+        row.items = row.items.map((it) => (body.itemIds.includes(it.id) ? { ...it, fulfilment: body.type } : it));
+        const ship = row.items.some((it) => it.fulfilment === "DELIVERY");
+        row.cargoFee = feesOf(row).cargo;
+        row.storageFee = row.items.filter((it) => it.fulfilment !== "DELIVERY").reduce((sum, it) => sum + (it.storage ?? 0), 0);
+        row.dueAmount = row.shopDue = feesOf(row).of(row.storageFee);
+        Object.assign(row, { unpaidCargoFee: Math.min(row.cargoFee, row.dueAmount), paymentState: row.dueAmount > 0 ? "PARTIAL" : "PAID", fulfilment: ship ? "DELIVERY" : "PICKUP", cargoPayMethod: row.dueAmount > 0 && pay ? pay : (row.cargoPayMethod ?? null), canRechoose: true, canChooseFulfilment: row.items.some((it) => it.pickableQty > 0 && !it.fulfilment) });
+        if (body.type === "DELIVERY") row.delivery = { district: body.district, khoroo: body.khoroo, addressText: body.address, status: "PENDING", scheduledDay: row.createdAt, courierName: null };
+        if (!ship) row.delivery = null;
+      }
+      if (server.lose) { server.lose -= 1; return { drop: true }; }
+      return { delay: server.delay, body: { data: { orders: own.map((row) => ({ code: row.code, fulfilment: row.fulfilment, canChooseFulfilment: row.canChooseFulfilment, toPay: row.dueAmount, account: "SHOP" })) } } };
+    }
+    if (method === "POST" && path === "/me/qpay/invoice") {
+      const own = server.orders.filter((row) => body.codes.includes(row.code)), dueOf = (row) => row.shopDue ?? row.dueAmount;
+      if (own.some((row) => dueOf(row) <= 0)) return conflict("Төлөгдсөн байна. Хуудсаа шинэчилнэ үү.", { code: "ORDER_CHANGED" });
+      for (const qr of server.qrs) qr.open = false;
+      const qr = { id: `ALL${server.qrs.length + 1}`, codes: body.codes, amount: own.reduce((sum, row) => sum + dueOf(row), 0), open: true, paid: false };
+      server.qrs.push(qr);
+      return { body: { data: { invoiceId: qr.id, qrText: "qr", qrImage: null, shortUrl: null, urls: [{ name: "Хаан", description: "Хаан банк", logo: null, link: "app://khan" }], amount: qr.amount, createdAt: null, shares: own.map((row) => ({ code: row.code, name: row.items[0].name, amount: dueOf(row) })) } } };
+    }
+    const qr = method === "POST" && /^\/me\/qpay\/(.+)\/verify$/.exec(path);
+    if (qr) {
+      const found = server.qrs.find((row) => row.id === qr[1]);
+      return { body: { data: { paid: found.paid, paidAmount: found.paid ? found.amount : 0, open: found.open && !found.paid } } };
+    }
+    return null;
+  };
 }
 
 /**
@@ -131,8 +204,12 @@ export function orderServer() {
     const { subtotal } = server.orders.find((row) => row.code === code);
     change(code, { paymentState: "PAID", paidAmount: subtotal, dueAmount: 0, statusLabel: "Захиалсан" });
   };
+  /** Хуваагдсан захиалгууд нэг QR-аар: `/me/qpay/invoice`. */
+  const collect = collectApi(server);
   /** Хожуу үүссэн захиалгын зам: `/orders/PH-NEW1`, `/orders/PH-NEW1/pay-method`. */
   server.dynamic = ({ method, path, body }) => {
+    const shared = collect({ method, path, body });
+    if (shared) return shared;
     if (method === "DELETE" && path.startsWith("/me/cart/")) {
       const code = path.split("/").at(-1);
       if (server.refuse) { server.refuse.effect?.(); return { status: 409, body: { error: { code: "CONFLICT", message: server.refuse.message, details: { code: "ALREADY_ORDERED" } } } }; }
@@ -168,14 +245,19 @@ export function shopApi(routes = {}) {
     "GET /admin/orders/order1/qpay": () => ({ body: { data: { enabled: true, ready: true, account: "shop", invoiceId: "INV", invoiceAt: null, dueAmount: 240000, paidAmount: 0, orderCode: adminOrder.code } } }),
     "GET /admin/orders/order1/qpay/payments": () => ({ body: { data: { rows: [{ paymentId: "PAY-1", status: "PAID", amount: 240000, wallet: "Khan", date: "2026-12-20" }] } } }),
   };
-  return (request) => {
+  const answer = (request) => {
     const { method, path, body } = request;
     const dynamic = routes.dynamic?.(request);
     if (dynamic) return dynamic;
+    if (path === "/me/goods/arrived") {
+      const ask = (at) => answer({ method: "GET", path: at, query: "" }).body.data, code = new URLSearchParams(request.query).get("code");
+      return { body: { data: arrivedReply([ask(code ? `/orders/${code}` : "/me/orders")].flat(), ask("/me")?.address) } };
+    }
     const product = method === "GET" && products.find((p) => path === `/products/${p.id}`);
     if (product) return { body: { data: product } };
     return (routes[`${method} ${path}`] ?? defaults[`${method} ${path}`] ?? (() => ({ body: { data: [] } })))(body, request);
   };
+  return answer;
 }
 
 /**

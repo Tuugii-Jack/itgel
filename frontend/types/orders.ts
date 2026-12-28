@@ -229,6 +229,8 @@ export interface ArrivedOrder {
   goodsDue: number;
   payAtStore: boolean;
   place: { district: string; khoroo: string | null; addressText: string | null } | null;
+  /** Хүргэлтэд бэлдэж байгаа, гараагүй: шинэ хаяг бичвэл хамт очно. */
+  preparing: { id: string; name: string }[];
   lines: ArrivedLine[];
 }
 /** Ирсэн, аваагүй бараа: `GET /me/goods/arrived`. */

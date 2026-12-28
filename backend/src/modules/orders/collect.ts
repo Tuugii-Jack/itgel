@@ -9,7 +9,7 @@ import { shopShareOf } from '../../services/money.js';
 import { LINE_PRODUCT, publicOrderItem } from '../../services/serialize.js';
 import { getSettingsCached } from '../../services/settings.js';
 import { computeStorageFee, peekStorageFee } from '../../services/storageFee.js';
-import { qtyWithCourier } from '../deliveries/withCourier.js';
+import { qtyWithCourier, toPrepare } from '../deliveries/withCourier.js';
 
 type Method = 'PICKUP' | 'DELIVERY';
 type Place = { district: string; khoroo: string | null; addressText: string | null };
@@ -60,6 +60,8 @@ export async function arrivedGoods(customerId: string, code?: string) {
       /** Каргогоо дэлгүүрт төлнө гэж сонгосон. */
       payAtStore: order.cargoPayMethod === 'CASH',
       place: order.delivery && { district: order.delivery.district, khoroo: order.delivery.khoroo, addressText: order.delivery.addressText },
+      /** Хүргэлтэд бэлдэж байгаа, гараагүй бараа: энэ захиалгад шинэ хаяг бичвэл тийш хамт очно. */
+      preparing: toPrepare(order, out).map(({ item }) => ({ id: item.id, name: item.nameSnapshot })),
       lines: lines.map((item) => {
         const { id, name, image, selections, size, color, qty, arrivedQty, pickableQty, cargoFee: cargo, fulfilment: method } = publicOrderItem(item);
         /** `storage` — өөрөө авбал энэ мөрийн агуулахын хураамж. */
@@ -67,7 +69,7 @@ export async function arrivedGoods(customerId: string, code?: string) {
       }),
     }];
   });
-  const chosen = rows.find((row) => row.place && row.lines.some((line) => line.method === 'DELIVERY'))?.place;
+  const chosen = rows.find((row) => row.place && row.preparing.length > 0)?.place;
   const saved: Place | null = customer.district ? { district: customer.district, khoroo: customer.khoroo, addressText: customer.addressText } : null;
   return {
     orders: rows,

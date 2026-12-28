@@ -122,6 +122,8 @@ export interface AdminOrderQpay extends AdminQpayStatus {
   paidAmount: number;
   orderCode: string;
   account?: "shop" | "leasing";
+  /** Энэ захиалгыг агуулсан, төлөгдөөгүй нийтийн QR. `share` — энэ захиалгын хэсэг. */
+  combined?: { invoiceId: string; invoiceAt: string; amount: number; share: number; orderCodes: string[] } | null;
 }
 
 export interface QpayPaymentRow {

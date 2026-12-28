@@ -179,10 +179,13 @@ function Collect({ code, mode = "new", onDone, goods, store, refresh }: Props & 
                   </>
                 )}
                 {moved.length > 0 && <Notice tone="warn" title="Бэлдэж байгаа бараа ч энэ хаягаар очно">{moved.join(", ")}</Notice>}
-                {store.deliveryBusy && <Notice tone="warn" title="Ачаалал ихтэй">{DELIVERY_BUSY}</Notice>}
-                <Notice title="Хүргэлтийн хугацаа">{DELIVERY_TERMS}</Notice>
               </div>
             )}
+            {/* Нөхцөлийг сонгохоосоо өмнө уншина. */}
+            <div className="mt-3 flex flex-col gap-3">
+              {store.deliveryBusy && <Notice tone="warn" title="Ачаалал ихтэй">{DELIVERY_BUSY}</Notice>}
+              <Notice title="Хүргэлтийн хугацаа">{DELIVERY_TERMS}</Notice>
+            </div>
           </section>
 
           {type === "PICKUP" && sum.total > 0 && (
@@ -215,7 +218,7 @@ function Collect({ code, mode = "new", onDone, goods, store, refresh }: Props & 
           )}
           <div className="mt-5 flex flex-col gap-3">
             {error && <ErrorNote>{error}</ErrorNote>}
-            <Button full size="lg" onClick={submit} disabled={chosen.length === 0} busyText="Хадгалж байна…">{payNow ? `${money(sum.total)} төлөх` : "Болсон"}</Button>
+            <Button full size="lg" onClick={submit} disabled={chosen.length === 0} busyText="Хадгалж байна…">{payNow ? `${money(sum.total)} төлөх` : "Баталгаажуулах"}</Button>
           </div>
         </section>
       </div>

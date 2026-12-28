@@ -170,6 +170,7 @@ describe('сонголт', () => {
     expect(await choose(one, a.ids, STORE, a.ids)).toMatchObject({ status: 409, code: 'WITH_COURIER' });
     expect((await a.row()).items.map((item) => item.fulfilment)).toEqual(['DELIVERY', 'DELIVERY']);
     expect((await arrived(one)).orders[0].lines.map((line: any) => line.id)).toEqual([a.ids[1]]);
+    expect((await arrived(one)).orders[0].preparing.map((item: any) => item.id)).toEqual([a.ids[1]]);
     expect((await goods(one)).data.map((row: any) => row.canRechoose).sort()).toEqual([false, true]);
     // Үлдсэнийг нь өөрөө авна: гарсан хүргэлт хэвээр.
     expect((await choose(one, [a.ids[1]!], STORE, [a.ids[1]!])).message).toBe('');

@@ -46,7 +46,7 @@ export function collectSum(orders: readonly ArrivedOrder[], picked: ReadonlySet<
 /** Захиалга нэг хүргэлтийн хаягтай: шинэ хаяг бичвэл сонгоогүй, бэлдэж байгаа бараа ч тийш очно. Ижил хаяг бол хоосон. */
 export function movedAlong(orders: readonly ArrivedOrder[], picked: ReadonlySet<string>, place: Place): string[] {
   const same = ({ place: now }: ArrivedOrder) => !now || (now.district === place.district && (now.khoroo ?? "") === place.khoroo.trim() && (now.addressText ?? "") === place.address.trim());
-  return orders.filter((order) => touches(order, picked) && !same(order)).flatMap((order) => order.lines.filter((line) => line.method === "DELIVERY" && !picked.has(line.id)).map((line) => line.name));
+  return orders.filter((order) => touches(order, picked) && !same(order)).flatMap((order) => order.preparing.filter((item) => !picked.has(item.id)).map((item) => item.name));
 }
 
 /** Мөр бүр дээрх захиалсан өдөр. Ижил бараатай, ижил өдрийн захиалгууд цагаараа ялгагдана. Ганц захиалга бол хэрэггүй. */
