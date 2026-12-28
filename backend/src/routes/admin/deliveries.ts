@@ -10,7 +10,7 @@ import { areaOf } from '../../lib/locations.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { byDistrict, byHand, overdueWhere, readAreas } from '../../modules/deliveries/couriers.js';
-import { deliveryBoard, giveToCourier, markDelivered, markReturned, type GiveInput, type Stage } from '../../modules/deliveries/trips.js';
+import { deliveryBoard, GONE, giveToCourier, markDelivered, markReturned, type GiveInput, type Stage } from '../../modules/deliveries/trips.js';
 import { WITH_COURIER } from '../../modules/deliveries/withCourier.js';
 import { readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
 import { getSettings, invalidateSettingsCache } from '../../services/settings.js';
@@ -273,7 +273,8 @@ adminDeliveriesRouter.patch(
       await readAreas(tx);
       // Жолоочид өгөхтэй зэрэгцвэл хаяг, хүргэгчийг нэг нэгээр нь харна.
       await lockOrder(tx, before.orderId);
-      const current = await tx.delivery.findUniqueOrThrow({ where: { id: before.id } });
+      const current = await tx.delivery.findUnique({ where: { id: before.id } });
+      if (!current) throw conflict(GONE);
       const moves = district !== undefined && areaOf(district) !== areaOf(current.district);
       // «Хүргэсэн»-г давхар дарахад ижил хүргэгчтэй хоёр дахь хүсэлт алдаа биш.
       const chosen = courierId !== undefined && !(current.status === 'DELIVERED' && courierId === current.courierId);
@@ -338,7 +339,7 @@ adminDeliveriesRouter.patch(
           if (shopDue > 0) throw conflict('Хэрэглэгч QPay төлбөрөө бүрэн төлнө.');
         }
       } catch (error) {
-        await prisma.delivery.update({
+        await prisma.delivery.updateMany({
           where: { id: before.id },
           data: { status: unmarked },
         });

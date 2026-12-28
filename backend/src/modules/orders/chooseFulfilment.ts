@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { audit } from '../../lib/audit.js';
 import { startOfUbDay } from '../../lib/date.js';
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors.js';
-import { itemNeedsFulfilment, orderCanChooseFulfilment, syncOrderFulfilment } from '../../lib/itemFulfilment.js';
+import { itemNeedsFulfilment, orderCanChooseFulfilment, syncDeliveriesWithArrivals, syncOrderFulfilment } from '../../lib/itemFulfilment.js';
 import { leasingHoldsGoods } from '../../lib/leasing.js';
 import { areaOf, normalizeDeliveryPlace } from '../../lib/locations.js';
 import { itemSelections } from '../../lib/options.js';
@@ -17,15 +17,23 @@ import { publicDelivery } from '../../services/serialize.js';
 import { districtNames, getSettings } from '../../services/settings.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { byDistrict, readAreas } from '../deliveries/couriers.js';
+import { qtyWithCourier, stampChosen } from '../deliveries/withCourier.js';
+import { accountOf, canRechoose, collectDue } from './collect.js';
 
 export const howToGetBody = z
   .object({
     type: z.enum(['PICKUP', 'DELIVERY']),
-    payMethod: z.enum(['QPAY']).optional(),
+    /** STORE — каргогоо дэлгүүрт авахдаа төлнө. Зөвхөн өөрөө очиж авахад. */
+    payMethod: z.enum(['QPAY', 'STORE']).optional(),
     district: z.string().trim().max(60).optional(),
     khoroo: z.string().trim().max(60).optional(),
     address: z.string().trim().max(300).optional(),
     itemIds: z.array(z.string().min(1)).min(1).max(100),
+    /**
+     * Хуудсан дээр аль хэдийн сонгогдсон байсан, одоо сольж байгаа мөр. Жолоочид өгөөгүй бол солигдоно. Энд байхгүй мөр сонгогдсон бол
+     * өөр төхөөрөмж түрүүлсэн: дарж бичихгүй, 409.
+     */
+    changing: z.array(z.string().min(1)).max(100).optional(),
   })
   .superRefine((v, ctx) => {
     if (v.type !== 'DELIVERY') return;
@@ -68,9 +76,13 @@ async function openDelivery(tx: Prisma.TransactionClient, order: OrderRow, place
   });
 }
 
+/** Сонгосон төлөх арга. Хэлээгүй бол өмнөх нь хэвээр. */
+const paysWith = ({ type, payMethod }: HowToGet) => (type === 'DELIVERY' || payMethod === 'QPAY' ? 'QPAY' : payMethod === 'STORE' ? 'CASH' : null);
+
 /** Яг ижил хүсэлт дахин ирсэн: давхар даралт, хариу нь тасарсны дараах давталт. */
-const alreadyChosen = (order: OrderRow, itemIds: ReadonlySet<string>, type: HowToGet['type'], place: Place | null): boolean =>
-  order.items.filter((item) => itemIds.has(item.id)).every((item) => !item.cancelledAt && item.fulfilment === type) &&
+const alreadyChosen = (order: OrderRow, itemIds: ReadonlySet<string>, body: HowToGet, place: Place | null): boolean =>
+  order.items.filter((item) => itemIds.has(item.id)).every((item) => !item.cancelledAt && item.fulfilment === body.type) &&
+  (!body.payMethod || collectDue(order) <= 0 || order.cargoPayMethod === paysWith(body)) &&
   (!place || (order.delivery?.district === place.district && order.delivery.khoroo === place.khoroo && order.delivery.addressText === place.addressText));
 
 /**
@@ -79,7 +91,7 @@ const alreadyChosen = (order: OrderRow, itemIds: ReadonlySet<string>, type: HowT
  * `code` — зөвхөн энэ захиалгын барааг.
  */
 export async function chooseFulfilment(customerId: string, body: HowToGet, code?: string) {
-  const { type } = body, itemIds = new Set(body.itemIds);
+  const { type } = body, itemIds = new Set(body.itemIds), changing = new Set(body.changing);
   if (code && !(await prisma.order.findFirst({ where: { code, deletedAt: null, customerId }, select: { id: true } }))) throw notFound('Захиалга олдсонгүй.');
   const found = await prisma.orderItem.findMany({ where: { id: { in: [...itemIds] }, order: { customerId, deletedAt: null, ...(code && { code }) } }, select: { orderId: true } });
   if (found.length !== itemIds.size) throw code ? badRequest('Сонгосон бараа энэ захиалгад байхгүй.') : notFound('Сонгосон бараа олдсонгүй. Хуудсаа шинэчлээд дахин сонгоно уу.');
@@ -92,14 +104,15 @@ export async function chooseFulfilment(customerId: string, body: HowToGet, code?
 
   const saved = await lockedTransaction(async (tx) => {
     // Хамгийн түрүүнд: админ яг энэ агшинд дүүргийн хүргэгчийг солиход хуучин хүн дээр үлдэхгүй.
-    if (place) await readAreas(tx);
+    if (place || changing.size > 0) await readAreas(tx);
     await lockOrders(tx, orderIds);
     const orders = await tx.order.findMany({ where: { id: { in: orderIds }, customerId, deletedAt: null }, include: ORDER, orderBy: { id: 'asc' } });
     if (orders.reduce((sum, order) => sum + order.items.filter((item) => itemIds.has(item.id)).length, 0) !== itemIds.size) {
       throw conflict('Захиалга энэ хооронд өөрчлөгдсөн байна. Хуудсаа шинэчлээд дахин сонгоно уу.', { code: 'ORDER_CHANGED' });
     }
-    if (!orders.every((order) => alreadyChosen(order, itemIds, type, place))) {
-      const cargo = orders.map((order) => check(order, itemIds, type));
+    if (!orders.every((order) => alreadyChosen(order, itemIds, body, place))) {
+      const out = await qtyWithCourier(tx, { orderId: { in: orderIds } });
+      const cargo = orders.map((order) => check(order, itemIds, type, (item) => changing.has(item.id) && canRechoose(item, out), out));
       if (type === 'DELIVERY' && body.payMethod !== 'QPAY' && cargo.some((due) => due > 0)) throw badRequest('Хүргэлтээр авахад каргог зөвхөн QPay-ээр төлнө.');
       for (const [i, order] of orders.entries()) await choose(tx, order, order.items.filter((item) => itemIds.has(item.id)).map((item) => item.id), body, place, cargo[i]!);
     }
@@ -108,34 +121,53 @@ export async function chooseFulfilment(customerId: string, body: HowToGet, code?
 
   return saved.map((order) => ({
     code: order.code, fulfilment: order.fulfilment, cargoPayMethod: order.cargoPayMethod, deliveryFee: order.deliveryFee,
-    /** Одоогийн QPay нэхэмжлэл захиалга бүрд тусдаа, яг энэ дүнгээр. */
     dueAmount: order.dueAmount, cargoFee: order.cargoFee, storageFee: order.storageFee,
+    /** Бараагаа авахын тулд QPay-ээр төлөх дүн, аль дансанд. Дэлгүүрийн дансных нь нэг QR-т нийлнэ. */
+    toPay: collectDue(order), account: accountOf(order),
     delivery: publicDelivery(order.delivery), canChooseFulfilment: orderCanChooseFulfilment(order),
   }));
 }
 
 /** Сонгож болохгүй бол шалтгааныг нь хэлж зогсоно. Буцаах нь: дутуу карго. */
-function check(order: OrderRow, itemIds: ReadonlySet<string>, type: HowToGet['type']): number {
+function check(order: OrderRow, itemIds: ReadonlySet<string>, type: HowToGet['type'], again: (item: OrderRow['items'][number]) => boolean, out: ReadonlyMap<string, number>): number {
   const stop = (message: string, code: string): AppError => conflict(`«${goodsLabel(order.items)}»: ${message}`, { code, orderCode: order.code });
   if (order.status !== 'ARRIVED') throw stop('Бараа агуулахад ирсний дараа авах хэлбэрээ сонгоно.', 'NOT_ARRIVED');
   if (leasingHoldsGoods(order)) throw stop('Лизингийн үлдэгдэл төлбөрөө эхлээд төлнө үү. Төлсний дараа бараагаа авна.', 'LEASING_BALANCE_DUE');
-  const wrong = order.items.find((item) => itemIds.has(item.id) && !itemNeedsFulfilment(item));
+  const wrong = order.items.find((item) => itemIds.has(item.id) && !itemNeedsFulfilment(item) && !again(item));
+  if (wrong && (out.get(wrong.id) ?? 0) > 0) throw stop(`"${wrong.nameSnapshot}" жолоочид өгөгдсөн тул сонголтыг нь солих боломжгүй.`, 'WITH_COURIER');
   if (wrong) throw stop(`"${wrong.nameSnapshot}" аль хэдийн авах аргатай эсвэл ирээгүй байна. Хуудсаа шинэчлээд дахин сонгоно уу.`, 'ORDER_CHANGED');
   const cargoFee = order.items.filter((item) => item.cancelledAt == null).reduce((sum, item) => sum + lineCargoFee(item.qty, item.round, itemSelections(item)), 0);
   return unpaidCargoFee({ ...order, cargoFee, storageFee: type === 'DELIVERY' ? 0 : order.storageFee });
 }
 
-async function choose(tx: Prisma.TransactionClient, order: OrderRow, itemIds: string[], { type, payMethod }: HowToGet, place: Place | null, cargoDue: number): Promise<void> {
+/** Хүргүүлэхээ болиод өөрөө авахаар сольсон: хүргэх бараагүй болсон хүргэлт жолоочийн жагсаалтад үлдэхгүй. */
+async function closeDelivery(tx: Prisma.TransactionClient, order: OrderRow): Promise<void> {
+  if (!order.delivery) return;
+  await stampChosen(tx, order.id);
+  const [deliveries, trips] = await Promise.all([
+    tx.orderItem.count({ where: { orderId: order.id, cancelledAt: null, fulfilment: 'DELIVERY' } }),
+    tx.deliveryTrip.count({ where: { deliveryId: order.delivery.id } }),
+  ]);
+  // Өмнө нь жолооч гарсан бол бүртгэл нь үлдэнэ.
+  if (deliveries === 0 && trips === 0) await tx.delivery.delete({ where: { id: order.delivery.id } });
+  else await syncDeliveriesWithArrivals(tx, [order.id]);
+}
+
+async function choose(tx: Prisma.TransactionClient, order: OrderRow, itemIds: string[], body: HowToGet, place: Place | null, cargoDue: number): Promise<void> {
+  const { type, payMethod } = body, before = order.items.filter((item) => itemIds.includes(item.id) && item.fulfilment);
   await tx.orderItem.updateMany({ where: { id: { in: itemIds } }, data: { fulfilment: type } });
   if (place) await openDelivery(tx, order, place);
   await syncOrderFulfilment(tx, order.id);
+  if (type === 'PICKUP' && before.some((item) => item.fulfilment === 'DELIVERY')) await closeDelivery(tx, order);
   await syncOrderCargoFee(tx, order.id);
   await syncOrderStorageFee(order.id, new Date(), tx);
-  await tx.order.update({ where: { id: order.id }, data: { deliveryFee: 0, cargoPayMethod: type === 'DELIVERY' && cargoDue > 0 ? 'QPAY' : order.cargoPayMethod } });
   await recalcOrderTotals(tx, order.id);
+  const owes = collectDue(await tx.order.findUniqueOrThrow({ where: { id: order.id } })) > 0;
+  await tx.order.update({ where: { id: order.id }, data: { deliveryFee: 0, cargoPayMethod: (owes && paysWith(body)) || order.cargoPayMethod } });
   const courier = place && (await tx.delivery.findUnique({ where: { orderId: order.id }, select: { courierName: true } }))?.courierName;
   await audit({
     actor: `customer:${order.customerId}`, action: 'FULFILMENT', entity: 'Order', entityId: order.id,
+    ...(before.length > 0 && { before: { fulfilment: before[0]!.fulfilment, itemIds: before.map((item) => item.id), payMethod: order.cargoPayMethod } }),
     after: { fulfilment: type, itemIds, payMethod, district: place?.district ?? null, courier: courier ?? null, cargoDue },
   }, tx);
 }

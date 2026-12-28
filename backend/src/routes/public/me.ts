@@ -20,6 +20,7 @@ import {
   serializeOrderContact,
 } from "../../lib/leasingContact.js";
 import { customerNextActionOf, isReadyStockOrder } from "../../modules/orders/customerNextAction.js";
+import { arrivedGoods } from "../../modules/orders/collect.js";
 import { chooseFulfilment, howToGetBody, type HowToGet } from "../../modules/orders/chooseFulfilment.js";
 import { CUSTOMER_STATE_LABEL, goodsParts, isOnTheWay, isOrdered, partsText } from "../../modules/orders/state.js";
 import { customerTimeline } from "../../modules/orders/timeline.js";
@@ -407,6 +408,16 @@ publicMeRouter.get(
   validate({ query: ordersQuery.extend({ state: z.enum(GOODS_TABS).default("all") }) }),
   asyncHandler(async (req, res) => {
     res.json(await customerGoods(req.auth!.sub, query<{ state: GoodsTab; page: number; pageSize: number }>(req), await currentLeasingPayGaps()));
+  }),
+);
+
+/** GET /api/me/goods/arrived — «Бүгдийг нэг дор авах»: ирсэн бараа, карго, хураамж, хаяг. `code` — нэг захиалгынх. */
+publicMeRouter.get(
+  "/goods/arrived",
+  requireCustomer,
+  validate({ query: z.object({ code: z.string().trim().min(3).max(20).transform((value) => value.toUpperCase()).optional() }) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await arrivedGoods(req.auth!.sub, query<{ code?: string }>(req).code) });
   }),
 );
 

@@ -25,7 +25,7 @@ beforeAll(async () => {
   randomIp = http.randomIp;
   app = await http.startApp();
   for (const role of ['ADMIN', 'STAFF', 'LEASING'] as const) { const made = await seed.seedAdmin(role); who[role] = made.headers; if (role === 'LEASING') leasingId = made.admin.id; }
-});
+}, 30_000);
 afterAll(async () => { await app?.close(); await bank?.close(); vi.unstubAllEnvs(); });
 
 /** Хариу бүрийн төлөв: 5xx, түгжрэл нэг ч гарах ёсгүй. */

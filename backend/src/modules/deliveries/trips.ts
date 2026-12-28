@@ -133,6 +133,9 @@ export async function giveToCourier(rows: GiveInput[], batchId: string, actor: s
   return each(rows, byDelivery, (row) => giveOne(row, batchId, givenAt, actor));
 }
 
+/** Хэрэглэгч хүргэлтээ өөрөө очиж авахаар сольсон. */
+export const GONE = 'Хэрэглэгч энэ барааг өөрөө очиж авахаар сольсон байна. Хуудсаа шинэчилнэ үү.';
+
 async function giveOne(input: GiveInput, batchId: string, givenAt: Date, actor: string): Promise<void> {
   const seen = await prisma.delivery.findUnique({ where: { id: input.id }, select: { orderId: true } });
   if (!seen) throw notFound('Хүргэлт олдсонгүй.');
@@ -140,7 +143,8 @@ async function giveOne(input: GiveInput, batchId: string, givenAt: Date, actor: 
     await readAreas(tx);
     await lockOrder(tx, seen.orderId);
     if (await tx.deliveryTrip.findUnique({ where: { deliveryId_batchId: { deliveryId: input.id, batchId } }, select: { id: true } })) return;
-    const delivery = await tx.delivery.findUniqueOrThrow({ where: { id: input.id }, include: { order: { include: { items: { where: { cancelledAt: null } } } } } });
+    const delivery = await tx.delivery.findUnique({ where: { id: input.id }, include: { order: { include: { items: { where: { cancelledAt: null } } } } } });
+    if (!delivery) throw conflict(GONE);
     if (delivery.order.deletedAt || delivery.order.status === 'CANCELLED') throw conflict('Захиалга цуцлагдсан байна.');
     const courierName = delivery.courierName?.trim();
     if (!courierName) throw conflict('Хүргэгч оноогоогүй байна.');

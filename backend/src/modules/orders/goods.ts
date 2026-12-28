@@ -9,6 +9,7 @@ import { shopDueAmount, unpaidCargoFee } from '../../services/money.js';
 import { paidRefundIds } from '../../services/returns.js';
 import { CUSTOMER_REFUNDS, LINE_PRODUCT, publicOrderItem } from '../../services/serialize.js';
 import { qtyWithCourier } from '../deliveries/withCourier.js';
+import { accountOf, canRechoose, collectDue } from './collect.js';
 import { CUSTOMER_STATE_LABEL, goodsParts, ORDERED_SQL, orderedWhere, partsText, type GoodsState } from './state.js';
 
 /** «Миний захиалга»-ын 4 нүд. «Захиалсан» дотор Замд яваа бараа орно. Цуцлагдсан зөвхөн «Бүгд»-д. */
@@ -72,6 +73,9 @@ function goodsRow(row: Row, courier: number, paidIds: ReadonlySet<string>) {
     eta: state === 'ON_THE_WAY' && row.round.batch?.etaFrom ? { from: row.round.batch.etaFrom.toISOString(), to: toIso(row.round.batch.etaTo) } : null,
     /** Хүргүүлэхээр сонгосон ширхэг: `out` нь жолоочид өгсөн, үлдсэн нь бэлдэгдэж байна. */
     delivery: delivering > 0 ? { qty: delivering, out: Math.min(delivering, courier) } : null,
+    /** Сонгосон авах арга, сольж болох эсэх. Жолоочид өгсний дараа солихгүй. */
+    method: state !== 'CANCELLED' && pickableQtyOf(item) > 0 ? item.fulfilment : null,
+    canRechoose: order.status === 'ARRIVED' && canRechoose(item, new Map([[item.id, courier]])),
     refundPayoutOn: line.refundPayoutOn, refundPaid: line.refundPaid,
     orderedAt: order.createdAt.toISOString(),
   };
@@ -79,6 +83,11 @@ function goodsRow(row: Row, courier: number, paidIds: ReadonlySet<string>) {
 export type CustomerGoodsRow = ReturnType<typeof goodsRow>;
 
 const LIVE_ORDER = { items: { orderBy: { id: 'asc' } } } satisfies Prisma.OrderInclude;
+
+/** Авах аргаа сонгоод QPay-ээр төлөхөөр болсон ч төлөөгүй, дэлгүүрийн данстай. Бүгд нэг QR-аар төлөгдөнө. */
+const paysNow = (order: Prisma.OrderGetPayload<{ include: typeof LIVE_ORDER }>): boolean =>
+  order.status === 'ARRIVED' && order.cargoPayMethod === 'QPAY' && accountOf(order) === 'SHOP' && collectDue(order) > 0 && !leasingHoldsGoods(order)
+  && order.items.some((item) => !item.cancelledAt && item.fulfilment !== null && pickableQtyOf(item) > 0);
 
 /**
  * Захиалсны дараа төлөх үлдсэн мөнгө: солилт, засварын зөрүү, ADMIN дутуу төлбөртэй оруулсан, лизингийн ойрын төлөлт, авах аргаа
@@ -91,11 +100,13 @@ function balancesOf(order: Prisma.OrderGetPayload<{ include: typeof LIVE_ORDER }
   const goods = order.isLeasing ? 0 : Math.max(0, Math.min(order.dueAmount, order.subtotal - (order.paidAmount - order.refundedAmount)));
   const chosen = order.items.some((item) => !item.cancelledAt && item.fulfilment !== null && pickableQtyOf(item) > 0);
   const cargo = chosen ? Math.max(0, shopDueAmount(order) - goods) : 0;
+  // Дээд картын нэг QR-т орсон дүн энд давтагдахгүй.
+  const inTop = paysNow(order);
   return [
-    ...(goods > 0 ? [{ ...base, kind: 'GOODS' as const, amount: goods }] : []),
+    ...(goods > 0 && !inTop ? [{ ...base, kind: 'GOODS' as const, amount: goods }] : []),
     ...(order.isLeasing && nextPayKind === 'PRINCIPAL' && nextPayAmount > 0
       ? [{ ...base, kind: 'LEASING' as const, amount: nextPayAmount, late: Boolean(payPlan?.overdue), dueDay: payPlan?.steps.find((step) => step.remaining > 0)?.dueDay ?? null }] : []),
-    ...(cargo > 0 ? [{ ...base, kind: 'CARGO' as const, amount: cargo }] : []),
+    ...(cargo > 0 && !inTop ? [{ ...base, kind: 'CARGO' as const, amount: cargo, atStore: order.cargoPayMethod === 'CASH' }] : []),
   ];
 }
 
@@ -122,6 +133,7 @@ export async function customerGoods(customerId: string, q: { state: GoodsTab; pa
   const byId = new Map(rows.map((row) => [row.id, row]));
   const counts = counted[0]!, total = counts[q.state];
 
+  const toPay = open.filter(paysNow);
   const choosable = open.filter((order) => orderCanChooseFulfilment(order) && !leasingHoldsGoods(order));
   return {
     data: ids.flatMap(({ id }) => (byId.has(id) ? [goodsRow(byId.get(id)!, courier.get(id) ?? 0, paidIds)] : [])),
@@ -131,6 +143,8 @@ export async function customerGoods(customerId: string, q: { state: GoodsTab; pa
       count: choosable.reduce((sum, order) => sum + order.items.filter(itemNeedsFulfilment).length, 0),
       cargo: choosable.reduce((sum, order) => sum + unpaidCargoFee(order), 0),
     },
+    /** Сонголтоо хадгалаад төлөөгүй гарсан: дээд карт нэг товчоор үргэлжлүүлнэ. */
+    toPay: toPay.length > 0 ? { amount: toPay.reduce((sum, order) => sum + collectDue(order), 0), codes: toPay.map((order) => order.code) } : null,
     balances: open.flatMap((order) => balancesOf(order, gaps)),
   };
 }
