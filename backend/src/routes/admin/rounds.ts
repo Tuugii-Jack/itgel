@@ -6,7 +6,8 @@ import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
 import { profitOf } from '../../lib/money.js';
-import { ORDER_STATUS_LABEL } from '../../lib/orderStatus.js';
+import { goodsParts, isOrdered, partsText, TRANSIT_ROUND } from '../../modules/orders/state.js';
+import { syncTransitOfRounds } from '../../modules/orders/transit.js';
 import { asyncHandler, validate } from '../../middleware/validate.js';
 import { computeTotals, paymentState } from '../../services/money.js';
 import {
@@ -79,7 +80,7 @@ adminRoundsRouter.get(
 
     const items = await prisma.orderItem.findMany({
       where: { roundId: round.id, order: { deletedAt: null, ...SHOP_STAFF_ORDER_WHERE } },
-      include: { order: { include: { customer: true } } },
+      include: { round: TRANSIT_ROUND, order: { include: { customer: true, items: { select: { cancelledAt: true, round: TRANSIT_ROUND } } } } },
       orderBy: { order: { createdAt: 'desc' } },
     });
 
@@ -98,7 +99,8 @@ adminRoundsRouter.get(
         orderId: item.order.id,
         code: item.order.code,
         status: item.order.status,
-        statusLabel: ORDER_STATUS_LABEL[item.order.status],
+        statusLabel: partsText(goodsParts(item.order, item)),
+        ordered: isOrdered(item.order),
         paymentState: paymentState(computeTotals(item.order)),
         dueAmount: item.order.dueAmount,
         paymentClaimedAt: item.order.paymentClaimedAt?.toISOString() ?? null,
@@ -120,7 +122,8 @@ adminRoundsRouter.get(
       };
     });
 
-    const live = rows.filter((r) => !r.cancelled);
+    // Нийлүүлэгч рүү захиалах тоо нь зөвхөн захиалсан бараа. Төлөөгүйг тусдаа.
+    const live = rows.filter((r) => !r.cancelled && r.ordered);
     const tallied = tallyVariants(live);
     const now = new Date();
     const closed =
@@ -130,7 +133,7 @@ adminRoundsRouter.get(
     for (const row of live) byStatus[row.status] = (byStatus[row.status] ?? 0) + 1;
 
     const liveItems = items.filter(
-      (i) => i.cancelledAt === null && i.order.status !== 'CANCELLED',
+      (i) => i.cancelledAt === null && isOrdered(i.order),
     );
 
     res.json({
@@ -160,7 +163,8 @@ adminRoundsRouter.get(
           revenue: live.reduce((sum, r) => sum + r.total, 0),
           profit: profitOf(liveItems),
           unpaidCount: live.filter((r) => r.dueAmount > 0).length,
-          cancelledCount: rows.length - live.length,
+          unpaidQty: rows.reduce((sum, r) => sum + (r.cancelled || r.ordered ? 0 : r.qty), 0),
+          cancelledCount: rows.filter((r) => r.cancelled).length,
           byStatus,
           byVariant: tallied.byVariant,
           byKind: tallied.byKind,
@@ -272,6 +276,7 @@ adminRoundsRouter.patch(
         } else if (before.batchId) {
           await detachOrdersForRound(tx, updated.id, before.batchId);
         }
+        await syncTransitOfRounds(tx, [updated.id], { actor: actorOf(req), reason: batchId ? 'Бараа ачааны багцад орсон' : 'Бараа ачааны багцаас гарсан' });
       }
 
       if (batchId) {
@@ -293,7 +298,7 @@ adminRoundsRouter.patch(
       after: adminRound(after),
     });
 
-    // Хаагдах үед: төлөгдөөгүйг цуцлаад, төлснийг «Зам дээр» болгоно.
+    // Хаагдах үед төлөгдөөгүйг цуцална. Төлсөн нь ачааны багцад орох хүртлээ «Захиалсан» хэвээр.
     if (before.status !== 'CLOSED' && after.status === 'CLOSED') {
       await finalizeRoundClose(after.id, actorOf(req));
     }

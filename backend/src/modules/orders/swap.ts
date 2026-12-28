@@ -11,7 +11,7 @@ import type { OrderItem, Prisma } from '@prisma/client';
 import { badRequest, conflict } from '../../lib/errors.js';
 import { arrivedQtyOf, accountedQtyOf } from '../../lib/itemQty.js';
 import { findSku, skuKeyOf } from '../../lib/skuStock.js';
-import { isProductPaid } from '../../services/money.js';
+import { isOrdered } from './state.js';
 import { commitReadyStock, consumeReadyStock, releaseReadyStock, reserveReadyStock, restoreReadyStock, selectionsFromItem } from '../../services/readyStock.js';
 import { setItemHold } from '../../services/stockHold.js';
 import { pickSelections } from './checkoutLines.js';
@@ -58,7 +58,7 @@ export async function readyPlace(db: Tx, item: Item): Promise<{ round: SwapRound
   return round ? { round, blocked: null } : { round: null, blocked: 'Бэлэн гаргалтад энэ сонголт бүртгэгдээгүй байна.' };
 }
 
-/** Энэ сонголтыг төлөөд хүлээж байгаа бусад захиалга. */
+/** Энэ сонголтыг захиалаад хүлээж байгаа бусад захиалга. */
 export async function waitersFor(db: Tx, productId: string, selections: Record<string, string>, exceptOrderId?: string): Promise<Waiter[]> {
   const key = skuKeyOf(selections);
   const items = await db.orderItem.findMany({
@@ -69,7 +69,7 @@ export async function waitersFor(db: Tx, productId: string, selections: Record<s
     include: { order: { include: { customer: { select: { name: true } } } } },
   });
   return items
-    .filter((item) => accountedQtyOf(item) < item.qty && isProductPaid(item.order) && skuKeyOf(selectionsFromItem(item)) === key)
+    .filter((item) => accountedQtyOf(item) < item.qty && isOrdered(item.order) && skuKeyOf(selectionsFromItem(item)) === key)
     .sort((a, b) => a.order.createdAt.getTime() - b.order.createdAt.getTime() || a.id.localeCompare(b.id))
     .map((item) => ({ name: item.order.customer.name, code: item.order.code, orderedAt: item.order.createdAt.toISOString(), qty: item.qty - accountedQtyOf(item) }));
 }

@@ -48,7 +48,7 @@ export async function closeExpiredProducts(
   const closed: typeof expired = [];
   for (const round of expired) {
     try {
-      // Төлөгдөөгүйг цуцлаад, төлснийг «Зам дээр» болгоно.
+      // Төлөгдөөгүйг цуцална. Төлсөн нь ачааны багцад орох хүртлээ «Захиалсан» хэвээр.
       if (settings.autoCloseOnDeadline) await finalize(round.id, 'system', run);
       const claimed = await prisma.productRound.updateMany({
         where: { id: round.id, status: 'ACTIVE' },

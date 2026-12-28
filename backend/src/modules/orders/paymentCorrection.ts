@@ -1,18 +1,21 @@
 import type { Payment, Prisma } from '@prisma/client';
 import { beginActorIdempotency, hashActorPayload } from '../../lib/actorIdempotency.js';
+import { audit } from '../../lib/audit.js';
 import { conflict, notFound } from '../../lib/errors.js';
-import { handedQtyOf } from '../../lib/itemQty.js';
+import { accountedQtyOf, handedQtyOf } from '../../lib/itemQty.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { prisma } from '../../prisma.js';
-import { recalcOrderTotals, type OrderTotals } from '../../services/money.js';
+import { isProductPaid, recalcOrderTotals, type OrderTotals } from '../../services/money.js';
 import { recordPaymentWithTotals } from '../../services/payments.js';
 import { qtyWithCourier } from '../deliveries/withCourier.js';
 import { assertMayRecord } from './manualPayment.js';
+import { isOnTheWay, TRANSIT_ROUND } from './state.js';
 
 /**
  * «Буруу бүртгэсэн»: гараар бүртгэсэн төлбөрийг устгахгүй, аргаар нь эсрэг мөр нэмнэ. Мөнгө хөдлөөгүй тул буцаалт биш: касс, тайлан
- * анхны өдрөөсөө зөв болно (`REAL_PAYMENT`). Захиалгын төлөв, барааны нөөц хэвээр: юу хийхийг ажилтан шийднэ.
+ * анхны өдрөөсөө зөв болно (`REAL_PAYMENT`). Бүтэн төлөгдөөгүй болсон, багцад ороогүй, ирээгүй, олгоогүй захиалга сагс руу буцна; ADMIN тусад нь
+ * оруулсан, эсвэл барааг нь аль хэдийн хөдөлгөсөн бол «Захиалсан» хэвээр, үлдэгдэл нь ADMIN-д харагдана.
  */
 const MANUAL = new Set<string>(['CARD', 'CASH', 'BANK_TRANSFER']);
 type Row = Pick<Payment, 'kind' | 'method' | 'actor' | 'correctsId' | 'qpayInvoiceId'>;
@@ -20,10 +23,10 @@ export const isManualPayment = (payment: Row): boolean =>
   payment.kind === 'PAYMENT' && MANUAL.has(payment.method) && !payment.qpayInvoiceId && payment.actor.startsWith('admin:');
 
 /** Залруулсны дараа юу болох: дэлгэц харуулж, хадгалахад дахин тулгана. */
-export type CorrectionEffect = { dueAfter: number; handedQty: number; courierQty: number; settled: boolean };
+export type CorrectionEffect = { dueAfter: number; handedQty: number; courierQty: number; settled: boolean; /** Төлөгдөөгүй болж сагс руу буцна. */ toCart: boolean };
 
 async function effectOf(db: Prisma.TransactionClient, orderId: string, paymentId: string): Promise<{ payment: Payment; paidAmount: number; dueAmount: number; effect: CorrectionEffect }> {
-  const order = await db.order.findUnique({ where: { id: orderId }, include: { items: true, payments: true, itgelSettlements: { where: { status: { not: 'VOID' } }, select: { id: true } } } });
+  const order = await db.order.findUnique({ where: { id: orderId }, include: { items: { include: { round: TRANSIT_ROUND } }, payments: true, itgelSettlements: { where: { status: { not: 'VOID' } }, select: { id: true } } } });
   const payment = order?.payments.find((row) => row.id === paymentId);
   if (!order || !payment) throw notFound('Төлбөр олдсонгүй.');
   if (!isManualPayment(payment)) throw conflict('Зөвхөн гараар бүртгэсэн карт, бэлэн, дансны төлбөрийг залруулна.', { code: 'NOT_MANUAL' });
@@ -41,8 +44,24 @@ async function effectOf(db: Prisma.TransactionClient, orderId: string, paymentId
       handedQty: order.items.filter((item) => !item.cancelledAt).reduce((sum, item) => sum + handedQtyOf(item), 0),
       courierQty: [...out.values()].reduce((sum, qty) => sum + qty, 0),
       settled: order.itgelSettlements.length > 0,
+      toCart: order.itgelSettlements.length === 0 && returnsToCart({ ...order, paidAmount: order.paidAmount - payment.amount }),
     },
   };
+}
+
+type Settled = Prisma.OrderGetPayload<{ include: { items: { include: { round: typeof TRANSIT_ROUND } } } }>;
+const returnsToCart = (order: Settled): boolean =>
+  ['CONFIRMED', 'IN_BATCH', 'IN_TRANSIT'].includes(order.status) && !order.placedByAdminAt && !isProductPaid(order) &&
+  !order.items.some((item) => !item.cancelledAt && (accountedQtyOf(item) > 0 || isOnTheWay(order, item)));
+
+/** Дараа нь зөв төлбөр ормогц өөрөө дахин «Захиалсан» болно. */
+async function backToCart(tx: Prisma.TransactionClient, orderId: string, actor: string): Promise<void> {
+  const { status } = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { status: true } });
+  await tx.order.update({ where: { id: orderId }, data: { status: 'NEW', confirmedAt: null, inBatchAt: null, inTransitAt: null, batchId: null } });
+  await audit({
+    actor, action: 'STATUS_REVERT', entity: 'Order', entityId: orderId,
+    before: { status }, after: { status: 'NEW', reason: 'Төлбөрийг залруулснаар бүтэн төлөгдөөгүй болсон' },
+  }, tx);
 }
 
 export async function previewCorrection(orderId: string, paymentId: string, role: string | undefined) {
@@ -70,6 +89,7 @@ export async function correctPayment(input: {
     const saved = await recordPaymentWithTotals(tx, {
       orderId, kind: 'REFUND', amount: payment.amount, method: payment.method, note: reason, payeeKind: payment.payeeKind, correctsId: payment.id, actor: `admin:${input.actorAdminId}`,
     });
+    if (effect.toCart) await backToCart(tx, orderId, `admin:${input.actorAdminId}`);
     await tx.actorIdempotency.update({ where: { id: attempt.record.id }, data: { response: { paymentId: saved.payment.id } } });
     return saved;
   });

@@ -28,11 +28,11 @@ import {
   paymentState,
   confirmThreshold,
 } from '../../services/money.js';
-import { changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
+import { orderParts, partsText, stateWhere, TRANSIT_ROUND } from '../../modules/orders/state.js';
+import { assertManualStatus, assertMayPlace, changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
 import {
   batchSummary,
-  orderStatusLabel,
-  LINE_PRODUCT,
+  ADMIN_ITEMS,
 } from '../../services/serialize.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { listOrdersByProduct, ordersByProductDates } from '../../services/ordersByProduct.js';
@@ -81,8 +81,7 @@ adminOrdersRouter.get(
     const where: Prisma.OrderWhereInput = {
       deletedAt: q.deleted ? { not: null } : null,
       ...SHOP_STAFF_ORDER_WHERE,
-      AND: stageWhere(q.stage),
-      ...(q.status ? { status: q.status } : {}),
+      AND: [...stageWhere(q.stage), ...(q.status ? [stateWhere(q.status)] : [])],
       ...(q.batch ? { batchId: q.batch } : {}),
       ...(q.fulfilment ? { fulfilment: q.fulfilment } : {}),
       ...(q.claimed ? { paymentClaimedAt: { not: null }, dueAmount: { gt: 0 } } : {}),
@@ -108,7 +107,7 @@ adminOrdersRouter.get(
         include: {
           customer: { select: { id: true, name: true, phone: true, email: true } },
           items: {
-            select: { qty: true, unitPrice: true, costPriceSnapshot: true, cancelledAt: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, fulfilment: true },
+            select: { qty: true, unitPrice: true, costPriceSnapshot: true, cancelledAt: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, fulfilment: true, round: TRANSIT_ROUND },
           },
           batch: true,
           delivery: { select: { courierName: true } },
@@ -134,11 +133,13 @@ adminOrdersRouter.get(
         const daysLeft = purgeAt
           ? Math.max(0, Math.ceil((purgeAt.getTime() - now) / (24 * 60 * 60 * 1000)))
           : null;
+        const states = orderParts(order);
         return {
           id: order.id,
           code: order.code,
           status: order.status,
-          statusLabel: orderStatusLabel(order.status),
+          statusLabel: partsText(states),
+          states,
           customer: {
             id: order.customer.id,
             name: order.customer.name?.trim() || null,
@@ -206,8 +207,7 @@ adminOrdersRouter.get(
       : {
           deletedAt: q.deleted ? { not: null } : null,
           ...SHOP_STAFF_ORDER_WHERE,
-          AND: stageWhere(q.stage),
-          ...(q.status ? { status: q.status } : {}),
+          AND: [...stageWhere(q.stage), ...(q.status ? [stateWhere(q.status)] : [])],
           ...(q.batch ? { batchId: q.batch } : {}),
           ...(q.fulfilment ? { fulfilment: q.fulfilment } : {}),
           ...(q.claimed ? { paymentClaimedAt: { not: null }, dueAmount: { gt: 0 } } : {}),
@@ -229,7 +229,7 @@ adminOrdersRouter.get(
       take: q.limit,
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
+        items: ADMIN_ITEMS,
         batch: true,
         delivery: true,
       },
@@ -354,7 +354,7 @@ const createOrderBody = z
     note: z.string().trim().max(500).optional(),
     status: z.enum(['NEW', 'CONFIRMED']).default('NEW'),
     markPaid: z.boolean().default(false),
-    /** «Одоо төлсөн»: зөвхөн ADMIN. Захиалга `NEW` хэвээр, ажилтан баталгаажуулна. */
+    /** «Одоо төлсөн»: зөвхөн ADMIN. Бүтэн төлсөн бол захиалга шууд «Захиалсан». */
     payment: z.object({
       method: z.enum(COUNTER_METHODS),
       amount: z.number().int().min(1).max(MAX_INT, 'Дүн хэт их байна.'),
@@ -378,7 +378,7 @@ const createOrderBody = z
   })
   .superRefine((body, ctx) => {
     if (body.payment && body.status !== 'NEW') {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Одоо төлсөн захиалгыг дараа нь баталгаажуулна.', path: ['status'] });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Одоо төлсөн захиалга бүтэн төлөгдвөл өөрөө «Захиалсан» болно.', path: ['status'] });
     }
     if (!body.customerId && !body.email && !body.phone) {
       ctx.addIssue({
@@ -405,6 +405,7 @@ adminOrdersRouter.post(
     if (body.markPaid) throw conflict('Төлбөрийг QPay-ээр авна. Захиалга үүсгэхдээ гараар орлого бүртгэхгүй.');
     const actor = actorOf(req);
     if (body.payment) assertMayRecord(req.auth?.role);
+    if (body.status === 'CONFIRMED') assertMayPlace(req.auth?.role ?? '');
     const pay = body.payment && { ...body.payment, reference: referenceOf(body.payment.method, body.payment.reference) };
 
     // Түлхүүргүй бол хуучин нээлттэй хуудас: өмнөхөөрөө.
@@ -434,7 +435,7 @@ adminOrdersRouter.post(
       where: { id: order.id },
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
+        items: ADMIN_ITEMS,
         batch: true,
         delivery: true,
       },
@@ -462,7 +463,7 @@ async function openOrder(orderId: string, role: string | undefined) {
     where: { id: orderId },
     include: {
       customer: true,
-      items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
+      items: ADMIN_ITEMS,
       batch: true,
       delivery: true,
       payments: LAST_PAYMENT,
@@ -570,7 +571,7 @@ adminOrdersRouter.patch(
     body: z.object({
       status: orderStatus,
       reason: z.string().trim().max(300).optional(),
-      /** Төлбөрийн шалгалтыг алгасах (бэлнээр авсан гэх мэт). */
+      /** Бүтэн төлөгдөөгүй захиалгыг «Захиалсан»-д оруулах. Зөвхөн ADMIN. */
       force: z.boolean().optional(),
     }),
   }),
@@ -582,9 +583,10 @@ adminOrdersRouter.patch(
     };
 
     const orderId = param(req, 'id');
+    assertManualStatus(status);
+    if (force) assertMayPlace(req.auth?.role ?? '');
 
-    // Төлбөр бүрэн ороогүй захиалгыг баталгаажуулахаас сэргийлнэ.
-    // Мөнгө бэлнээр авсан гэх мэт тохиолдолд `force: true` -ээр давна.
+    // Бүтэн төлөгдөөгүй захиалгыг зөвхөн ADMIN `force: true`-ээр оруулна.
     if (status === 'CONFIRMED' && !force) {
       const totals = await loadOrderTotals(orderId);
       if (!fullyPaid(totals)) {
@@ -610,7 +612,7 @@ adminOrdersRouter.patch(
       where: { id: orderId },
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
+        items: ADMIN_ITEMS,
         batch: true,
         delivery: true,
       },
@@ -642,13 +644,13 @@ adminOrdersRouter.post(
     const orderId = param(req, 'id');
     const { reason, from } = (req.body ?? {}) as { reason?: string; from?: OrderStatus };
 
-    await revertOrderStatus(orderId, { actor: actorOf(req), reason, from });
+    await revertOrderStatus(orderId, { actor: actorOf(req), reason, from, role: req.auth?.role ?? '' });
 
     const order = await prisma.order.findUniqueOrThrow({
       where: { id: orderId },
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
+        items: ADMIN_ITEMS,
         batch: true,
         delivery: true,
       },
@@ -684,6 +686,8 @@ adminOrdersRouter.post(
       force?: boolean;
     };
     const actor = actorOf(req);
+    assertManualStatus(status);
+    if (force) assertMayPlace(req.auth?.role ?? '');
 
     // Код, төлбөрийн дүнг НЭГ асуулгаар урьдчилж татна — захиалга бүрд
     // тусдаа асуулга хийвэл олон захиалгад мэдэгдэхүйц удаашрална.

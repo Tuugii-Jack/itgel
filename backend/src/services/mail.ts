@@ -1,3 +1,4 @@
+import { moneyText } from '../lib/money.js';
 import { assertOutsideRetry } from '../lib/retryDeadlock.js';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -175,12 +176,12 @@ export const mailTemplates = {
         insertHtmlAfter: 2,
       },
     ),
-  /** Админ төлбөр шалгаад захиалгыг баталгаажуулсан. */
-  orderConfirmed: (goods: string, name?: string | null) => {
+  /** Захиалсан боллоо: төлбөр бүтэн орсон, эсвэл ADMIN дутуу төлбөртэй оруулсан (`due`). */
+  orderPlaced: (goods: string, name?: string | null, due = 0) => {
     const greet = name?.trim() ? `Хүндэт ${name.trim()},` : 'Хүндэт харилцагч танаа,';
-    return letter(`Захиалга баталгаажлаа: ${goods}`, [
+    return letter(due > 0 ? `Захиалга бүртгэгдлээ: ${goods}` : `Төлбөр орлоо: ${goods}`, [
       greet,
-      `Таны «${goods}» захиалгын төлбөрийг хүлээн авч, захиалгыг амжилттай баталгаажууллаа.`,
+      due > 0 ? `Таны «${goods}» захиалгыг бүртгэлээ. Төлөх үлдэгдэл ${moneyText(due)}. Бараагаа авахаас өмнө төлнө үү.` : `Таны «${goods}» захиалгын төлбөр орлоо. Баярлалаа.`,
       'Бараа ирэхэд танд мэдэгдэх болно. Барааныхаа явцыг itgelshop.mn сайтын «Миний захиалга» хэсгээс харна.',
     ]);
   },

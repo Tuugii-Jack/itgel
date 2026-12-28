@@ -542,6 +542,10 @@ model Order {
 
   /// Лизингээр авсан захиалга. Энгийн QPay захиалгад false.
   isLeasing  Boolean @default(false)
+  /// Бүтэн төлөгдөөгүй байхад ADMIN «Захиалсан»-д оруулсан цаг, хэн. Төлбөр залруулахад сагс руу буцахгүй.
+  placedByAdminAt DateTime?
+  placedByAdmin   String?
+
   /// Нийт үнийн 10% — лизингийн шимтгэл. Лизинг биш бол 0.
   leasingFee Int     @default(0)
 

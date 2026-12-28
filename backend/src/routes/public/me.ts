@@ -17,6 +17,7 @@ import {
 } from "../../lib/leasingContact.js";
 import { customerNextActionOf, isReadyStockOrder } from "../../modules/orders/customerNextAction.js";
 import { chooseFulfilment, howToGetBody, type HowToGet } from "../../modules/orders/chooseFulfilment.js";
+import { CUSTOMER_STATE_LABEL, goodsParts, isOnTheWay, isOrdered, partsText } from "../../modules/orders/state.js";
 import { customerTimeline } from "../../modules/orders/timeline.js";
 import {
   customerFacingStatusLabel,
@@ -349,10 +350,6 @@ const ordersQuery = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
 
-/** Багц нь гаргалтаараа холбогдсон захиалга. Хуучин захиалга багцдаа шууд холбогддог байсан. */
-const linked = (order: { items: { cancelledAt: Date | null; round: { batchId: string | null } }[] }) =>
-  order.items.some((item) => !item.cancelledAt && item.round.batchId !== null);
-
 /** POST /api/me/goods/fulfilment — өөр өөр захиалгын ирсэн барааг хамт, нэг хаягаар. Бүгд хадгалагдана, эсвэл аль нь ч үгүй. */
 publicMeRouter.post(
   "/goods/fulfilment",
@@ -437,7 +434,8 @@ publicMeRouter.get(
           items: order.items.map((item) => ({
             ...publicOrderItem(item, { rows: order.payments, paidIds }),
             /** Ирээгүй ширхэг нь багцаар замд гарсан. Захиалгын бусад бараа хараахан гараагүй байж болно. */
-            onTheWay: linked(order) ? item.round.batchId !== null : order.batchId !== null,
+            onTheWay: isOnTheWay(order, item),
+            stateLabel: partsText(goodsParts(order, item), CUSTOMER_STATE_LABEL),
           })),
           refundPayoutOn: refund.refundPayoutOn,
           refundPaid: refund.refundPaid,
@@ -454,6 +452,8 @@ publicMeRouter.get(
             batchEtaFrom: order.batch?.etaFrom,
             batchEtaTo: order.batch?.etaTo,
             readyStock: isReadyStockOrder(order),
+            ordered: isOrdered(order),
+            onTheWay: order.items.some((item) => isOnTheWay(order, item)),
           }),
           createdAt: order.createdAt.toISOString(),
           handedOverAt: toIso(order.handedOverAt),

@@ -6,6 +6,7 @@ import { loadHandoverPieceEvents } from '../../lib/handoverEvents.js';
 import { loadReturnsAfterHandover } from '../../services/salesReturns.js';
 import { SHOP_SALES_ORDER_WHERE } from '../../lib/inventoryOwner.js';
 import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
+import { stateWhere } from '../../modules/orders/state.js';
 import { deliveriesToPrepare } from '../../modules/deliveries/withCourier.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 
@@ -228,9 +229,9 @@ adminReportsRouter.get(
   asyncHandler(async (_req, res) => {
     const [newOrders, inTransit, arrived, pendingDeliveries, activeProducts, paymentClaims] =
       await Promise.all([
-        prisma.order.count({ where: { deletedAt: null, status: 'NEW', ...SHOP_STAFF_ORDER_WHERE } }),
-        prisma.order.count({ where: { deletedAt: null, status: 'IN_TRANSIT', ...SHOP_STAFF_ORDER_WHERE } }),
-        prisma.order.count({ where: { deletedAt: null, status: 'ARRIVED', ...SHOP_STAFF_ORDER_WHERE } }),
+        prisma.order.count({ where: { deletedAt: null, ...SHOP_STAFF_ORDER_WHERE, AND: stateWhere('NEW') } }),
+        prisma.order.count({ where: { deletedAt: null, ...SHOP_STAFF_ORDER_WHERE, AND: stateWhere('IN_TRANSIT') } }),
+        prisma.order.count({ where: { deletedAt: null, ...SHOP_STAFF_ORDER_WHERE, AND: stateWhere('ARRIVED') } }),
         // Хүргэлт хуудасны «Бэлдэх»-тэй ижил тоо.
         deliveriesToPrepare(prisma).then((ids) => ids.length),
         prisma.productRound.count({

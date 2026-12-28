@@ -29,7 +29,7 @@ import {
 import { combosOf, selectionImage, unavailableIn } from '../lib/combos.js';
 import { leasingFeeHold } from '../lib/leasing.js';
 import { itemQtyStatusOf, qtySnapshotOf } from '../lib/itemQty.js';
-import { goodsPaid } from './money.js';
+import { CUSTOMER_STATE_LABEL, isOrdered, TRANSIT_ROUND } from '../modules/orders/state.js';
 import { BATCH_STAGE_LABEL, ORDER_STATUS_LABEL } from '../lib/orderStatus.js';
 import { publicSkuStocks } from '../lib/skuStock.js';
 import { lineCargoFee } from './cargoFee.js';
@@ -105,10 +105,12 @@ export function publicProduct(round: RoundWithProduct, now = new Date()) {
 
 /** Тойрог тус бүрийн захиалгын хураангуй — жагсаалтад шууд харуулна. */
 export interface RoundStats {
-  /** Хэдэн өөр хэрэглэгч авсан бэ. */
+  /** Хэдэн өөр хэрэглэгч захиалсан бэ. */
   customerCount: number;
-  /** Нийт ширхэг (цуцлагдсаныг оруулахгүй). */
+  /** Захиалсан ширхэг (төлөөгүй, цуцлагдсаныг оруулахгүй). */
   qty: number;
+  /** Сагсанд хүлээж байгаа, төлөөгүй ширхэг. */
+  unpaidQty: number;
 }
 
 /** Админ — өртөг, ашгийн мэдээлэлтэй нэг тойрог. */
@@ -199,10 +201,14 @@ export const LINE_PRODUCT = {
   include: { variants: { where: { imageUrl: { not: null } }, select: { kind: true, value: true, sortOrder: true, imageUrl: true } } },
 } satisfies Prisma.ProductDefaultArgs;
 
+/** Ажилтны захиалгын мөр: бараа, зураг, замд байгаа эсэхийг бодоход хэрэгтэй тойрог. */
+export const ADMIN_ITEMS = { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: TRANSIT_ROUND } } satisfies Prisma.Order$itemsArgs;
+
 export function publicOrderItem(
   item: OrderItem & {
     round?: {
-      cargoFee: number;
+      batchId?: string | null;
+      cargoFee?: number;
       cargoFees?: { skuKey: string; cargoFee: number }[] | null;
     } | null;
     product?: Parameters<typeof selectionImage>[0];
@@ -242,7 +248,7 @@ export function publicOrderItem(
     waitingQty: qty.waitingQty,
     unitPrice: item.unitPrice,
     total: item.unitPrice * item.qty,
-    cargoFee: lineCargoFee(item.qty, item.round, selections),
+    cargoFee: item.round?.cargoFee === undefined ? 0 : lineCargoFee(item.qty, { ...item.round, cargoFee: item.round.cargoFee }, selections),
     /** Захиалах үед амласан огноо — тойрог дахин гарсан ч хөдлөхгүй. */
     arriveFrom: toIso(item.arriveFrom),
     arriveTo: toIso(item.arriveTo),
@@ -298,7 +304,7 @@ function normalizeLegacy(size: string | null, color: string | null): Record<stri
   return out;
 }
 
-export function adminOrderItem(item: OrderItem) {
+export function adminOrderItem(item: Parameters<typeof publicOrderItem>[0]) {
   const cancelled = item.cancelledAt !== null;
   return {
     ...publicOrderItem(item),
@@ -342,11 +348,9 @@ export function batchSummary(batch: Batch | null | undefined) {
 
 export const orderStatusLabel = (status: Order['status']) => ORDER_STATUS_LABEL[status];
 
-/** Хэрэглэгчийн профайл/мөрдөлт — шимтгэл төлөгдөхөөс өмнө захиалга үүсээгүй. */
-export function customerFacingStatusLabel(order: Parameters<typeof leasingFeeHold>[0] & {
-  status: Order['status'];
-}): string {
+/** Хэрэглэгчид: «Захиалсан», «Замд», «Ирсэн», «Авсан», «Цуцлагдсан». Шимтгэл төлөгдөхөөс өмнө лизингийн захиалга үүсээгүй. */
+export function customerFacingStatusLabel(order: Parameters<typeof leasingFeeHold>[0] & Parameters<typeof isOrdered>[0]): string {
   if (leasingFeeHold(order)) return 'Шимтгэл хүлээгдэж байна';
-  if (order.status === 'NEW' && goodsPaid(order)) return 'Төлсөн';
-  return orderStatusLabel(order.status);
+  if (order.status === 'NEW') return CUSTOMER_STATE_LABEL[isOrdered(order) ? 'ORDERED' : 'UNPAID'];
+  return order.status === 'HANDED_OVER' ? CUSTOMER_STATE_LABEL.TAKEN : orderStatusLabel(order.status);
 }

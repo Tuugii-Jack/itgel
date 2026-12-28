@@ -9,19 +9,20 @@ import type {
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { runInBackground } from '../../lib/background.js';
-import { conflict } from '../../lib/errors.js';
+import { conflict, forbidden } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { canTransition, ORDER_STATUS_LABEL, previousInFlow, stepsToStatus } from '../../lib/orderStatus.js';
 import { handedQtyOf, isFullyHanded } from '../../lib/itemQty.js';
 import { isProductPaid } from '../../services/money.js';
 import { releaseOrderReadyStock, reholdOrderReadyStock } from '../../services/stockHold.js';
-import { notifyOrderConfirmed } from './notify.js';
+import { notifyOrderPlaced } from './notify.js';
+import { freshOrder, syncTransit } from './transit.js';
 import { isCancelDeferred, startCancelRun, type CancelMode, type CancelRun } from './cancelRun.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { qtyWithCourier, WITH_COURIER_WORDS } from '../deliveries/withCourier.js';
 
 export type OrderWithItems = Order & {
-  items: (OrderItem & { round?: ProductRound | null })[];
+  items: (OrderItem & { round?: Pick<ProductRound, 'closeAt'> | null })[];
   batch?: Batch | null;
 };
 
@@ -44,12 +45,25 @@ export interface StatusChangeOptions {
   now?: Date;
   /** Түгжээн дотор асууна. `false` бол захиалгыг хэвээр буцаана: алдаа, и-мэйл гарахгүй. */
   when?: (tx: Prisma.TransactionClient, order: Order) => Promise<boolean>;
-  /** Баталгаажсаны дараа, ижил transaction-д. */
-  then?: (tx: Prisma.TransactionClient, order: Order) => Promise<Order>;
+  /** Хуучин төлбөрийг гүйцээж байна: и-мэйл явуулахгүй. */
+  quiet?: boolean;
+  /** Ажилтны хүсэлт: ADMIN-аас бусад нь бүтэн төлөгдөөгүй захиалгын «Захиалсан»-ыг өөрчлөхгүй. */
+  role?: string;
   /** Зөвхөн CANCELLED: админ (анхдагч) эсвэл систем. `cancel.ts`-ийг үзнэ үү. */
   cancelMode?: CancelMode;
   /** Олон захиалга дараалуулан цуцлахад QPay-ийн хугацааг хуваалцана. */
   cancelRun?: CancelRun;
+}
+
+/** Дутуу төлсөн, төлөөгүй захиалгыг «Захиалсан»-д оруулах, эргүүлэх эрх. Дуудагч `role` өгөөгүй бол системийн үйлдэл. */
+export function assertMayPlace(role: string | undefined): void {
+  if (role !== undefined && role !== 'ADMIN') throw forbidden('Бүтэн төлөгдөөгүй захиалгыг зөвхөн үндсэн ADMIN «Захиалсан»-д оруулна.');
+}
+
+/** Ажилтан гараар сольж болох төлөв. Замд, ирсэн нь ачааны багц, ирэлтийн бүртгэлээс өөрөө гарна. */
+export function assertManualStatus(to: OrderStatus): void {
+  if (to === 'IN_BATCH' || to === 'IN_TRANSIT') throw conflict('Барааг ачааны багцад оруулахад захиалга өөрөө «Замд» болно.', { code: 'TRANSIT_BY_BATCH' });
+  if (to === 'ARRIVED') throw conflict('Ирсэн тоог ачааны багцаас бүртгэхэд захиалга өөрөө «Ирсэн» болно.', { code: 'ARRIVED_BY_BATCH' });
 }
 
 /**
@@ -125,8 +139,9 @@ export async function applyOrderStatus(
     }
     assertTransition(order.status, to);
 
-    if (to === 'CONFIRMED' && options.requirePayment && !isProductPaid(order)) {
-      throw conflict('Төлбөр дутуу байна. Төлбөрийг бүртгэсний дараа баталгаажуулна уу.');
+    const unpaid = to === 'CONFIRMED' && !isProductPaid(order);
+    if (unpaid && options.requirePayment) {
+      throw conflict('Төлбөр дутуу байна. Барааны үнэ бүтэн ормогц захиалга өөрөө «Захиалсан» болно.');
     }
 
     if (to === 'CANCELLED') await assertOrderCancellable(tx, orderId);
@@ -135,6 +150,7 @@ export async function applyOrderStatus(
     const timestampField = STATUS_TIMESTAMP[to];
     const data: Prisma.OrderUpdateInput = { status: to };
     if (timestampField) (data as Record<string, unknown>)[timestampField] = now;
+    if (unpaid) Object.assign(data, { placedByAdminAt: now, placedByAdmin: options.actor });
 
     // Багц-түрүүлэх урсгал: захиалгын урьдчилсан барааны бүх мөр нэг багцын
     // тойргоос бол баталгаажихдаа тэр багц руу автоматаар орно. Хоёр өөр
@@ -155,7 +171,7 @@ export async function applyOrderStatus(
           entity: 'Order',
           entityId: orderId,
           before: { status: order.status },
-          after: { status: 'CONFIRMED', reason: options.reason },
+          after: { status: 'CONFIRMED', reason: options.reason, ...(unpaid && { unpaid: true, subtotal: order.subtotal, netPaid: order.paidAmount - order.refundedAmount }) },
         },
         tx,
       );
@@ -163,7 +179,9 @@ export async function applyOrderStatus(
       if (readyCount > 0) {
         return advanceOrderInTx(tx, next, 'ARRIVED', { actor: options.actor, reason: 'Бэлэн бараа ирсэн', now });
       }
-      return options.then ? options.then(tx, next) : next;
+      // Тойрог нь аль хэдийн багцад орсон бол шууд замд.
+      await syncTransit(tx, [orderId], { actor: options.actor, reason: 'Ачааны багцад орсон бараа', now });
+      return freshOrder(tx, orderId);
     }
 
     // Захиалга ARRIVED болоход бэлэн барааг ирсэн гэж тэмдэглэнэ.
@@ -203,8 +221,8 @@ export async function applyOrderStatus(
   });
 
   // И-мэйлийг хүлээхгүй — админы товч SMTP-ээс гацахгүй. Төлөв аль хэдийн хадгалагдсан.
-  if (to === 'CONFIRMED' && changed) {
-    runInBackground(`${updated.code} баталгаажсан и-мэйл`, () => notifyOrderConfirmed(updated));
+  if (to === 'CONFIRMED' && changed && !options.quiet) {
+    runInBackground(`${updated.code} захиалсан и-мэйл`, () => notifyOrderPlaced(updated));
   }
   return updated;
 }
@@ -345,63 +363,9 @@ export async function retryDeferredRoundCancels(run: CancelRun): Promise<number>
   return cancelled;
 }
 
-/**
- * Тойрог хаагдахад төлбөр бүрэн орсон захиалгыг «Зам дээр» (IN_TRANSIT) болгоно.
- */
-export async function promotePaidOrdersInTransitForRound(
-  roundId: string,
-  actor: string,
-  reason = 'Захиалга хаагдсан — замд гарлаа.',
-): Promise<number> {
-  const candidates = await prisma.order.findMany({
-    where: {
-      deletedAt: null,
-      status: { notIn: ['CANCELLED', 'HANDED_OVER', 'IN_TRANSIT', 'ARRIVED'] },
-      items: { some: { roundId, cancelledAt: null } },
-    },
-    select: {
-      id: true,
-      code: true,
-      status: true,
-      subtotal: true,
-      paidAmount: true,
-      refundedAmount: true,
-      leasingFee: true,
-    },
-    take: 500,
-  });
-  const paid = candidates.filter(isProductPaid);
-  if (paid.length === 0) return 0;
-
-  const now = new Date();
-  let moved = 0;
-  for (const order of paid) {
-    try {
-      const steps = stepsToStatus(order.status, 'IN_TRANSIT');
-      if (steps.length === 0) continue;
-      let current = order.status;
-      for (const step of steps) {
-        await changeOrderStatus(order.id, step, { actor, reason, now });
-        current = step;
-      }
-      if (current === 'IN_TRANSIT') moved += 1;
-    } catch (error) {
-      console.error(`[round-close] ${order.code} замд шилжүүлж чадсангүй:`, error);
-    }
-  }
-
-  if (moved > 0) {
-    console.info(
-      `[round-close] ${moved} захиалга «Зам дээр» боллоо (тойрог ${roundId}).`,
-    );
-  }
-  return moved;
-}
-
-/** Тойрог хаагдсаны дараах стандарт үйлдэл: төлөгдөөгүйг цуцлах, төлснийг замд. */
+/** Тойрог хаагдсаны дараах стандарт үйлдэл: төлөгдөөгүйг цуцлах. Төлсөн нь «Замд» болохыг ачааны багц шийднэ (`transit.ts`). */
 export async function finalizeRoundClose(roundId: string, actor: string, run?: CancelRun): Promise<void> {
   await cancelUnpaidOrdersForRound(roundId, actor, undefined, run);
-  await promotePaidOrdersInTransitForRound(roundId, actor);
 }
 
 /**
@@ -429,6 +393,14 @@ export async function revertOrderStatusInTx(
     throw conflict(`Захиалга аль хэдийн «${ORDER_STATUS_LABEL[order.status]}» төлөвтэй байна. Шалгаад дахин дарна уу.`, { code: 'STATUS_CHANGED', status: order.status });
   }
   if (order.deletedAt && !options.restoreDeleted) throw conflict('Устгасан захиалгын төлөв буцаах боломжгүй.');
+
+  if (order.status === 'IN_TRANSIT' || order.status === 'IN_BATCH') {
+    throw conflict('Замд эсэхийг ачааны багц шийднэ. Буцаах бол барааг нь багцаас хасна уу.', { code: 'TRANSIT_BY_BATCH' });
+  }
+  if (order.status === 'CONFIRMED') {
+    if (isProductPaid(order)) throw conflict('Төлбөр бүтэн орсон тул «Захиалсан» хэвээр байна. Төлбөрийг буруу бүртгэсэн бол «Буруу бүртгэсэн»-ээр залруулна уу.', { code: 'ORDER_PAID' });
+    assertMayPlace(options.role);
+  }
 
   let to: OrderStatus | null = null;
   if (order.status === 'CANCELLED') {
@@ -497,6 +469,8 @@ export async function revertOrderStatusInTx(
       data: { arrivedAt: null, arrivedQty: 0 },
     });
     data.arrivalNotifiedAt = null;
+    data.placedByAdminAt = null;
+    data.placedByAdmin = null;
     if (order.batchId) data.batch = { disconnect: true };
   }
   if (from === 'CANCELLED') {
@@ -541,7 +515,10 @@ export async function revertOrderStatusInTx(
     tx,
   );
 
-  return next;
+  // Ирэлтийг буцаасан, цуцалсныг сэргээсэн захиалга замд байгаа эсэх нь одоогийн багцаараа.
+  if (to === 'NEW') return next;
+  await syncTransit(tx, [orderId], { actor: options.actor, reason: 'Төлөв буцаасны дараах багц' });
+  return freshOrder(tx, orderId);
 }
 
 async function previousStatusFromAudit(

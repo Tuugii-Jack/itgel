@@ -26,6 +26,7 @@ import { releaseExpiredReadyHoldsForRounds } from '../../services/stockHold.js';
 import { customerNextActionOf, isReadyStockOrder } from '../../modules/orders/customerNextAction.js';
 import { explainOwnHold } from '../../modules/orders/ownHold.js';
 import { customerTrips } from '../../modules/deliveries/trips.js';
+import { CUSTOMER_STATE_LABEL, goodsParts, isOnTheWay, isOrdered, partsText } from '../../modules/orders/state.js';
 import { customerTimeline } from '../../modules/orders/timeline.js';
 import { batchSummary, CUSTOMER_REFUNDS, LINE_PRODUCT, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
 import { paidRefundIds } from '../../services/returns.js';
@@ -378,7 +379,7 @@ publicOrdersRouter.get(
           phone: maskPhone(order.customer.phone),
           email: order.customer.email,
         },
-        items: order.items.map((item) => publicOrderItem(item, { rows: order.payments, paidIds })),
+        items: order.items.map((item) => ({ ...publicOrderItem(item, { rows: order.payments, paidIds }), onTheWay: isOnTheWay(order, item), states: goodsParts(order, item), stateLabel: partsText(goodsParts(order, item), CUSTOMER_STATE_LABEL) })),
         refundPayoutOn: refund.refundPayoutOn,
         refundPaid: refund.refundPaid,
         batch: batchSummary(order.batch),
@@ -406,6 +407,8 @@ publicOrdersRouter.get(
           batchEtaFrom: order.batch?.etaFrom,
           batchEtaTo: order.batch?.etaTo,
           readyStock: isReadyStockOrder(order),
+          ordered: isOrdered(order),
+          onTheWay: order.items.some((item) => isOnTheWay(order, item)),
         }),
       },
     });

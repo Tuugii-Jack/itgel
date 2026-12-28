@@ -9,7 +9,7 @@ import {
   variantKey,
 } from '../lib/options.js';
 import { skuKeyOf } from '../lib/skuStock.js';
-import { isProductPaid } from './money.js';
+import { isOrdered } from '../modules/orders/state.js';
 import { promoteOrdersToArrived } from './orders.js';
 import { syncDeliveriesWithArrivals } from '../lib/itemFulfilment.js';
 import { arrivedQtyOf, handedQtyOf, accountedQtyOf } from '../lib/itemQty.js';
@@ -110,11 +110,11 @@ export type ArrivalVariant = {
 };
 
 /**
- * Багцад тооцогдох ширхэг. Барааны үнэ нь дутуу захиалга ирэлт хүлээхгүй, харин ирчихсэн ширхэг нь тоологдсоор: барааг нь үнэтэй
- * сонголтоор сольж үлдэгдэл үүсэхэд багцын ирсэн тоо буурахгүй.
+ * Багцад тооцогдох ширхэг: захиалсан (`isOrdered`) бол бүтнээр, төлөөгүй бол ирчихсэн, олгосон хэсэг нь л. Бараагаа үнэтэй сонголтоор сольж
+ * үлдэгдэл үүссэн, ADMIN дутуу төлбөртэй оруулсан захиалга ч ирэлтээ хүлээнэ.
  */
-function countedQtyOf(item: Parameters<typeof accountedQtyOf>[0] & { order: Parameters<typeof isProductPaid>[0] }): number {
-  return handedQtyOf(item) > 0 || isProductPaid(item.order) ? item.qty! : accountedQtyOf(item);
+function countedQtyOf(item: Parameters<typeof accountedQtyOf>[0] & { order: Parameters<typeof isOrdered>[0] }): number {
+  return handedQtyOf(item) > 0 || isOrdered(item.order) ? item.qty! : accountedQtyOf(item);
 }
 
 function eligibleOrderWhere(): Prisma.OrderWhereInput {
@@ -151,6 +151,7 @@ export async function summarizeRoundArrivals(
       order: {
         select: {
           id: true,
+          status: true,
           customerId: true,
           subtotal: true,
           paidAmount: true,
@@ -372,6 +373,7 @@ export async function registerBatchArrivals(
         order: {
           select: {
             id: true,
+            status: true,
             code: true,
             createdAt: true,
             subtotal: true,
@@ -677,6 +679,7 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
       order: {
         select: {
           id: true,
+          status: true,
           code: true,
           createdAt: true,
           subtotal: true,
