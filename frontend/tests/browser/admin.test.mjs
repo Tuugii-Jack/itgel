@@ -133,7 +133,7 @@ test("шүүлт, хайлт, нээлттэй захиалга URL-д; буца
 
 test("захиалгыг шууд нээхэд зөвхөн түүний хүсэлт явна, жагсаалт нь буцахад л татагдана", async () => {
   await open(adminServer(), "/workspace/shop?order=o1");
-  await page.text("Дансаар орсон бол");
+  await page.text("Төлбөр бүртгэх");
   await page.settled();
   assert.deepEqual(page.requests.map((r) => r.path).sort(), ["/admin/auth/me", "/admin/orders/o1", "/admin/orders/o1/payments", "/admin/orders/o1/qpay", "/admin/orders/o1/qpay/payments"]);
   await page.press("Захиалга");
@@ -158,7 +158,8 @@ test("карт бүрд төлөөгүй, шилжүүлсэн гэсэн, бү�
 test("захиалга цуцлах: асууна, нэг хүсэлт, алдаа нь дэргэд, бичиж байсан зүйл хэвээр", async () => {
   const server = adminServer();
   await open(server, "/workspace/shop?order=o1");
-  await page.text("Дансаар орсон бол");
+  await page.text("Төлбөр бүртгэх");
+  await page.press("Дансаар");
   await fill("Банкны гүйлгээний дугаар", "ХААН 77");
   server.fail = refused;
   server.delay = 250;
@@ -199,11 +200,12 @@ test("цуцалсан захиалгаас мөнгө нэхэхгүй: үлд�
 test("дансны орлого хоёр алхамтай: шалгуулж байж нэг удаа бүртгэнэ, сүлжээ тасарвал бичсэн нь хэвээр", async () => {
   const server = adminServer();
   await open(server, "/workspace/shop?order=o1", PHONE);
-  await page.text("Дансаар орсон бол");
+  await page.text("Төлбөр бүртгэх");
+  await page.press("Дансаар");
   assert.equal(await valueOf("Орсон дүн"), "285,000");
   await fill("Банкны гүйлгээний дугаар", "ХААН 240112");
   await page.press("Үргэлжлүүлэх", 5);
-  await page.text("Дансандаа энэ мөнгө орсныг харсан уу?");
+  await page.text("285,000₮ дансаар авсан уу?");
   assert.deepEqual(writes(), []);
   server.fail = { drop: true };
   await page.press("Тийм, бүртгэх", 3);
@@ -212,10 +214,10 @@ test("дансны орлого хоёр алхамтай: шалгуулж ба
   server.fail = null;
   server.delay = 250;
   await page.press("Тийм, бүртгэх", 5);
-  await page.waitFor("бүрэн төлсөн", () => !document.body.innerText.includes("Дансаар орсон бол"));
+  await page.waitFor("бүрэн төлсөн", () => !document.body.innerText.includes("Төлбөр бүртгэх"));
   const saved = sent("POST", "/admin/orders/o1/payments");
   assert.equal(saved.length, 2, "нэг тасарсан, нэг амжилттай");
-  assert.deepEqual(saved[1].body, { amount: 285000, method: "BANK_TRANSFER", reference: "ХААН 240112", payeeKind: "SHOP" });
+  assert.deepEqual(saved[1].body, { amount: 285000, due: 285000, method: "BANK_TRANSFER", reference: "ХААН 240112", payeeKind: "SHOP" });
 });
 
 test("буцаалт бичигдсэн ч хариу нь тасарвал: шинэ дүнг нь харуулна, дахин дарахад хоёр дахь буцаалт бичихгүй", async () => {

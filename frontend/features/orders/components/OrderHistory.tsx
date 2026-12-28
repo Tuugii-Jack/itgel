@@ -4,10 +4,11 @@ import { Panel } from "@/components/admin/shared";
 import { money, recentLabel } from "@/lib/format";
 import { changeText } from "../lib/orderEdit";
 import { swapFacts } from "../lib/swap";
-import type { AdminOrderDetail, AdminOrderQpay, PaymentLedger } from "@/types";
+import type { AdminOrderDetail, AdminOrderQpay, Payment, PaymentLedger } from "@/types";
+import { CorrectPayment } from "./CorrectPayment";
 
 const METHOD_LABEL: Record<string, string> = { BANK_TRANSFER: "дансаар", QPAY: "QPay", CASH: "бэлэн", CARD: "карт", OTHER: "бусад", LEASING: "лизинг" };
-type Event = { id: string; at: string; title: string; detail?: string; lines?: string[]; tone?: string };
+type Event = { id: string; at: string; title: string; detail?: string; lines?: string[]; tone?: string; payment?: Payment };
 
 /** Захиалгад болсон бүхэн нэг дор: явц, төлбөр, буцаалт, засвар, хэрэглэгчийн мэдэгдэл, QPay нэхэмжлэл. Шинэ нь дээр. */
 function eventsOf(order: AdminOrderDetail, ledger: PaymentLedger, qpay: AdminOrderQpay | null): Event[] {
@@ -16,9 +17,11 @@ function eventsOf(order: AdminOrderDetail, ledger: PaymentLedger, qpay: AdminOrd
     ...ledger.payments.map((row) => ({
       id: row.id,
       at: row.createdAt,
-      title: `${row.kind === "PAYMENT" ? "Орлого" : "Буцаалт"} ${row.signedAmount > 0 ? "+" : ""}${money(row.signedAmount)}, ${METHOD_LABEL[row.method] ?? row.method}`,
+      title: `${row.correctsId ? "Залруулга" : row.kind === "PAYMENT" ? "Орлого" : "Буцаалт"} ${row.signedAmount > 0 ? "+" : ""}${money(row.signedAmount)}, ${METHOD_LABEL[row.method] ?? row.method}`,
       detail: [row.payeeKind && (row.payeeKind === "SHOP" ? "Итгэл" : "Лизинг"), row.reference, row.note].filter(Boolean).join(", "),
-      tone: row.kind === "PAYMENT" ? "text-ok" : "text-danger",
+      lines: [...(row.corrected ? ["Буруу бүртгэсэн, залруулсан"] : []), ...(row.by ? [`${row.correctsId ? "Залруулсан" : "Бүртгэсэн"}: ${row.by}`] : [])],
+      tone: row.correctsId || row.corrected ? "text-ink-2" : row.kind === "PAYMENT" ? "text-ok" : "text-danger",
+      payment: row,
     })),
   ];
   for (const edit of order.edits ?? []) {
@@ -41,14 +44,18 @@ function eventsOf(order: AdminOrderDetail, ledger: PaymentLedger, qpay: AdminOrd
   return events.sort((a, b) => b.at.localeCompare(a.at));
 }
 
-export function OrderHistory({ order, ledger, qpay }: { order: AdminOrderDetail; ledger: PaymentLedger; qpay: AdminOrderQpay | null }) {
+export function OrderHistory({ order, ledger, qpay, onCorrected, onStale }: {
+  order: AdminOrderDetail; ledger: PaymentLedger; qpay: AdminOrderQpay | null;
+  /** Өгөөгүй бол зөвхөн харна. Сервер эрхийг мөн шалгана (`correctable`). */
+  onCorrected?: () => Promise<unknown>; onStale?: () => Promise<unknown>;
+}) {
   return (
     <Panel title="Түүх">
       <ol className="m-0 list-none divide-y divide-line p-0">
         {eventsOf(order, ledger, qpay).map((event) => (
           <li key={event.id} className="grid gap-x-4 gap-y-1 px-4 py-3 text-[15px] sm:grid-cols-[130px_minmax(0,1fr)] lg:px-6">
             <time dateTime={event.at} className="tnum text-ink-2">{recentLabel(event.at)}</time>
-            <div className="min-w-0"><div className={`tnum font-semibold ${event.tone ?? ""}`}>{event.title}</div>{event.detail && <div className="tnum wrap-anywhere text-ink-2">{event.detail}</div>}{event.lines?.map((line, i) => <div key={i} className="tnum wrap-anywhere text-ink-2">{line}</div>)}</div>
+            <div className="min-w-0"><div className={`tnum font-semibold ${event.tone ?? ""}`}>{event.title}</div>{event.detail && <div className="tnum wrap-anywhere text-ink-2">{event.detail}</div>}{event.lines?.map((line, i) => <div key={i} className="tnum wrap-anywhere text-ink-2">{line}</div>)}{event.payment?.correctable && onCorrected && onStale && <CorrectPayment orderId={order.id} payment={event.payment} onSaved={onCorrected} onStale={onStale} />}</div>
           </li>
         ))}
       </ol>

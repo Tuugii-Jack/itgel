@@ -1,3 +1,4 @@
+import { REAL_PAYMENT } from '../../lib/realPayment.js';
 import type { Fulfilment, Prisma } from '@prisma/client';
 import { handedQtyOf, pickableQtyOf, waitingQtyOf, type QtyItem } from '../../lib/itemQty.js';
 import { prisma } from '../../prisma.js';
@@ -22,7 +23,7 @@ export const stageWhere = (stage?: OrderStage): Prisma.OrderWhereInput[] =>
   stage === 'cancelled' ? [{ status: 'CANCELLED' }] : stage === 'done' ? [done()] : stage === 'active' ? [{ status: { not: 'CANCELLED' } }, { NOT: done() }] : [];
 
 /** Сүүлийн төлбөрийн цаг: олгосны дараа төлж дуусгасан бол дууссан цаг нь тэр. */
-export const LAST_PAYMENT = { where: { kind: 'PAYMENT' }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } } satisfies Prisma.Order$paymentsArgs;
+export const LAST_PAYMENT = { where: { kind: 'PAYMENT', ...REAL_PAYMENT }, orderBy: { createdAt: 'desc' }, take: 1, select: { createdAt: true } } satisfies Prisma.Order$paymentsArgs;
 
 type Item = QtyItem & { fulfilment: Fulfilment | null; nameSnapshot?: string; handedOverAt: Date | null };
 type Row = Parameters<typeof leasingAccountDue>[0] & {

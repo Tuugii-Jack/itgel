@@ -104,7 +104,7 @@ describe('худалдан авагч → дэлгүүр → лизинг → б
     let settlement = await prisma.itgelSettlement.findUniqueOrThrow({ where: { sourceOrderItemId: seed.order.items[0]!.id } });
     expect(settlement.amount).toBe(40_000); expect(settlement.ownerAdminId).toBe(seed.operator.admin.id);
     await request(seed.other, `/leasing/orders/${seed.order.id}`, 'GET', undefined, 404);
-    await request(seed.admin, `/admin/orders/${seed.order.id}/payments`, 'POST', { amount: 100, method: 'CASH' }, 403);
+    await request(seed.admin, `/admin/orders/${seed.order.id}/payments`, 'POST', { amount: 100, method: 'CASH' }, 400); // Түлхүүр, үлдэгдэлгүй хуучин хэлбэр.
     await request(seed.other, '/leasing/finance/itgel/pay', 'POST', { method: 'QPAY', settlementIds: [settlement.id] }, 409);
     const partial = await request<{ payment: { id: string }; invoice: { invoiceId: string; urls: unknown[] } }>(seed.operator, '/leasing/finance/itgel/pay', 'POST', { method: 'QPAY', settlementIds: [settlement.id], amount: 7_000 }, 201);
     expect(partial.invoice.urls.length).toBe(1);

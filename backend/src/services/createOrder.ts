@@ -14,6 +14,7 @@ import { reserveReadyStock } from './readyStock.js';
 import { releaseExpiredReadyHoldsForRounds } from './stockHold.js';
 import { changeOrderStatus } from './orders.js';
 import { recordPayment } from './payments.js';
+import { payNewOrder, type NewOrderPayment } from '../modules/orders/manualPayment.js';
 import { getSettings, leasingFeeFromSettings } from './settings.js';
 import { snapshotLeasingOperatorAdminId } from './itgelSettlement.js';
 import { isLeasingOwned } from '../lib/inventoryOwner.js';
@@ -47,6 +48,8 @@ export interface CreateOrderInput {
   leasing?: boolean;
   /** Давтан ирсэн хүсэлт хоёр дахь захиалга үүсгэхгүй. */
   once?: OrderOnce;
+  /** «Одоо төлсөн»: захиалгатайгаа хамт бүртгэнэ. */
+  pay?: NewOrderPayment;
 }
 
 /** Нэг ажилтны нэг маягт. Өөр ажилтны ижил түлхүүр хамаарахгүй. */
@@ -184,6 +187,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       },
       tx,
     );
+    if (input.pay) await payNewOrder(tx, created.id, input.pay, input.actor);
     if (input.once) {
       await tx.actorIdempotency.update({
         where: { kind_actorId_idempotencyKey: { kind: ONCE_KIND, actorId: input.once.actorId, idempotencyKey: input.once.key } },

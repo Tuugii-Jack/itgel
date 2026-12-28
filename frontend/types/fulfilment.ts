@@ -69,7 +69,7 @@ export interface Cashbox {
   own: boolean;
   methods: CashboxSum[];
   people: { name: string; methods: CashboxSum[] }[];
-  rows: { id: string; at: string; kind: "PAYMENT" | "REFUND"; method: CashboxSum["method"]; amount: number; by: string; orderId: string; orderCode: string }[];
+  rows: { id: string; at: string; kind: "PAYMENT" | "REFUND"; method: CashboxSum["method"]; amount: number; /** Буруу бүртгэсэн гэж залруулсан: дүнд ороогүй. */ corrected?: boolean; by: string; orderId: string; orderCode: string }[];
 }
 
 export interface HandoverHistoryItem {

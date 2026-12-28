@@ -35,10 +35,10 @@ export type OrderWorkspaceApi = {
   refundOrderQpayPayment: typeof adminApi.refundOrderQpayPayment;
 };
 
-/** Цуцлах гэтэл QPay төлбөр орсон, эсвэл төлөв нь аль хэдийн өөр болсон: дэлгэц дээрх нь хуучин тул дахин ачаална. */
+/** Цуцлах, төлбөр бүртгэх гэтэл мөнгө орсон, эсвэл төлөв нь аль хэдийн өөр болсон: дэлгэц дээрх нь хуучин тул дахин ачаална. */
 function outdated(error: unknown): boolean {
   const code = error instanceof ApiError ? (error.details as { code?: string } | undefined)?.code : undefined;
-  return code === "CANCEL_ORDER_PAID" || code === "STATUS_CHANGED";
+  return code !== undefined && ["CANCEL_ORDER_PAID", "STATUS_CHANGED", "DUE_CHANGED", "QPAY_PAID"].includes(code);
 }
 const CHECK_AGAIN = "Захиалгыг дахин уншлаа: бүртгэгдсэн эсэхийг хараад, болоогүй бол дахин дарна уу.";
 

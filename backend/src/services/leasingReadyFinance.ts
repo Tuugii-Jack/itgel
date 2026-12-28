@@ -133,7 +133,7 @@ const moneyOrderSelect = {
       round: { select: { id: true, ownerAdminId: true, closeAt: true, ownerKind: true } },
     },
   },
-  payments: { select: { kind: true, payeeKind: true, amount: true } },
+  payments: { select: { kind: true, payeeKind: true, amount: true, correctsId: true } },
 } as const;
 
 type ReadyMoneyOrder = Prisma.OrderGetPayload<{ select: typeof moneyOrderSelect }>;

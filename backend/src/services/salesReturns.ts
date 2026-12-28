@@ -1,3 +1,4 @@
+import { REAL_PAYMENT } from '../lib/realPayment.js';
 import { SHOP_SALES_ORDER_WHERE } from '../lib/inventoryOwner.js';
 import { loadHandoverSales } from '../lib/handoverEvents.js';
 import { prisma } from '../prisma.js';
@@ -24,7 +25,7 @@ function split(amount: number, weights: [string, number][]): [string, number][] 
  */
 export async function loadReturnsAfterHandover(input: { from: Date; to: Date }): Promise<SalesReturn[]> {
   const refunded = await prisma.payment.findMany({
-    where: { kind: 'REFUND', createdAt: { gte: input.from, lt: input.to }, order: SHOP_SALES_ORDER_WHERE },
+    where: { kind: 'REFUND', ...REAL_PAYMENT, createdAt: { gte: input.from, lt: input.to }, order: SHOP_SALES_ORDER_WHERE },
     select: { orderId: true },
     distinct: ['orderId'],
   });
@@ -36,7 +37,7 @@ export async function loadReturnsAfterHandover(input: { from: Date; to: Date }):
       select: {
         id: true, subtotal: true, leasingFee: true, storageFee: true, cargoFee: true,
         items: { select: { id: true, unitPrice: true } },
-        payments: { select: { kind: true, amount: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
+        payments: { where: REAL_PAYMENT, select: { kind: true, amount: true, createdAt: true }, orderBy: { createdAt: 'asc' } },
       },
     }),
     loadHandoverSales({ from: new Date(0), to: input.to, orderIds }),

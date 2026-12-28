@@ -1,3 +1,4 @@
+import { REAL_PAYMENT } from '../../lib/realPayment.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prisma.js';
 import { endOfUbDay, parseUbDay, startOfUbDay, ubDateString } from '../../lib/date.js';
@@ -264,6 +265,7 @@ export async function loadTodayWork(input: {
         const agg = await prisma.payment.aggregate({
           where: {
             kind: 'PAYMENT',
+            ...REAL_PAYMENT,
             createdAt: { gte: from, lte: to },
             ...payee,
             ...(leasingOrderWhere ? { order: leasingOrderWhere } : {}),
@@ -654,6 +656,7 @@ export async function loadTodayCardRows(input: {
         : { OR: [{ payeeKind: 'SHOP' as const }, { payeeKind: null }] };
     const where = {
       kind: 'PAYMENT' as const,
+      ...REAL_PAYMENT,
       createdAt: { gte: from, lte: to },
       ...payee,
       ...(leasingOrderWhere ? { order: leasingOrderWhere } : {}),

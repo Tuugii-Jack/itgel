@@ -205,7 +205,7 @@ test("хэрэглэгчийн захиалгыг нээгээд буцахад 
   await field("Нэр", "Бичиж байсан");
   server.orders.push({ ...server.people[1].orders[0], customer: { id: "c1", name: "Э. Анужин", phone: "99100001", email: null } });
   await press("PH-010ABC нээх");
-  await page.text("Дансаар орсон бол");
+  await page.text("Төлбөр бүртгэх");
   assert.match(await page.eval(() => location.search), /id=c1.*order=o10/);
   await page.eval(() => history.back());
   await page.text("Захиалга нэмэх");
@@ -586,7 +586,7 @@ test("тооцоо: захиалга нээгээд буцахад сонгол�
   await open(peopleServer(), "/leasing-settlements?owner=op1");
   await check("PH-001ABC сонгох");
   await page.press("PH-001ABC");
-  await page.text("Дансаар орсон бол");
+  await page.text("Төлбөр бүртгэх");
   await page.eval(() => history.back());
   await page.text("1 захиалга, 1 мөр.");
   assert.equal(sent("GET", `${SETTLE}/settlements`).length, 1);

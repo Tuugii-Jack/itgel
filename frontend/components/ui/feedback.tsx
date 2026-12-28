@@ -76,6 +76,7 @@ export function Confirm({
   yes,
   no = "Үгүй",
   danger,
+  disabled,
   busyText,
   onYes,
   onNo,
@@ -85,6 +86,8 @@ export function Confirm({
   yes: string;
   no?: string;
   danger?: boolean;
+  /** «Тийм» түр түгжээтэй: `useSettled`. */
+  disabled?: boolean;
   /** Хүлээх үеийн бичвэр: «Цуцалж байна…». */
   busyText: string;
   onYes: () => unknown;
@@ -127,7 +130,7 @@ export function Confirm({
       </div>
       <div className="flex flex-wrap gap-2">
         <Button data-no="" variant="outline" disabled={running} onClick={onNo}>{no}</Button>
-        <Button variant={danger ? "danger" : "primary"} busyText={busyText} onClick={answerYes}>{yes}</Button>
+        <Button variant={danger ? "danger" : "primary"} disabled={disabled && !running} busyText={busyText} onClick={answerYes}>{yes}</Button>
       </div>
     </div>
   );

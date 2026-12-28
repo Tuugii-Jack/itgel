@@ -6,6 +6,7 @@ const ACTIONS: Record<string, string> = {
   DELETE: "устгасан", SOFT_DELETE: "устгасан", BULK_DELETE: "олныг устгасан", HARD_DELETE: "бүрмөсөн устгасан", RESTORE: "сэргээсэн",
   STATUS_CHANGE: "төлөв сольсон", BULK_STATUS: "төлөв сольсон", STATUS_REVERT: "төлөв буцаасан", REVERT: "буцаасан", ADVANCE: "дараагийн шатанд шилжүүлсэн", AUTO_CLOSE: "хугацаа нь дуусаж хаагдсан",
   HANDOVER: "хүлээлгэн өгсөн", HANDOVER_PARTIAL: "зарим барааг хүлээлгэн өгсөн", FULFILMENT: "авах арга сонгосон", ITEM_CANCEL: "бараа цуцалсан", ITEM_CANCELLED: "бараа цуцалсан",
+  PAYMENT_RECORDED: "төлбөр бүртгэсэн", REFUND_RECORDED: "буцаалт бүртгэсэн", PAYMENT_CORRECTED: "буруу бүртгэсэн төлбөрийг залруулсан",
   PAYMENT: "төлбөр бүртгэсэн", REFUND: "буцаалт хийсэн", PAY_METHOD: "төлбөрийн хэлбэр сольсон", PAYMENT_ALERT_RESOLVED: "шалгах төлбөрийг хаасан", QPAY_PAID: "QPay төлбөр орсон", QPAY_INVOICE: "QPay нэхэмжлэл үүсгэсэн", QPAY_INVOICE_CANCELLED: "QPay нэхэмжлэл цуцалсан",
   ORDER_SWAP: "бараа сольсон", BATCH_ARRIVAL: "ирсэн тоо бүртгэсэн", BATCH_PRODUCT_LINK: "багцад бараа холбосон", BATCH_PRODUCT_REMOVE: "багцаас бараа хассан", BATCH_OMIT: "багцаас хассан", BATCH_REINSTATE: "багцад буцааж оруулсан",
   STORAGE_FEE_ACCRUED: "хадгалалтын хураамж нэмсэн", STOCK_SHORTFALL: "үлдэгдэл дутсан", STOCK_CONSUME_LATE: "үлдэгдэл хассан", EXPIRED_HOLD_RELEASE: "нөөцөлсөн барааг чөлөөлсөн", READY_TRANSFER: "бэлэн бараанд шилжүүлсэн",

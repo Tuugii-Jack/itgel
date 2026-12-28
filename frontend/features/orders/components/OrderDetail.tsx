@@ -52,7 +52,7 @@ export function OrderDetail({
   const [editing, setEditing] = useWorkspaceQuery("edit");
   const [swapping, setSwapping] = useWorkspaceQuery("swap");
   const [stale, setStale] = useState<string | null>(null);
-  const roleAllowsBank = user?.role === "ADMIN" && workspaceProp !== "leasing";
+  const roleAllowsRecording = user?.role === "ADMIN" && workspaceProp !== "leasing";
   const detail = useOrderDetail({ orderId, onChanged, api, canWrite: canWriteProp, workspace: workspaceProp });
   const {
     order, ledger, qpay, qpayLoading, loading, busyKey, busy, error, failure, leasingPortal, lockShopPayments, canWritePayments, canWriteStatus,
@@ -119,7 +119,7 @@ export function OrderDetail({
   }
 
   const { totals } = ledger;
-  const canRecordBank = roleAllowsBank && ledger.manualPayment?.allowed === true && !order.debtClosedAt && totals.dueAmount > 0;
+  const canRecord = roleAllowsRecording && ledger.manualPayment?.allowed === true && !order.debtClosedAt && totals.dueAmount > 0;
   const step = ORDER_FLOW.indexOf(order.status);
   const kind = leasingPortal ? null : order.isLeasing ? "лизингийн захиалга" : order.isResale ? "лизингийн бэлэн борлуулалт" : null;
 
@@ -162,7 +162,7 @@ export function OrderDetail({
           : !leasingPortal && <Panel className="px-4 py-4 lg:px-6 lg:py-5"><ProgressStrip label="Захиалгын явц" steps={ORDER_FLOW.map((key) => ORDER_STATUS_LABEL[key])} current={step} /></Panel>}
         {!leasingPortal && order.completion && <Completion completion={order.completion} />}
         {stale && <Notice tone="warn" title={stale} />}
-        {lockShopPayments && <Notice tone="info">Лизингийн QPay, буцаалтыг лизингийн админ хариуцна. Дансаар орсон мөнгийг зөвхөн үндсэн ADMIN энд бүртгэнэ.</Notice>}
+        {lockShopPayments && <Notice tone="info">Лизингийн QPay, буцаалтыг лизингийн админ хариуцна. Гараар авсан төлбөрийг зөвхөн үндсэн ADMIN энд бүртгэнэ.</Notice>}
         {order.mixedOwnership && !canWritePayments && <Notice tone="warn">Холимог эзэмшлийн хуучин захиалга. Төлөв, цуцлалт, төлбөр, нөөцийг эзэмшигч удирдана. Хуваарилсан дүн нь баталгаажсан эзний орлого биш, хуваарилаагүй үлдэгдэл тусдаа харагдана.</Notice>}
       </div>
 
@@ -189,14 +189,16 @@ export function OrderDetail({
                   />
                 )}
               </div>
-              {canRecordBank && (
+              {!canRecord && failureOf("payment") && <div className="border-t border-line px-4 py-4 lg:px-6"><ErrorNote>{failureOf("payment")}</ErrorNote></div>}
+              {canRecord && (
                 <RecordPayment
                   key={`payment-${order.id}-${totals.paidAmount}-${totals.refundedAmount}-${totals.dueAmount}`}
                   orderCode={order.code}
+                  customer={order.customer.name || order.customer.phone || "Нэргүй"}
                   recipients={ledger.manualPayment?.recipients ?? []}
                   disabled={busy}
                   error={failureOf("payment")}
-                  onSubmit={(body) => run("payment", () => api.recordPayment(order.id, body), "Төлбөр бүртгэгдлээ.")}
+                  onSubmit={(body, key) => run("payment", () => api.recordPayment(order.id, body, key), "Төлбөр бүртгэгдлээ.")}
                 />
               )}
             </section>
@@ -214,7 +216,13 @@ export function OrderDetail({
               onCancel={(itemId, reason, refund) => run(`item:${itemId}`, () => api.cancelOrderItem(order.id, itemId, { reason, refund }), "Бараа цуцлагдлаа.")}
             />
             {order.note && <Panel title="Тэмдэглэл"><p className="m-0 px-4 py-4 text-[16px] leading-[1.5] wrap-break-word whitespace-pre-wrap lg:px-6">{order.note}</p></Panel>}
-            <OrderHistory order={order} ledger={ledger} qpay={qpay} />
+            <OrderHistory
+              order={order}
+              ledger={ledger}
+              qpay={qpay}
+              onCorrected={async () => { toast.success("Төлбөрийг залрууллаа."); await load(true); onChanged(); }}
+              onStale={async () => { if (await load(true, true)) onChanged(); }}
+            />
           </div>
         </div>
       )}

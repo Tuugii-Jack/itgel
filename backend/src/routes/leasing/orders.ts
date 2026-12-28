@@ -86,7 +86,7 @@ function leasingLedgerAmounts(
   order: {
     paidAmount: number;
     refundedAmount: number;
-    payments?: Array<{ kind: string; payeeKind: string | null; amount: number }>;
+    payments?: Array<{ kind: string; payeeKind: string | null; amount: number; correctsId: string | null }>;
   },
 ): { paidAmount: number; refundedAmount: number } {
   if (!order.payments || order.payments.length === 0) {
@@ -113,7 +113,7 @@ function overlayLeasingMoney(
       costPriceSnapshot?: number;
       round?: { ownerKind?: string | null; ownerAdminId?: string | null } | null;
     }>;
-    payments?: Array<{ kind: string; payeeKind: string | null; amount: number }>;
+    payments?: Array<{ kind: string; payeeKind: string | null; amount: number; correctsId: string | null }>;
   },
 ) {
   const liveItems = order.items.filter((item) => item.cancelledAt === null);
@@ -144,7 +144,7 @@ function filterLeasingDetailItems<T extends { id: string }>(
 const leasingOrderDetailInclude = {
   customer: true,
   items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: true } },
-  payments: { select: { kind: true, payeeKind: true, amount: true } },
+  payments: { select: { kind: true, payeeKind: true, amount: true, correctsId: true } },
   batch: true,
   delivery: true,
 } as const;
@@ -310,7 +310,7 @@ leasingOrdersRouter.get(
           round: { select: { ownerKind: true, ownerAdminId: true } },
         },
       },
-      payments: { select: { kind: true, payeeKind: true, amount: true } },
+      payments: { select: { kind: true, payeeKind: true, amount: true, correctsId: true } },
       batch: true,
     } as const;
 
@@ -427,7 +427,7 @@ leasingOrdersRouter.get(
             round: true,
           },
         },
-        payments: { select: { kind: true, payeeKind: true, amount: true } },
+        payments: { select: { kind: true, payeeKind: true, amount: true, correctsId: true } },
         batch: true,
         delivery: true,
       },
@@ -965,7 +965,7 @@ leasingOrdersRouter.get(
       where: { id: orderId },
       include: {
         items: { include: { round: { select: { ownerKind: true, ownerAdminId: true } } } },
-        payments: { select: { kind: true, payeeKind: true, amount: true } },
+        payments: { select: { kind: true, payeeKind: true, amount: true, correctsId: true } },
         readyTransfers: { orderBy: { createdAt: 'desc' }, take: 20 },
       },
     });

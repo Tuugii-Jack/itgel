@@ -1,3 +1,4 @@
+import { REAL_PAYMENT } from '../lib/realPayment.js';
 import { prisma } from '../prisma.js';
 import { addUbMonths, parseUbDay, startOfUbMonth, ubDateString } from '../lib/date.js';
 import { loadHandoverSales } from '../lib/handoverEvents.js';
@@ -104,6 +105,7 @@ export async function handoverHistory(year: number, month: number): Promise<{
     prisma.payment.findMany({
       where: {
         kind: 'PAYMENT',
+        ...REAL_PAYMENT,
         createdAt: { gte: from, lt: to },
         note: { contains: 'Хүлээлгэн өгөх' },
         method: { in: ['CASH', 'CARD', 'BANK_TRANSFER'] },

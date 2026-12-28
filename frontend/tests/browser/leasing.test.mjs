@@ -345,7 +345,7 @@ test("нэг захиалга: хуваарь, үлдэгдэл, төлсөн; �
   await page.text("Төлөлтийн хуваарь");
   const text = await body();
   for (const line of ["Шимтгэл 12%", "Эхний төлөлт", "Дараагийн төлөлт", "Сүүлийн төлөлт", "Өнөөдөр төлөх ёстой", "46,666₮ төлсөн, 60,000₮ дутуу", "бараа ирэхэд", "Үндсэн 320,000₮-өөс 46,666₮ төлсөн", "273,334₮", "Хэрэглэгч авахгүй болсон бол", "Каргог Итгэлийн QPay-ээр тусад нь төлнө"]) assert.ok(text.includes(line), line);
-  for (const line of ["Дансаар орсон бол", "Баталгаажуулах", "Холбоос дутуу"]) assert.ok(!text.includes(line), line);
+  for (const line of ["Төлбөр бүртгэх", "Баталгаажуулах", "Холбоос дутуу"]) assert.ok(!text.includes(line), line);
   assert.ok(!page.requests.some((r) => r.path.startsWith("/admin/") && r.path !== "/admin/auth/me"), "дэлгүүрийн API дуудахгүй");
 });
 

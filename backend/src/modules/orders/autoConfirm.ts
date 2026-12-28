@@ -7,6 +7,7 @@
  */
 import type { Order, Prisma } from '@prisma/client';
 import { prisma } from '../../prisma.js';
+import { REAL_PAYMENT } from '../../lib/realPayment.js';
 import { leasingView } from '../../lib/leasing.js';
 import { stepsToStatus } from '../../lib/orderStatus.js';
 import { createItgelSettlementsForOrder } from '../../services/itgelSettlement.js';
@@ -25,7 +26,7 @@ const paidEnough = (order: Order): boolean => isProductPaid(order) && (!order.is
 async function completingPayment(tx: Tx, order: Order) {
   const need = order.isLeasing ? leasingView(order).leasingFee : order.subtotal;
   const rows = await tx.payment.findMany({
-    where: { orderId: order.id },
+    where: { orderId: order.id, ...REAL_PAYMENT },
     select: { kind: true, amount: true, method: true, payeeKind: true, createdAt: true },
     orderBy: { createdAt: 'asc' },
   });
