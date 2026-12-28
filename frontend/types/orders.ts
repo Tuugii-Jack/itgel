@@ -30,6 +30,8 @@ export interface OrderItem {
   handedOverQty?: number;
   pickableQty?: number;
   waitingQty?: number;
+  /** Ирээгүй ширхэг нь багцаар замд гарсан. Захиалгын жагсаалтад л ирнэ. */
+  onTheWay?: boolean;
   unitPrice: number;
   total: number;
   /** Мөрийн карго — тойргийн нэгж карго × ширхэг. Хүргэлтээр авахад төлнө. */
@@ -187,6 +189,8 @@ export interface MyOrder {
   canChooseFulfilment: boolean;
   itemCount: number;
   items: OrderItem[];
+  /** Жолоочид байгаа ширхэг, мөрийн id-аар. Хүргэлтийн шат байхгүй сервер илгээхгүй. */
+  withCourier?: Record<string, number>;
   refundPayoutOn?: string | null;
   refundPaid?: boolean;
   delivery: DeliveryInfo | null;

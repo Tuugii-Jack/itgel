@@ -78,7 +78,7 @@ export function PayPage({ code }: { code: string }) {
     return (
       <div className={`${WRAP} py-6`}>
         <ErrorNote onRetry={reload}>{error}</ErrorNote>
-        <Link href="/profile" className={`${buttonClass({ variant: "outline", size: "bar" })} mt-4`}>Миний захиалга<LinkPending /></Link>
+        <Link href="/t" className={`${buttonClass({ variant: "outline", size: "bar" })} mt-4`}>Миний захиалга<LinkPending /></Link>
       </div>
     );
   }

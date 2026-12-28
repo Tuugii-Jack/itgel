@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useLayoutEffect, useState, type ReactNode } from "react";
 import { BackBar } from "@/components/layout/BackBar";
 import { Button, buttonClass, ErrorNote, LinkButton, Skeleton } from "@/components/ui";
 import { PhoneIcon, WalletIcon } from "@/components/ui/icons";
 import { api, ApiError } from "@/lib/api";
 import { money, phoneLabel } from "@/lib/format";
+import { ignoreTaps } from "@/lib/ignoreTaps";
 import { useSession } from "@/lib/session";
 import { knownStoreContact } from "@/lib/storeContact";
 import { useToast } from "@/lib/toast";
@@ -215,6 +216,8 @@ function NameStep({ small, onDone }: Props) {
   const toast = useToast();
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
+  // Нэр хадгалмагц энэ алхмын оронд хуудас гарна: илүү даралт тэндхийн захиалга, тохиргоог нээхгүй.
+  useLayoutEffect(() => () => ignoreTaps(700), []);
   const save = async () => {
     setError(null);
     try {

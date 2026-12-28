@@ -5,7 +5,7 @@ export function lineCargo(item: PublicOrder["items"][number]): number {
 }
 
 export function unpaidTowardCargo(
-  order: PublicOrder,
+  order: Pick<PublicOrder, "paidAmount" | "refundedAmount" | "storageFee" | "isLeasing" | "leasingFee" | "subtotal">,
   cargoFee: number,
   ignoreStorage = false,
 ): number {

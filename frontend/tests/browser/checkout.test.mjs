@@ -295,12 +295,12 @@ test("авах аргаа 5 удаа баталгаажуулахад нэг х�
   const order = { ...myOrder("PH-ARR111", 3), status: "ARRIVED", statusLabel: "Ирсэн", canChooseFulfilment: true, items: [item("a", "Ширээ"), item("b", "Аяга")] };
   let broken = true;
   const server = { dynamic: ({ method, path: at }) => {
-    if (at !== "/orders/PH-ARR111" && at !== "/orders/PH-ARR111/fulfilment") return null;
+    if (at !== "/orders/PH-ARR111" && at !== "/me/goods/fulfilment") return null;
     if (method === "GET") return { body: { data: order } };
     if (broken) return { drop: true };
     order.canChooseFulfilment = false;
     order.items = order.items.map((row) => ({ ...row, fulfilment: "DELIVERY" }));
-    return { delay: 300, body: { data: { code: order.code, dueAmount: 0, canChooseFulfilment: false } } };
+    return { delay: 300, body: { data: { orders: [{ code: order.code, dueAmount: 0, canChooseFulfilment: false }] } } };
   } };
   await open(server, { path: "/t/PH-ARR111?choose=1" });
   await page.text("2 бараа тань ирлээ");
@@ -321,7 +321,7 @@ test("авах аргаа 5 удаа баталгаажуулахад нэг х�
   broken = false;
   await page.press("Баталгаажуулах", 5);
   await page.text("Хүргэлтээр очно");
-  const sent = page.requests.filter((r) => r.path === "/orders/PH-ARR111/fulfilment");
+  const sent = page.requests.filter((r) => r.path === "/me/goods/fulfilment");
   assert.equal(sent.length, 2, "тасарсан нэг, амжилттай нэг");
   assert.deepEqual(sent[1].body, { type: "DELIVERY", itemIds: ["a", "b"], district: "Хан-Уул", khoroo: "5-р хороо", address: "12-р байр, 40 тоот" });
 });
@@ -707,14 +707,12 @@ test("бүтэн төлсөн, ажилтан баталгаажуулаагүй
   const text = await page.eval(() => document.querySelector("main").innerText);
   assert.doesNotMatch(text, /баталгаажина|Төлөх/);
   assert.equal(await page.eval(() => document.querySelector('ol[aria-label="Явц"] [aria-current]').innerText.trim() || "Баталгаажсан"), "Баталгаажсан");
-  await page.goto("/profile");
-  await page.text("PH-PAID11");
-  const row = await page.eval(() => [...document.querySelectorAll("a")].find((e) => e.innerText.includes("PH-PAID11")).innerText);
-  assert.match(row, /Төлсөн/);
-  assert.doesNotMatch(row, /Шинэ|болон/);
+  await page.goto("/t");
+  await page.waitFor("захиалсан", () => document.querySelector('section[aria-label="Захиалсан"]')?.innerText.includes("Ширээ"));
+  assert.doesNotMatch(await page.eval(() => document.querySelector("main").innerText), /Төлөх|Төлбөр хүлээж/);
 });
 
-test("захиалгын бүх хуудас, профайлд барааны зураг гарна", async () => {
+test("захиалгын бүх хуудас, жагсаалтад барааны зураг гарна", async () => {
   const image = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='9' height='9'/%3E";
   const item = (id, more) => ({ id, productId: id, roundId: id, name: `Бараа ${id}`, image, qty: 1, total: 1000, selections: {}, cancelled: false, itemStatus: "waiting", cargoFee: 0, fulfilment: null, ...more });
   const here = { itemStatus: "arrived", arrivedQty: 1, pickableQty: 1, waitingQty: 0 };
@@ -728,7 +726,7 @@ test("захиалгын бүх хуудас, профайлд барааны з
     return at.startsWith("/orders/") ? { body: { data: { invoiceId: "I", qrText: "qr", qrImage: null, shortUrl: null, urls: [], amount: 1000, createdAt: null } } } : null;
   } };
   await open(server, { routes: { "GET /me/orders": () => ({ body: { data: all, meta: { totalSpent: 0, activeCount: 3 } } }) } });
-  for (const [at, wanted] of [["/success/PH-PAY111", 1], ["/success/PH-PAID11", 1], ["/t/PH-PAID11", 1], ["/t/PH-ARR111?choose=1", 1], ["/profile", 3]]) {
+  for (const [at, wanted] of [["/success/PH-PAY111", 1], ["/success/PH-PAID11", 1], ["/t/PH-PAID11", 1], ["/t/PH-ARR111?choose=1", 1], ["/t", 3]]) {
     await page.goto(at);
     await page.waitFor(`${at}: ${wanted} зураг`, (src, n) => [...document.querySelectorAll("main img")].filter((e) => e.getAttribute("src") === src && e.getClientRects().length).length === n, image, wanted);
   }
