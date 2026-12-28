@@ -35,9 +35,9 @@ export function deliveryLine({ delivery }: Pick<CustomerGoods, "delivery">): str
   return delivery.out >= delivery.qty ? "Жолоочид өгсөн" : `${delivery.out} нь жолоочид өгсөн, ${delivery.qty - delivery.out} нь бэлдэгдэж байна`;
 }
 
-/** «Төлөх үлдэгдэл», лизингийн ойрын төлөлт. */
+/** «Төлөх үлдэгдэл», карго, лизингийн ойрын төлөлт. */
 export const balanceText = (row: GoodsBalance): { title: string; amount: string } => ({
-  title: row.kind === "GOODS" ? "Төлөх үлдэгдэл" : row.late ? "Лизингийн төлөлт, хугацаа хэтэрсэн" : `Лизингийн төлөлт${row.dueDay ? `, ${dayLabel(row.dueDay)}` : ""}`,
+  title: row.kind === "GOODS" ? "Төлөх үлдэгдэл" : row.kind === "CARGO" ? "Карго, хураамж" : row.late ? "Лизингийн төлөлт, хугацаа хэтэрсэн" : `Лизингийн төлөлт${row.dueDay ? `, ${dayLabel(row.dueDay)}` : ""}`,
   amount: money(row.amount),
 });
 

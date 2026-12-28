@@ -450,9 +450,13 @@ test("бэлэн борлуулалт: төлөв солих, цуцлах эр�
   await page.text("578,000₮-өөс 0₮ төлсөн");
   const text = await body();
   for (const line of ["Төлөлтийн хуваарь", "SMS сануулах", "Бэлэн бараанд шилжүүлэх"]) assert.ok(!text.includes(line), line);
-  await page.press("Баталгаажуулах");
-  await page.text("Төлөв «Баталгаажсан» боллоо.");
-  assert.deepEqual(writes().map((r) => [r.method, r.path, r.body]), [["PATCH", "/leasing/orders/l10/status", { status: "CONFIRMED" }]]);
+  // Төлөгдөөгүй захиалгыг зөвхөн үндсэн ADMIN «Захиалсан»-д оруулна.
+  assert.ok(!text.includes("Захиалсан болгох"));
+  await page.eval(() => document.querySelector('button[aria-label="Бусад үйлдэл"]').click());
+  await page.press("Захиалга цуцлах");
+  await page.press("Тийм, цуцлах");
+  await page.text("Төлөв «Цуцлагдсан» боллоо.");
+  assert.deepEqual(writes().map((r) => [r.method, r.path, r.body]), [["PATCH", "/leasing/orders/l10/status", { status: "CANCELLED" }]]);
   // Өөрчилсний дараа жагсаалт, тоо шинэчлэгдэнэ.
   await page.press("Захиалга");
   await page.text("5 хүнд илгээх");

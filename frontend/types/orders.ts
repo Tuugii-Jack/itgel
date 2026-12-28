@@ -191,8 +191,8 @@ export interface CustomerGoods {
   refundPaid: boolean;
   orderedAt: string;
 }
-/** Захиалсны дараа төлөх үлдсэн мөнгө. Карго энд ороогүй. */
-export interface GoodsBalance { orderCode: string; name: string; kind: "GOODS" | "LEASING"; amount: number; late: boolean; dueDay: string | null }
+/** Захиалсны дараа төлөх үлдсэн мөнгө. `CARGO` нь авах аргаа сонгосон ирсэн бараанд. */
+export interface GoodsBalance { orderCode: string; name: string; kind: "GOODS" | "LEASING" | "CARGO"; amount: number; late: boolean; dueDay: string | null }
 export interface CustomerGoodsPage {
   data: CustomerGoods[];
   meta: { total: number; page: number; pageSize: number; pages: number; counts: Record<"all" | "ordered" | "arrived" | "taken", number> };

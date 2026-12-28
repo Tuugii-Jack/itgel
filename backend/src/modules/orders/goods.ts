@@ -5,7 +5,7 @@ import { pickableQtyOf } from '../../lib/itemQty.js';
 import { leasingHoldsGoods, serializeLeasing } from '../../lib/leasing.js';
 import { goodsLabel } from '../../lib/orderWords.js';
 import { prisma } from '../../prisma.js';
-import { unpaidCargoFee } from '../../services/money.js';
+import { shopDueAmount, unpaidCargoFee } from '../../services/money.js';
 import { paidRefundIds } from '../../services/returns.js';
 import { CUSTOMER_REFUNDS, LINE_PRODUCT, publicOrderItem } from '../../services/serialize.js';
 import { qtyWithCourier } from '../deliveries/withCourier.js';
@@ -80,16 +80,23 @@ export type CustomerGoodsRow = ReturnType<typeof goodsRow>;
 
 const LIVE_ORDER = { items: { orderBy: { id: 'asc' } } } satisfies Prisma.OrderInclude;
 
-/** Захиалсны дараа төлөх үлдсэн мөнгө: солилт, засварын зөрүү, ADMIN дутуу төлбөртэй оруулсан, лизингийн ойрын төлөлт. Карго энд ороогүй. */
-function balanceOf(order: Prisma.OrderGetPayload<{ include: typeof LIVE_ORDER }>, gaps: number[] | null) {
-  const base = { orderCode: order.code, name: goodsLabel(order.items) };
-  if (order.debtClosedAt || order.dueAmount <= 0) return null;
-  if (order.isLeasing) {
-    const { payPlan, nextPayKind, nextPayAmount } = serializeLeasing(order, gaps);
-    return nextPayKind === 'PRINCIPAL' && nextPayAmount > 0 ? { ...base, kind: 'LEASING' as const, amount: nextPayAmount, late: Boolean(payPlan?.overdue), dueDay: payPlan?.steps.find((step) => step.remaining > 0)?.dueDay ?? null } : null;
-  }
-  const amount = Math.min(order.dueAmount, order.subtotal - (order.paidAmount - order.refundedAmount));
-  return amount > 0 ? { ...base, kind: 'GOODS' as const, amount, late: false, dueDay: null } : null;
+/**
+ * Захиалсны дараа төлөх үлдсэн мөнгө: солилт, засварын зөрүү, ADMIN дутуу төлбөртэй оруулсан, лизингийн ойрын төлөлт, авах аргаа
+ * сонгосон ирсэн барааны карго, хураамж. Авах арга сонгоогүй карго нь «ирсэн» картад.
+ */
+function balancesOf(order: Prisma.OrderGetPayload<{ include: typeof LIVE_ORDER }>, gaps: number[] | null) {
+  if (order.debtClosedAt || order.dueAmount <= 0) return [];
+  const base = { orderCode: order.code, name: goodsLabel(order.items), late: false, dueDay: null as string | null };
+  const { payPlan, nextPayKind, nextPayAmount } = serializeLeasing(order, gaps);
+  const goods = order.isLeasing ? 0 : Math.max(0, Math.min(order.dueAmount, order.subtotal - (order.paidAmount - order.refundedAmount)));
+  const chosen = order.items.some((item) => !item.cancelledAt && item.fulfilment !== null && pickableQtyOf(item) > 0);
+  const cargo = chosen ? Math.max(0, shopDueAmount(order) - goods) : 0;
+  return [
+    ...(goods > 0 ? [{ ...base, kind: 'GOODS' as const, amount: goods }] : []),
+    ...(order.isLeasing && nextPayKind === 'PRINCIPAL' && nextPayAmount > 0
+      ? [{ ...base, kind: 'LEASING' as const, amount: nextPayAmount, late: Boolean(payPlan?.overdue), dueDay: payPlan?.steps.find((step) => step.remaining > 0)?.dueDay ?? null }] : []),
+    ...(cargo > 0 ? [{ ...base, kind: 'CARGO' as const, amount: cargo }] : []),
+  ];
 }
 
 export async function customerGoods(customerId: string, q: { state: GoodsTab; page: number; pageSize: number }, gaps: number[] | null) {
@@ -124,6 +131,6 @@ export async function customerGoods(customerId: string, q: { state: GoodsTab; pa
       count: choosable.reduce((sum, order) => sum + order.items.filter(itemNeedsFulfilment).length, 0),
       cargo: choosable.reduce((sum, order) => sum + unpaidCargoFee(order), 0),
     },
-    balances: open.flatMap((order) => balanceOf(order, gaps) ?? []),
+    balances: open.flatMap((order) => balancesOf(order, gaps)),
   };
 }

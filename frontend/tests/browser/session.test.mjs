@@ -55,7 +55,7 @@ for (const mode of ["verify", "code"]) {
       await focusOn("#auth-name");
       await page.type("Болор");
       await page.press("Үргэлжлүүлэх", 5);
-      await page.text(path === "/cart" ? "Баталгаажсан" : "Сайн уу, Болор");
+      await page.text(path === "/cart" ? "Нэвтэрсэн" : "Сайн уу, Болор");
       assert.equal(server.starts.length + server.codes, 1, "нэг л удаа нэвтэрсэн");
       assert.equal(page.requests.filter((r) => r.method === "PATCH" && r.path === "/me").length, 1);
     });
@@ -97,9 +97,9 @@ const refused = { status: 403, body: "" };
 const ORDER = { ...myOrder("PH-AAA111", 2) };
 for (const [path, storage, ready] of [
   ["/profile", SHOPPER, "Сайн уу, Болор"],
-  ["/cart", { ...SHOPPER, ...cartOf(products[0]) }, "Баталгаажсан"],
+  ["/cart", { ...SHOPPER, ...cartOf(products[0]) }, "Нэвтэрсэн"],
   ["/t/PH-AAA111", SHOPPER, "Захиалсан бараа"],
-  ["/success/PH-AAA111", SHOPPER, "Захиалга баталгаажлаа"],
+  ["/success/PH-AAA111", SHOPPER, "Төлбөр орлоо, баярлалаа"],
 ]) {
   test(`${path}: /me унахад нэвтрэх маягт биш тайлбар гарч, сэргэхэд өөрөө ачаална; 401 үед л маягт гарна`, async () => {
     const server = authServer();

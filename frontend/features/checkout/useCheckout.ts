@@ -71,6 +71,11 @@ export function useCheckout(refreshCart: () => void) {
   };
 
   const explain = async (e: unknown) => {
+    // Сүлжээ тасарсан: захиалга нь үүссэн эсэхийг шууд асууна. Үүссэн бол бараа нь төлөөгүй захиалга болж харагдана.
+    if (cart.lines.length > 0 && !(e instanceof ApiError && e.status >= 400 && e.status < 500)) {
+      const { found } = await server.load().catch(() => ({ found: false }));
+      if (found) return setNote({ tone: "warn", text: "Захиалга тань үүссэн байна. Дахин дарж төлбөрөө төлнө үү." });
+    }
     if (lostOrderOf(e)) {
       // Хариу нь тасарсан хүсэлт захиалга үүсгэчихсэн, тэр хооронд сагс нь өөрчлөгдсөн: тэр захиалгыг нь харуулна.
       await server.load().catch(() => undefined);

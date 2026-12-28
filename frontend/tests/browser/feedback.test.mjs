@@ -51,10 +51,10 @@ test("захиалга үүссэн ч төлбөрийн хуудас нээг�
     storage: { ...SHOPPER, ...cartOf(products[1]) },
     routes: { "POST /orders": () => ({ delay: 300, body: { data: { code: "PH-NEW111", splitOrders: [] } } }) },
   });
-  await page.text("Захиалаад төлөх");
+  await page.text("QPay-ээр төлөх");
   page.slowPages = 1_500;
-  await page.press("Захиалаад төлөх", 5);
-  await waitsUntil("/success/PH-NEW111", "Захиалга үүсгэж байна…");
+  await page.press("QPay-ээр төлөх", 5);
+  await waitsUntil("/success/PH-NEW111", "Төлбөр рүү орж байна…");
   assert.deepEqual(writes(), ["POST /orders"]);
 });
 
@@ -63,11 +63,11 @@ test("захиалга үүсээгүй бол товч идэвхжиж, алд
     storage: { ...SHOPPER, ...cartOf(products[1]) },
     routes: { "POST /orders": () => ({ status: 409, body: { error: { code: "CONFLICT", message: "Аяга дууссан байна." } } }) },
   });
-  await page.press("Захиалаад төлөх");
+  await page.press("QPay-ээр төлөх");
   await page.text("Аяга дууссан байна.");
-  await page.waitFor("товч буцаж идэвхжих", () => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "Захиалаад төлөх" && !e.disabled && !e.getAttribute("aria-busy")));
+  await page.waitFor("товч буцаж идэвхжих", () => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "QPay-ээр төлөх" && !e.disabled && !e.getAttribute("aria-busy")));
   assert.equal(await page.eval(() => document.body.innerText.split("Аяга дууссан байна.").length - 1), 1);
-  await page.press("Захиалаад төлөх");
+  await page.press("QPay-ээр төлөх");
   await page.sends("POST", "/orders", 2);
   await page.settled();
   assert.equal(writes().length, 2);

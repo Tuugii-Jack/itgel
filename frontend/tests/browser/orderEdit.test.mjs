@@ -60,7 +60,7 @@ for (const size of SCREENS) {
     await page.text("Байсан: Хар, M, 2 ширхэг");
     await page.press("Бараа нэмэх");
     await label("Өвлийн гутал нэмэх");
-    await page.text("Шинэ");
+    await page.text("Төлөөгүй");
     await step("Өвлийн гутал", "Нэмэх");
     assert.equal(await wide(), 0);
     await shot(`edit-${size.width}`);

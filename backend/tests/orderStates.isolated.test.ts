@@ -398,6 +398,6 @@ describe('«Миний захиалга»', () => {
     expect((await one.goods()).arrived).toEqual({ count: 1, cargo: due });
     await prisma.orderItem.update({ where: { id: line!.id }, data: { fulfilment: 'DELIVERY' } });
     const now = await one.goods();
-    expect([now.arrived.count, now.data[0].delivery]).toEqual([0, { qty: 1, out: 0 }]);
+    expect([now.arrived.count, now.data[0].delivery, now.balances]).toEqual([0, { qty: 1, out: 0 }, [expect.objectContaining({ kind: 'CARGO', amount: due, orderCode: order.code })]]);
   });
 });

@@ -2,7 +2,8 @@
 import { ADMIN, shopApi } from "./shop.mjs";
 
 export const NAMES = ["Б. Болор", "Э. Анужин", "Д. Номин", "С. Ганзориг", "Ч. Мишээл", "Н. Билгүүн", "О. Сувд", "Б. Саруул", "Х. Энэрэл"];
-const LABEL = { NEW: "Шинэ", CONFIRMED: "Баталгаажсан", IN_BATCH: "Багцад орсон", IN_TRANSIT: "Зам дээр", ARRIVED: "Агуулахад ирсэн", HANDED_OVER: "Хүлээлгэн өгсөн", CANCELLED: "Цуцлагдсан" };
+const LABEL = { NEW: "Төлөөгүй", CONFIRMED: "Захиалсан", IN_BATCH: "Захиалсан", IN_TRANSIT: "Замд", ARRIVED: "Ирсэн", HANDED_OVER: "Олгосон", CANCELLED: "Цуцлагдсан" };
+const STATE = { NEW: "UNPAID", CONFIRMED: "ORDERED", IN_BATCH: "ORDERED", IN_TRANSIT: "ON_THE_WAY", ARRIVED: "ARRIVED", HANDED_OVER: "TAKEN", CANCELLED: "CANCELLED" };
 const batch = { id: "b1", name: "12-р сарын 3-р ачаа", stage: "IN_TRANSIT", stageLabel: "Зам дээр" };
 export const day = (back, hour = 4) => new Date(Date.now() - back * 86_400_000 - hour * 60_000).toISOString();
 
@@ -11,7 +12,7 @@ export const row = (i, status, pay = "paid", extra = {}) => {
   const subtotal = [550000, 285000, 148500, 266000, 320000, 598000, 265000][i % 7];
   const paidAmount = pay === "paid" ? subtotal : 0;
   return {
-    id: `o${i}`, code: `PH-${String(i).padStart(3, "0")}ABC`, status, statusLabel: LABEL[status], customer: { id: `c${i}`, name: NAMES[i % NAMES.length], phone: `99${String(100000 + i)}`, email: null }, itemCount: 1 + (i % 3),
+    id: `o${i}`, code: `PH-${String(i).padStart(3, "0")}ABC`, status, statusLabel: LABEL[status], states: [{ state: STATE[status], qty: 1 }], customer: { id: `c${i}`, name: NAMES[i % NAMES.length], phone: `99${String(100000 + i)}`, email: null }, itemCount: 1 + (i % 3),
     subtotal, deliveryFee: 0, storageFee: 0, cargoFee: 0, paidAmount, refundedAmount: 0, dueAmount: subtotal - paidAmount, paymentState: pay === "paid" ? "PAID" : "UNPAID", isLeasing: false, leasingFee: 0,
     paymentClaimedAt: pay === "claimed" ? day(0) : null, profit: 0, fulfilment: null, batch: ["IN_BATCH", "IN_TRANSIT", "ARRIVED"].includes(status) ? batch : null, createdAt: day(i / 3), deletedAt: null, daysLeft: null, ...extra,
   };
@@ -98,7 +99,7 @@ export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
       for (const id of body.ids) {
         const order = server.orders.find((entry) => entry.id === id);
         if (body.status === "CONFIRMED" && order.dueAmount > 0) failed.push({ id, code: order.code, message: `Төлбөр дутуу: ${order.dueAmount}₮ ороогүй байна.` });
-        else Object.assign(order, { status: body.status, statusLabel: LABEL[body.status] });
+        else Object.assign(order, { status: body.status, statusLabel: LABEL[body.status], states: [{ state: STATE[body.status], qty: 1 }] });
       }
       return { body: { data: { requested: body.ids.length, succeeded: body.ids.length - failed.length, failed, status: body.status } } };
     });
@@ -142,7 +143,7 @@ export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
     if (rest === "/qpay/check") return write(() => ({ body: { data: { paid: false, paidAmount: 0, recorded: false } } }));
     if (rest === "/status") return write(() => {
       if (body.status === "CONFIRMED" && order.dueAmount > 0 && !body.force) return refuse(409, "Төлбөр бүрэн ороогүй байна.", { missing: order.dueAmount });
-      Object.assign(order, { status: body.status, statusLabel: LABEL[body.status] });
+      Object.assign(order, { status: body.status, statusLabel: LABEL[body.status], states: [{ state: STATE[body.status], qty: 1 }] });
       return { body: { data: {} } };
     });
     return write(() => ({ body: { data: {} } }));

@@ -91,8 +91,8 @@ test("шалгах төлбөр: эхнийхийг шийдээд шинэчл�
 });
 
 const CODE = "PH-PAY111", ORDER = `/orders/${CODE}`;
-const UNPAID = { ...myOrder(CODE, 0), code: CODE, status: "NEW", statusLabel: "Шинэ", paymentState: "UNPAID", paidAmount: 0, subtotal: 285000, dueAmount: 285000 };
-const PAID = { ...UNPAID, status: "CONFIRMED", statusLabel: "Баталгаажсан", paymentState: "PAID", paidAmount: 285000, dueAmount: 0 };
+const UNPAID = { ...myOrder(CODE, 0), code: CODE, status: "NEW", statusLabel: "Төлөөгүй", paymentState: "UNPAID", paidAmount: 0, subtotal: 285000, dueAmount: 285000 };
+const PAID = { ...UNPAID, status: "CONFIRMED", statusLabel: "Захиалсан", paymentState: "PAID", paidAmount: 285000, dueAmount: 0 };
 /** Нэг захиалгын төлбөрийн сервер. `pay()` — банкны апп дээр төлсөн. */
 const payServer = (code = CODE, start = UNPAID) => {
   const server = { order: { ...start, code } };

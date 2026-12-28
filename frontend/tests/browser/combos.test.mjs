@@ -267,7 +267,7 @@ for (const size of [PHONE, WIDE]) {
     await page.goto("/cart");
     await page.text("Энэ хослол байхгүй болсон. Сагснаас хасаад өөр сонголт авна уу.");
     assert.equal(await wide(), 0);
-    await page.press("Захиалаад төлөх");
+    await page.press("QPay-ээр төлөх");
     await page.text("«Хувцасны өлгүүр, Хар, S» байхгүй болсон.");
     assert.equal(page.requests.filter((r) => r.method === "POST" && r.path === "/orders").length, 0);
   });

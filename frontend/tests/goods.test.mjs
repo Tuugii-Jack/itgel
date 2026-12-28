@@ -33,6 +33,7 @@ test("хүргэлт: бэлдэж байгаа, жолоочид өгсөн, х
 test("үлдэгдэл: барааны зөрүү, лизингийн төлөлт", () => {
   const due = (extra) => balanceText({ orderCode: "A", name: "Ширээ", kind: "GOODS", amount: 6000, late: false, dueDay: null, ...extra });
   assert.deepEqual(due(), { title: "Төлөх үлдэгдэл", amount: "6,000₮" });
+  assert.equal(due({ kind: "CARGO" }).title, "Карго, хураамж");
   assert.equal(due({ kind: "LEASING", dueDay: "2027-01-05" }).title, "Лизингийн төлөлт, 1-р сарын 5");
   assert.equal(due({ kind: "LEASING", late: true }).title, "Лизингийн төлөлт, хугацаа хэтэрсэн");
 });

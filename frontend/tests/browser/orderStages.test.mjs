@@ -46,7 +46,7 @@ for (const size of [PHONE, WIDE]) {
     await open(adminServer({ orders: orders() }), "", size);
     await only("PH-000ABC", "PH-001ABC", "PH-002ABC");
     assert.deepEqual(await tabs("Хэсэг"), ["Идэвхтэй 3", "Дууссан", "Цуцлагдсан"]);
-    assert.deepEqual((await tabs("Төлөв")).map((text) => text.replace(/ \d+$/, "")), ["Бүгд", "Шинэ", "Төлбөр шалгах", "Баталгаажсан", "Багцад", "Зам дээр", "Ирсэн", "Өгсөн, төлбөр дутуу"]);
+    assert.deepEqual((await tabs("Төлөв")).map((text) => text.replace(/ \d+$/, "")), ["Бүгд", "Төлөөгүй", "Төлбөр шалгах", "Захиалсан", "Замд", "Ирсэн", "Олгосон, төлбөр дутуу"]);
     const active = await rows();
     assert.match(active["PH-002ABC"], /Төлбөр дутуу/);
     assert.match(active["PH-002ABC"], /Карго 18,000₮ дутуу/);
