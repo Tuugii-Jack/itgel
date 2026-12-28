@@ -138,6 +138,15 @@ describe('сонголт', () => {
     expect(await choose(one, (await order(one)).ids, { ...HOME, payMethod: 'STORE' })).toMatchObject({ status: 400 });
   });
 
+  it('маргааш нь төлөхөд хураамж өнөөдрийнхөөр: QR, захиалга хоёр ижил дүнтэй', async () => {
+    const one = await person(), a = await order(one, { days: 5 }), b = await order(one);
+    await choose(one, [...a.ids, ...b.ids], NOW);
+    await prisma.orderItem.updateMany({ where: { orderId: a.id }, data: { arrivedAt: new Date(Date.now() - 6 * DAY) } });
+    const invoice = (await send(one.headers, 'POST', '/me/qpay/invoice', { codes: [a.code, b.code] })).data;
+    expect([invoice.amount, (await a.row()).storageFee, (await a.row()).dueAmount]).toEqual([7_500, 1_500, 4_500]);
+    expect(bank.status(invoice.invoiceId)).toBe('OPEN');
+  });
+
   it('жолоочид өгөөгүй бол солино: хүргэлт үүсэж, арилж, хураамж дагаж өөрчлөгдөнө; түүхэнд үлдэнэ', async () => {
     const one = await person(), a = await order(one, { days: 7 }), b = await order(one, { lines: 2 }), all = [...a.ids, ...b.ids];
     await choose(one, all, HOME);

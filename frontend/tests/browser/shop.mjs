@@ -155,7 +155,7 @@ export function collectApi(server) {
       for (const qr of server.qrs) qr.open = false;
       const qr = { id: `ALL${server.qrs.length + 1}`, codes: body.codes, amount: own.reduce((sum, row) => sum + dueOf(row), 0), open: true, paid: false };
       server.qrs.push(qr);
-      return { body: { data: { invoiceId: qr.id, qrText: "qr", qrImage: null, shortUrl: null, urls: [{ name: "Хаан", description: "Хаан банк", logo: null, link: "app://khan" }], amount: qr.amount, createdAt: null, shares: own.map((row) => ({ code: row.code, name: row.items[0].name, amount: dueOf(row) })) } } };
+      return { body: { data: { invoiceId: qr.id, qrText: "qr", qrImage: null, shortUrl: null, urls: [{ name: "Хаан", description: "Хаан банк", logo: null, link: "app://khan" }], amount: qr.amount, createdAt: null, shares: own.map((row) => ({ code: row.code, name: row.items[0]?.name ?? "Бараа", amount: dueOf(row) })) } } };
     }
     const qr = method === "POST" && /^\/me\/qpay\/(.+)\/verify$/.exec(path);
     if (qr) {

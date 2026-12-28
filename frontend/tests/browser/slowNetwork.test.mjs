@@ -8,7 +8,7 @@ import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { ADMIN, adminServer } from "./admin.mjs";
 import { leasingServer } from "./leasingMoney.mjs";
-import { cartOf, myOrder, products, shopApi, SHOPPER } from "./shop.mjs";
+import { cartOf, collectApi, myOrder, products, shopApi, SHOPPER, store } from "./shop.mjs";
 import { stockServer, ubDay } from "./stock.mjs";
 
 let build, web, chrome, page;
@@ -99,7 +99,7 @@ const payServer = (code = CODE, start = UNPAID) => {
   server.pay = () => { server.order = { ...PAID, code }; };
   server.dynamic = ({ method, path }) => {
     if (!path.startsWith(`/orders/${code}`)) return null;
-    if (path.includes("verify")) return { body: { data: { paid: server.order.dueAmount === 0, paidAmount: server.order.paidAmount } } };
+    if (path.includes("verify")) return { body: { data: { paid: server.order.dueAmount === 0, paidAmount: server.order.paidAmount, invoiceId: "INV" } } };
     if (method === "POST") return { body: { data: { invoiceId: "INV", qrText: "qr", qrImage: null, shortUrl: null, urls: [{ name: "Хаан", description: "Хаан банк", logo: null, link: "app://khan" }], amount: server.order.dueAmount, createdAt: null } } };
     return { body: { data: server.order } };
   };
@@ -132,21 +132,32 @@ for (const [name, path] of [["төлбөрийн хуудас", `/success/${CODE
   });
 }
 
-test("«Төлбөр шалгах», хоёр захиалга хамт: нэгийнх нь хоцорсон хариу нөгөөг «төлөөгүй» болгож буцаахгүй", async () => {
-  const OTHER = "PH-PAY222", first = payServer(), second = payServer(OTHER);
-  const api = shopApi({ dynamic: (request) => first.dynamic(request) ?? second.dynamic(request) });
-  await customer(late(api, `/orders/${OTHER}`, 2), `/success/${CODE}?also=${OTHER}`);
-  await page.waitFor("хоёр төлбөр", () => [...document.querySelectorAll("button")].filter((e) => e.innerText.trim() === "Төлбөр шалгах").length === 2);
-  await page.settled();
-  await recheck();
-  await page.sends("GET", `/orders/${OTHER}`, 2);
-  first.pay();
-  second.pay();
-  await page.press("Төлбөр шалгах");
-  await paidShown();
-  await page.settled();
-  await paidShown();
-});
+/** Дэлгүүрийн данстай хоёр захиалга нэг QR-аар; лизингийн эзний бараатай нь тусдаа данс тул хоёр самбар. */
+for (const [name, extra, panels] of [["нэг QR", {}, 1], ["хоёр данс", { payeeKind: "LEASING" }, 2]]) {
+  test(`«Төлбөр шалгах», хоёр захиалга хамт, ${name}: нэгийнх нь хоцорсон хариу нөгөөг «төлөөгүй» болгож буцаахгүй`, async () => {
+    const OTHER = "PH-PAY222", first = payServer(), second = payServer(OTHER, { ...UNPAID, ...extra });
+    const shared = collectApi({ get orders() { return [first.order, second.order]; } });
+    const api = shopApi({
+      "GET /store": () => ({ body: { data: { ...store, leasingQpay: { enabled: true, ready: true } } } }),
+      dynamic: (request) => {
+        // Нэг QR төлөгдсөн эсэхийг банкны хуурамч сервер биш, захиалга нь мэднэ.
+        if (/^\/me\/qpay\/.+\/verify$/.test(request.path)) return { body: { data: { paid: first.order.dueAmount === 0, paidAmount: first.order.paidAmount, open: first.order.dueAmount > 0 } } };
+        return first.dynamic(request) ?? second.dynamic(request) ?? shared(request);
+      },
+    });
+    await customer(late(api, `/orders/${OTHER}`, 2), `/success/${CODE}?also=${OTHER}`);
+    await page.waitFor("самбар", (n) => [...document.querySelectorAll("button")].filter((e) => e.innerText.trim() === "Төлбөр шалгах").length === n, panels);
+    await page.settled();
+    await recheck();
+    await page.sends("GET", `/orders/${OTHER}`, 2);
+    first.pay();
+    second.pay();
+    await page.press("Төлбөр шалгах");
+    await paidShown();
+    await page.settled();
+    await paidShown();
+  });
+}
 
 test("олголт: жагсаалт ачаалж дуусахаас өмнө олгосон захиалга жагсаалтад үлдэхгүй", async () => {
   const server = stockServer();

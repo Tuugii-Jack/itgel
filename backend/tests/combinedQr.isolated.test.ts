@@ -162,6 +162,11 @@ describe('нэг QR', () => {
     await reconcile([c, d, e, f]);
     const listed = (await send(who.ADMIN, 'GET', '/admin/payment-alerts?pageSize=50')).data;
     expect(JSON.stringify(listed)).toContain('Нийтийн QR дутуу төлөгдсөн');
+    // Дутууг ADMIN тайлбартай хаана, STAFF хаахгүй.
+    const [shortAlert] = (await b.row()).moneyExceptions, resolve = (headers: Headers) => send(headers, 'POST', `/admin/payment-alerts/${shortAlert!.id}/resolve`, { action: 'CLOSE', note: 'Үлдсэнийг нь төлсөн' });
+    expect((await resolve(who.STAFF)).status).toBe(403);
+    expect((await resolve(who.ADMIN)).message).toBe('');
+    expect((await b.row()).moneyExceptions[0]!.status).toBe('RESOLVED');
   });
 
   it('бүртгэж чадаагүй бол захиалга бүрийн хэсгээр анхааруулга; дараа нь бүртгэгдвэл өөрөө хаагдана', async () => {
@@ -249,9 +254,12 @@ describe('хуучин QR үлдэхгүй', () => {
 
 describe('буцаалт, цэвэрлэгээ, тайлан', () => {
   it('нийтийн төлбөрийг QPay-ээр бүтнээр нь буцаахгүй; захиалга бүрээр гараар буцаана; касст бүтнээрээ; устгагдахгүй', async () => {
+    const qpayToday = async () => (await send(who.ADMIN, 'GET', '/admin/handover/cashbox')).data.methods.find((row: any) => row.method === 'QPAY'), before = await qpayToday();
     const one = await person(), orders = [await order(one), await order(one)], id = await qr(one, orders);
     bank.pay(id);
     await Promise.all([callback(id), verify(one, id)]);
+    const today = await qpayToday();
+    expect([today.count - before.count, today.amount - before.amount], 'өдрийн касс: банкны дүнгээр').toEqual([2, 40_000]);
     const calls = bank.calls.filter((row) => row.op === 'refund').length;
     for (const path of ['refund', 'cancel']) expect(await send(who.ADMIN, 'POST', `/admin/orders/${orders[0]!.id}/qpay/payments/pay-${id}/${path}`)).toMatchObject({ status: 409, code: 'COMBINED_PAYMENT' });
     expect(bank.calls.filter((row) => row.op === 'refund').length).toBe(calls);

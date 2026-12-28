@@ -66,6 +66,8 @@ const open = async (server, size = PHONE, path = "/t") => {
 };
 const shot = async (name) => { if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/${name}.png`, await page.screenshot()); };
 const body = () => page.eval(() => document.body.innerText);
+/** Урт хуудасны доод хэсэг: дүн, товч. */
+const shotEnd = async (name) => { if (!process.env.SHOTS) return; await page.eval(() => window.scrollTo(0, document.body.scrollHeight)); await sleep(150); await shot(name); };
 const flat = async () => assert.equal(await page.eval(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
 /** Мөр бүр: нэр, тоо, төлөв, хүргэлт. */
 const rows = () => page.eval(() => [...document.querySelectorAll('main li > a[href*="?item="]')].map((e) => e.innerText.split("\n").map((t) => t.trim()).filter(Boolean).join(" | ")));
@@ -164,6 +166,7 @@ for (const size of SCREENS) {
     await address();
     await flat();
     await shot(`collect-${size.width}`);
+    await shotEnd(`collect-end-${size.width}`);
     server.delay = 200;
     await page.press("8,000₮ төлөх", 5);
     await page.text("Банкны апп-аараа уншуулна уу");
@@ -214,13 +217,14 @@ for (const size of SCREENS) {
     assert.ok(!text.includes("Байр 1, 20 тоот"));
     await flat();
     await shot(`pickup-${size.width}`);
+    await shotEnd(`pickup-end-${size.width}`);
     await press("Хүргүүлнэ");
     await page.text("Баянгол, 3, Байр 1, 20 тоот");
     text = await body();
     assert.ok(!text.includes("Агуулахын хураамж") && !text.includes("Дэлгүүрт төлөх"), "хүргүүлэхэд карго одоо QR-аар, хураамжгүй");
     await button("8,000₮ төлөх");
     assert.equal(await page.eval(() => document.querySelectorAll("main select, main textarea").length), 0);
-    await shot(`saved-address-${size.width}`);
+    await shotEnd(`saved-address-${size.width}`);
     await press("Солих");
     await page.waitFor("хаяг", () => document.querySelector("main textarea")?.value === "Байр 1, 20 тоот");
     await flat();

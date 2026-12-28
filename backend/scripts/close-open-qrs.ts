@@ -4,16 +4,18 @@
  *
  *   npx tsx scripts/close-open-qrs.ts           тоолж, QPay-ээс төлөгдсөн эсэхийг асууна. Юу ч өөрчлөхгүй
  *   npx tsx scripts/close-open-qrs.ts --apply   төлөгдөөгүйг нь цуцална
+ *   … --combined                                зөвхөн нийтийн QR: түүнийг танихгүй өмнөх хувилбар руу буцахын өмнө
  *
  * Төлөгдсөн нь олдвол түүнийг хөндөхгүй, тоог хэлээд 1-ээр гарна: мөнгийг эхлээд хүн шийднэ. Захиалгын код, дүн хэвлэхгүй.
  */
 import { prisma } from '../src/prisma.js';
 import { cancelQpayInvoice, checkQpayInvoice, type QpayAccountKind } from '../src/integrations/qpay/client.js';
 
-const apply = process.argv.includes('--apply');
+const apply = process.argv.includes('--apply'), combined = process.argv.includes('--combined');
 const rows = await prisma.qpayInvoice.findMany({
   where: {
     cancelledAt: null,
+    ...(combined && { purpose: 'COMBINED' }),
     payments: { none: { kind: 'PAYMENT' } },
     OR: [{ settlementPaymentId: null }, { settlementPayment: { status: { not: 'CONFIRMED' } } }],
   },

@@ -12,6 +12,7 @@ import {
 } from '../../services/qpay.js';
 import { COMBINED } from '../../integrations/qpay/combined.js';
 import { shopShareOf } from '../../services/money.js';
+import { syncOrdersStorageFees } from '../../services/storageFee.js';
 import { assertCartPayable } from './cart.js';
 
 /** Нэг QR-т багтах захиалга. */
@@ -42,10 +43,13 @@ export type CombinedView = { invoiceId: string; amount: number; createdAt: strin
 export async function issueCombinedQr(customerId: string, codes: string[]): Promise<CombinedView & Pick<QpayInvoice, 'qrText' | 'qrImage' | 'shortUrl' | 'urls'>> {
   const wanted = [...new Set(codes.map((code) => code.toUpperCase()))];
   const load = (db: Pick<Prisma.TransactionClient, 'order'>) => db.order.findMany({ where: { code: { in: wanted }, customerId, deletedAt: null }, include: ORDER, orderBy: { id: 'asc' } });
-  const orders = await load(prisma);
+  let orders = await load(prisma);
   // Өөр хүнийх, байхгүй код нэг нь ч холилдсон бол бүхэлдээ татгалзана.
   if (orders.length !== wanted.length) throw notFound('Захиалга олдсонгүй.');
-  const shares = sharesOf(orders), ids = orders.map((order) => order.id);
+  const ids = orders.map((order) => order.id);
+  // Өчигдөр сонгоод өнөөдөр төлж байгаа: агуулахын хураамж нь өнөөдрийнх.
+  if ((await syncOrdersStorageFees(ids)) > 0) orders = await load(prisma);
+  const shares = sharesOf(orders);
   for (const id of ids) await assertCartPayable(id);
   if (!isQpayReady('shop')) throw conflict('QPay одоогоор идэвхжээгүй.', { code: 'QPAY_NOT_READY', ...qpayPublicStatus() });
   const tried = await closeReplacedInvoices(shares, { deadlineMs: REPLACED_CANCEL_MS });
