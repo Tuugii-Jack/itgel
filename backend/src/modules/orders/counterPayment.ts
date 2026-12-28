@@ -13,7 +13,8 @@ import { startCancelRun } from './cancelRun.js';
 import { handOverItems, HANDOVER_MONEY_SELECT, type HandOverItemsResult, type HandOverLine } from './handover.js';
 
 /**
- * Олгох үеийн төлбөр: зөвхөн дэлгүүрээс очиж авахад, зөвхөн дэлгүүрийн бүтэн үлдэгдэл. Хүргэлтэд, лизингийн үлдэгдэлд хамаарахгүй.
+ * Олгох үеийн төлбөр: дэлгүүрээс бараа авч байгаа захиалгын дэлгүүрийн бүтэн үлдэгдэл. Зарим бараагаа хүргүүлэх захиалга ч мөн адил:
+ * хүргэлтийн бараа нь олгогдохгүй, хүргэлтдээ үлдэнэ. Зөвхөн хүргүүлэх захиалга, лизингийн үлдэгдэлд хамаарахгүй.
  * Дараалал: нээлттэй QPay нэхэмжлэлийг хаана → нэг transaction-д төлбөр бүртгээд барааг олгоно. Дүнг сервер тооцно.
  */
 export const COUNTER_METHODS = ['CARD', 'CASH', 'BANK_TRANSFER'] as const;
@@ -37,11 +38,12 @@ const changed = (dues: ReadonlyMap<string, number>) =>
 
 type Client = Prisma.TransactionClient;
 /** Мөнгө авч болох эсэх. Урьдчилж нэг, түгжээний дотор дахин нэг шалгана. */
-async function assertCollectable(db: Client, { method, reference, dues }: Omit<CounterCollection, 'closed'>, now: ReadonlyMap<string, number>): Promise<string[]> {
+async function assertCollectable(db: Client, itemIds: string[], { method, reference, dues }: Omit<CounterCollection, 'closed'>, now: ReadonlyMap<string, number>): Promise<string[]> {
   if ([...now].some(([orderId, due]) => due !== (dues[orderId] ?? 0)) || Object.keys(dues).some((orderId) => !now.has(orderId))) throw changed(now);
   const owing = [...now].filter(([, due]) => due > 0).map(([orderId]) => orderId);
-  const delivering = await db.orderItem.findFirst({ where: { orderId: { in: owing }, cancelledAt: null, fulfilment: 'DELIVERY', handedOverQty: { lt: db.orderItem.fields.qty } }, select: { order: { select: { code: true } } } });
-  if (delivering) throw conflict(`${delivering.order.code}: хүргэлтээр авах бараатай захиалгын төлбөрийг зөвхөн QPay-ээр авна.`, { code: 'QPAY_REQUIRED' });
+  // Захиалга бүрээс дор хаяж нэг бараа олгогдож байгаа: тэр нь хүргэлтийнх биш бол хэрэглэгч дэлгүүрээс авч байна.
+  const delivering = await db.orderItem.findFirst({ where: { id: { in: itemIds }, fulfilment: 'DELIVERY' }, select: { nameSnapshot: true, order: { select: { code: true } } } });
+  if (delivering) throw conflict(`${delivering.order.code}: "${delivering.nameSnapshot}" хүргэлтээр очно, дэлгүүрээс олгохгүй. Хүргэлтийн төлбөрийг QPay-ээр авна.`, { code: 'QPAY_REQUIRED' });
   if (method === 'BANK_TRANSFER') {
     if (owing.length > 1) throw conflict('Дансны нэг гүйлгээг нэг захиалгад бүртгэнэ. Захиалга бүрийг тусад нь олгоно уу.', { code: 'ONE_ORDER_PER_RECEIPT' });
     if (await bankReceipt(db, reference!)) throw conflict('Энэ гүйлгээний дугаар аль хэдийн бүртгэгдсэн байна. Давхар бүртгэхгүй.', { code: 'BANK_REFERENCE_USED' });
@@ -55,8 +57,8 @@ export async function lockCounterPayment(tx: Client, { reference }: CounterColle
 }
 
 /** Захиалгууд түгжигдсэн үед: дүн, хаасан QPay хэвээр, шинэ QR, төлбөр нэмэгдээгүй. */
-export async function assertCounterPayment(tx: Client, counter: CounterCollection, now: ReadonlyMap<string, number>): Promise<void> {
-  for (const orderId of await assertCollectable(tx, counter, now)) {
+export async function assertCounterPayment(tx: Client, itemIds: string[], counter: CounterCollection, now: ReadonlyMap<string, number>): Promise<void> {
+  for (const orderId of await assertCollectable(tx, itemIds, counter, now)) {
     const closed = counter.closed.get(orderId);
     if (!closed) throw changed(now);
     await assertCancelStillSafe(tx, orderId, closed, { doing: 'Төлбөр авч', again: 'Дахин дарна уу.' });
@@ -99,7 +101,7 @@ export async function payAndHandOver(input: {
   const orders = await prisma.order.findMany({ where: { id: { in: orderIds } }, select: HANDOVER_MONEY_SELECT });
   if (orders.some(leasingHoldsGoods)) throw conflict('Лизингийн үндсэн төлбөр дутуу. Лизингийн дансанд төлнө, дэлгүүрийн кассанд бүү ав.', { code: 'LEASING_BALANCE_DUE' });
   // Хэрэглэгчийн QR-ыг дэмий хаахгүй: эхлээд болох эсэхийг нь үзнэ.
-  const owing = await assertCollectable(prisma, { method, reference, dues }, new Map(orders.map((order) => [order.id, shopDueAmount(order)])));
+  const owing = await assertCollectable(prisma, input.lines.map((line) => line.itemId), { method, reference, dues }, new Map(orders.map((order) => [order.id, shopDueAmount(order)])));
   try {
     return await give(await closeQpay(owing));
   } catch (error) {

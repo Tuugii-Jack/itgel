@@ -118,18 +118,74 @@ describe('эрх', () => {
     expect(bank.calls.length).toBe(0);
   });
 
-  it('хүргэлтээр авах бараатай захиалга, лизингийн үлдэгдэл: зөвхөн QPay, лизингийн данс', async () => {
+  it('дэлгүүрээс авах бараагүй захиалга, лизингийн үлдэгдэл: зөвхөн QPay, лизингийн данс', async () => {
     const delivery = await order();
     await prisma.orderItem.update({ where: { id: delivery.itemId }, data: { fulfilment: 'DELIVERY' } });
     expect(await pay([delivery], 'CASH')).toMatchObject({ status: 409, code: 'QPAY_REQUIRED' });
-    // Нэг бараагаа авч, нөгөөг нь хүргүүлэх захиалгын үлдэгдэлд хүргэлтийн карго орсон.
-    const mixed = await order(), item = (await mixed.now()).items[0]!;
-    await prisma.orderItem.create({ data: { orderId: mixed.id, roundId: item.roundId, productId: item.productId, nameSnapshot: 'Аяга', qty: 1, arrivedQty: 1, arrivedAt: new Date(), unitPrice: 0, costPriceSnapshot: 0, fulfilment: 'DELIVERY', stockHold: 'CONSUMED' } });
-    const due = 36_000;
-    expect(await pay([mixed], 'CARD', { dues: [due] })).toMatchObject({ status: 409, code: 'QPAY_REQUIRED' });
     const leasing = await order({ isLeasing: true, leasingFee: 1_000, paidAmount: 1_000, shopPaidAmount: 0, dueAmount: 28_000 });
     expect(await pay([leasing], 'CARD', { dues: [28_000] })).toMatchObject({ status: 409, code: 'LEASING_BALANCE_DUE' });
-    for (const one of [delivery, mixed, leasing]) expect([(await one.result()).paid, (await one.result()).handed]).toEqual([[], 0]);
+    for (const one of [delivery, leasing]) expect([(await one.result()).paid, (await one.result()).handed]).toEqual([[], 0]);
+  });
+});
+
+describe('зарим барааг нь хүргүүлэх захиалга', () => {
+  /** «Ширээ»-г дэлгүүрээс авна, «Аяга»-г хүргүүлнэ. Үлдэгдэлд хоёулангийнх нь карго орсон. */
+  async function mixed() {
+    const one = await order({ cargo: 18_000 }), item = (await one.now()).items[0]!;
+    const cup = await prisma.orderItem.create({ data: { orderId: one.id, roundId: item.roundId, productId: item.productId, nameSnapshot: 'Аяга', qty: 1, arrivedQty: 1, arrivedAt: new Date(), unitPrice: 0, costPriceSnapshot: 0, stockHold: 'CONSUMED' } });
+    const chosen = await send(one.buyer, 'POST', `/orders/${one.code}/fulfilment`, { type: 'DELIVERY', payMethod: 'QPAY', district: 'Баянгол', khoroo: '3', address: 'Байр 1, 20 тоот', itemIds: [cup.id] });
+    expect([chosen.message, chosen.data.dueAmount]).toEqual(['', 36_000]);
+    const state = async () => {
+      const row = await prisma.order.findUniqueOrThrow({ where: { id: one.id }, include: { items: true, delivery: true, payments: { orderBy: { createdAt: 'asc' } } } });
+      return { paid: row.payments.slice(1).map((payment) => [payment.method, payment.amount]), handed: [item.id, cup.id].map((id) => row.items.find((entry) => entry.id === id)!.handedOverQty), due: row.dueAmount, status: row.status, delivery: row.delivery!.status === 'DELIVERED' };
+    };
+    return { ...one, due: 36_000, cup: cup.id, state };
+  }
+  const IDLE = { paid: [], handed: [0, 0], due: 36_000, status: 'ARRIVED', delivery: false };
+
+  it('дэлгүүрээс бараагаа авахдаа бүтэн үлдэгдлээ карт, бэлэн, дансаар төлнө; хүргэлтийн бараа олгогдохгүй, хүргэлтдээ үлдэнэ', async () => {
+    for (const [method, by, extra] of [['CARD', who.STAFF, {}], ['CASH', who.STAFF, {}], ['BANK_TRANSFER', who.ADMIN, { reference: ref() }]] as const) {
+      const one = await mixed();
+      const done = await pay([one], method, { by, ...extra });
+      expect([done.message, done.data?.pieceCount, done.data?.completedOrderIds]).toEqual(['', 1, []]);
+      expect(await one.state()).toEqual({ paid: [[method, 36_000]], handed: [1, 0], due: 0, status: 'ARRIVED', delivery: false });
+      expect((await prisma.orderItem.findUniqueOrThrow({ where: { id: one.cup } })).fulfilment).toBe('DELIVERY');
+    }
+  });
+
+  it('хүргэлтийн барааг өөрийг нь, эсвэл хамт олгуулах гэвэл татгалзана; дутуу дүн авахгүй; эрх хэвээр', async () => {
+    const one = await mixed(), items = [{ itemId: one.cup, qty: 1, expectedHandedQty: 0 }], dues = [{ orderId: one.id, amount: 36_000 }];
+    for (const lines of [items, [one.line(), ...items]]) {
+      const refused = await send({ ...who.ADMIN.headers, 'Idempotency-Key': randomUUID() }, 'POST', '/admin/handover/pay', { items: lines, method: 'CARD', dues });
+      expect([refused.status, refused.code, refused.message]).toEqual([409, 'QPAY_REQUIRED', expect.stringContaining('"Аяга" хүргэлтээр очно')]);
+    }
+    expect((await pay([one], 'CARD', { dues: [18_000] })).code).toBe('DUE_CHANGED');
+    expect((await pay([one], 'BANK_TRANSFER', { reference: ref() })).status).toBe(403);
+    for (const role of ['OWNER', 'LEASING'] as const) expect((await pay([one], 'CARD', { by: who[role] })).status).toBe(403);
+    expect(await one.state()).toEqual(IDLE);
+  });
+
+  it('карт ба QPay яг зэрэг: төлбөр яг нэг, хүргэлтийн бараа аль ч үед олгогдохгүй', async () => {
+    for (let i = 0; i < 14; i += 1) {
+      const one = await mixed(), invoice = await one.qr();
+      const customer = async () => { await new Promise((resolve) => setTimeout(resolve, i * 2)); if (bank.status(invoice) === 'OPEN') bank.pay(invoice); await fetch(`${app.url}/api/orders/qpay/callback?invoice_id=${invoice}`); };
+      const [card] = await Promise.all([pay([one], 'CARD'), customer(), customer()]);
+      const { paid, handed, due, status, delivery } = await one.state();
+      expect([paid.length, due, status, delivery], `${i}: ${card.message}`).toEqual([1, 0, 'ARRIVED', false]);
+      expect([card.status, paid[0], handed]).toEqual(card.status === 200 ? [200, ['CARD', 36_000], [1, 0]] : [409, ['QPAY', 36_000], [0, 0]]);
+    }
+  });
+
+  it('олгох гэж байтал хэрэглэгч сүүлийн бараагаа хүргүүлэхээр сонговол зэрэг болсон ч дэлгүүрээс олгож мөнгө авахгүй, эсвэл олгосон нь хүргэлтэд орохгүй', async () => {
+    for (let i = 0; i < 10; i += 1) {
+      const one = await order();
+      await prisma.orderItem.update({ where: { id: one.itemId }, data: { fulfilment: null } });
+      const choose = () => send(one.buyer, 'POST', `/orders/${one.code}/fulfilment`, { type: 'DELIVERY', payMethod: 'QPAY', district: 'Баянгол', khoroo: '3', address: 'Байр 1, 20 тоот', itemIds: [one.itemId] });
+      const [card, chose] = await Promise.all([pay([one], 'CARD'), choose()]);
+      const result = await one.result(), item = (await one.now()).items[0]!;
+      expect([card.status, chose.status].sort(), `${i}: ${card.message} ${chose.message}`).toEqual([200, 409]);
+      expect([result.paid.length, result.handed, item.fulfilment]).toEqual(card.status === 200 ? [1, 1, 'PICKUP'] : [0, 0, 'DELIVERY']);
+    }
   });
 });
 
@@ -315,8 +371,20 @@ describe('Өнөөдрийн касс', () => {
     expect([row.cash, row.card, row.bank]).toEqual([0, 18_000, 0]);
   });
 
-  it('LEASING, OWNER, хэрэглэгч касс харахгүй; өчигдрийнх орохгүй', async () => {
-    for (const role of ['LEASING', 'OWNER'] as const) expect((await send(who[role].headers, 'GET', '/admin/handover/cashbox')).status).toBe(403);
+  it('OWNER кассыг ADMIN-тай яг ижил бүтнээр харна, төлбөр бүртгэхгүй', async () => {
+    const [a, b] = [await order(), await order()];
+    expect([(await pay([a], 'CARD')).message, (await pay([b], 'CASH', { by: who.ADMIN })).message]).toEqual(['', '']);
+    const [owner, admin] = [await box(who.OWNER), await box(who.ADMIN)];
+    expect(owner).toEqual(admin);
+    expect([owner.own, owner.people.length, owner.rows.length]).toEqual([false, 2, 2]);
+    const one = await order();
+    for (const method of ['CARD', 'CASH', 'BANK_TRANSFER']) expect((await pay([one], method, { by: who.OWNER, reference: ref() })).status).toBe(403);
+    expect((await send(who.OWNER.headers, 'POST', `/admin/orders/${one.id}/payments`, { amount: 18_000, method: 'BANK_TRANSFER', reference: ref() })).status).toBe(403);
+    expect(await one.result()).toEqual(UNTOUCHED);
+  });
+
+  it('LEASING, хэрэглэгч касс харахгүй; өчигдрийнх орохгүй', async () => {
+    expect((await send(who.LEASING.headers, 'GET', '/admin/handover/cashbox')).status).toBe(403);
     const one = await order();
     expect((await send(one.buyer, 'GET', '/admin/handover/cashbox')).status).toBe(401);
     expect((await pay([one], 'CARD')).message).toBe('');

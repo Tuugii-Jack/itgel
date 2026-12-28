@@ -162,7 +162,7 @@ export type DeliveryStage = "prepare" | "out" | "done";
 export interface StageDelivery {
   id: string;
   stage: DeliveryStage;
-  /** Хүргэлт сонгосон цаг: 48, 72 цагийн тоолол эндээс. */
+  /** Сонгосон, эсвэл бүрэн төлсөн цагийн хожуу нь: 48, 72 цагийн тоолол эндээс. */
   chosenAt: string;
   givenAt: string | null;
   deliveredAt: string | null;
@@ -176,7 +176,8 @@ export interface StageDelivery {
   district: string;
   khoroo: string | null;
   addressText: string | null;
-  order: Omit<AdminDelivery["order"], "items"> & { items: (AdminDeliveryItem & { itemId: string })[] };
+  /** `shopDueAmount` — дэлгүүрт төлөх үлдэгдэл: 0 болтол жолоочид өгөхгүй. */
+  order: Omit<AdminDelivery["order"], "items"> & { shopDueAmount: number; items: (AdminDeliveryItem & { itemId: string })[] };
 }
 export interface StageMeta { counts: Record<DeliveryStage, number>; pages: number; busy: boolean }
 export interface StageResult { done: string[]; failed: { id: string; code: string | null; message: string }[] }

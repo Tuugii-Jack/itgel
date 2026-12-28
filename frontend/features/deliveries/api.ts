@@ -3,7 +3,8 @@ import type { AdminDelivery, CourierBoard, CourierPlan, DeliveryHistory, Deliver
 
 /** Хүргэгч солигдсоны дараах мөрийн төлөв. */
 export type DeliveryCourier = Pick<AdminDelivery, "courierId" | "courierName" | "courierManual" | "status">;
-export type GiveDelivery = { id: string; courierId: string | null; items: { itemId: string; qty: number }[] };
+/** `district`, `khoroo`, `addressText` — хэвлэсэн хаяг: хооронд нь солигдсон бол сервер өгөхгүй. */
+export type GiveDelivery = { id: string; courierId: string | null; district: string; khoroo: string | null; addressText: string | null; items: { itemId: string; qty: number }[] };
 type AreaChange = { places: string[] } | { leaving: true };
 
 export const adminDeliveriesApi = {

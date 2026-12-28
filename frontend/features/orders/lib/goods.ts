@@ -16,7 +16,7 @@ export const GOODS_SECTIONS = [
 ] as const;
 export type GoodsKey = (typeof GOODS_SECTIONS)[number]["key"];
 /** Нэг мөрийн нэг байдалтай ширхэг. Хэсэгчлэн ирсэн, авсан мөр хэд хэд болж хуваагдана. */
-export type GoodsRow = { order: MyOrder; item: OrderItem; qty: number };
+export type GoodsRow = { order: MyOrder; item: OrderItem; qty: number; delivery?: "prepare" | "out" };
 
 /** Энэ төлбөрийг төлтөл ирээгүй бараа нь урагшлахгүй: барааны үнэ, лизингийн шимтгэл, хугацаа нь болсон хуваарь. */
 export const needsPayment = (order: MyOrder): boolean =>
@@ -30,11 +30,15 @@ export function goodsSections(orders: MyOrder[]): Record<GoodsKey, GoodsRow[]> {
   for (const order of orders) {
     const waitingIn: GoodsKey | null = needsPayment(order) ? "pay" : null;
     for (const item of order.items) {
-      const put = (key: GoodsKey, qty: number) => { if (qty > 0) sections[key].push({ order, item, qty }); };
+      const put = (key: GoodsKey, qty: number, delivery?: GoodsRow["delivery"]) => { if (qty > 0) sections[key].push({ order, item, qty, ...(delivery && { delivery }) }); };
       if (item.cancelled || order.status === "CANCELLED") { put("cancelled", item.qty); continue; }
       const taken = Math.min(item.qty, item.itemStatus === "handed_over" ? item.qty : (item.handedOverQty ?? 0));
       const here = Math.min(item.qty - taken, item.pickableQty ?? 0);
-      put(item.fulfilment === "DELIVERY" ? "delivering" : "ready", here);
+      const out = Math.min(here, order.withCourier?.[item.id] ?? 0);
+      if (item.fulfilment !== "DELIVERY") put("ready", here);
+      // Шатыг мэдэхгүй бол ялгахгүй: «Хүргэлтээр очно».
+      else if (!order.withCourier) put("delivering", here);
+      else { put("delivering", out, "out"); put("delivering", here - out, "prepare"); }
       put(waitingIn ?? (item.onTheWay ? "coming" : "ordered"), item.qty - taken - here);
       put("taken", taken);
     }
@@ -45,14 +49,21 @@ export function goodsSections(orders: MyOrder[]): Record<GoodsKey, GoodsRow[]> {
 /** Авах аргыг нь одоо сонгож болох мөр. Лизингийн үлдэгдэлтэй бараа сонгогдохгүй. */
 export const canPick = ({ order, item }: GoodsRow): boolean => order.canChooseFulfilment && itemNeedsFulfilment(item) && !leasingHoldsGoods(order);
 
-export function goodsState(key: GoodsKey, { order, item }: GoodsRow): { tone: Tone; text: string } {
+/** Энэ захиалгын бэлдэж байгаа, гараагүй бараа: шинэ хаяг бичвэл тийш хамт очно. Ижил хаяг бол хоосон. */
+export function movedGoods(order: MyOrder, place: { district: string | null; khoroo: string; address: string }): string[] {
+  const now = order.delivery;
+  if (!now || (now.district === place.district && (now.khoroo ?? "") === place.khoroo.trim() && (now.addressText ?? "") === place.address.trim())) return [];
+  return goodsSections([order]).delivering.filter((row) => row.delivery !== "out").map((row) => row.item.name);
+}
+
+export function goodsState(key: GoodsKey, { order, item, delivery }: GoodsRow): { tone: Tone; text: string } {
   if (key === "cancelled") return item.refundPayoutOn ? { tone: item.refundPaid ? "ok" : "neutral", text: refundPayoutLabel(item.refundPayoutOn, item.refundPaid) } : { tone: "neutral", text: "Цуцлагдсан" };
   if (key === "taken") return { tone: "neutral", text: item.handedOverAt ? `${dayLabel(item.handedOverAt)}-нд авсан` : "Авсан" };
   if (key === "ready") {
     if (leasingHoldsGoods(order)) return { tone: "warn", text: `Лизингийн үлдэгдэл ${money(order.leasingPrincipalDue ?? order.dueAmount)} дутуу. Төлсний дараа авна.` };
     return { tone: "ok", text: item.fulfilment === "PICKUP" ? "Дэлгүүрээс очиж авна" : "Авах аргаа сонгоно" };
   }
-  if (key === "delivering") return { tone: "ok", text: "Хүргэлтээр очно" };
+  if (key === "delivering") return delivery === "out" ? { tone: "ok", text: "Жолоочид өгсөн" } : delivery === "prepare" ? { tone: "info", text: "Бэлдэж байна" } : { tone: "ok", text: "Хүргэлтээр очно" };
   if (key === "pay") return order.payPlan?.overdue ? { tone: "danger", text: "Төлбөрийн хугацаа хэтэрсэн" } : { tone: "warn", text: "Төлбөр хүлээж байна" };
   const eta = etaOf(order);
   if (key === "coming") return { tone: "info", text: eta ? `${eta}-нд ирнэ` : "Замд явж байна" };

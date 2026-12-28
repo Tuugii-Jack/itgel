@@ -6,6 +6,9 @@ export const WAY_LABEL: Record<PayWay, string> = { QPAY: "QPay", CARD: "Карт
 /** «18,000₮ картаар авсан уу?» */
 export const WAY_BY: Record<HandoverPayMethod, string> = { CARD: "картаар", CASH: "бэлнээр", BANK_TRANSFER: "дансаар" };
 
+/** «Өнөөдрийн касс»: OWNER ADMIN шиг бүтнээр харна, төлбөр бүртгэхгүй. */
+export const seesCashbox = (role?: string | null): boolean => role === "ADMIN" || role === "OWNER" || role === "STAFF";
+
 /** Карт, бэлэн: ADMIN, STAFF. Данс: зөвхөн ADMIN. Сервер ч мөн адил шалгана. */
 export const counterWays = (role?: string | null): PayWay[] => (role === "ADMIN" ? ["QPAY", "CARD", "CASH", "BANK_TRANSFER"] : role === "STAFF" ? ["QPAY", "CARD", "CASH"] : ["QPAY"]);
 
