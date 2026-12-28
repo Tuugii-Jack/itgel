@@ -5,7 +5,7 @@ type Recipient = { customerId?: string; name: string | null; phone: string; segm
 
 export type SmsCount = { people: number; phones: number; sms: number; repeated: { name: string | null; phone: string; orders: number; sms: number }[] };
 
-/** Захиалга бүрд нэг мессеж явна: хоёр захиалгатай хүнд хоёр SMS очно. Бэлэн загварын үнэ мессежээр, бусад нь SMS-ийн хэсгээр. */
+/** «Бараа ирлээ» хүнд нэг, лизингийн сануулга захиалга бүрд нэг: хоёр захиалгатай хүнд хоёр SMS очно. Бэлэн загварын үнэ мессежээр, бусад нь SMS-ийн хэсгээр. */
 export function countSms(rows: readonly Recipient[], template?: boolean): SmsCount {
   const people = new Map<string, SmsCount["repeated"][number]>();
   for (const row of rows) {
@@ -20,15 +20,14 @@ const SKIP: Record<ArrivalSkipKind, string> = {
   no_phone: "утасгүй", already_sent: "өмнө илгээсэн", waiting: "өмнөх нь явсан эсэх тодорхойгүй", not_arrived: "бараа ирээгүй", handed_over: "бараагаа авсан", closed: "цуцалсан",
 };
 
-/** Алгасах хүн, шалтгаан бүрээр. Нэг хүний хоёр захиалга нэг хүн. */
+/** Алгасах хүн, шалтгаан бүрээр. */
 export function countSkipped(rows: ArrivalSmsPreview["skipped"]): { people: number; reasons: { label: string; people: number }[] } {
-  const who = (row: ArrivalSmsPreview["skipped"][number]) => row.customerId ?? row.orderId;
   const kinds = new Map<string, Set<string>>();
   for (const row of rows) {
-    const label = (row.kind && SKIP[row.kind]) ?? row.reason.toLocaleLowerCase("mn");
-    kinds.set(label, (kinds.get(label) ?? new Set()).add(who(row)));
+    const label = SKIP[row.kind] ?? row.reason.toLocaleLowerCase("mn");
+    kinds.set(label, (kinds.get(label) ?? new Set()).add(row.customerId));
   }
-  return { people: new Set(rows.map(who)).size, reasons: [...kinds].map(([label, ids]) => ({ label, people: ids.size })).sort((a, b) => b.people - a.people) };
+  return { people: new Set(rows.map((row) => row.customerId)).size, reasons: [...kinds].map(([label, ids]) => ({ label, people: ids.size })).sort((a, b) => b.people - a.people) };
 }
 
 /** Үнэ мэдэгдэхгүй бол дүн зохиохгүй. */

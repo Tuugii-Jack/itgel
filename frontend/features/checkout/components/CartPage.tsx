@@ -15,7 +15,7 @@ import { LEAD_TIME } from "@/lib/shopFacts";
 import type { Me, PublicOrder, Store } from "@/types";
 import { useCartRefresh } from "../useCartRefresh";
 import { useCheckout, type CheckoutIntent } from "../useCheckout";
-import { heldBy } from "../orderState";
+import { heldBy, namesOf } from "../orderState";
 import { CartRow } from "./CartRow";
 
 type Checkout = ReturnType<typeof useCheckout>;
@@ -30,7 +30,7 @@ export function CartPage() {
   const checkout = useCheckout(useCartRefresh());
   if (!cart.ready) return <CartFrame><CartSkeleton /></CartFrame>;
   // Захиалга үүсгээд хуудас солигдож байхад ч сагс хэвээр: төлбөр орсны дараа л хоосорно.
-  if (cart.lines.length === 0) return <EmptyCart codes={checkout.unpaid.map((order) => order.code)} />;
+  if (cart.lines.length === 0) return <EmptyCart orders={checkout.unpaid} />;
   return (
     <CartFrame>
       <div className="lg:grid lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start lg:gap-14">
@@ -70,7 +70,7 @@ const CartSkeleton = () => (
   </div>
 );
 
-function EmptyCart({ codes }: { codes: string[] }) {
+function EmptyCart({ orders }: { orders: PublicOrder[] }) {
   return (
     <div className="mx-auto w-full max-w-[560px] px-4 py-10 lg:py-16">
       <Empty icon={<BagIcon />} title="Сагс хоосон байна">
@@ -80,8 +80,8 @@ function EmptyCart({ codes }: { codes: string[] }) {
           <LinkPending />
         </Link>
       </Empty>
-      {codes.map((code) => (
-        <Notice key={code} tone="warn" title={<span className="tnum">{code} захиалга төлбөрөө хүлээж байна</span>} action={<OrderLink code={code}>Төлөх</OrderLink>} />
+      {orders.map((order) => (
+        <Notice key={order.code} tone="warn" title={<span className="tnum wrap-anywhere">{namesOf([order])} захиалга төлбөрөө хүлээж байна</span>} action={<OrderLink code={order.code}>Төлөх</OrderLink>} />
       ))}
     </div>
   );
@@ -209,7 +209,7 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
   const fee = store ? leasingFeeOf(shopTotal, store.leasing?.feeTiers) : 0;
   const showsFee = leasing && fee > 0;
   const press = (intent: CheckoutIntent) => () => submit(intent, wantLeasing);
-  const codes = unpaid.map((order) => order.code).join(", ");
+  const names = namesOf(unpaid);
   // Ижил сагсны «үргэлжлүүлэх» нь хүний дарсан зүйлтэй нэг утгатай тул хүлээлгэхгүй.
   const settled = useSettled(unpaid.length === 0 ? "order" : same ? "pay" : "choose");
   const cancelNote = store && store.unpaidCancelHours > 0 ? ` Төлөхгүй бол захиалснаас хойш ${store.unpaidCancelHours} цагийн дараа өөрөө цуцлагдана.` : "";
@@ -239,11 +239,11 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
         className="page-bar fixed inset-x-0 bottom-0 z-20 flex flex-col gap-2.5 border-t border-line bg-bg px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:static lg:mt-6 lg:gap-4 lg:bg-transparent lg:p-0 lg:pt-5"
       >
         {note && (
-          <Notice tone={note.tone} action={note.orderCode && <OrderLink code={note.orderCode}>{note.orderCode} нээх</OrderLink>}>{note.text}</Notice>
+          <Notice tone={note.tone} action={note.orderCode && <OrderLink code={note.orderCode}>Захиалгаа нээх</OrderLink>}>{note.text}</Notice>
         )}
         {unpaid.length > 0 && !note && (
-          <p role="status" className="tnum m-0 text-[15px] leading-[1.4] text-warn">
-            {same ? `${codes} захиалга төлбөрөө хүлээж байна.` : `Сагс өөрчлөгдсөн. ${codes} захиалга төлөгдөөгүй байна.${cancelNote}`}
+          <p role="status" className="tnum m-0 text-[15px] leading-[1.4] wrap-anywhere text-warn">
+            {same ? `${names} захиалга төлбөрөө хүлээж байна.` : `Сагс өөрчлөгдсөн. ${names} захиалга төлөгдөөгүй байна.${cancelNote}`}
           </p>
         )}
         <dl className="tnum m-0 flex flex-col gap-1.5">
@@ -266,7 +266,7 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
           <>
             <Button full size="bar" disabled={busy || !settled} busyText="Захиалга үүсгэж байна…" onClick={press("new")}>Өөрчилсөн сагсаараа захиалах</Button>
             <Button full variant="outline" disabled={busy || !settled} busyText="Төлбөр рүү орж байна…" onClick={press("pay")} className="tnum">
-              {codes} захиалгаа төлөх, {money(unpaid.reduce((sum, order) => sum + order.dueAmount, 0))}
+              Өмнөх захиалгаа төлөх, {money(unpaid.reduce((sum, order) => sum + order.dueAmount, 0))}
             </Button>
           </>
         )}

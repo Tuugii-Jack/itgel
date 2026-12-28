@@ -17,16 +17,17 @@ type Result = { order: GiveTarget; people?: undefined } | { people: HandoverCust
 export const orderCodeOf = (raw: string): string => /PH-[A-Z0-9]{6}/.exec(raw.toUpperCase())?.[0] ?? raw.trim().slice(0, 80);
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
-/** Хэнд олгож байгаа нь URL-д: `code` — захиалга, `q` — хайсан нэр утас, `customer` — олдсон хүмүүсээс сонгосон нь. */
-export const openTarget = (values: { code?: string; q?: string; customer?: string }, replace = false) =>
-  updateWorkspaceQuery({ code: values.code ?? null, q: values.q ?? null, customer: values.customer ?? null }, replace);
+/** Хэнд олгож байгаа нь URL-д: `scan` — уншуулсан QR: тэр хүний бүх бараа, `code` — захиалга, `q` — хайсан нэр утас, `customer` — олдсон хүмүүсээс сонгосон нь. */
+export const openTarget = (values: { scan?: string; code?: string; q?: string; customer?: string }, replace = false) =>
+  updateWorkspaceQuery({ scan: values.scan ?? null, code: values.code ?? null, q: values.q ?? null, customer: values.customer ?? null }, replace);
 
 export function useHandover(active: boolean) {
   const wide = useWide();
+  const [scan] = useWorkspaceQuery("scan");
   const [code] = useWorkspaceQuery("code");
   const [q] = useWorkspaceQuery("q");
   const [customerId] = useWorkspaceQuery("customer");
-  const wanted = code ? `code:${orderCodeOf(code)}` : q.trim().length > 1 ? `q:${q.trim()}` : "";
+  const wanted = scan ? `scan:${orderCodeOf(scan)}` : code ? `code:${orderCodeOf(code)}` : q.trim().length > 1 ? `q:${q.trim()}` : "";
 
   const [pending, setPending] = useState<Pending | null>(null);
   const [listLoading, setListLoading] = useState(true);
@@ -82,7 +83,7 @@ export function useHandover(active: boolean) {
     setLookError(null);
     try {
       const value = wanted.slice(wanted.indexOf(":") + 1);
-      const next: Result = wanted.startsWith("code:") ? { order: orderTarget(await adminApi.handoverLookup(value)) } : { people: await adminApi.handoverCustomer(value) };
+      const next: Result = wanted.startsWith("code:") ? { order: orderTarget(await adminApi.handoverLookup(value)) } : { people: await adminApi.handoverCustomer(wanted.startsWith("scan:") ? { code: value } : { q: value }) };
       if (request !== lookRequest.current) return false;
       setResult(next);
       return true;
@@ -105,7 +106,7 @@ export function useHandover(active: boolean) {
   const target = result?.order ?? (person ? customerTarget(person) : null);
   const people = result?.people && !person ? result.people : null;
   /** Утсанд нэг хүний бараа бүтэн дэлгэцээр: жагсаалтыг тэр хооронд татахгүй. */
-  const listVisible = active && (wide || (!target && !code));
+  const listVisible = active && (wide || (!target && !code && !scan));
   const listed = useRef(false);
   useEffect(() => {
     if (!listVisible || listed.current) return;
@@ -121,5 +122,5 @@ export function useHandover(active: boolean) {
     return loadPending();
   };
 
-  return { wide, code, q, customerId, wanted, pending, listLoading, listError, loadPending, reloadPending, loadMore, target, people, looking, lookError, look, listVisible };
+  return { wide, scan, code, q, customerId, wanted, pending, listLoading, listError, loadPending, reloadPending, loadMore, target, people, looking, lookError, look, listVisible };
 }

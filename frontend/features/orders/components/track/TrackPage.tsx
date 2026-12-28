@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { BackBar, BackLink } from "@/components/layout/BackBar";
-import { CopyCode } from "@/components/shop/CopyCode";
 import { OrderContact } from "@/components/shop/OrderContact";
 import { PickupQrCard } from "@/components/shop/PickupQrCard";
 import { Badge, Button, buttonClass, ErrorNote, LinkPending, Notice, ProgressStrip, Skeleton } from "@/components/ui";
@@ -16,6 +15,7 @@ import { ApiError } from "@/lib/api";
 import { dayLabel, money } from "@/lib/format";
 import { itemNeedsFulfilment } from "@/lib/fulfilment";
 import { leasingHoldsGoods } from "@/lib/leasing";
+import { goodsLabel, orderNames } from "@/lib/orderName";
 import { isTrackPaymentOpen, shouldPollPayment } from "@/lib/orderPolling";
 import { buildOrderStages } from "@/lib/orderStages";
 import type { PollStopReason } from "@/lib/poller";
@@ -39,7 +39,7 @@ export function TrackPage({ code }: { code: string }) {
   if (!isNamed(session.me)) {
     return (
       <SignInPage back="/t">
-        <Notice><span className="tnum">{code}</span> захиалгыг зөвхөн захиалсан хүн харна. Захиалсан дугаараараа нэвтэрнэ үү.</Notice>
+        <Notice>Энэ захиалгыг зөвхөн захиалсан хүн харна. Захиалсан дугаараараа нэвтэрнэ үү.</Notice>
       </SignInPage>
     );
   }
@@ -103,7 +103,7 @@ function TrackDetail({ code }: { code: string }) {
         <BackBar title="Захиалга" href="/t" />
         <div className={`${WRAP} py-4 lg:py-11`}>
           <ErrorNote onRetry={reload}>{error}</ErrorNote>
-          <Link href="/t" className={`${buttonClass({ variant: "outline", size: "bar" })} mt-4`}>Өөр код оруулах<LinkPending /></Link>
+          <Link href="/t" className={`${buttonClass({ variant: "outline", size: "bar" })} mt-4`}>Миний захиалга<LinkPending /></Link>
         </div>
       </>
     );
@@ -162,10 +162,10 @@ function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; stor
   return (
     <article>
       <header className="bg-primary-soft text-secondary">
-        <div className="flex items-center justify-between py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/t" /><CopyCode code={order.code} /></div>
+        <div className="flex items-center gap-1 py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/t" /><span className="min-w-0 truncate text-[17px] font-bold">{goodsLabel(order)}</span></div>
         <div className={`${WRAP} px-5 pt-2.5 pb-[30px] lg:pt-9 lg:pb-12`}>
-          <div className="hidden md:block"><CopyCode code={order.code} /></div>
-          <h1 className="m-0 text-[34px] leading-[1.1] font-extrabold tracking-[-0.03em] md:mt-5 lg:text-[56px]">{title}</h1>
+          <div className="hidden text-[20px] font-bold wrap-anywhere md:block">{goodsLabel(order)}</div>
+          <h1 className="m-0 text-[34px] leading-[1.1] font-extrabold tracking-[-0.03em] md:mt-3 lg:text-[56px]">{title}</h1>
           <p className="tnum mt-2.5 mb-0 max-w-[60ch] text-[18px] leading-[1.4] text-ink-2 lg:text-[20px]">{detail}</p>
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
             {order.isLeasing && <Badge tone="brand">Лизинг</Badge>}
@@ -186,7 +186,7 @@ function Tracked({ order, store, payment, onChoose }: { order: PublicOrder; stor
             <Button size="bar" onClick={onChoose} className="w-full sm:w-auto">Авах аргаа сонгох</Button>
           </section>
         )}
-        {next?.pickupQr && <PickupQrCard value={next.pickupQr} code={order.code} />}
+        {next?.pickupQr && <PickupQrCard value={next.pickupQr} />}
         {plan && payment ? (
           <div className="grid gap-9 lg:grid-cols-2 lg:items-start lg:gap-14">
             <div className="lg:order-last">{payment}</div>
@@ -243,6 +243,7 @@ function OtherOrders({ current }: { current: string }) {
   const { myOrders, trackedOrders } = useTrackShell();
   const others = myOrders.filter((order) => order.code !== current);
   if (others.length === 0) return null;
+  const names = orderNames(others);
   return (
     <section className="border-t border-line pt-7">
       <h2 className={`${TITLE} mb-3`}>Бусад захиалга</h2>
@@ -256,9 +257,9 @@ function OtherOrders({ current }: { current: string }) {
             onFocus={() => trackedOrders.prefetch(order.code)}
             className="press relative flex shrink-0 flex-col gap-1.5 rounded-[14px] border border-[#d6d3d1] bg-bg px-4 py-3 text-ink no-underline active:bg-primary-soft"
           >
-            <span className="tnum text-[16px] font-semibold">{order.code}</span>
+            <span className="tnum max-w-[240px] text-[16px] leading-[1.3] font-semibold wrap-anywhere">{names.get(order.code)}</span>
             <Badge tone={STATUS_TONE[order.status]}>{order.statusLabel}</Badge>
-            <span className="tnum text-[14px] text-ink-2">{dayLabel(order.createdAt)}, {money(order.dueAmount > 0 ? order.dueAmount : order.subtotal)}</span>
+            <span className="tnum text-[14px] text-ink-2">{order.dueAmount > 0 ? `${money(order.dueAmount)} төлөх` : money(order.subtotal)}</span>
             <LinkPending />
           </Link>
         ))}
@@ -271,10 +272,10 @@ export function TrackSkeleton() {
   return (
     <div role="status" aria-label="Ачаалж байна">
       <div className="bg-primary-soft">
-        <div className="flex items-center justify-between py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/t" /><Skeleton className="h-11 w-36 rounded-full! bg-bg!" /></div>
+        <div className="flex items-center justify-between py-2.5 pr-4 pl-2 md:hidden"><BackLink href="/t" /><Skeleton className="mr-2 h-5 w-36 bg-bg!" /></div>
         <div className={`${WRAP} px-5 pt-2.5 pb-[30px] lg:pt-9 lg:pb-12`}>
-          <Skeleton className="hidden h-11 w-36 rounded-full! bg-bg! md:block" />
-          <Skeleton className="h-10 w-64 bg-bg! md:mt-5 lg:h-14 lg:w-96" />
+          <Skeleton className="hidden h-6 w-48 bg-bg! md:block" />
+          <Skeleton className="h-10 w-64 bg-bg! md:mt-4 lg:h-14 lg:w-96" />
           <Skeleton className="mt-3 h-12 w-full max-w-[420px] bg-bg! lg:h-7" />
         </div>
       </div>

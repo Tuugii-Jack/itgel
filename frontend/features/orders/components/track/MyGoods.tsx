@@ -8,7 +8,7 @@ import { BagIcon, NextIcon } from "@/components/ui/icons";
 import { dayLabel, money } from "@/lib/format";
 import { selectionValues } from "@/lib/options";
 import { useMyGoods } from "../../hooks/useMyGoods";
-import { canPick, GOODS_SECTIONS, goodsSections, goodsState, payNow, type GoodsKey, type GoodsRow } from "../../lib/goods";
+import { billLabel, canPick, GOODS_SECTIONS, goodsSections, goodsState, payNow, type GoodsKey, type GoodsRow } from "../../lib/goods";
 import { FulfilmentChooser } from "../FulfilmentChooser";
 
 const TITLE = "m-0 text-[20px] leading-tight font-bold text-secondary lg:text-[24px]";
@@ -76,8 +76,8 @@ export function MyGoods({ choosing, onChoosing }: { choosing: boolean; onChoosin
                       </div>
                       {bill > 0 && (
                         <div className="mb-4 flex items-center justify-between gap-3 rounded-[14px] bg-warn-bg px-4 py-2.5">
-                          <span className="tnum min-w-0 text-[15px] text-warn">{row.order.code} захиалгад <strong className="block text-[18px]">{money(bill)}</strong></span>
-                          <Link href={`/t/${row.order.code}`} prefetch={false} aria-label={`${row.order.code}: төлөх`} className={buttonClass({ size: "sm" })}>Төлөх<LinkPending /></Link>
+                          <span className="tnum min-w-0 text-[15px] wrap-anywhere text-warn">{billLabel(row.order)} <strong className="block text-[18px]">{money(bill)}</strong></span>
+                          <Link href={`/t/${row.order.code}`} prefetch={false} aria-label={`${billLabel(row.order)}: төлөх`} className={buttonClass({ size: "sm" })}>Төлөх<LinkPending /></Link>
                         </div>
                       )}
                     </li>

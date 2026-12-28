@@ -6,6 +6,7 @@ import { Button, ChoiceGroup, ErrorNote, Input, LinkButton, Skeleton } from "@/c
 import { ClockIcon, PhoneIcon } from "@/components/ui/icons";
 import { money, phoneLabel } from "@/lib/format";
 import { parseMoneyInput } from "@/lib/moneyInput";
+import { orderName } from "@/lib/orderName";
 import type { PublicOrder, QpayInvoice, Store } from "@/types";
 import { useQpayInvoice, type PayPurpose } from "../hooks/useQpayInvoice";
 
@@ -37,7 +38,7 @@ export function QpayPay({ order, store, ready, purpose = "ORDER", label, childre
     <header className="@3xl:text-left text-center">
       <div className="text-[16px] text-ink-2 @3xl:text-[18px]">{label}</div>
       <div className="tnum mt-0.5 text-[44px] leading-[1.1] font-extrabold tracking-[-0.035em] text-secondary @3xl:text-[60px]">{money(amount)}</div>
-      <div className="tnum mt-2 text-[15px] text-ink-2 @3xl:text-[18px]">Захиалгын код <strong className="font-bold text-ink">{order.code}</strong></div>
+      <div className="tnum mt-2 text-[15px] wrap-anywhere text-ink-2 @3xl:text-[18px]">{orderName(order)}</div>
     </header>
   );
 

@@ -9,13 +9,13 @@ import { useSession } from "@/lib/session";
 import { useNavigate } from "@/lib/useNavigate";
 import type { PublicOrder } from "@/types";
 import { changedPricesOf, lostOrderOf, missingOptionOf, orderItems, overStock, ownHoldOf } from "./orderRequest";
-import { sameAsCart } from "./orderState";
+import { namesOf, sameAsCart } from "./orderState";
 import { useSettleOrder } from "./useSettleOrder";
 
 /** `order` — сагсаар захиалах. `new` — төлөөгүй захиалга байсан ч шинээр. `pay` — төлөөгүй захиалгаа төлөх. */
 export type CheckoutIntent = "order" | "new" | "pay";
 export type CheckoutNote = { tone: "danger" | "warn"; text: string; orderCode?: string };
-type Checked = { unpaid: PublicOrder[]; placed: string[]; cancelled: string[] };
+type Checked = { unpaid: PublicOrder[]; placed: PublicOrder[]; cancelled: PublicOrder[] };
 
 /**
  * Сагсаас захиалга үүсгэж, төлбөрийн хуудас руу оруулна. Захиалга давхардуулахгүй дүрэм:
@@ -48,14 +48,11 @@ export function useCheckout(refreshCart: () => void) {
       // Хугацаа нь дууссан захиалга устсан байж болно.
       if (!(e instanceof ApiError) || e.status !== 404) throw e;
       forgetCheckoutOrder(customerId, code);
-      result.cancelled.push(code);
       return null;
     })));
     for (const order of orders) {
       if (!order) continue;
-      const placement = settle(order);
-      if (placement === "unpaid") result.unpaid.push(order);
-      else result[placement].push(order.code);
+      result[settle(order)].push(order);
     }
     setUnpaid(result.unpaid);
     return result;
@@ -82,8 +79,8 @@ export function useCheckout(refreshCart: () => void) {
     return goToPayment(orders.map((row) => row.code));
   };
 
-  const placedNote = (codes: string[]) =>
-    setNote({ tone: "warn", text: `${codes.join(", ")} захиалга төлөгдсөн байна. Барааг нь сагснаас хаслаа.`, orderCode: codes[0] });
+  const placedNote = (orders: PublicOrder[]) =>
+    setNote({ tone: "warn", text: `${namesOf(orders)} захиалга төлөгдсөн байна. Барааг нь сагснаас хаслаа.`, orderCode: orders[0]!.code });
 
   /** `true` — төлбөрийн хуудас нээгдсэн. `false` — хүн дараагийн алхмаа сонгоно. */
   const create = async (customer: string, leasing: boolean): Promise<boolean> => {
@@ -126,12 +123,12 @@ export function useCheckout(refreshCart: () => void) {
   const run = async (customer: string, intent: CheckoutIntent, leasing: boolean | null): Promise<boolean> => {
     const now = await check();
     if (now.placed.length > 0) {
-      if (intent === "pay") return goToPayment(now.placed);
+      if (intent === "pay") return goToPayment(now.placed.map((order) => order.code));
       placedNote(now.placed);
       return false;
     }
     if (intent === "pay" && now.unpaid.length === 0) {
-      setNote({ tone: "warn", text: `${now.cancelled.join(", ") || "Өмнөх"} захиалга цуцлагдсан байна. Шинээр захиалах бол дахин дарна уу.` });
+      setNote({ tone: "warn", text: `${namesOf(now.cancelled) || "Өмнөх"} захиалга цуцлагдсан байна. Шинээр захиалах бол дахин дарна уу.` });
       return false;
     }
     if (intent === "pay" || (intent === "order" && now.unpaid.length > 0 && sameAsCart(cart.lines, now.unpaid))) return payUnpaid(now.unpaid, leasing);
@@ -159,7 +156,8 @@ export function useCheckout(refreshCart: () => void) {
   const explain = (e: unknown) => {
     const orderCode = ownHoldOf(e);
     if (orderCode) {
-      setNote({ tone: "danger", orderCode, text: `Сагсан дахь бэлэн бараа төлөөгүй ${orderCode} захиалгад тань нөөцлөгдсөн. Тэр захиалгаа төлөөд, үлдсэн бараагаа тусад нь захиална уу.` });
+      // Аль захиалга болохыг сервер бараагаар нь хэлнэ.
+      setNote({ tone: "danger", orderCode, text: `${(e as ApiError).message} Үлдсэн бараагаа тусад нь захиална уу.` });
       return;
     }
     // Зөвхөн дэлгэц дээрх үнийг шинэчилнэ. Шинэ дүнгээр захиалах эсэхийг хэрэглэгч дахин дарж шийднэ.

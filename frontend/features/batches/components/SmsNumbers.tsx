@@ -1,10 +1,7 @@
 import { LowBalance } from "@/components/admin/LowBalance";
-import { Notice } from "@/components/ui";
-import { customerNameLabel, money, phoneLabel } from "@/lib/format";
+import { money } from "@/lib/format";
 import { countSkipped, countSms, smsCost, type SmsOutcome } from "@/lib/smsCount";
 import type { ArrivalSmsPreview } from "@/types";
-
-const NAMES = 6;
 
 function Numbers({ label, items }: { label: string; items: { name: string; value: string; tone?: string }[] }) {
   return (
@@ -21,7 +18,7 @@ function Numbers({ label, items }: { label: string; items: { name: string; value
 
 /** Илгээх товч дарахаас өмнө: хэдэн хүнд, хэдэн SMS, хэдэн төгрөг, хэнийг яагаад алгасах. */
 export function SmsPlan({ preview }: { preview: ArrivalSmsPreview }) {
-  const { people, phones, sms, repeated } = countSms(preview.recipients, preview.template), skipped = countSkipped(preview.skipped);
+  const { people, phones, sms } = countSms(preview.recipients, preview.template), skipped = countSkipped(preview.skipped);
   const cost = smsCost(sms, preview.priceEach);
   return (
     <div className="flex flex-col gap-3 p-4 lg:px-6">
@@ -33,13 +30,6 @@ export function SmsPlan({ preview }: { preview: ArrivalSmsPreview }) {
             { name: "Нэг SMS", value: preview.priceEach ? money(preview.priceEach) : "Үнэ мэдэгдэхгүй" }, ...(cost !== null ? [{ name: "Нийт дүн", value: money(cost), tone: "text-secondary" }] : []),
           ]} />
           {cost !== null ? <p className="m-0 text-[14px] leading-[1.45] text-ink-2">Ойролцоо дүн, НӨАТ ороогүй.</p> : <p className="m-0 text-[14px] leading-[1.45] text-ink-2">SMS үйлчилгээний үнэ манай системд бүртгэлгүй тул дүнг бодоогүй.</p>}
-          {repeated.length > 0 && (
-            <Notice tone="warn" title={`${repeated.length} хүнд нэгээс олон SMS очно`}>
-              <span className="tnum block">Захиалга бүрд нэг SMS явна.</span>
-              <ul className="tnum mt-1.5 mb-0 list-none p-0">{repeated.slice(0, NAMES).map((row) => <li key={row.phone} className="wrap-anywhere"><strong>{customerNameLabel(row.name)}</strong> {phoneLabel(row.phone)}: {row.orders} захиалга, {row.sms} SMS</li>)}</ul>
-              {repeated.length > NAMES && <span className="tnum block">Бас {repeated.length - NAMES} хүн.</span>}
-            </Notice>
-          )}
         </>
       )}
       {skipped.people > 0 && <p className="tnum m-0 text-[15px] leading-[1.5]"><strong>Алгасах {skipped.people} хүн:</strong> {skipped.reasons.map((row) => `${row.label} ${row.people}`).join(", ")}.</p>}

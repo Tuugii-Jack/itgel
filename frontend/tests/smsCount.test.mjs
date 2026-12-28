@@ -13,11 +13,11 @@ test('нэг хүний хоёр захиалга нэг хүн, хоёр SMS; �
 });
 
 test('алгасах хүнийг шалтгаанаар, нэг хүнийг нэг удаа', () => {
-  const skip = (kind, customerId, orderId) => ({ kind, customerId, orderId, code: orderId, reason: 'Аль хэдийн илгээсэн' });
+  const skip = (kind, customerId, orderId) => ({ kind, customerId, orderId, reason: 'Аль хэдийн илгээсэн' });
   assert.deepEqual(countSkipped([skip('not_arrived', 'a', '1'), skip('not_arrived', 'a', '2'), skip('no_phone', 'b', '3'), skip('already_sent', 'a', '4')]), {
     people: 2, reasons: [{ label: 'бараа ирээгүй', people: 1 }, { label: 'утасгүй', people: 1 }, { label: 'өмнө илгээсэн', people: 1 }],
   });
-  assert.deepEqual(countSkipped([{ orderId: '1', code: '1', reason: 'Утас алга' }]).reasons, [{ label: 'утас алга', people: 1 }]);
+  assert.deepEqual(countSkipped([{ orderId: '1', customerId: 'a', kind: 'new_kind', reason: 'Шинэ шалтгаан' }]).reasons, [{ label: 'шинэ шалтгаан', people: 1 }]);
 });
 
 test('үнэ мэдэгдэхгүй бол дүн үгүй', () => {

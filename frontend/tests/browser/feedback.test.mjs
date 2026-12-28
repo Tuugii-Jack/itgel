@@ -73,40 +73,6 @@ test("захиалга үүсээгүй бол товч идэвхжиж, алд
   assert.equal(writes().length, 2);
 });
 
-test("JS ачаалахаас өмнө бичсэн захиалгын код алга болохгүй", async () => {
-  page = await chrome.newPage({ origin: web.origin, api: shopApi(), storage: SHOPPER });
-  page.slowScripts = 900;
-  await page.goto("/t");
-  await page.waitFor("талбар", () => !!document.querySelector("input"));
-  await page.eval(() => document.querySelector("input").select());
-  await page.type("PH-AAA111");
-  await page.text("Миний захиалга");
-  await sleep(300);
-  assert.equal(await page.eval(() => document.querySelector("input").value), "PH-AAA111");
-});
-
-test("захиалгын код үсэг үсгээр зөв бичигдэж, Enter хайна", async () => {
-  await open("/t", { storage: SHOPPER, routes: { "GET /orders/PH-AAA111": () => ({ body: { data: myOrder("PH-AAA111") } }) } });
-  await page.text("Миний захиалга");
-  await page.eval(() => { const field = document.querySelector("input"); field.setSelectionRange(0, 0); field.focus(); });
-  await sleep(60);
-  for (const letter of "aaa111") await page.type(letter);
-  assert.equal(await page.eval(() => document.querySelector("input").value), "PH-AAA111");
-  await page.key("Enter");
-  await page.waitFor("захиалга", () => location.pathname === "/t/PH-AAA111");
-});
-
-test("захиалга хайх товч захиалга нээгдтэл хүлээнэ", async () => {
-  await open("/t", { storage: SHOPPER, routes: { "GET /orders/PH-AAA111": () => ({ body: { data: myOrder("PH-AAA111") } }) } });
-  await page.waitFor("талбар", () => !!document.querySelector("input"));
-  await page.eval(() => document.querySelector("input").focus());
-  // «PH-» бэлэн байгаа талбарт SMS-ээс бүтэн кодоо хуулж тавина.
-  await page.type("PH-AAA111");
-  page.slowPages = 1_500;
-  await page.press("Хайх");
-  await waitsUntil("/t/PH-AAA111", "Хайж байна…");
-});
-
 test("мэдэгдэл доод самбарын дээр гарч, товчийг нь халхлахгүй", async () => {
   await open(`/p/${CUP}`);
   await page.press("Сагсанд хийх");

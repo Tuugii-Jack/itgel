@@ -1,1 +1,1 @@
-export { FindPage as default } from "@/features/orders/components/track/FindPage";
+export { MyGoodsPage as default } from "@/features/orders/components/track/MyGoodsPage";

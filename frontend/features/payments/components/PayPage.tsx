@@ -21,7 +21,7 @@ import { BanksSkeleton } from "./QpayPay";
 
 const WRAP = "mx-auto w-full max-w-[1200px] px-4 lg:px-6";
 
-/** `/success/[code]` — төлөөгүй бол QPay, төлөгдмөгц «Төлбөр орлоо». */
+/** `/success/[code]` — төлөөгүй бол QPay, төлөгдмөгц «Захиалга баталгаажлаа». */
 export function PayPage({ code }: { code: string }) {
   const also = useSearchParams().get("also") ?? "";
   const alsoCodes = useMemo(() => also.split(",").map((value) => value.trim()).filter(Boolean), [also]);
@@ -66,7 +66,7 @@ export function PayPage({ code }: { code: string }) {
   const [order, ...extras] = orders;
   const waiting = orders.filter((row) => shouldPollSuccess(row));
   const pending = waiting.length > 0;
-  // Төлбөр бүртгэгдмэгц хуудас өөрөө «Төлбөр орлоо» болно.
+  // Төлбөр бүртгэгдмэгц хуудас өөрөө «Захиалга баталгаажлаа» болно.
   usePolling(load, 10_000, shouldPollSuccess(order ?? null, extras), { restartKey: restart, onStopped: setStopped });
 
   useEffect(() => {

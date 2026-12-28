@@ -46,7 +46,7 @@ export function PickupInfo({ order, store }: { order: PublicOrder; store: Store 
   if (!orderHasPickup(order) || order.status === "HANDED_OVER" || order.status === "CANCELLED") return null;
   return (
     <Box title={order.delivery ? "Зарим бараагаа өөрөө авна" : "Дэлгүүрээс өөрөө авна"}>
-      <div>Захиалгын кодоо үзүүлнэ: <strong className="text-ink">{order.code}</strong></div>
+      <div className="font-semibold text-ink">Утасны дугаар, нэрээ хэлнэ.</div>
       {store && <div>{store.address}</div>}
       {store && <div>{store.workHours}</div>}
     </Box>

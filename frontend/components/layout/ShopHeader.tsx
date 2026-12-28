@@ -49,7 +49,7 @@ export function ShopHeader({ store }: { store: StoreContact | null }) {
           )}
           <HeaderLink href="/t" prefetch={false} current={path === "/t" || path.startsWith("/t/")} className="hidden xl:flex">
             <TruckIcon />
-            Захиалга
+            Миний захиалга
           </HeaderLink>
           <HeaderLink href="/profile" prefetch={false} current={path === "/profile"} className="hidden md:flex">
             <UserIcon />

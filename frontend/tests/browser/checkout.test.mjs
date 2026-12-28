@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { cartOf, CUP, me, myOrder, orderServer, products, shopApi, SHOPPER, store } from "./shop.mjs";
+import { authServer, cartOf, CUP, me, myOrder, orderServer, products, shopApi, SHOPPER, store } from "./shop.mjs";
 
 const PAY = "Захиалаад төлөх";
 let build, web, chrome, page;
@@ -87,7 +87,7 @@ test("төлбөрөөс буцаж ирээд 5 удаа дарахад өмн�
   await page.press(PAY);
   await arrive("PH-NEW1");
   await page.goto("/cart");
-  await page.text("PH-NEW1 захиалга төлбөрөө хүлээж байна");
+  await page.text("«Хувцасны өлгүүр ба 1 бараа, 12-р сарын 20» захиалга төлбөрөө хүлээж байна");
   await page.press("Төлбөрөө үргэлжлүүлэх", 5);
   await arrive("PH-NEW1");
   assert.equal(server.orders.length, 1);
@@ -194,7 +194,7 @@ test("төлбөр орохыг хуудас өөрөө мэдэж, төлсөн
   server.pay();
   const before = page.requests.length;
   await page.eval(() => window.dispatchEvent(new Event("focus")));
-  await page.text("Төлбөр орлоо, баярлалаа");
+  await page.text("Захиалга баталгаажлаа");
   await page.waitFor("сагс хоосрох", () => localStorage.getItem("itgel.cart.v2") === "[]");
   // Захиалга серверт аль хэдийн баталгаажсан: шалгасан, захиалгаа уншсан хоёроос өөр хүсэлт хэрэггүй.
   await sleep(500);
@@ -260,7 +260,7 @@ test("төлсний дараах хуудас: бэлэн бараанд ава
   const seen = async (order) => {
     const server = payServer({ ...myOrder("PH-PAY111", 0), ...paid, ...order });
     await open(server, { path: "/success/PH-PAY111" });
-    await page.text("Төлбөр орлоо, баярлалаа");
+    await page.text("Захиалга баталгаажлаа");
     const text = await page.eval(() => document.body.innerText);
     await page.close(); page = undefined;
     return text;
@@ -273,6 +273,44 @@ test("төлсний дараах хуудас: бэлэн бараанд ава
   assert.match(later, /Ирсний дараа бодогдоно/);
   const mixed = await seen({ status: "CONFIRMED", items: [item("a", true), item("b", false)] });
   assert.match(mixed, /Ирмэгц мэдэгдэнэ/);
+});
+
+for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+  test(`${size.width}: төлсний дараах хуудас: дүн, бараа бүр байдал, өдөртэйгээ, утас нэрээ хэлнэ; код, хуулах товч, QR байхгүй`, async () => {
+    const item = (id, name, extra) => ({ id, productId: id, roundId: id, name, qty: 1, total: 100000, selections: {}, cancelled: false, arrivedQty: 0, itemStatus: "waiting", ...extra });
+    const order = { ...myOrder("PH-PAID11", 1), subtotal: 200000, paidAmount: 200000, items: [item("a", "Модон ор"), item("b", "Аяга", { arrivedQty: 1, itemStatus: "arrived" })] };
+    Object.assign(order.nextAction, { etaFrom: "2027-01-10T04:00:00.000Z", etaTo: "2027-01-14T04:00:00.000Z" });
+    await open({ dynamic: ({ path: at }) => (at === "/orders/PH-PAID11" ? { body: { data: order } } : null) }, { path: "/success/PH-PAID11", ...size });
+    await page.text("Захиалга баталгаажлаа");
+    const text = await page.eval(() => document.querySelector("main").innerText);
+    for (const words of ["200,000₮ төлсөн.", "Бараагаа авахдаа утасны дугаар, нэрээ хэлнэ.", "Модон ор", "1-р сарын 10-14-нд ирнэ.", "Аяга", "Бэлэн байна."]) assert.ok(text.includes(words), words);
+    assert.deepEqual(await page.eval(() => [document.querySelectorAll("main [role=img], main svg[shape-rendering]").length, [...document.querySelectorAll("main button")].map((e) => e.innerText)]), [0, []], "QR, хуулах товч байхгүй");
+    assert.equal(await page.eval(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
+    if (process.env.SHOTS) (await import("node:fs")).writeFileSync(`${process.env.SHOTS}/paid-${size.width}.png`, await page.screenshot());
+    await page.press("Миний захиалга");
+    await page.waitFor("миний бараа", () => location.pathname === "/t");
+  });
+}
+
+test("захиалгын хуудас: гарчигт бараа, өдөр; авах QR кодгүй; бусад захиалга бараа, өдрөөрөө", async () => {
+  const item = (id, name) => ({ id, productId: id, roundId: id, name, qty: 1, total: 1000, selections: {}, cancelled: false, itemStatus: "arrived", arrivedQty: 1, pickableQty: 1, waitingQty: 0, cargoFee: 0, fulfilment: "PICKUP" });
+  const order = { ...myOrder("PH-QRR111", 3), status: "ARRIVED", fulfilment: "PICKUP", items: [item("a", "Модон ор"), item("b", "Ширээ")] };
+  order.nextAction = { ...order.nextAction, pickupQr: "itgel:pickup:PH-QRR111" };
+  const others = [order, { ...myOrder("PH-OTH111", 1), items: [item("c", "Аяга")], createdAt: "2026-12-22T04:00:00.000Z" }, { ...myOrder("PH-OTH222", 1), items: [item("d", "Аяга")], createdAt: "2026-12-23T04:00:00.000Z" }];
+  await open({ dynamic: ({ path: at }) => (at === "/orders/PH-QRR111" ? { body: { data: order } } : null), routes: { "GET /me/orders": () => ({ body: { data: others, meta: { totalSpent: 0, activeCount: 3 } } }) } }, { path: "/t/PH-QRR111" });
+  await page.text("Бараа авах QR");
+  await page.text("Бусад захиалга");
+  const text = await page.eval(() => document.querySelector("main").innerText);
+  for (const words of ["Модон ор ба 1 бараа", "12-р сарын 20-нд захиалсан", "Утасны дугаар, нэрээ хэлнэ.", "Аяга, 12-р сарын 22", "Аяга, 12-р сарын 23"]) assert.ok(text.includes(words), words);
+  if (process.env.SHOTS) (await import("node:fs")).writeFileSync(`${process.env.SHOTS}/order-390.png`, await page.screenshot());
+});
+
+test("хуучин холбоос: нэвтрээгүй хүнд код харуулахгүйгээр нэвтрүүлнэ", async () => {
+  const auth = authServer();
+  page = await chrome.newPage({ origin: web.origin, api: shopApi(auth.routes), external: auth.external });
+  await page.goto("/t/PH-OLD111");
+  await page.text("Энэ захиалгыг зөвхөн захиалсан хүн харна.");
+  await page.text("Утсаараа нэвтрэх");
 });
 
 test("лизингээр төлсний дараа шинэ сагсанд лизинг, тэмдэглэл сонгоотой үлдэхгүй", async () => {
@@ -417,7 +455,7 @@ const orderAndReturn = async (server, rows, options) => {
 test("цуцлагдсан захиалга мартагдаж, 5 даралтаар нэг шинэ захиалга үүснэ", async () => {
   const server = orderServer();
   await orderAndReturn(server);
-  await page.text("PH-NEW1");
+  await page.text("«Хувцасны өлгүүр ба 1 бараа, 12-р сарын 20» захиалга");
   server.cancel("PH-NEW1");
   // Цуцлагдсан захиалгаа нээсэн ч сагс хоосрохгүй.
   for (const at of ["/success/PH-NEW1", "/t/PH-NEW1"]) {
@@ -427,7 +465,7 @@ test("цуцлагдсан захиалга мартагдаж, 5 даралта
   }
   await page.goto("/cart");
   await button(PAY);
-  assert.equal(await page.eval(() => document.body.innerText.includes("PH-NEW1")), false);
+  assert.equal(await page.eval(() => document.body.innerText.includes("төлбөрөө хүлээж байна")), false);
   await page.press(PAY, 5);
   await arrive("PH-NEW2");
   assert.equal(server.orders.length, 2);
@@ -453,7 +491,7 @@ test("сагс нээлттэй байхад захиалга цуцлагдва
   await button("Төлбөрөө үргэлжлүүлэх");
   server.cancel("PH-NEW1");
   await page.press("Төлбөрөө үргэлжлүүлэх");
-  await page.text("PH-NEW1 захиалга цуцлагдсан байна");
+  await page.text("«Хувцасны өлгүүр ба 1 бараа, 12-р сарын 20» захиалга цуцлагдсан байна");
   assert.equal(server.orders.length, 1, "хүн өөрөө дахин дарж шийднэ");
   server.net = "lost";
   await page.press(PAY);
@@ -468,7 +506,7 @@ test("сагс нээлттэй байхад захиалга цуцлагдва
 test("өөр газар төлөгдсөн захиалгын бараа л сагснаас хасагдана", async () => {
   const server = orderServer();
   await orderAndReturn(server, cartRows(1, 3));
-  await page.text("PH-NEW1");
+  await page.text("«Хувцасны өлгүүр ба 1 бараа, 12-р сарын 20» захиалга төлөгдөөгүй байна");
   server.pay("PH-NEW1");
   await page.goto("/cart");
   await button(PAY);
@@ -482,7 +520,7 @@ test("өөр газар төлөгдсөн захиалгын бараа л са
 test("өмнөх захиалга өөр газар төлөгдсөн ч дэлгэц дээр бичсэн тэмдэглэл шинэ захиалгадаа явна", async () => {
   const server = orderServer();
   await orderAndReturn(server, cartRows(1, 3));
-  await page.text("PH-NEW1");
+  await page.text("«Хувцасны өлгүүр ба 1 бараа, 12-р сарын 20» захиалга төлөгдөөгүй байна");
   await page.eval(() => document.querySelector("textarea").focus());
   await page.type("Орой залгана уу");
   server.pay("PH-NEW1");
@@ -502,14 +540,14 @@ test("төлбөр ороход зөвхөн тэр захиалгын мөр, �
   await page.text("Төлбөр хүлээж байна");
   server.pay("PH-NEW1");
   await page.eval(() => window.dispatchEvent(new Event("focus")));
-  await page.text("Төлбөр орлоо, баярлалаа");
+  await page.text("Захиалга баталгаажлаа");
   await page.waitFor("сагс шинэчлэгдэх", () => JSON.parse(localStorage.getItem("itgel.cart.v2")).length === 1);
   assert.deepEqual(await lines(), [["Хувцасны өлгүүр", 1]]);
   await sleep(300);
   await page.goto("/t/PH-NEW1");
   await page.text("Захиалсан бараа");
   await page.goto("/success/PH-NEW1");
-  await page.text("Төлбөр орлоо, баярлалаа");
+  await page.text("Захиалга баталгаажлаа");
   assert.deepEqual(await lines(), [["Хувцасны өлгүүр", 1]], "нэг захиалгыг хоёр удаа хасахгүй");
 });
 
@@ -517,7 +555,7 @@ test("сагс өөрчлөгдсөн бол хоёр сонголт гарч, �
   const server = orderServer();
   await orderAndReturn(server, cartRows(2, 1));
   await button(NEW_CART);
-  await button("PH-NEW1 захиалгаа төлөх, 310,000₮");
+  await button("Өмнөх захиалгаа төлөх, 310,000₮");
   await page.text("Төлөхгүй бол захиалснаас хойш 12 цагийн дараа өөрөө цуцлагдана");
   // Өндөр болсон самбар лизингийн сонголтыг халхлахгүй: доош гүйлгэхэд бүтнээрээ харагдана.
   await page.waitFor("лизингийн сонголт самбарын дээр", () => {
@@ -544,7 +582,7 @@ test("сагс өөрчлөгдсөн ч өмнөх захиалгаа төлж 
   const server = orderServer();
   await orderAndReturn(server, cartRows(2, 1));
   await button(NEW_CART);
-  await page.press("PH-NEW1 захиалгаа төлөх, 310,000₮", 5);
+  await page.press("Өмнөх захиалгаа төлөх, 310,000₮", 5);
   await arrive("PH-NEW1");
   await page.text("310,000₮");
   assert.equal(server.orders.length, 1);
@@ -567,7 +605,7 @@ test("хариу нь тасарсан захиалгыг олж, техники
   await button(PAY);
   await page.press(PAY, 5);
   await button(NEW_CART);
-  await button("PH-NEW1 захиалгаа төлөх, 310,000₮");
+  await button("Өмнөх захиалгаа төлөх, 310,000₮");
   assert.equal(server.orders.length, 1, "хүн сонгох хүртэл захиалга нэмэгдэхгүй");
   assert.doesNotMatch(await page.eval(() => document.body.innerText), /idempotency|key|ашиглагдсан/i);
   server.net = "lost";
@@ -596,7 +634,7 @@ for (const gap of [0, 150, 350]) {
     server.net = "ok";
     await button(PAY);
     await sleep(200);
-    const finger = await spotOf(PAY), old = "PH-NEW1 захиалгаа төлөх, 310,000₮";
+    const finger = await spotOf(PAY), old = "Өмнөх захиалгаа төлөх, 310,000₮";
     await page.tap(finger);
     await appears(old);
     await sleep(gap);
@@ -633,7 +671,7 @@ test("бараа нь өөрийнх нь захиалгад нөөцлөгдс�
   let holds = false;
   const routes = {
     "POST /cart/quote": () => ({ body: { data: holds ? [{ productId: CUP, selections: {}, available: false, price: null, stock: null }] : [] } }),
-    "POST /orders": (body, request) => (holds ? { status: 409, body: { error: { code: "CONFLICT", message: "...", details: { code: "HELD_BY_OWN_ORDER", orderCode: "PH-NEW1" } } } } : create(body, request)),
+    "POST /orders": (body, request) => (holds ? { status: 409, body: { error: { code: "CONFLICT", message: "\"Аяга\" таны төлөөгүй «Хувцасны өлгүүр ба 1 бараа» захиалгад нөөцлөгдсөн байна. Тэр захиалгаа төлнө үү.", details: { code: "HELD_BY_OWN_ORDER", orderCode: "PH-NEW1" } } } } : create(body, request)),
   };
   await open(server, { routes });
   await page.press(PAY);
@@ -646,10 +684,10 @@ test("бараа нь өөрийнх нь захиалгад нөөцлөгдс�
   await arrive("PH-NEW1");
   await setCart(cartRows(2, 1));
   await page.goto("/cart");
-  await page.text("PH-NEW1 захиалгад тань нөөцлөгдсөн");
+  await page.text("«Хувцасны өлгүүр ба 1 бараа, 12-р сарын 20» захиалгад тань нөөцлөгдсөн");
   await button(NEW_CART);
   await page.press(NEW_CART, 5);
-  await page.waitFor("тайлбар", () => document.querySelector("[role=alert]")?.innerText.includes("PH-NEW1"));
+  await page.waitFor("тайлбар", () => document.querySelector("[role=alert]")?.innerText.includes("«Хувцасны өлгүүр ба 1 бараа» захиалгад нөөцлөгдсөн байна. Тэр захиалгаа төлнө үү. Үлдсэн бараагаа тусад нь захиална уу."));
   assert.equal(server.orders.length, 1);
   await page.eval(() => document.querySelector("[role=alert] a").click());
   await arrive("PH-NEW1");
@@ -776,7 +814,7 @@ test("төлсний дараа хуудсаа дахин ачаалахад ш�
     return null;
   } }, { path: "/success/PH-LATE11" });
   // Ачаалж дуусаагүй хуудсанд ч «төлөх хэсэг алга» тул эцсийн дэлгэц гарахыг хүлээнэ.
-  await page.text("Төлбөр орлоо, баярлалаа");
+  await page.text("Захиалга баталгаажлаа");
   assert.equal(await page.eval(() => /Банкны апп-аараа|Дахин оролдох/.test(document.body.innerText)), false, "төлөх хэсэг алга");
   await sleep(500);
   const asked = page.requests.filter((r) => r.path.startsWith("/orders/PH-LATE11"));
