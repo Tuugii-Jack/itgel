@@ -80,7 +80,7 @@ for (const size of SCREENS) {
     assert.deepEqual((await codes()).sort(), ["PH-002DEL", "PH-003DEL"]);
     assert.equal(gives().length, 1);
     assert.match(gives()[0].key, /^[\w-]{20,}$/);
-    assert.deepEqual(gives()[0].body.deliveries.find((row) => row.id === "d0"), { id: "d0", courierId: "k1", items: [{ itemId: "d0-1", qty: 1 }] });
+    assert.deepEqual(gives()[0].body.deliveries.find((row) => row.id === "d0"), { id: "d0", courierId: "k1", district: "Баянзүрх", khoroo: "26-р хороо", addressText: "Хүннү хотхон, 312-р байр, 5 давхар, 41 тоот", items: [{ itemId: "d0-1", qty: 1 }] });
     await page.settled();
     assert.deepEqual((await tabs("Шат")).slice(0, 2), ["Бэлдэх 2", "Жолоочид өгсөн 4"]);
     assert.deepEqual(page.errors, []);
@@ -185,6 +185,101 @@ for (const size of SCREENS) {
     assert.equal(server.trips.filter((trip) => trip.deliveredAt || trip.returnedAt).length, 0);
   });
 }
+
+for (const size of SCREENS) {
+  test(`${size.width}: төлбөр дутуу нь хамгийн доор, шар, улаан биш, хэвлэгдэхгүй, өгөгдөхгүй; төлмөгц дээшээ орно`, async () => {
+    const server = stockServer();
+    Object.assign(server.deliveries[0], ago(100));
+    server.deliveries[0].order.shopDueAmount = 5000;
+    await open(server, "", size);
+    await page.text("Төлбөр хүлээж байна, 1");
+    assert.equal((await codes()).at(-1), "PH-000DEL");
+    const row = await page.eval(() => { const e = [...document.querySelectorAll("main article")].at(-1); return { text: e.innerText, age: e.querySelector("[data-age]").dataset.age, box: Boolean(e.querySelector('input[type="checkbox"]')) }; });
+    assert.ok(row.text.includes("Төлбөр дутуу 5,000₮") && !/цаг болсон/.test(row.text), row.text);
+    assert.deepEqual([row.age, row.box], ["unpaid", false]);
+    await page.text("хүргэгчгүй 2, төлбөр дутуу 1 нь орохгүй");
+    assert.equal(await wide(), 0);
+    await shot(`unpaid-top-${size.width}`);
+    await page.eval(() => document.querySelector('section[aria-label="Төлбөр хүлээж байна"]').scrollIntoView({ block: "center" }));
+    await shot(`unpaid-${size.width}`);
+    await catchPrint();
+    await page.press(`${GIVE} (3)`);
+    assert.deepEqual(sheets(await printed()), [["Б. Жолооч", ["PH-001DEL", "PH-1002DEL", "PH-1003DEL"]]]);
+    await yes("Тийм, өгсөн");
+    await page.text("3 хүргэлтийг жолоочид өгсөн.");
+    assert.ok((await codes()).includes("PH-000DEL"));
+    server.deliveries[0].order.shopDueAmount = 0;
+    Object.assign(server.deliveries[0], ago(0));
+    await page.goto("/workspace/shop/deliveries");
+    await page.press(`${GIVE} (1)`);
+    assert.ok(!(await body()).includes("Төлбөр хүлээж байна"));
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test("390: гурван шат нэг мөрөнд, дүүрэг, хайлт «Шүүх» дотор, эхний хүргэлт гүйлгэхгүйгээр бүтэн; 360-д ч шат багтана", async () => {
+  const server = stockServer();
+  server.busy = true;
+  await open(server, "", PHONE);
+  await page.text("PH-000DEL");
+  await page.settled();
+  const fits = () => page.eval(() => { const nav = document.querySelector('nav[aria-label="Шат"]'), all = [...nav.children].map((e) => e.getBoundingClientRect()); return { rows: new Set(all.map((r) => Math.round(r.top))).size, scroll: nav.scrollWidth - nav.clientWidth, inside: all.every((r) => r.left >= 0 && r.right <= innerWidth), cut: [...nav.children].some((e) => e.scrollWidth > e.clientWidth) }; });
+  assert.deepEqual(await fits(), { rows: 1, scroll: 0, inside: true, cut: false });
+  const seen = await page.eval(() => { const card = document.querySelector("main article").getBoundingClientRect(), bar = document.querySelector("[data-bottom-bar]").getBoundingClientRect(); return { scroll: scrollY, bottom: card.bottom, limit: bar.top }; });
+  assert.ok(seen.scroll === 0 && seen.bottom <= seen.limit, JSON.stringify(seen));
+  await shot("compact-390");
+  assert.equal(await page.eval(() => document.querySelector("main input[aria-label^='Код']").getClientRects().length), 0);
+  await page.press("Шүүх");
+  await tab("Дүүрэг", "Сүхбаатар");
+  await page.waitFor("шүүсэн", () => document.querySelectorAll("main article").length === 1);
+  await shot("filter-390");
+  await page.press("Шүүх 1");
+  await page.waitFor("хаагдсан", () => document.querySelector("main input[aria-label^='Код']").getClientRects().length === 0);
+  assert.equal((await codes()).length, 1, "хаасан ч шүүлт хэвээр, товчин дээр харагдана");
+  server.trips.push(...Array.from({ length: 120 }, (_, i) => ({ id: `x${i}`, deliveryId: "d1", batchId: "z", givenAt: new Date().toISOString(), deliveredAt: null, returnedAt: null, chosenAt: new Date().toISOString(), courierId: "k1", courierName: "Б. Жолооч", itemIds: [] })));
+  await page.close();
+  await open(server, "", { width: 360, height: 740 });
+  await page.text("PH-000DEL");
+  assert.deepEqual(await fits(), { rows: 1, scroll: 0, inside: true, cut: false });
+  assert.equal(await wide(), 0);
+});
+
+test("1280: дүүрэг, хайлт, тайлбарууд хэвээр ил, «Шүүх» товчгүй; цэсний тоо «Бэлдэх»-тэй хамт өөрчлөгдөнө", async () => {
+  const server = stockServer();
+  await open(server);
+  await page.text("PH-000DEL");
+  const text = await body();
+  for (const part of ["Хамгийн удсан нь дээрээ.", "Асаавал дэлгүүрт анхааруулга гарна.", "2 хүргэлт хүргэгчгүй байна", "Бүх дүүрэг"]) assert.ok(text.includes(part), part);
+  assert.ok(!text.includes("Шүүх"));
+  const menu = () => page.eval(() => document.querySelector('a[href="/workspace/shop/deliveries"]').innerText.replace(/\s+/g, " ").trim());
+  await page.waitFor("цэсний тоо", () => /6/.test(document.querySelector('a[href="/workspace/shop/deliveries"]').innerText));
+  await catchPrint();
+  await page.press(`${GIVE} (4)`);
+  await yes("Тийм, өгсөн");
+  await page.waitFor("цэсний тоо 2", () => /\b2\b/.test(document.querySelector('a[href="/workspace/shop/deliveries"]').innerText));
+  assert.deepEqual([(await tabs("Шат"))[0], await menu()], ["Бэлдэх 2", "Хүргэлт 2"]);
+});
+
+test("хэвлэсний дараа хаяг нь солигдсон хүргэлт үлдэж, дахин хэвлэхийг хэлнэ; бусад нь өгөгдөнө", async () => {
+  const server = stockServer();
+  await open(server);
+  await page.text("PH-000DEL");
+  await catchPrint();
+  await page.press(`${GIVE} (4)`);
+  await printed();
+  server.deliveries[0].addressText = "Шинэ байр 9";
+  await yes("Тийм, өгсөн");
+  await page.text("PH-000DEL: Хаяг нь солигдсон. Дахин хэвлэнэ үү.");
+  await page.text("Шинэ байр 9");
+  assert.equal(server.trips.length, 3);
+  await page.settled();
+  await shot("moved-1280");
+  await page.press(`${GIVE} (1)`);
+  assert.match(await printed(1), /Шинэ байр 9/);
+  await yes("Тийм, өгсөн");
+  await page.text("1 хүргэлтийг жолоочид өгсөн.");
+  assert.equal(server.trips.length, 4);
+});
 
 test("асууж байхад хуудас хаагдсан, өөр шат руу шилжсэн бол юу ч шилжихгүй, асуулт буцаж гарахгүй", async () => {
   const server = stockServer();
@@ -352,11 +447,11 @@ test("шат солигдож байхад хуучин мөр дээр юу ч 
 test("«Ачаалалтай»: засах эрхтэй хүн л солино; STAFF зөвхөн харна, хэвлэнэ", async () => {
   const server = stockServer();
   await open(server, "", PHONE);
-  await page.text("Асаавал дэлгүүрт анхааруулга гарна.");
   await page.text("PH-000DEL");
+  assert.ok((await page.eval(() => document.querySelector('[role="switch"][aria-label="Ачаалалтай"]').closest("section").getBoundingClientRect().height)) <= 56, "утсанд нэг мөр");
   server.delay = 150;
   await page.eval(() => { const e = document.querySelector('[role="switch"][aria-label="Ачаалалтай"]'); for (let i = 0; i < 4; i += 1) e.click(); });
-  await page.text("анхааруулга гарч байна.");
+  await page.waitFor("асаасан", () => document.querySelector('[role="switch"][aria-label="Ачаалалтай"]').getAttribute("aria-checked") === "true");
   assert.deepEqual(wrote(), [["PATCH", "/admin/deliveries/busy", { busy: true }]]);
   await shot("busy-390");
   await page.close();
@@ -366,7 +461,7 @@ test("«Ачаалалтай»: засах эрхтэй хүн л солино; 
   await open(staff, "", PHONE);
   await page.settled();
   await page.goto("/workspace/shop/deliveries");
-  await page.text("Ачаалалтай: дэлгүүрт анхааруулга гарч байна.");
+  await page.text("Ачаалалтай");
   await page.text("PH-000DEL");
   const locked = () => page.eval(() => document.querySelectorAll('main [role="switch"], main article button, main article input, main article select').length);
   assert.equal(await locked(), 0);

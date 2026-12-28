@@ -7,7 +7,7 @@ import { Button, ChoiceCard, ErrorNote, IconButton, LinkButton, Notice, Textarea
 import { BackIcon, StoreIcon, TruckIcon } from "@/components/ui/icons";
 import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { api, ApiError } from "@/lib/api";
-import { DELIVERY_BUSY, DELIVERY_TERMS } from "@/lib/delivery";
+import { DELIVERY_BUSY, DELIVERY_TERMS, movedAlong } from "@/lib/delivery";
 import { money } from "@/lib/format";
 import { itemNeedsFulfilment, ITEM_FULFILMENT_LABEL } from "@/lib/fulfilment";
 import { UB_DISTRICTS } from "@/lib/locations";
@@ -102,6 +102,7 @@ export function FulfilmentChooser({
     liveItems.reduce((sum, item) => sum + lineCargo(item), 0),
   );
   const cargoDue = unpaidTowardCargo(order, allCargo, type === "DELIVERY");
+  const moved = type === "DELIVERY" ? movedAlong(order, { district, khoroo, address }) : [];
   const needsCargoPay = type === "DELIVERY" && cargoDue > 0;
 
   const submit = async () => {
@@ -279,6 +280,7 @@ export function FulfilmentChooser({
             </dl>
             {type === "PICKUP" && cargoDue > 0 && <p className="mt-2 mb-0 text-[15px] leading-[1.5] text-ink-2">Каргогоо захиалгынхаа хуудаснаас QPay-ээр төлнө. Төлсний дараа бараагаа авна.</p>}
             <div className="mt-5 flex flex-col gap-3">
+              {moved.length > 0 && <Notice tone="warn" title="Бэлдэж байгаа бараа ч энэ хаягаар очно">{moved.join(", ")}</Notice>}
               {error && <ErrorNote>{error}</ErrorNote>}
               <Button full size="lg" onClick={submit} disabled={selectedCount === 0} busyText="Хадгалж байна…">{needsCargoPay ? "Карго төлөөд баталгаажуулах" : "Баталгаажуулах"}</Button>
             </div>

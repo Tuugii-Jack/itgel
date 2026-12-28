@@ -6,6 +6,7 @@ import { loadHandoverPieceEvents } from '../../lib/handoverEvents.js';
 import { loadReturnsAfterHandover } from '../../services/salesReturns.js';
 import { SHOP_SALES_ORDER_WHERE } from '../../lib/inventoryOwner.js';
 import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
+import { deliveriesToPrepare } from '../../modules/deliveries/withCourier.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 
 export const adminReportsRouter = Router();
@@ -230,7 +231,8 @@ adminReportsRouter.get(
         prisma.order.count({ where: { deletedAt: null, status: 'NEW', ...SHOP_STAFF_ORDER_WHERE } }),
         prisma.order.count({ where: { deletedAt: null, status: 'IN_TRANSIT', ...SHOP_STAFF_ORDER_WHERE } }),
         prisma.order.count({ where: { deletedAt: null, status: 'ARRIVED', ...SHOP_STAFF_ORDER_WHERE } }),
-        prisma.delivery.count({ where: { status: { not: 'DELIVERED' } } }),
+        // Хүргэлт хуудасны «Бэлдэх»-тэй ижил тоо.
+        deliveriesToPrepare(prisma).then((ids) => ids.length),
         prisma.productRound.count({
           where: {
             deletedAt: null,
