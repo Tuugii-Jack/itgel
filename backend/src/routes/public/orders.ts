@@ -454,6 +454,9 @@ publicOrdersRouter.patch(
     if (order.status === 'CANCELLED') {
       throw conflict('Цуцлагдсан захиалга дээр төлбөрийн хэлбэр солих боломжгүй.');
     }
+    if (isOrdered(order)) {
+      throw conflict('Захиалсан барааны төлбөрийн хэлбэрийг солих боломжгүй.');
+    }
     if (order.payeeKind === 'LEASING' && !order.isLeasing) {
       throw conflict('Лизингийн бэлэн барааны захиалгыг лизингээр төлөх боломжгүй.');
     }

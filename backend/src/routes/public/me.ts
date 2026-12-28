@@ -6,7 +6,10 @@ import { badRequest, conflict, forbidden, notFound, unauthorized } from "../../l
 import { toIso } from "../../lib/date.js";
 import { orderCanChooseFulfilment } from "../../lib/itemFulfilment.js";
 import { requireCustomer, resolveAuth } from "../../middleware/auth.js";
-import { asyncHandler, query, validate } from "../../middleware/validate.js";
+import { asyncHandler, param, query, validate } from "../../middleware/validate.js";
+import { readCheckoutIdempotencyKey } from "../../lib/checkoutIdempotency.js";
+import { customerCart, removeFromCart } from "../../modules/orders/cart.js";
+import { customerGoods, GOODS_TABS, type GoodsTab } from "../../modules/orders/goods.js";
 import { qtyWithCourier } from "../../modules/deliveries/withCourier.js";
 import { computeTotals, paymentState } from "../../services/money.js";
 import { serializeLeasing } from "../../lib/leasing.js";
@@ -30,7 +33,7 @@ import {
   refundPayoutStatus,
 } from "../../services/serialize.js";
 import { paidRefundIds } from "../../services/returns.js";
-import { ipLimiters, RateLimiter } from "../../lib/rateLimit.js";
+import { customerRateLimit, ipLimiters, RateLimiter } from "../../lib/rateLimit.js";
 import { currentLeasingPayGaps, getSettingsCached } from "../../services/settings.js";
 import {
   findPendingEmailChange,
@@ -345,10 +348,44 @@ publicMeRouter.post(
   }),
 );
 
+const removeLimiter = customerRateLimit(30, 10 * 60 * 1000);
+
 const ordersQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
+
+/** GET /api/me/cart — төлөөгүй захиалгууд нь: аль ч төхөөрөмж дээр сагсанд гарна. */
+publicMeRouter.get(
+  "/cart",
+  requireCustomer,
+  asyncHandler(async (req, res) => {
+    const key = readCheckoutIdempotencyKey(req.headers["idempotency-key"]);
+    res.json({ data: await customerCart(req.auth!.sub, await currentLeasingPayGaps(), key ?? undefined) });
+  }),
+);
+
+/** DELETE /api/me/cart/:code — мөнгө огт ороогүй захиалгаа сагснаас хасаж цуцална. */
+publicMeRouter.delete(
+  "/cart/:code",
+  requireCustomer,
+  removeLimiter,
+  validate({ params: z.object({ code: z.string().min(3).max(20) }) }),
+  asyncHandler(async (req, res) => {
+    await removeFromCart(param(req, "code").toUpperCase(), req.auth!.sub);
+    res.json({ data: { removed: true } });
+  }),
+);
+
+/** GET /api/me/goods — «Миний захиалга»: бараа бүр нэг мөр, тоо, хуудаслалт сервер дээр. */
+publicMeRouter.get(
+  "/goods",
+  requireCustomer,
+  validate({ query: ordersQuery.extend({ state: z.enum(GOODS_TABS).default("all") }) }),
+  asyncHandler(async (req, res) => {
+    res.json(await customerGoods(req.auth!.sub, query<{ state: GoodsTab; page: number; pageSize: number }>(req), await currentLeasingPayGaps()));
+  }),
+);
 
 /** POST /api/me/goods/fulfilment — өөр өөр захиалгын ирсэн барааг хамт, нэг хаягаар. Бүгд хадгалагдана, эсвэл аль нь ч үгүй. */
 publicMeRouter.post(
