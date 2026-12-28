@@ -231,7 +231,7 @@ describe('Шалгах төлбөр', () => {
     }
     const rows = (await api('/admin/work/today?card=money_exception', 'GET', admin.headers)).json.data;
     expect(rows.find((item: any) => item.id === row.alertId)).toMatchObject({
-      code: row.order.code, label: 'Цуцлагдсан захиалгад орсон төлбөр', href: `/workspace/shop?order=${row.order.id}`,
+      title: expect.any(String), label: expect.stringMatching(/^Цуцлагдсан захиалгад орсон төлбөр, .+, \d+-р сарын \d+$/), href: `/workspace/shop?order=${row.order.id}`,
     });
     const staff = await seed.seedAdmin('STAFF');
     const staffCards = (await api('/admin/work/today', 'GET', staff.headers)).json.data.cards;

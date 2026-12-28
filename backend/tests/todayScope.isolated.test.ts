@@ -112,7 +112,7 @@ describe('өнөөдрийн ажил — лизингийн эзэн + due_toda
 
     const collectedA = await fetch(`${server.url}/api/leasing/work/today?card=collected_today`, { headers: a.headers });
     const collectedBodyA = (await collectedA.json()) as { data: { code?: string; amount?: number }[] };
-    expect(JSON.stringify(collectedBodyA)).not.toContain(orderB.order.code);
+    expect(JSON.stringify(collectedBodyA)).not.toContain(orderB.order.id);
     expect(collectedBodyA.data.some((row) => row.amount === 50_000)).toBe(false);
 
     const collectedOwner = await fetch(
@@ -120,21 +120,23 @@ describe('өнөөдрийн ажил — лизингийн эзэн + due_toda
       { headers: owner.headers },
     );
     const collectedOwnerBody = JSON.stringify(await collectedOwner.json());
-    expect(collectedOwnerBody).toContain(orderB.order.code);
+    expect(collectedOwnerBody).toContain(orderB.order.id);
 
     const asOwnerACollected = await fetch(
       `${server.url}/api/leasing/work/today?card=collected_today&ownerAdminId=${a.admin.id}`,
       { headers: owner.headers },
     );
-    expect(JSON.stringify(await asOwnerACollected.json())).not.toContain(orderB.order.code);
+    expect(JSON.stringify(await asOwnerACollected.json())).not.toContain(orderB.order.id);
 
     const asOwnerA = await fetch(
       `${server.url}/api/leasing/work/today?card=due_today&ownerAdminId=${a.admin.id}`,
       { headers: owner.headers },
     );
     const ownerA = JSON.stringify(await asOwnerA.json());
-    expect(ownerA).toContain(orderA.order.code);
-    expect(ownerA).not.toContain(orderB.order.code);
+    expect(ownerA).toContain(orderA.order.id);
+    expect(ownerA).not.toContain(orderB.order.id);
+    // Дотоод код админд харагдахгүй: мөр нь хүн, бараагаар нэрлэгдэнэ.
+    for (const text of [collectedOwnerBody, ownerA]) for (const one of [orderA, orderB]) expect(text).not.toContain(one.order.code);
   });
 
   it('бүрэн төлөгдсөн өнөөдрийн хуваарь нийт/төлсөн/үлдсэн харагдана', async () => {
@@ -162,10 +164,10 @@ describe('өнөөдрийн ажил — лизингийн эзэн + due_toda
       headers: leasing.headers,
     });
     const list = (await listRes.json()) as {
-      data: { code: string; amount: number; paidAmount: number; remainingAmount: number }[];
+      data: { id: string; amount: number; paidAmount: number; remainingAmount: number }[];
     };
     expect(list.data).toHaveLength(1);
-    expect(list.data[0]?.code).toBe(paid.order.code);
+    expect(list.data[0]?.id).toBe(paid.order.id);
     expect(list.data[0]?.amount).toBe(10_000);
     expect(list.data[0]?.paidAmount).toBe(10_000);
     expect(list.data[0]?.remainingAmount).toBe(0);

@@ -57,6 +57,7 @@ function item(id: string, arrivedQty: number, handedOver = false, qty = 1) {
       id: `order-${id}`,
       code: `ORD-${id}`,
       customerId: `customer-${id}`,
+      customer: { name: `Хүн ${id}`, phone: null },
       createdAt: new Date(`2026-08-0${id}T00:00:00Z`),
       status: handedOver ? 'HANDED_OVER' : 'ARRIVED',
       deletedAt: null,
