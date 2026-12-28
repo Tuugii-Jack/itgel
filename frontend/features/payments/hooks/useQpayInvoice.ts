@@ -34,6 +34,8 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
   const [error, setError] = useState<string | null>(null);
   /** Хэрэглэгч шалгасан ч төлбөр хараахан ирээгүй. */
   const [notYet, setNotYet] = useState(false);
+  /** Харуулж байсан QR хаагдсан: өөр төхөөрөмж дээр, эсвэл бусад захиалгатайгаа хамт шинэ QR гарсан. */
+  const [stale, setStale] = useState(false);
 
   const cargo = purpose === "CARGO";
   const fee = Boolean(!cargo && order.isLeasing && (order.nextPayKind === "FEE" || !order.leasingFeePaid));
@@ -47,6 +49,7 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
     setBusy(true);
     setError(null);
     setNotYet(false);
+    setStale(false);
     try {
       const next = await api.createQpayInvoice(
         order.code,
@@ -77,6 +80,7 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
   useOnKeyChange(invoiceKey, () => {
     lastAutoInvoiceKey.current = null;
     if (ready) setInvoice(null);
+    setStale(false);
   });
 
   const autoKind = cargo ? "cargo" : split ? null : fee ? "fee" : "full";
@@ -104,7 +108,11 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
       } else {
         if (source === "user") setNotYet(true);
         // Нээлттэй байсан QR хаагдсан (ажилтан захиалгыг зассан): шинэ дүнгээр нь дахин үзүүлнэ.
-        if (!cargo && shownInvoice && status.invoiceId !== shownInvoice) onPaid?.();
+        if (!cargo && shownInvoice && status.invoiceId !== shownInvoice) {
+          setInvoice(null);
+          setStale(true);
+          onPaid?.();
+        }
       }
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Төлбөр шалгаж чадсангүй.");
@@ -119,5 +127,5 @@ export function useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt }: 
     return () => window.removeEventListener("focus", onFocus);
   }, [ready, shownInvoice, verify]);
 
-  return { invoice, busy, error, notYet, amount, cargo, fee, split, issue, reset, verify };
+  return { invoice, busy, error, notYet, stale, amount, cargo, fee, split, issue, reset, verify };
 }

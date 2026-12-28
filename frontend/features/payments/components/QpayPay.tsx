@@ -28,20 +28,60 @@ type Props = {
   onCheck?: () => void;
 };
 
-/** Дүн, QR, банкны апп, хүлээж буй мэдээлэл. Өргөн газарт хоёр багана болно. */
+/** Нэг захиалгын төлбөр өөрийнх нь QR-аар. */
 export function QpayPay({ order, store, ready, purpose = "ORDER", label, children, footer, onPaid, onPayAttempt, stopped, onCheck }: Props) {
   const pay = useQpayInvoice({ order, ready, purpose, onPaid, onPayAttempt });
-  const phone = order.contact?.phone ?? store.phone;
-  const amount = pay.invoice?.amount ?? pay.amount;
-
-  const head = (
-    <header className="@3xl:text-left text-center">
-      <div className="text-[16px] text-ink-2 @3xl:text-[18px]">{label}</div>
-      <div className="tnum mt-0.5 text-[44px] leading-[1.1] font-extrabold tracking-[-0.035em] text-secondary @3xl:text-[60px]">{money(amount)}</div>
-      <div className="tnum mt-2 text-[15px] wrap-anywhere text-ink-2 @3xl:text-[18px]">{orderName(order)}</div>
-    </header>
+  const nothingPaid = order.paidAmount - order.refundedAmount <= 0;
+  const head = <PayHead label={label} amount={pay.invoice?.amount ?? pay.amount}>{orderName(order)}</PayHead>;
+  return (
+    <PayView
+      head={ready && pay.split ? <SplitAmount order={order} label={label} pay={pay} /> : head}
+      ready={ready}
+      phone={order.contact?.phone ?? store.phone}
+      chatUrl={order.contact?.chatUrl ?? null}
+      invoice={pay.invoice}
+      error={pay.error}
+      stale={pay.stale}
+      idle={pay.split}
+      onRenew={() => pay.issue(pay.split || pay.fee ? pay.amount : undefined, "user")}
+      waiting={waitingText({ notYet: pay.notYet, stopped, fee: pay.fee, cancelHours: !pay.cargo && nothingPaid ? store.unpaidCancelHours : 0 })}
+      onCheck={async () => { onCheck?.(); await pay.verify("user"); }}
+      onOpen={() => onPayAttempt?.()}
+      footer={footer}
+    >
+      {children}
+    </PayView>
   );
+}
 
+export const PayHead = ({ label, amount, children }: { label: string; amount: number; children: ReactNode }) => (
+  <header className="@3xl:text-left text-center">
+    <div className="text-[16px] text-ink-2 @3xl:text-[18px]">{label}</div>
+    <div className="tnum mt-0.5 text-[44px] leading-[1.1] font-extrabold tracking-[-0.035em] text-secondary @3xl:text-[60px]">{money(amount)}</div>
+    <div className="tnum mt-2 text-[15px] wrap-anywhere text-ink-2 @3xl:text-[18px]">{children}</div>
+  </header>
+);
+
+/** Дүн, QR, банкны апп, хүлээж буй мэдээлэл. Өргөн газарт хоёр багана болно. Нэг захиалгын ч, олон захиалгын ч QR. */
+export function PayView({ head, ready, phone, chatUrl, invoice, error, stale, idle, onRenew, waiting, onCheck, onOpen, children, footer }: {
+  /** Дүн, нэр. Лизингийн хуваарьт төлөлтөд дүн сонгох хэсэг. */
+  head: ReactNode;
+  ready: boolean;
+  phone: string;
+  chatUrl: string | null;
+  invoice: QpayInvoice | null;
+  error: string | null;
+  /** Энэ QR хаагдсан: өөр төхөөрөмж дээр шинэ QR гарсан. */
+  stale?: boolean;
+  /** Хэрэглэгч дүнгээ сонгох хүртэл QR үүсгэхгүй. */
+  idle?: boolean;
+  onRenew: () => unknown;
+  waiting: { title: string; text: string };
+  onCheck: () => unknown;
+  onOpen?: () => void;
+  children?: ReactNode;
+  footer?: ReactNode;
+}) {
   if (!ready) {
     return (
       <div className="flex flex-col gap-5">
@@ -53,36 +93,34 @@ export function QpayPay({ order, store, ready, purpose = "ORDER", label, childre
   }
 
   // Нэхэмжлэл ирэхэд банкны жагсаалт нэмэгддэг: доорх зүйлийг тэр болтол зурахгүй, эс бөгөөс доош үсэрнэ.
-  const settled = Boolean(pay.invoice || pay.error || pay.split);
-
-  const check = async () => {
-    onCheck?.();
-    await pay.verify("user");
-  };
-
+  const settled = Boolean(invoice || error || stale || idle);
   return (
     <div className="@container">
       <div className="flex flex-col gap-6 @3xl:grid @3xl:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)] @3xl:grid-rows-[auto_1fr] @3xl:gap-x-14 @3xl:gap-y-8">
-        <div className="@3xl:col-start-2 @3xl:pt-4">
-          {pay.split ? <SplitAmount order={order} label={label} pay={pay} /> : head}
-        </div>
+        <div className="@3xl:col-start-2 @3xl:pt-4">{head}</div>
 
         <div className="flex flex-col gap-6 empty:hidden @3xl:col-start-1 @3xl:row-span-2 @3xl:row-start-1">
-          {(pay.invoice || (!pay.split && !pay.error)) && <QrPanel invoice={pay.invoice} />}
-          {pay.error && <ErrorNote onRetry={() => pay.issue(pay.split || pay.fee ? pay.amount : undefined, "user")}>{pay.error}</ErrorNote>}
-          {pay.invoice && <BankLinks invoice={pay.invoice} onOpen={() => onPayAttempt?.()} />}
+          {(invoice || (!idle && !error && !stale)) && <QrPanel invoice={invoice} />}
+          {error && <ErrorNote onRetry={onRenew}>{error}</ErrorNote>}
+          {stale && !error && (
+            <section role="status" className="flex flex-col items-start gap-3.5 rounded-[20px] bg-warn-bg p-5 text-warn">
+              <div><h2 className="m-0 text-[19px] font-bold">Энэ QR хүчингүй болсон</h2><p className="mt-1 mb-0 text-[16px] leading-[1.45]">Өөр төхөөрөмж дээр шинэ QR гарсан, эсвэл захиалга өөрчлөгдсөн байна.</p></div>
+              <Button size="bar" onClick={onRenew} busyText="QR үүсгэж байна…">Шинэ QR авах</Button>
+            </section>
+          )}
+          {invoice && <BankLinks invoice={invoice} onOpen={() => onOpen?.()} />}
           {!settled && <BanksSkeleton />}
         </div>
 
         <div className={`flex-col gap-5 @3xl:col-start-2 @3xl:flex ${settled ? "flex" : "hidden"}`}>
           {/* Утсанд төлөх, шалгах нь түрүүлж, тайлбар нь доор. */}
           <div className="order-last flex flex-col gap-5 empty:hidden @3xl:order-none">{children}</div>
-          {pay.invoice && (
+          {invoice && (
             <>
-              <Waiting pay={pay} order={order} store={store} stopped={stopped} />
+              <Waiting {...waiting} />
               <div className="flex flex-col gap-2 @3xl:flex-row @3xl:flex-wrap @3xl:items-center">
-                <Button size="bar" onClick={check} busyText="Шалгаж байна…" className="w-full @3xl:w-auto">Төлбөр шалгах</Button>
-                <Help phone={phone} chatUrl={order.contact?.chatUrl ?? null} />
+                <Button size="bar" onClick={onCheck} busyText="Шалгаж байна…" className="w-full @3xl:w-auto">Төлбөр шалгах</Button>
+                <Help phone={phone} chatUrl={chatUrl} />
               </div>
             </>
           )}
@@ -159,26 +197,25 @@ function BankLogo({ logo }: { logo: string | null }) {
   return <img src={logo} alt="" width={36} height={36} onError={() => setFailed(true)} className="size-9 shrink-0 rounded-[8px] bg-white object-contain" />;
 }
 
-function Waiting({ pay, order, store, stopped }: { pay: ReturnType<typeof useQpayInvoice>; order: PublicOrder; store: Store; stopped?: boolean }) {
-  const nothingPaid = order.paidAmount - order.refundedAmount <= 0;
-  const [title, text] = pay.notYet
+/** `cancelHours` — огт төлөөгүй захиалга хэдэн цагийн дараа цуцлагдах. Хамаагүй бол 0. */
+export function waitingText({ notYet, stopped, fee, cancelHours }: { notYet: boolean; stopped?: boolean; fee?: boolean; cancelHours: number }): { title: string; text: string } {
+  const [title, text] = notYet
     ? ["Төлбөр хараахан ирээгүй байна", "Сая төлсөн бол түр хүлээгээд дахин шалгана уу."]
     : stopped
       ? ["Автомат шалгалт зогссон", "Төлсөн бол «Төлбөр шалгах» дарна уу. Дахин автоматаар шалгаж эхэлнэ."]
       : ["Төлбөр хүлээж байна", "Төлмөгц энэ хуудас өөрөө шинэчлэгдэнэ."];
-  return (
-    <div role="status" className="flex gap-3 rounded-[16px] bg-warn-bg p-4 text-warn">
-      <ClockIcon />
-      <div>
-        <div className="text-[17px] font-bold">{title}</div>
-        <p className="tnum mt-1 mb-0 text-[15px] leading-[1.45]">
-          {text}
-          {!pay.cargo && nothingPaid && store.unpaidCancelHours > 0 && ` ${store.unpaidCancelHours} цагийн дотор ${pay.fee ? "шимтгэлээ " : ""}төлөөгүй бол захиалга цуцлагдана.`}
-        </p>
-      </div>
-    </div>
-  );
+  return { title, text: cancelHours > 0 ? `${text} ${cancelHours} цагийн дотор ${fee ? "шимтгэлээ " : ""}төлөөгүй бол захиалга цуцлагдана.` : text };
 }
+
+const Waiting = ({ title, text }: { title: string; text: string }) => (
+  <div role="status" className="flex gap-3 rounded-[16px] bg-warn-bg p-4 text-warn">
+    <ClockIcon />
+    <div>
+      <div className="text-[17px] font-bold">{title}</div>
+      <p className="tnum mt-1 mb-0 text-[15px] leading-[1.45]">{text}</p>
+    </div>
+  </div>
+);
 
 function Help({ phone, chatUrl }: { phone: string; chatUrl: string | null }) {
   const link = "flex min-h-12 items-center justify-center gap-2 px-3 text-[16px] font-semibold text-secondary no-underline";

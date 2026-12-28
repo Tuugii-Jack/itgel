@@ -1,9 +1,9 @@
 import { request } from "@/lib/api/client";
 import type { CartQuote } from "@/lib/cartParse";
-import type { CartOrder, CreatedOrder, CustomerGoods, CustomerGoodsPage, Fulfilment, PublicOrder, QpayInvoice } from "@/types";
+import type { ArrivedGoods, CartOrder, CombinedQpay, CreatedOrder, CustomerGoods, CustomerGoodsPage, Fulfilment, PublicOrder, QpayInvoice } from "@/types";
 
-/** Авах аргаа сонгосны дараах захиалга: төлбөр нь захиалга бүрд тусдаа. */
-export type ChosenOrder = Pick<PublicOrder, "code" | "fulfilment" | "cargoPayMethod" | "deliveryFee" | "dueAmount" | "cargoFee" | "storageFee" | "delivery" | "canChooseFulfilment">;
+/** Авах аргаа сонгосны дараах захиалга. `toPay` — бараагаа авахын тулд QPay-ээр төлөх дүн. */
+export type ChosenOrder = Pick<PublicOrder, "code" | "fulfilment" | "canChooseFulfilment"> & { toPay: number; account: "SHOP" | "LEASING" };
 
 export const shopOrdersApi = {
   /** Сагсны бүх мөрийн одоогийн үнэ, үлдэгдэл нэг хүсэлтээр. */
@@ -80,10 +80,21 @@ export const shopOrdersApi = {
       { method: "POST", auth: "customer" },
     ).then((r) => r.data),
 
+  /** Хэд хэдэн захиалгын дэлгүүрийн дансны төлбөрт нэг QR. Дүнг сервер бодно. */
+  combinedQpay: (codes: string[]) => request<CombinedQpay>("/me/qpay/invoice", { method: "POST", body: { codes }, auth: "customer" }).then((r) => r.data),
+  /** `open` — энэ QR-аар төлж болсоор байгаа. */
+  verifyCombinedQpay: (invoiceId: string) =>
+    request<{ paid: boolean; paidAmount: number; open: boolean }>(`/me/qpay/${encodeURIComponent(invoiceId)}/verify`, { method: "POST", auth: "customer" }).then((r) => r.data),
+
+  /** Ирсэн, аваагүй бараа: карго, хураамж, хадгалсан хаягтай. `code` — нэг захиалгынх. */
+  arrivedGoods: (code?: string) => request<ArrivedGoods>(`/me/goods/arrived${code ? `?code=${encodeURIComponent(code)}` : ""}`, { auth: "customer" }).then((r) => r.data),
+
   /** Нэг эсвэл хэд хэдэн захиалгын барааг хамт. Бүгд хадгалагдана, эсвэл аль нь ч үгүй. */
   chooseGoods: (body: {
     type: Fulfilment;
-    payMethod?: "QPAY";
+    payMethod?: "QPAY" | "STORE";
+    /** Өмнө сонгосон аргыг нь сольж байгаа мөрүүд. */
+    changing?: string[];
     district?: string;
     khoroo?: string;
     address?: string;

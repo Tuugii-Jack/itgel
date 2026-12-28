@@ -1,45 +1,38 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect } from "react";
 import { OrderThumb } from "@/components/shop/OrderThumb";
-import { Badge, Button, buttonClass, Empty, ErrorNote, LinkPending, Pressable, Skeleton, Stale } from "@/components/ui";
+import { Badge, Button, buttonClass, Empty, ErrorNote, LinkButton, LinkPending, Pressable, Skeleton, Stale } from "@/components/ui";
 import { BagIcon, BoxIcon, NextIcon } from "@/components/ui/icons";
-import { api, ApiError } from "@/lib/api";
 import { money } from "@/lib/format";
 import { selectionValues } from "@/lib/options";
-import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
-import type { CustomerGoods, CustomerGoodsPage, GoodsBalance, MyOrder, Store } from "@/types";
-import { loadOpenOrders, useGoodsList } from "../../hooks/useGoodsList";
-import { balanceText, canPick, deliveryLine, EMPTY_TAB, GOODS_STEPS, GOODS_TABS, goodsLine, goodsTabOf, type GoodsTab } from "../../lib/goods";
-import { FulfilmentChooser } from "../FulfilmentChooser";
+import { useNavigate } from "@/lib/useNavigate";
+import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
+import type { CustomerGoods, CustomerGoodsPage, GoodsBalance } from "@/types";
+import { useGoodsList } from "../../hooks/useGoodsList";
+import { balanceText, deliveryLine, EMPTY_TAB, GOODS_STEPS, GOODS_TABS, goodsLine, goodsTabOf, type GoodsTab } from "../../lib/goods";
+import { payHref } from "../../lib/collect";
+import { CollectPage } from "../CollectPage";
 
 /** Захиалсан бүх бараа нэг жагсаалтад, шинэ нь дээрээ. Төлөгдөөгүй нь энд биш, сагсанд. */
 export function MyGoods() {
   const [state, setState] = useWorkspaceQuery("state");
   const tab = goodsTabOf(state);
   const { list, fresh, error, load, more } = useGoodsList(tab);
-  const [choosing, setChoosing] = useState<{ orders: MyOrder[]; only: ReadonlySet<string>; store: Store } | null>(null);
-  const [chooseError, setChooseError] = useState<string | null>(null);
-  const startChoosing = async () => {
-    setChooseError(null);
-    try {
-      const [orders, store] = await Promise.all([loadOpenOrders(), api.store()]);
-      const only = new Set(orders.flatMap((order) => order.items.filter((item) => canPick(order, item)).map((item) => item.id)));
-      if (only.size === 0) return void load();
-      setChoosing({ orders: orders.filter((order) => order.items.some((item) => only.has(item.id))), only, store });
-      window.scrollTo(0, 0);
-    } catch (e) {
-      setChooseError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
-    }
-  };
-  const close = () => { setChoosing(null); window.scrollTo(0, 0); return load(); };
-  if (choosing) return <FulfilmentChooser {...choosing} onBack={close} onDone={close} />;
+  const [collect] = useWorkspaceQuery("collect"), collecting = collect === "1" || collect === "change";
+  const navigate = useNavigate();
+  // Авах хуудаснаас буцахад (утасны буцах товчоор ч) жагсаалт шинэчлэгдэнэ.
+  useEffect(() => (collecting ? () => void load() : undefined), [collecting, load]);
+  const open = (mode: "1" | "change") => { updateWorkspaceQuery({ collect: mode }); window.scrollTo(0, 0); };
+  const close = () => { updateWorkspaceQuery({ collect: null }, true); window.scrollTo(0, 0); };
+  if (collecting) return <CollectPage key={collect} mode={collect === "change" ? "change" : "new"} onBack={close} onDone={close} />;
 
   return (
     <div className="mx-auto w-full max-w-[860px] px-4 pt-[18px] pb-10 lg:px-6 lg:pt-11 lg:pb-20">
       <h1 className="m-0 mb-5 text-[32px] leading-[1.1] font-extrabold tracking-[-0.03em] text-secondary lg:mb-7 lg:text-[44px]">Миний захиалга</h1>
-      {list && list.arrived.count > 0 && <Arrived arrived={list.arrived} error={chooseError} onChoose={startChoosing} />}
+      {list?.toPay && <ToPay amount={list.toPay.amount} onPay={() => navigate(payHref(list.toPay!.codes))} onChange={() => open("change")} />}
+      {list && list.arrived.count > 0 && <Arrived arrived={list.arrived} onCollect={() => open("1")} />}
       {list?.balances.map((row) => <Balance key={`${row.orderCode}-${row.kind}`} row={row} />)}
       <Tiles tab={tab} counts={list?.meta.counts} onPick={(next) => setState(next === "all" ? null : next)} />
       {error && <div className="mb-5"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
@@ -58,17 +51,30 @@ export function MyGoods() {
   );
 }
 
-function Arrived({ arrived, error, onChoose }: { arrived: CustomerGoodsPage["arrived"]; error: string | null; onChoose: () => unknown }) {
+/** Авах аргаа сонгоод төлөөгүй: нэг товчоор үргэлжлүүлнэ. */
+function ToPay({ amount, onPay, onChange }: { amount: number; onPay: () => unknown; onChange: () => void }) {
   return (
-    <section aria-label="Ирсэн бараа" className="mb-3.5 rounded-[18px] bg-ok-bg p-[18px]">
+    <section aria-label="Карго төлөх" className="mb-3.5 rounded-[18px] bg-warn-bg p-[18px]">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3.5">
-        <div className="flex min-w-0 flex-[1_1_260px] items-center gap-3 text-ok">
-          <BoxIcon />
-          <div className="tnum text-[19px] leading-[1.3] font-bold">{arrived.count} бараа тань ирлээ{arrived.cargo > 0 && <span className="block text-[16px] font-semibold text-ink">карго нийт {money(arrived.cargo)}</span>}</div>
+        <div className="min-w-0 flex-[1_1_260px]">
+          <div className="text-[19px] leading-[1.3] font-bold text-warn">Сонголт хадгалагдсан</div>
+          <div className="mt-0.5 text-[16px]">Карго, хураамжаа төлсний дараа бараагаа авна.</div>
         </div>
-        <Button size="bar" onClick={onChoose} busyText="Ачаалж байна…" className="w-full sm:w-auto">Авах аргаа сонгох</Button>
+        <Button size="bar" onClick={onPay} className="tnum w-full sm:w-auto">{money(amount)} төлөх</Button>
       </div>
-      {error && <div className="mt-3"><ErrorNote>{error}</ErrorNote></div>}
+      <LinkButton onClick={onChange} className="mt-1.5 min-h-11 text-[16px]">Авах аргаа солих</LinkButton>
+    </section>
+  );
+}
+
+function Arrived({ arrived, onCollect }: { arrived: CustomerGoodsPage["arrived"]; onCollect: () => void }) {
+  return (
+    <section aria-label="Ирсэн бараа" className="mb-3.5 flex flex-wrap items-center gap-x-4 gap-y-3.5 rounded-[18px] bg-ok-bg p-[18px]">
+      <div className="flex min-w-0 flex-[1_1_260px] items-center gap-3 text-ok">
+        <BoxIcon />
+        <div className="tnum text-[19px] leading-[1.3] font-bold">{arrived.count} бараа тань ирлээ{arrived.cargo > 0 && <span className="block text-[16px] font-semibold text-ink">карго нийт {money(arrived.cargo)}</span>}</div>
+      </div>
+      <Button size="bar" onClick={onCollect} className="w-full sm:w-auto">{arrived.count > 1 ? "Бүгдийг нэг дор авах" : "Бараагаа авах"}</Button>
     </section>
   );
 }

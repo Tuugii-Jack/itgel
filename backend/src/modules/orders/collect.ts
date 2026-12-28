@@ -55,6 +55,8 @@ export async function arrivedGoods(customerId: string, code?: string) {
     return [{
       code: order.code, createdAt: order.createdAt.toISOString(), account: accountOf(order),
       due: { PICKUP: due('PICKUP'), DELIVERY: due('DELIVERY') },
+      /** `due` дотор орсон барааны үнийн үлдэгдэл. */
+      goodsDue: order.isLeasing ? 0 : Math.max(0, order.subtotal - (order.paidAmount - order.refundedAmount) - order.writtenOffAmount),
       /** Каргогоо дэлгүүрт төлнө гэж сонгосон. */
       payAtStore: order.cargoPayMethod === 'CASH',
       place: order.delivery && { district: order.delivery.district, khoroo: order.delivery.khoroo, addressText: order.delivery.addressText },
@@ -72,6 +74,6 @@ export async function arrivedGoods(customerId: string, code?: string) {
     /** Хүргүүлэх хаяг: одоо бэлдэж байгаа хүргэлтийнх, үгүй бол хадгалсан. */
     place: chosen ?? saved,
     /** Хураамж эхлэхээс өмнө үлдсэн үнэгүй хоног. Хураамжгүй бол null. */
-    freeDaysLeft: fees(rows.flatMap((row) => orders.find((order) => order.code === row.code)!.items.filter((item) => row.lines.some((line) => line.id === item.id)).map((item) => ({ ...item, fulfilment: null })))).freeDaysLeft,
+    freeDaysLeft: settings.storageFeePerDay <= 0 ? null : fees(rows.flatMap((row) => orders.find((order) => order.code === row.code)!.items.filter((item) => row.lines.some((line) => line.id === item.id)).map((item) => ({ ...item, fulfilment: null })))).freeDaysLeft,
   };
 }

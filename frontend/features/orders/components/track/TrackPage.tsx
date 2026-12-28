@@ -26,7 +26,8 @@ import type { OrderItem, PublicOrder, Store } from "@/types";
 import { GOODS_STEPS } from "../../lib/goods";
 import { stepOf } from "../../lib/states";
 import { headlineOf, itemHeadline, itemTimeline, STATUS_TONE, timelineOf } from "../../lib/trackView";
-import { FulfilmentChooser } from "../FulfilmentChooser";
+import type { CollectMode } from "../../lib/collect";
+import { CollectPage } from "../CollectPage";
 import { OrderMoney } from "../OrderMoney";
 import { DeliveryInfo, PickupInfo, StorageNote } from "./HandoverInfo";
 import { OrderedItems } from "./OrderedItems";
@@ -55,7 +56,7 @@ function TrackDetail({ code }: { code: string }) {
   /** «Миний захиалга»-аас нэг бараагаар нь орсон. */
   const wantedItem = query.get("item");
   const [order, setOrder] = useState<PublicOrder | null>(() => trackedOrders.peek(code));
-  const [choosing, setChoosing] = useState(wantsChoice);
+  const [choosing, setChoosing] = useState<CollectMode | null>(wantsChoice ? "new" : null);
   const [error, setError] = useState<string | null>(null);
   const [stopped, setStopped] = useState<PollStopReason | null>(null);
   const [restart, setRestart] = useState(0);
@@ -112,19 +113,9 @@ function TrackDetail({ code }: { code: string }) {
   const hold = leasingHoldsGoods(order);
   const goodsReady = order.canChooseFulfilment || order.items.some(itemNeedsFulfilment);
   const canChoose = goodsReady && !hold;
-  if (canChoose && choosing) {
-    if (!store) return <TrackSkeleton />;
-    return (
-      <FulfilmentChooser
-        order={order}
-        store={store}
-        onBack={() => setChoosing(false)}
-        onDone={(more) => {
-          if (!more) setChoosing(false);
-          return reload();
-        }}
-      />
-    );
+  const choose = (mode: CollectMode | null) => { setChoosing(mode); window.scrollTo(0, 0); };
+  if (choosing && (canChoose || (order.canRechoose && !hold))) {
+    return <CollectPage code={order.code} mode={choosing} onBack={() => { choose(null); void reload(); }} onDone={() => { choose(null); return reload(); }} />;
   }
 
   const pickupDue = unpaid && !hold && !order.isLeasing && order.fulfilment === "PICKUP" && order.paidAmount - order.refundedAmount >= order.subtotal;
@@ -150,14 +141,16 @@ function TrackDetail({ code }: { code: string }) {
     />
   );
   const focus = wantedItem ? order.items.find((item) => item.id === wantedItem) : undefined;
-  return <Tracked order={order} focus={focus} store={store} payment={payment} onChoose={canChoose ? () => setChoosing(true) : undefined} />;
+  return <Tracked order={order} focus={focus} store={store} payment={payment} onChoose={canChoose ? () => choose("new") : undefined} onChange={order.canRechoose && !hold ? () => choose("change") : undefined} />;
 }
 
-function Tracked({ order, focus, store, payment, onChoose }: { order: PublicOrder; /** Дарсан бараа: гарчиг, явц нь үүнийх. */ focus?: OrderItem; store: Store | null; payment: ReactNode; onChoose?: () => void }) {
+function Tracked({ order, focus, store, payment, onChoose, onChange }: { order: PublicOrder; /** Дарсан бараа: гарчиг, явц нь үүнийх. */ focus?: OrderItem; store: Store | null; payment: ReactNode; onChoose?: () => void; /** Сонгосон аргаа солих: жолоочид өгөөгүй үед. */ onChange?: () => void }) {
   const { title, detail } = focus ? itemHeadline(order, focus) : headlineOf(order);
   const name = focus?.name ?? goodsLabel(order), others = focus ? order.items.filter((item) => item !== focus) : [];
   const stages = order.nextAction?.progress?.length ? order.nextAction.progress : buildOrderStages(order.status);
   const next = order.nextAction;
+  // Хүргүүлэхээ болиод өөрөө авахаар сольсон бол өмнөх хүргэлт харагдахгүй.
+  const delivers = Boolean(order.delivery && (order.deliveries?.length || order.fulfilment === "DELIVERY"));
   const plan = order.status === "CANCELLED" ? null : order.payPlan;
   const waiting = order.status !== "CANCELLED" && order.status !== "HANDED_OVER" && order.items.every((item) => item.cancelled || item.itemStatus === "waiting");
   return (
@@ -198,7 +191,7 @@ function Tracked({ order, focus, store, payment, onChoose }: { order: PublicOrde
 
         <div className="grid gap-9 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr] lg:gap-x-14">
           <div className="flex flex-col gap-9">
-            {order.delivery && <DeliveryInfo order={order} busy={store?.deliveryBusy} />}
+            {delivers && <DeliveryInfo order={order} busy={store?.deliveryBusy} onChange={onChange} />}
             {plan && !payment && <PaySchedule plan={plan} />}
             <section>
               <h2 className={`${TITLE} mb-4`}>Явц</h2>
@@ -222,7 +215,7 @@ function Tracked({ order, focus, store, payment, onChoose }: { order: PublicOrde
           </section>
 
           <div className="flex flex-col gap-9 empty:hidden">
-            <PickupInfo order={order} store={store} />
+            <PickupInfo order={order} store={store} onChange={delivers ? undefined : onChange} />
             <StorageNote order={order} />
             {waiting && store && (
               <section className="rounded-[20px] bg-primary-soft p-5">
