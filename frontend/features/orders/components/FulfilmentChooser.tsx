@@ -18,6 +18,7 @@ import { useSession } from "@/lib/session";
 import { useToast } from "@/lib/toast";
 import type { MyOrder, OrderItem, PublicOrder, Store } from "@/types";
 import { lineCargo, unpaidTowardCargo } from "../lib/cargo";
+import { movedGoods } from "../lib/goods";
 import type { ChosenOrder } from "../shop-api";
 import { CargoByOrder, OrderHeading } from "./CargoByOrder";
 
@@ -107,6 +108,8 @@ export function FulfilmentChooser({ order, orders: listed, only, store, onBack, 
     const all = Math.max(row.cargoFee ?? 0, liveOf(row).reduce((sum, item) => sum + lineCargo(item), 0));
     return { code: row.code, all, due: unpaidTowardCargo(row, all, type === "DELIVERY") };
   });
+  /** Жагсаалтаас сонгоход аль захиалгын бэлдэж байгаа бараа шинэ хаяг руу хамт очихыг хэлнэ. */
+  const moved = (listed ?? []).filter((row) => touched.includes(row)).flatMap((row) => movedGoods(row, { district, khoroo, address }).map((name) => `${name} (${row.code})`));
   const allCargo = cargo.reduce((sum, row) => sum + row.all, 0);
   const cargoDue = cargo.reduce((sum, row) => sum + row.due, 0);
   const needsCargoPay = type === "DELIVERY" && cargoDue > 0;
@@ -288,6 +291,7 @@ export function FulfilmentChooser({ order, orders: listed, only, store, onBack, 
                     <span className="text-[16px] font-semibold">Байр, орц, тоот</span>
                     <Textarea value={address} onChange={setAddress} placeholder="Жишээ: 12-р байр, 2 орц, 40 тоот" rows={2} />
                   </label>
+                  {moved.length > 0 && <Notice tone="warn" title="Бэлдэж байгаа бараа ч энэ хаягаар очно">{moved.join(", ")}</Notice>}
                 </div>
               )}
             </section>

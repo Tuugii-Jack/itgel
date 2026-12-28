@@ -65,7 +65,7 @@ export function MyGoods({ choosing, onChoosing }: { choosing: boolean; onChoosin
                 {rows.map((row, i) => {
                   const bill = billOf(key, rows, i), name = [row.item.name, selectionValues(row.item.selections, row.item.size, row.item.color)].filter(Boolean).join(", ");
                   return (
-                    <li key={row.item.id} className="border-t border-line">
+                    <li key={`${row.item.id}-${row.delivery ?? ""}`} className="border-t border-line">
                       <div className="flex items-center gap-3">
                         {key === "ready" && canPick(row) && (
                           <label className="-ml-2 flex min-h-16 shrink-0 cursor-pointer items-center self-stretch pl-2">

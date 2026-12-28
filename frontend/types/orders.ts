@@ -189,6 +189,8 @@ export interface MyOrder {
   canChooseFulfilment: boolean;
   itemCount: number;
   items: OrderItem[];
+  /** Жолоочид байгаа ширхэг, мөрийн id-аар. Хүргэлтийн шат байхгүй сервер илгээхгүй. */
+  withCourier?: Record<string, number>;
   refundPayoutOn?: string | null;
   refundPaid?: boolean;
   delivery: DeliveryInfo | null;

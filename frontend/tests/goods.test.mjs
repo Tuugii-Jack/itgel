@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./helpers/tsImports.mjs";
 
-const { canPick, GOODS_SECTIONS, goodsSections, goodsState, needsPayment, payNow } = await import("../features/orders/lib/goods.ts");
+const { canPick, GOODS_SECTIONS, goodsSections, goodsState, movedGoods, needsPayment, payNow } = await import("../features/orders/lib/goods.ts");
 
 const item = (id, qty, extra = {}) => ({ id, name: id, qty, selections: {}, cancelled: false, itemStatus: "waiting", arrivedQty: 0, handedOverQty: 0, pickableQty: 0, waitingQty: qty, fulfilment: null, onTheWay: false, ...extra });
 const split = (id, qty, arrived, handed, extra = {}) => item(id, qty, { itemStatus: arrived > handed ? "arrived" : "waiting", arrivedQty: arrived, handedOverQty: handed, pickableQty: arrived - handed, waitingQty: qty - arrived, ...extra });
@@ -32,6 +32,20 @@ test("нэг мөрийн ширхэг хэсэгчлэн ирсэн, авсан
     const rows = Object.values(goodsSections([order("A", [split("x", qty, arrived, handed)], here)])).flat();
     assert.equal(rows.reduce((sum, row) => sum + row.qty, 0), qty, `${qty}/${arrived}/${handed}`);
   }
+});
+
+test("хүргэлт: бэлдэж байгаа, жолоочид өгсөн ширхэг тусдаа; шатыг мэдэхгүй бол ялгахгүй", () => {
+  const ship = { fulfilment: "DELIVERY" }, states = (one) => goodsSections([one]).delivering.map((row) => `${row.item.id}:${row.qty} ${goodsState("delivering", row).text}`);
+  const row = (withCourier, more = {}) => order("A", [split("x", 5, 4, 1, ship)], { ...here, ...more, ...(withCourier && { withCourier }) });
+  assert.deepEqual(states(row({})), ["x:3 Бэлдэж байна"]);
+  assert.deepEqual(states(row({ x: 3 })), ["x:3 Жолоочид өгсөн"]);
+  assert.deepEqual(states(row({ x: 2 })), ["x:2 Жолоочид өгсөн", "x:1 Бэлдэж байна"]);
+  assert.deepEqual(states(row(null)), ["x:3 Хүргэлтээр очно"]);
+  for (let out = 0; out <= 6; out += 1) assert.equal(Object.values(goodsSections([row({ x: out })])).flat().reduce((sum, one) => sum + one.qty, 0), 5, `${out}`);
+  // Шинэ хаяг бичвэл зөвхөн гараагүй нь хамт очно.
+  const delivery = { district: "Хан-Уул", khoroo: "5", addressText: "Байр 1" }, place = { district: "Хан-Уул", khoroo: "5", address: "Байр 2" };
+  assert.deepEqual([movedGoods(row({ x: 2 }, { delivery }), place), movedGoods(row({ x: 3 }, { delivery }), place), movedGoods(row(null, { delivery }), place)], [["x"], [], ["x"]]);
+  assert.deepEqual([movedGoods(row({}, { delivery }), { ...place, address: " Байр 1 " }), movedGoods(row({}), place)], [[], []]);
 });
 
 test("«Төлөх»: барааны үнэ, лизингийн шимтгэл, хугацаа нь болсон хуваарь. Карго дутуу бараа байдлаараа үлдэнэ", () => {
