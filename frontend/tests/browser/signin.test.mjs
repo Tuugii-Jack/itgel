@@ -202,6 +202,31 @@ test("анх удаа нэвтэрсэн хүнээс нэрийг нь асуу
   assert.equal(page.requests.filter((r) => r.method === "PATCH" && r.path === "/me").length, 1);
 });
 
+for (const [width, height] of [[360, 740], [390, 844], [1280, 800]]) {
+  test(`${width}: нэрээ хадгалаад үргэлжлүүлэн дарсан даралт шинэ хуудасны юуг ч нээхгүй`, async () => {
+    const server = authServer({ name: null });
+    await startMessage(server, "/profile", { width, height });
+    server.receive();
+    await page.text("Таныг хэн гэдэг вэ");
+    await field();
+    await page.type("Болор");
+    await page.ready("Үргэлжлүүлэх");
+    const at = await page.eval(() => {
+      const r = [...document.querySelectorAll("button")].filter((e) => e.innerText.trim() === "Үргэлжлүүлэх").at(-1).getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    for (let i = 0; i < 8; i += 1) { await page.tap(at); await sleep(50); }
+    await greeting();
+    await sleep(800);
+    assert.equal(await page.eval(() => location.pathname + location.search), "/profile");
+    // Түр хориг нь арилсан: дараагийн даралт ажиллана.
+    await page.eval(() => document.querySelector("nav a[href='/profile?section=info']").scrollIntoView({ block: "center" }));
+    const row = await page.eval(() => { const r = document.querySelector("nav a[href='/profile?section=info']").getBoundingClientRect(); return { x: r.x + 60, y: r.y + r.height / 2 }; });
+    await page.tap(row);
+    await page.waitFor("тохиргоо", () => location.search === "?section=info");
+  });
+}
+
 test("кодын горимд шинэ загвартай ч одоогийн урсгал ажиллана", async () => {
   const server = authServer({ mode: "code" });
   await open(server);
