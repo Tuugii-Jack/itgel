@@ -213,6 +213,8 @@ export async function publicStorePayload() {
     workHours: settings.workHours,
     facebookUrl: settings.facebookUrl,
     deliveryDistricts: districtNames(settings),
+    /** Хүргэлтийн ачаалал ихтэй: сонгохын өмнө анхааруулна. */
+    deliveryBusy: settings.deliveryBusy,
     deliveryFees: districtList(settings),
     bank: null,
     leasingBank: settings.leasingBankAccountNumber

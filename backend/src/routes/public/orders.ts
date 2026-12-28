@@ -25,6 +25,7 @@ import { reserveReadyStock } from '../../services/readyStock.js';
 import { releaseExpiredReadyHoldsForRounds } from '../../services/stockHold.js';
 import { customerNextActionOf, isReadyStockOrder } from '../../modules/orders/customerNextAction.js';
 import { explainOwnHold } from '../../modules/orders/ownHold.js';
+import { customerTrips } from '../../modules/deliveries/trips.js';
 import { customerTimeline } from '../../modules/orders/timeline.js';
 import { batchSummary, CUSTOMER_REFUNDS, LINE_PRODUCT, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
 import { paidRefundIds } from '../../services/returns.js';
@@ -384,6 +385,8 @@ publicOrdersRouter.get(
         refundPaid: refund.refundPaid,
         batch: batchSummary(order.batch),
         delivery: publicDelivery(order.delivery),
+        /** Хүргэлт бүрийн явц: сонгосон, жолоочид өгсөн, гарт очсон. */
+        deliveries: order.delivery ? await customerTrips(order.id) : [],
         timeline: customerTimeline(order),
         canChooseFulfilment: orderCanChooseFulfilment(order),
         nextAction: customerNextActionOf({

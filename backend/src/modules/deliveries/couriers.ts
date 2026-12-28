@@ -6,6 +6,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { AIMAGS, aimagStoredName, areaOf, storedNamesOf } from '../../lib/locations.js';
 import { prisma } from '../../prisma.js';
 import { districtNames, getSettings } from '../../services/settings.js';
+import { deliveriesToPrepare, OPEN_DELIVERY, WITH_COURIER } from './withCourier.js';
 
 /**
  * Хүргэгч, хариуцах дүүрэг/аймаг, хүргэлт хэнд оногдох. Бүх дүрэм энд.
@@ -18,8 +19,7 @@ const LOCK = 'courier-areas';
 export const readAreas = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock_shared(hashtext(${LOCK}))`;
 const changeAreas = (tx: Tx) => tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${LOCK}))`;
 
-/** Хүргэх ёстой хэвээр байгаа хүргэлт. */
-export const OPEN = { status: { not: 'DELIVERED' }, order: { deletedAt: null, status: { notIn: ['CANCELLED', 'HANDED_OVER'] } } } satisfies Prisma.DeliveryWhereInput;
+const OPEN = OPEN_DELIVERY;
 /** Дүүргийн хуваарийг дагадаг: гараар сонгосон, өмнө нэрийг нь бичсэн хүргэлт дагахгүй. */
 const FOLLOWS = { courierManual: false, OR: [{ courierId: { not: null } }, { courierName: null }, { courierName: '' }] } satisfies Prisma.DeliveryWhereInput;
 /** Өчигдөр ба түүнээс өмнөх, хүргэгдээгүй. */
@@ -47,13 +47,15 @@ export async function byHand(tx: Tx, courierId: string) {
 const allPlaces = async () => ({ city: districtNames(await getSettings()).sort(compareNames), aimag: AIMAGS.map(aimagStoredName) });
 
 export async function listCouriers() {
-  const [rows, open, free, places] = await Promise.all([
+  const waitingIds = { id: { in: await deliveriesToPrepare(prisma) } };
+  const [rows, open, away, free, places] = await Promise.all([
     prisma.courier.findMany({ include: { areas: { select: { place: true } } } }),
-    prisma.delivery.groupBy({ by: ['courierId'], where: { ...OPEN, courierId: { not: null } }, _count: true }),
-    prisma.delivery.groupBy({ by: ['district'], where: { ...OPEN, courierId: null, OR: [{ courierName: null }, { courierName: '' }] }, _count: true }),
+    prisma.delivery.groupBy({ by: ['courierId'], where: { ...waitingIds, courierId: { not: null } }, _count: true }),
+    prisma.deliveryTrip.groupBy({ by: ['courierId'], where: { ...WITH_COURIER, courierId: { not: null } }, _count: true }),
+    prisma.delivery.groupBy({ by: ['district'], where: { ...waitingIds, courierId: null, OR: [{ courierName: null }, { courierName: '' }] }, _count: true }),
     allPlaces(),
   ]);
-  const count = new Map(open.map((row) => [row.courierId, row._count]));
+  const count = new Map(open.map((row) => [row.courierId, row._count])), out = new Map(away.map((row) => [row.courierId, row._count]));
   const waiting = new Map<string, number>();
   for (const row of free) waiting.set(areaOf(row.district), (waiting.get(areaOf(row.district)) ?? 0) + row._count);
   const taken = new Set(rows.flatMap((row) => row.areas.map((area) => area.place)));
@@ -63,6 +65,8 @@ export async function listCouriers() {
     couriers: rows.sort(byName).map((row) => ({
       id: row.id, name: row.name, phone: row.phone, isActive: row.isActive,
       areas: row.areas.map((area) => area.place).sort((a, b) => at(a) - at(b)), open: count.get(row.id) ?? 0,
+      /** Жолоочид өгсөн, хүргээгүй: дүүрэг солигдсон ч түүн дээр үлдэнэ. */
+      out: out.get(row.id) ?? 0,
     })),
     places,
     /** Хүргэгчгүй дүүрэг, аймаг, тэнд хүлээж байгаа хүргэлтийн тоо. */
@@ -90,11 +94,11 @@ async function planOf(tx: Tx, courier: Courier, places: string[], leaving: boole
     ...places.filter((place) => now.get(place)?.id !== courier.id).map((place) => ({ place, from: now.get(place) ?? null, to: me as Who })),
     ...areas.filter((area) => area.courier.id === courier.id && !next.has(area.place)).map(({ place }) => ({ place, from: me as Who, to: null as Who })),
   ];
-  const names = moved.flatMap((row) => storedNamesOf(row.place));
+  const names = moved.flatMap((row) => storedNamesOf(row.place)), waiting = { id: { in: await deliveriesToPrepare(tx) } };
   const [open, chosen, staying] = await Promise.all([
-    tx.delivery.groupBy({ by: ['district'], where: { AND: [OPEN, FOLLOWS, { district: { in: names } }] }, _count: true }),
-    leaving ? tx.delivery.count({ where: { ...OPEN, courierId: courier.id, courierManual: true } }) : 0,
-    tx.delivery.count({ where: { AND: [OPEN, { NOT: FOLLOWS }, { district: { in: names } }, ...(leaving ? [{ NOT: { courierId: courier.id, courierManual: true } }] : [])] } }),
+    tx.delivery.groupBy({ by: ['district'], where: { AND: [waiting, FOLLOWS, { district: { in: names } }] }, _count: true }),
+    leaving ? tx.delivery.count({ where: { ...waiting, courierId: courier.id, courierManual: true } }) : 0,
+    tx.delivery.count({ where: { AND: [waiting, { NOT: FOLLOWS }, { district: { in: names } }, ...(leaving ? [{ NOT: { courierId: courier.id, courierManual: true } }] : [])] } }),
   ]);
   const count = new Map<string, number>();
   for (const row of open) count.set(areaOf(row.district), (count.get(areaOf(row.district)) ?? 0) + row._count);
@@ -191,6 +195,7 @@ export async function updateCourier(id: string, input: { name?: string; phone?: 
     const after = await tx.courier.update({ where: { id }, data: { name, phone: input.phone, isActive: input.isActive } });
     // Хүргэгдсэн хүргэлтэд тэр үеийн нэр нь үлдэнэ.
     if (name !== before.name) await tx.delivery.updateMany({ where: { courierId: id, status: { not: 'DELIVERED' } }, data: { courierName: name } });
+    if (name !== before.name) await tx.deliveryTrip.updateMany({ where: { courierId: id, ...WITH_COURIER }, data: { courierName: name } });
     const seen = (row: Courier) => ({ name: row.name, phone: row.phone, isActive: row.isActive });
     await audit({ actor, action: 'UPDATE', entity: 'Courier', entityId: id, before: seen(before), after: { ...seen(after), ...moved } }, tx);
     return after;

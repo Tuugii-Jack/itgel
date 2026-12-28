@@ -557,6 +557,7 @@ model Order {
   batch    Batch?      @relation(fields: [batchId], references: [id])
   items    OrderItem[]
   delivery Delivery?
+  trips    DeliveryTrip[]
   payments Payment[]
   qpayInvoices QpayInvoice[]
   readyTransfers ReadyStockTransfer[]
@@ -665,6 +666,8 @@ model OrderItem {
   handedOverAt DateTime?
   /// Ирсэн мөр бүрийн авах арга — захиалгад хольж болно.
   fulfilment   Fulfilment?
+  /// Хүргэлт сонгосон цаг. Бэлдэх зүйлгүй (бүгд жолоочид, эсвэл олгосон) бол null.
+  deliveryChosenAt DateTime?
 
   /// Лизингийн бэлэн бараанд шилжүүлсэн. Цуцлалттой хамт, үлдэгдэл буцаахгүй.
   transferredAt   DateTime?
@@ -681,6 +684,7 @@ model OrderItem {
   product Product      @relation(fields: [productId], references: [id])
   readyTransfer ReadyStockTransfer? @relation(fields: [readyTransferId], references: [id])
   itgelSettlement ItgelSettlement?
+  tripItems DeliveryTripItem[]
 
   @@index([orderId])
   @@index([productId])
@@ -804,9 +808,52 @@ model Delivery {
 
   order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   courier Courier? @relation(fields: [courierId], references: [id], onDelete: Restrict)
+  trips   DeliveryTrip[]
 
   @@index([scheduledDay, status])
   @@index([courierId])
+}
+
+/// Жолоочид өгсөн нэг хүргэлт. `Delivery` нь захиалгын хаяг ба бэлдэх бараа, энэ нь гарсан бараа: тухайн үеийн жолооч, хаягаараа.
+model DeliveryTrip {
+  id          String    @id @default(cuid())
+  deliveryId  String
+  orderId     String
+  /// Нэг «Тийм»-ээр хамт өгсөн хүргэлтүүд. Давтан илгээсэн хүсэлт ижил түлхүүртэй тул хоёр дахь удаа өгөхгүй.
+  batchId     String
+  courierId   String?
+  courierName String
+  district    String
+  khoroo      String?
+  addressText String?
+  /// Хамгийн түрүүнд сонгосон барааны цаг: буцаж ирсэн ч тоолол шинээр эхлэхгүй.
+  chosenAt    DateTime
+  givenAt     DateTime  @default(now())
+  deliveredAt DateTime?
+  returnedAt  DateTime?
+
+  delivery Delivery           @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  order    Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier  Courier?           @relation(fields: [courierId], references: [id], onDelete: Restrict)
+  items    DeliveryTripItem[]
+
+  @@unique([deliveryId, batchId])
+  @@index([orderId])
+  @@index([deliveredAt, returnedAt])
+}
+
+model DeliveryTripItem {
+  id          String   @id @default(cuid())
+  tripId      String
+  orderItemId String
+  qty         Int
+  chosenAt    DateTime
+
+  trip      DeliveryTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  orderItem OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, orderItemId])
+  @@index([orderItemId])
 }
 
 /// Хүргэх хүн. Сайт руу нэвтэрдэггүй: `AdminUser`-тэй холбоогүй. Устгахгүй, идэвхгүй болгоно.
@@ -820,6 +867,7 @@ model Courier {
 
   areas      CourierArea[]
   deliveries Delivery[]
+  trips      DeliveryTrip[]
 }
 
 /// Дүүрэг, аймаг бүр нэг л хүргэгчтэй. `place` нь `Delivery.district`-тэй ижил бичлэг: «Сүхбаатар» (дүүрэг), «Сүхбаатар аймаг».
@@ -861,6 +909,9 @@ model Setting {
   /// Хүргэлтийн дүүргүүд — түлхүүр нь нэр. Утга ашиглагдахгүй (хуучин хураамжийн хүснэгт).
   deliveryFees        Json     @default("{}")
   deliveryDailyLimit  Int      @default(20)
+
+  /// Хүргэлтийн ачаалал ихтэй: дэлгүүрт анхааруулга гарна.
+  deliveryBusy Boolean @default(false)
 
   /// --- Төлбөр хүлээн авах данс ---
   /// Захиалга өгсний дараа хэрэглэгчид харагдана. Хоосон бол данс харуулахгүй.

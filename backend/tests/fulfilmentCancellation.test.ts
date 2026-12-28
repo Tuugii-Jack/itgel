@@ -11,6 +11,7 @@ const db = vi.hoisted(() => ({
       findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn(),
     },
     orderItem: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn(), count: vi.fn() },
+    deliveryTripItem: { groupBy: vi.fn(async () => []) },
     productRound: {
       update: vi.fn(),
       updateMany: vi.fn(),

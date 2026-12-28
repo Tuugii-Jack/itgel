@@ -18,6 +18,7 @@ import { releaseOrderReadyStock, reholdOrderReadyStock } from '../../services/st
 import { notifyOrderConfirmed } from './notify.js';
 import { isCancelDeferred, startCancelRun, type CancelMode, type CancelRun } from './cancelRun.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
+import { qtyWithCourier, WITH_COURIER_WORDS } from '../deliveries/withCourier.js';
 
 export type OrderWithItems = Order & {
   items: (OrderItem & { round?: ProductRound | null })[];
@@ -74,6 +75,11 @@ function assertTransition(from: OrderStatus, to: OrderStatus): void {
   );
 }
 
+/** Жолоочид байгаа барааг цуцлах, ирээгүй болгохгүй: эхлээд хүргэнэ, эсвэл буцааж авна. */
+async function assertNotWithCourier(db: Prisma.TransactionClient, orderId: string): Promise<void> {
+  if ((await qtyWithCourier(db, { orderId })).size > 0) throw conflict(`Зарим бараа ${WITH_COURIER_WORDS}`, { code: 'WITH_COURIER' });
+}
+
 /** Захиалгыг бүтнээр нь цуцалж болох эсэх: төлөв, олгосон бараа. */
 export async function assertOrderCancellable(db: Prisma.TransactionClient, orderId: string): Promise<void> {
   const order = await db.order.findUnique({ where: { id: orderId } });
@@ -86,6 +92,7 @@ export async function assertOrderCancellable(db: Prisma.TransactionClient, order
   if (live.some((item) => handedQtyOf(item) > 0)) {
     throw conflict('Зарим барааг хүлээлгэн өгсөн тул үлдсэн барааг мөрөөр нь цуцална уу.');
   }
+  await assertNotWithCourier(db, orderId);
 }
 
 /**
@@ -469,6 +476,7 @@ export async function revertOrderStatusInTx(
         code: 'ARRIVAL_REVERT_BLOCKED',
       });
     }
+    await assertNotWithCourier(tx, orderId);
     // Аваагүй мөрүүдийн arrivedAt-ийг арилгана (буцааж «хүлээж» болгоно).
     await tx.orderItem.updateMany({
       where: { orderId, cancelledAt: null, handedOverQty: 0, handedOverAt: null },

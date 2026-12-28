@@ -14,6 +14,7 @@ import {
 import { isProductPaid } from './money.js';
 import { lockedTransaction } from '../lib/retryDeadlock.js';
 import { lockOrders, lockRounds } from '../lib/orderLock.js';
+import { qtyWithCourier, WITH_COURIER_WORDS } from '../modules/deliveries/withCourier.js';
 
 /** Төлөв бүрийн огноог тэмдэглэх талбар. */
 const STATUS_TIMESTAMP: Partial<Record<OrderStatus, string>> = {
@@ -518,6 +519,7 @@ export async function revertBatch(batchId: string, actor: string, from?: BatchSt
 
     // Агуулахаас буцах: FIFO-оор ирсэн гэж тэмдэглэсэн захиалгыг зам дээр буцаана.
     if (fromStage === 'AT_WAREHOUSE') {
+      if ((await qtyWithCourier(tx, { round: { batchId: batch.id } })).size > 0) throw conflict(`Энэ багцын зарим бараа ${WITH_COURIER_WORDS}`, { code: 'WITH_COURIER' });
       const movable = orders.filter((o) => o.status === 'ARRIVED');
       skipped = orders.length - movable.length;
 

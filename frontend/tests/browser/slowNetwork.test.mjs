@@ -157,18 +157,20 @@ test("олголт: жагсаалт ачаалж дуусахаас өмнө о
   assert.ok(!(await body()).includes("PH-000ABC"), "аль хэдийн олгосон");
 });
 
-test("хүргэлт: сарын тоо ачаалж байхад хүргэсэн бол түүх нь ч шинэ тоотой", async () => {
+test("хүргэлт: жагсаалт удаан ч «Хүргэсэн» нэг удаа, дараа нь түүхэнд ч шинэ тоотой", async () => {
   const server = stockServer();
   const delivered = () => server.deliveries.filter((entry) => entry.status === "DELIVERED").length;
   const was = delivered();
-  await staff(late(server.api, "/admin/deliveries/history"), "/shop/deliveries");
-  await row("PH-000DEL", "Хүргэсэн");
+  server.trips.push({ id: "t1", deliveryId: "d0", batchId: "b1", givenAt: new Date().toISOString(), deliveredAt: null, returnedAt: null, chosenAt: server.deliveries[0].chosenAt, courierId: "k1", courierName: "Б. Жолооч", itemIds: ["d0-1"] });
+  await staff(late(server.api, "/admin/deliveries/board"), "/shop/deliveries?stage=out");
+  await page.waitFor("хүргэсэн", () => { const e = [...document.querySelectorAll('main article[aria-label$=", PH-000DEL"] button')].find((b) => b.innerText.trim() === "Хүргэсэн" && !b.disabled); e?.click(); return Boolean(e); });
+  await sleep(750);
   await page.press("Тийм, хүргэсэн");
-  await page.sends("PATCH", "/admin/deliveries/d0", 1);
-  await sleep(LATE);
+  await page.sends("POST", "/admin/deliveries/delivered", 1);
+  await page.text("Жолоочид байгаа хүргэлт алга.");
   await page.settled();
   assert.equal(delivered(), was + 1);
-  await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Түүх" || e.innerText.trim().endsWith("түүх")).click());
+  await page.press("Түүх");
   await page.waitFor("сарын дүн", () => /Сард \d+ хүргэлт/.test(document.body.innerText));
   await page.settled();
   assert.match(await body(), new RegExp(`Сард \\d+ хүргэлт, ${was + 1} хүргэсэн`));

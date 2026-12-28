@@ -1,5 +1,6 @@
 import type { Fulfilment, OrderStatus, Prisma } from '@prisma/client';
 import { byDistrict, readAreas } from '../modules/deliveries/couriers.js';
+import { stampChosen } from '../modules/deliveries/withCourier.js';
 import { audit } from './audit.js';
 import { startOfUbDay } from './date.js';
 import { pickableQtyOf } from './itemQty.js';
@@ -55,7 +56,7 @@ export async function syncDeliveriesWithArrivals(tx: Prisma.TransactionClient, o
   const rows = await tx.delivery.findMany({
     where: { orderId: { in: orderIds }, order: { status: { not: 'CANCELLED' } } },
     select: {
-      id: true, status: true, district: true, scheduledDay: true, courierName: true,
+      id: true, orderId: true, status: true, district: true, scheduledDay: true, courierName: true,
       order: { select: { fulfilment: true, items: { select: {
         cancelledAt: true, handedOverAt: true, handedOverQty: true, arrivedAt: true, arrivedQty: true, qty: true, fulfilment: true,
       } } } },
@@ -73,6 +74,7 @@ export async function syncDeliveriesWithArrivals(tx: Prisma.TransactionClient, o
     }, tx);
   }
   if (settle.length > 0) await tx.delivery.updateMany({ where: ids(settle), data: { status: 'DELIVERED' } });
+  for (const row of rows) await stampChosen(tx, row.orderId, new Date(), reopen.includes(row));
 }
 
 /** Аль нэг мөр хүргэлт бол захиалга хүргэлтийн жагсаалтад үлдэнэ. */
@@ -91,5 +93,6 @@ export async function syncOrderFulfilment(
       ? 'PICKUP'
       : null;
   await tx.order.update({ where: { id: orderId }, data: { fulfilment } });
+  if (fulfilment === 'DELIVERY') await stampChosen(tx, orderId);
   return fulfilment;
 }

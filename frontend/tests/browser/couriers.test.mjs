@@ -1,11 +1,11 @@
-/** Хүргэлтийг дүүргээр хуваарилах: хүргэгчид, шүүлт, гараар шилжүүлэх, хоцорсон, хэвлэлт. Сервер хуурамч. Эхлээд `npm run build`. */
+/** Хүргэлтийг дүүргээр хуваарилах: хүргэгчид, шүүлт, гараар шилжүүлэх, хэвлэлт. Сервер хуурамч. Эхлээд `npm run build`. */
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { ADMIN } from "./admin.mjs";
-import { drop, stockServer, ubDay } from "./stock.mjs";
+import { drop, stockServer } from "./stock.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -38,7 +38,7 @@ const tab = (label, start) => page.waitFor(`таб «${start}»`, ([name, text])
 const select = (name) => page.eval((n) => { const e = document.querySelector(`select[aria-label="${n}, хүргэгч"]`); return e && { text: e.selectedOptions[0].text, options: [...e.options].map((o) => o.text) }; }, name);
 const giveTo = (name, text) => page.waitFor(`${name} → ${text}`, ([n, t]) => { const e = document.querySelector(`select[aria-label="${n}, хүргэгч"]`), option = [...(e?.options ?? [])].find((o) => o.text === t); if (!option || e.disabled) return false; e.value = option.value; e.dispatchEvent(new Event("change", { bubbles: true })); return true; }, [name, text]);
 const selected = (name, text) => page.waitFor(`${name}: ${text}`, ([n, t]) => { const e = document.querySelector(`select[aria-label="${n}, хүргэгч"]`); return e?.getAttribute("aria-busy") === "false" && e.selectedOptions[0].text === t; }, [name, text]);
-const catchPrint = () => page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => null; });
+const catchPrint = () => page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => ({ focus() {}, print() {}, close() {}, addEventListener() {}, document: { readyState: "complete" } }); });
 const printed = (n = 0) => page.waitFor("хэвлэсэн", (i) => window.printed[i], n);
 const sheets = (html) => html.split('<section class="courier">').slice(1).map((sheet) => [/<h1>(.*?)<\/h1>/.exec(sheet)[1], [...sheet.matchAll(/<span class="code">(.*?)<\/span>/g)].map((m) => m[1])]);
 
@@ -141,37 +141,40 @@ test("шинэ хүргэгч: алдаанд бичсэн нь хэвээр, 5 
 for (const size of [PHONE, WIDE]) {
   test(`жагсаалт ${size.width}: хүргэгчээр шүүнэ, тоотой; «Хуваарилаагүй» анхааруулгатай; дүүргийн шүүлт хэвээр`, async () => {
     await open(stockServer(), "", size);
-    await page.text("2 хүргэлт хүргэгчгүй байна");
-    const wideScreen = size.width > 768;
-    // Утсанд хүргэгдээгүй нь л тоологдоно (өмнөх шигээ). «Хуваарилаагүй»-д хүргэгч хүлээж байгаа нь л: анхааруулгын тоотой ижил.
-    assert.deepEqual(await tabs("Хүргэгч"), wideScreen ? ["Бүгд 6", "Б. Жолооч 2", "Т. Унаа 0", "Хуваарилаагүй 2"] : ["Бүгд 4", "Б. Жолооч 2", "Т. Унаа 0", "Хуваарилаагүй 2"]);
+    await page.text(size === PHONE ? "2 нь хүргэгчгүй" : "2 хүргэлт хүргэгчгүй байна");
+    // Өдрөөр хуваахгүй: маргаашийн 2 ч орно. «Хуваарилаагүй»-д хүргэгч хүлээж байгаа нь л: анхааруулгын тоотой ижил.
+    assert.deepEqual(await tabs("Хүргэгч"), ["Бүгд 6", "Б. Жолооч 4", "Хуваарилаагүй 2"]);
     assert.equal(await wide(), 0);
     await shot(`list-${size.width}`);
     await tab("Хүргэгч", "Б. Жолооч");
     await gone("PH-002DEL");
-    assert.deepEqual((await tabs("Дүүрэг")).map((name) => name.replace(/ \d+$/, "")), ["Бүгд", "Баянзүрх"]);
+    assert.deepEqual((await tabs("Дүүрэг")).map((name) => name.replace(/ \d+$/, "")), []);
     assert.equal(await page.eval(() => new URLSearchParams(location.search).get("courier")), "k1");
     await tab("Хүргэгч", "Хуваарилаагүй");
     await page.text("PH-002DEL");
     await gone("PH-000DEL");
+    if (size === PHONE) await page.press("Шүүх");
     await tab("Дүүрэг", "Хан-Уул");
     await gone("PH-002DEL");
     await page.text("PH-003DEL");
     await page.goto("/workspace/shop/deliveries?courier=k1");
     await page.text("PH-000DEL");
     assert.ok(!(await body()).includes("PH-003DEL"), "хаягаар нээхэд шүүлт хэвээр");
-    assert.equal(page.requests.filter((r) => r.path === "/admin/deliveries").length, 2, "шүүхэд дахин татахгүй");
+    assert.equal(page.requests.filter((r) => r.path === "/admin/deliveries/board").length, 2, "шүүхэд дахин татахгүй");
   });
 }
 
 for (const size of [PHONE, WIDE]) {
   test(`нэг хүргэлтийг бүртгэлтэй хүргэгчид шилжүүлнэ, чөлөөт бичвэргүй, алдвал өмнөх нь: ${size.width}`, async () => {
     const server = stockServer();
+    // Нэр давхцахгүй байг: хүргэгчийн жагсаалтыг хэрэглэгчийн нэрээр нь олно.
+    server.deliveries = server.deliveries.slice(0, 6);
     server.deliveries[3].courierName = "Хуучин жолооч";
     server.deliveries[3].courierManual = true;
     await open(server, "", size);
     await page.text("PH-000DEL");
     await selected("Н. Билгүүн", "Хуваарилаагүй");
+    await page.waitFor("хүргэгчид ачаалсан", () => [...document.querySelectorAll('select[aria-label$=", хүргэгч"]')].every((e) => !e.disabled));
     assert.equal(await page.eval(() => document.querySelectorAll('main input[list], main input[aria-label*="хүргэх"]').length), 0);
     const names = await page.eval(() => [...document.querySelectorAll('select[aria-label$=", хүргэгч"]')].map((e) => [e.getAttribute("aria-label").replace(", хүргэгч", ""), e.selectedOptions[0].text]));
     const [auto] = names.find(([, text]) => text === "Б. Жолооч (дүүргээр)"), [typed] = names.find(([, text]) => text === "Хуучин жолооч");
@@ -190,43 +193,36 @@ for (const size of [PHONE, WIDE]) {
   });
 }
 
-for (const size of [PHONE, WIDE]) {
-  test(`хоцорсон нь өнөөдрийн жагсаалтад тэмдэгтэй, нэг л удаа; өчигдрийг хамт сонгосон ч давхардахгүй: ${size.width}`, async () => {
-    const server = stockServer();
-    server.deliveries.push(drop(20, -1, { id: "late1" }), drop(21, -9, { id: "late2" }));
-    await open(server, "", size);
-    await page.text("PH-020DEL");
-    const times = async (code) => (await body()).split(code).length - 1;
-    assert.deepEqual([await times("PH-020DEL"), await times("PH-021DEL"), await times("Хоцорсон, ")], [1, 1, 2]);
-    assert.equal((await tabs("Хүргэгч"))[0], size.width > 768 ? "Бүгд 8" : "Бүгд 6");
-    if (size.width > 768) await page.text("6 хүргэлт, 2 хоцорсон");
-    assert.equal(await wide(), 0);
-    await shot(`late-${size.width}`);
-    await page.goto(`/workspace/shop/deliveries?days=${ubDay(-1)},${ubDay(0)}`);
-    await page.waitFor("хоёр өдөр", () => document.body.innerText.includes("2 өдөр") && document.body.innerText.includes("PH-020DEL"));
-    assert.deepEqual([await times("PH-020DEL"), await times("PH-021DEL")], [1, 1]);
-    // Маргаашийн жагсаалтад хоцорсон нь орохгүй.
-    await page.goto(`/workspace/shop/deliveries?days=${ubDay(1)}`);
-    await page.text("PH-1002DEL");
-    assert.equal(await times("PH-020DEL"), 0);
-    assert.ok(!page.requests.filter((r) => r.path === "/admin/deliveries").at(-1).query.includes("overdue"));
-  });
-}
-
-test("хэвлэх: бүгдийг нэг дор, хүргэгч бүр тусдаа хуудас; шүүсэн бол зөвхөн тэр хүн; хүргэсэн нь орохгүй", async () => {
+test("дүүргийн хүргэгч солигдоход жолоочид өгсөн хүргэлт шилжихгүй; хүргэгчийн картад тоо нь хэвээр", async () => {
   const server = stockServer();
-  server.deliveries.push(drop(20, -1, { id: "late1" }));
+  server.trips.push({ id: "t1", deliveryId: "d0", batchId: "b1", givenAt: new Date().toISOString(), deliveredAt: null, returnedAt: null, chosenAt: server.deliveries[0].chosenAt, courierId: "k1", courierName: "Б. Жолооч", itemIds: ["d0-1"] });
+  await open(server, "?tab=couriers", PHONE);
+  await page.text("3 хүргэлт хүлээж байна, 1 нь түүнд өгөгдсөн");
+  await inCard("Т. Унаа", "Дүүрэг оноох");
+  await inCard("Т. Унаа", "Баянзүрх");
+  await page.press("Хадгалах");
+  await page.press("Тийм, хадгалах");
+  await page.text("хүргэлт шилжлээ.");
+  await page.goto("/workspace/shop/deliveries?stage=out");
+  await page.text("PH-000DEL");
+  assert.deepEqual(await page.eval(() => [...document.querySelectorAll("main section h2")].map((e) => e.innerText.split(" ").slice(0, 2).join(" ").split("\n")[0])), ["Б. Жолооч"]);
+});
+
+test("хэвлэх: хүргэгч бүр тусдаа хуудас, хүргэгчгүй нь орохгүй; шүүсэн бол зөвхөн тэр хүн", async () => {
+  const server = stockServer();
+  Object.assign(server.deliveries[2], { courierId: "k2", courierName: "Т. Унаа", status: "ASSIGNED" });
   await open(server);
-  await page.text("PH-020DEL");
+  await page.text("PH-002DEL");
   await catchPrint();
-  await page.press("Хэвлэж өгөх");
+  await page.press("Хэвлээд жолоочид өгөх (5)");
   const all = await printed();
-  assert.deepEqual(sheets(all), [["Хуваарилаагүй", ["PH-002DEL", "PH-020DEL", "PH-003DEL"]]].reduce((rest, own) => [...rest, own], [["Б. Жолооч", ["PH-001DEL", "PH-000DEL"]]]));
-  assert.match(all, /3 хүргэлт, үүнээс 1 хоцорсон/);
-  await tab("Хүргэгч", "Б. Жолооч");
-  await gone("PH-002DEL");
-  await page.press("Хэвлэж өгөх");
-  assert.deepEqual(sheets(await printed(1)), [["Б. Жолооч", ["PH-001DEL", "PH-000DEL"]]]);
+  assert.deepEqual(sheets(all).map(([name, codes]) => [name, [...codes].sort()]), [["Б. Жолооч", ["PH-000DEL", "PH-001DEL", "PH-1002DEL", "PH-1003DEL"]], ["Т. Унаа", ["PH-002DEL"]]]);
+  assert.match(all, /Хүргэлт · 4 хүргэлт · /);
+  await page.press("Үгүй");
+  await tab("Хүргэгч", "Т. Унаа");
+  await gone("PH-000DEL");
+  await page.press("Хэвлээд жолоочид өгөх (1)");
+  assert.deepEqual(sheets(await printed(1)), [["Т. Унаа", ["PH-002DEL"]]]);
   if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/print.html`, all);
 });
 

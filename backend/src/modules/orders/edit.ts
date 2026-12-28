@@ -29,6 +29,7 @@ import { pickSelections } from './checkoutLines.js';
 import { addBlock, editVersion, isReady, lineEditBlock, orderEditBlock } from './editRules.js';
 import { advanceOrderInTx, batchForOrder, markReadyItemsArrived } from './lifecycle.js';
 import { snapshotOrderLines } from './lineSnapshots.js';
+import { qtyWithCourier } from '../deliveries/withCourier.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -79,7 +80,7 @@ type Step =
   | { kind: 'add'; item: null; round: Round; selections: Record<string, string>; qty: number };
 
 /** Хүсэлтийг алхам болгоно. Юу ч бичихгүй. Өөрчлөгдөөгүй мөрийг алгасна. */
-function planSteps(items: Item[], lines: EditLine[], rounds: Map<string, Round>, noAdd: string | null): Step[] {
+function planSteps(items: Item[], lines: EditLine[], rounds: Map<string, Round>, noAdd: string | null, out: Map<string, number>): Step[] {
   const seen = new Set<string>();
   return lines.flatMap((line): Step[] => {
     const item = line.itemId ? items.find((row) => row.id === line.itemId) : null;
@@ -96,7 +97,7 @@ function planSteps(items: Item[], lines: EditLine[], rounds: Map<string, Round>,
     const own = selectionsFromItem(item);
     const other = (line.productId ?? item.roundId) !== item.roundId || (line.selections !== undefined && skuKeyOf(line.selections) !== skuKeyOf(own));
     if (!other && line.qty === item.qty) return [];
-    const blocked = lineEditBlock(item);
+    const blocked = lineEditBlock(item, out);
     if (blocked) throw conflict(`"${item.nameSnapshot}": ${blocked}`);
     // Устгасан барааны тоог ч багасгаж болно: шинэ бараа авахгүй.
     if (!other && line.qty < item.qty) return [{ kind: 'less', item, qty: line.qty }];
@@ -159,13 +160,14 @@ async function applyEdit(tx: Tx, input: EditRequest, actor: string, now: Date): 
   if (!order) throw notFound('Захиалга олдсонгүй.');
   const blocked = orderEditBlock(order);
   if (blocked) throw conflict(blocked, { code: 'ORDER_EDIT_BLOCKED' });
-  if (editVersion(order) !== input.version) throw changed();
+  const out = await qtyWithCourier(tx, { orderId: order.id });
+  if (editVersion(order, out) !== input.version) throw changed();
   const before = await recalcOrderTotals(tx, order.id);
   const items = order.items.filter((item) => !item.cancelledAt);
 
   const roundIds = [...new Set(input.lines.flatMap((line) => [line.productId, items.find((item) => item.id === line.itemId)?.roundId]).filter((id): id is string => Boolean(id)))];
   const readRounds = async (ids: string[]) => new Map((await tx.productRound.findMany({ where: { id: { in: ids }, deletedAt: null, product: { deletedAt: null } }, include: ROUND })).map((round) => [round.id, round]));
-  const steps = planSteps(items, input.lines, await readRounds(roundIds), addBlock(order));
+  const steps = planSteps(items, input.lines, await readRounds(roundIds), addBlock(order, out), out);
   if (steps.length === 0) throw badRequest('Өөрчилсөн зүйл алга.');
 
   const ready = [...new Set(steps.flatMap((step) => [step.kind === 'less' ? null : step.round, step.item?.round]).filter((round) => round?.closeAt === null).map((round) => round!.id))];
@@ -306,8 +308,9 @@ export async function saveOrderEdit(input: EditSave, now = new Date()): Promise<
 
 /** Дэлгэцэд: засаж болох эсэх, өмнөх засварууд. */
 export async function orderEditInfo(orderId: string, role: string | undefined) {
-  const [order, logs] = await Promise.all([
+  const [order, out, logs] = await Promise.all([
     prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: WITH_ITEMS }),
+    qtyWithCourier(prisma, { orderId }),
     prisma.auditLog.findMany({ where: { entity: 'Order', entityId: orderId, action: ORDER_EDIT }, orderBy: { createdAt: 'desc' }, take: 50 }),
   ]);
   const names = logs.length === 0 ? new Map<string, string>() : new Map((await prisma.adminUser.findMany({
@@ -316,10 +319,10 @@ export async function orderEditInfo(orderId: string, role: string | undefined) {
   return {
     /** Зөвхөн ADMIN засна: бусдад `null`. */
     edit: role !== 'ADMIN' ? null : {
-      version: editVersion(order),
+      version: editVersion(order, out),
       blocked: orderEditBlock(order),
-      addBlocked: addBlock(order),
-      lines: Object.fromEntries(order.items.map((item) => [item.id, lineEditBlock(item)])),
+      addBlocked: addBlock(order, out),
+      lines: Object.fromEntries(order.items.map((item) => [item.id, lineEditBlock(item, out)])),
     },
     edits: logs.map((log) => {
       const before = log.before as { total: number; dueAmount: number };

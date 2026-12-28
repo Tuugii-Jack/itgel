@@ -7,7 +7,13 @@ import { audit } from '../../lib/audit.js';
 import { endOfUbDay, parseUbDay, startOfUbDay } from '../../lib/date.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { areaOf } from '../../lib/locations.js';
+import { lockOrder } from '../../lib/orderLock.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { byDistrict, byHand, overdueWhere, readAreas } from '../../modules/deliveries/couriers.js';
+import { deliveryBoard, giveToCourier, markDelivered, markReturned, type GiveInput, type Stage } from '../../modules/deliveries/trips.js';
+import { WITH_COURIER } from '../../modules/deliveries/withCourier.js';
+import { readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
+import { getSettings, invalidateSettingsCache } from '../../services/settings.js';
 import { selectionImage } from '../../lib/combos.js';
 import { itemSelections, selectionsOf } from '../../lib/options.js';
 import { LINE_PRODUCT } from '../../services/serialize.js';
@@ -161,6 +167,61 @@ adminDeliveriesRouter.get(
   }),
 );
 
+/** GET /deliveries/board?stage= — Бэлдэх, Жолоочид өгсөн, Хүргэсэн. Өдрөөр хуваагдахгүй. */
+adminDeliveriesRouter.get(
+  '/board',
+  validate({ query: z.object({ stage: z.enum(['prepare', 'out', 'done']).default('prepare'), page: z.coerce.number().int().min(1).default(1) }) }),
+  asyncHandler(async (req, res) => {
+    const { stage, page } = query<{ stage: Stage; page: number }>(req);
+    const [{ rows, ...meta }, settings] = await Promise.all([deliveryBoard(stage, page), getSettings()]);
+    res.json({ data: rows, meta: { ...meta, busy: settings.deliveryBusy } });
+  }),
+);
+
+/** PATCH /deliveries/busy — «Ачаалалтай» унтраалга: дэлгүүрт анхааруулга гарна. */
+adminDeliveriesRouter.patch(
+  '/busy',
+  validate({ body: z.object({ busy: z.boolean() }) }),
+  asyncHandler(async (req, res) => {
+    const { busy } = req.body as { busy: boolean };
+    const before = await getSettings();
+    if (before.deliveryBusy !== busy) {
+      await prisma.setting.update({ where: { id: before.id }, data: { deliveryBusy: busy } });
+      invalidateSettingsCache();
+      await audit({ actor: actorOf(req), action: 'UPDATE', entity: 'Setting', entityId: String(before.id), before: { deliveryBusy: before.deliveryBusy }, after: { deliveryBusy: busy } });
+    }
+    res.json({ data: { busy } });
+  }),
+);
+
+const ids = z.array(z.string().min(1)).min(1).max(200);
+
+/** POST /deliveries/give — хэвлэснээ жолоочид өгсөн. `Idempotency-Key` нь нэг «Тийм»: давтан илгээхэд хоёр дахь удаа өгөхгүй. */
+adminDeliveriesRouter.post(
+  '/give',
+  validate({ body: z.object({ deliveries: z.array(z.object({
+    id: z.string().min(1), courierId: z.string().min(1).nullable(),
+    /** Хэвлэсэн хаяг, жагсаалтад ирсэн хэвээрээ. */
+    district: z.string().max(60), khoroo: z.string().max(60).nullable(), addressText: z.string().max(300).nullable(),
+    items: z.array(z.object({ itemId: z.string().min(1), qty: z.number().int().min(1).max(10_000) })).min(1).max(200),
+  })).min(1).max(200) }) }),
+  asyncHandler(async (req, res) => {
+    const { deliveries } = req.body as { deliveries: GiveInput[] };
+    res.json({ data: await giveToCourier(deliveries, readActorIdempotencyKey(req.headers['idempotency-key']), actorOf(req)) });
+  }),
+);
+
+/** POST /deliveries/delivered — олныг зэрэг «Хүргэсэн» болгоно. Болоогүй нь шалтгаантайгаа буцна. */
+adminDeliveriesRouter.post('/delivered', validate({ body: z.object({ ids }) }), asyncHandler(async (req, res) => {
+  res.json({ data: await markDelivered([...new Set((req.body as { ids: string[] }).ids)], actorOf(req)) });
+}));
+
+/** POST /deliveries/trips/:id/returned — «Буцаж ирсэн»: Бэлдэх рүү анхны цагтайгаа. */
+adminDeliveriesRouter.post('/trips/:id/returned', validate({ params: z.object({ id: z.string().min(1) }) }), asyncHandler(async (req, res) => {
+  await markReturned(req.params.id!, actorOf(req));
+  res.json({ data: { returned: true } });
+}));
+
 /** GET /deliveries/history?year=&month= — өдрөөр хүргэлтийн түүх. */
 adminDeliveriesRouter.get(
   '/history',
@@ -176,7 +237,7 @@ adminDeliveriesRouter.get(
   }),
 );
 
-/** PATCH /deliveries/:id — жолооч, төлөв, хаяг. */
+/** PATCH /deliveries/:id — бэлдэж байгаа хүргэлтийн хүргэгч, хаяг. `status` нь өмнөх хувилбарын нээлттэй хуудаснаас. */
 adminDeliveriesRouter.patch(
   '/:id',
   validate({
@@ -205,8 +266,13 @@ adminDeliveriesRouter.patch(
     const courierId = body.courierId as string | null | undefined, district = body.district as string | undefined;
     if (body.status === 'DELIVERED' && shopDueAmount(before.order) > 0) throw conflict('Хүргэлтийг дуусгахын өмнө хэрэглэгч QPay төлбөрөө бүрэн төлнө.', { code: 'QPAY_REQUIRED' });
 
-    const { after, unmarked } = await prisma.$transaction(async (tx) => {
+    // Жолоочид өгсөн хүргэлтийг шинэ хуудаснаас ширхэгээр нь тэмдэглэнэ: хуучин хуудас бүх барааг олгож мэднэ.
+    if (body.status && (await prisma.deliveryTrip.count({ where: { deliveryId: before.id, ...WITH_COURIER } })) > 0) throw conflict('Энэ хүргэлт жолоочид өгөгдсөн байна. Хуудсаа дахин ачаална уу.');
+
+    const { after, unmarked } = await lockedTransaction(async (tx) => {
       await readAreas(tx);
+      // Жолоочид өгөхтэй зэрэгцвэл хаяг, хүргэгчийг нэг нэгээр нь харна.
+      await lockOrder(tx, before.orderId);
       const current = await tx.delivery.findUniqueOrThrow({ where: { id: before.id } });
       const moves = district !== undefined && areaOf(district) !== areaOf(current.district);
       // «Хүргэсэн»-г давхар дарахад ижил хүргэгчтэй хоёр дахь хүсэлт алдаа биш.

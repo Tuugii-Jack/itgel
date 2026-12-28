@@ -7,6 +7,7 @@ import { toIso } from "../../lib/date.js";
 import { orderCanChooseFulfilment } from "../../lib/itemFulfilment.js";
 import { requireCustomer, resolveAuth } from "../../middleware/auth.js";
 import { asyncHandler, query, validate } from "../../middleware/validate.js";
+import { qtyWithCourier } from "../../modules/deliveries/withCourier.js";
 import { computeTotals, paymentState } from "../../services/money.js";
 import { serializeLeasing } from "../../lib/leasing.js";
 import {
@@ -386,6 +387,7 @@ publicMeRouter.get(
       ),
     );
     const gaps = await currentLeasingPayGaps();
+    const out = await qtyWithCourier(prisma, { orderId: { in: orders.map((order) => order.id) } });
 
     res.json({
       data: orders.map((order) => {
@@ -437,6 +439,8 @@ publicMeRouter.get(
           }),
           createdAt: order.createdAt.toISOString(),
           handedOverAt: toIso(order.handedOverAt),
+          /** Жолоочид байгаа ширхэг, мөрийн id-аар. Хүргэлтийн үлдсэн ширхэг нь бэлдэгдэж байна. */
+          withCourier: Object.fromEntries(order.items.flatMap((item) => (out.has(item.id) ? [[item.id, out.get(item.id)]] : []))),
         };
       }),
       meta: {

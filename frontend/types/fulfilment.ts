@@ -134,8 +134,6 @@ export interface AdminDelivery {
   /** Гараар сонгосон, эсвэл өмнө нэрийг нь бичсэн: дүүргийн хүргэгч солигдоход дагахгүй. */
   courierManual: boolean;
   status: DeliveryStatus;
-  /** Өмнөх өдрийнх, хүргэгдээгүй. */
-  overdue: boolean;
   order: {
     id: string;
     code: string;
@@ -147,6 +145,31 @@ export interface AdminDelivery {
     items: AdminDeliveryItem[];
   };
 }
+
+export type DeliveryStage = "prepare" | "out" | "done";
+/** Нэг шатны нэг хүргэлт. Бэлдэх дотор `id` нь хүргэлтийнх, бусад шатанд жолоочид өгсөн нэг удаагийнх. */
+export interface StageDelivery {
+  id: string;
+  stage: DeliveryStage;
+  /** Сонгосон, эсвэл бүрэн төлсөн цагийн хожуу нь: 48, 72 цагийн тоолол эндээс. */
+  chosenAt: string;
+  givenAt: string | null;
+  deliveredAt: string | null;
+  /** Нэг «Тийм»-ээр хамт өгсөн нь ижил. */
+  batchId: string | null;
+  courierId: string | null;
+  courierName: string | null;
+  courierManual: boolean;
+  /** Нэг хүний нэг хаяг: ижил бол зэрэгцэж гарна. */
+  door: string;
+  district: string;
+  khoroo: string | null;
+  addressText: string | null;
+  /** `shopDueAmount` — дэлгүүрт төлөх үлдэгдэл: 0 болтол жолоочид өгөхгүй. */
+  order: Omit<AdminDelivery["order"], "items"> & { shopDueAmount: number; items: (AdminDeliveryItem & { itemId: string })[] };
+}
+export interface StageMeta { counts: Record<DeliveryStage, number>; pages: number; busy: boolean }
+export interface StageResult { done: string[]; failed: { id: string; code: string | null; message: string }[] }
 
 export interface DeliveryHistoryDistrict {
   name: string;
@@ -178,8 +201,10 @@ export interface Courier {
   isActive: boolean;
   /** Хариуцах газар, `AdminDelivery.district`-ийн бичлэгээр: «Сүхбаатар» (дүүрэг), «Сүхбаатар аймаг». */
   areas: string[];
-  /** Хүлээж байгаа хүргэлт. */
+  /** Бэлдэх хүргэлт. */
   open: number;
+  /** Жолоочид өгсөн, хүргээгүй. */
+  out?: number;
 }
 export interface CourierBoard {
   couriers: Courier[];

@@ -9,6 +9,7 @@ const db = vi.hoisted(() => {
     orderItem: { findMany: vi.fn(), update: vi.fn() },
     // Хүргэлтийн жагсаалттай уялдахыг secondDelivery.isolated шалгана.
     delivery: { findMany: vi.fn(async () => []) },
+    deliveryTripItem: { groupBy: vi.fn(async () => []) },
     batchArrivalNote: { create: vi.fn() },
   };
   return { tx, transaction: vi.fn(), notify: vi.fn(), promote: vi.fn() };

@@ -168,7 +168,7 @@ test("олголт: нэрээр хайхад олон хүнээс сонгон
 test("хэсэгчлэн олгоход баримт дээр одоо өгөх тоо гарна, захиалсан бүх тоо биш", async () => {
   await open(stockServer(), "/handover?code=PH-000ABC");
   await page.text("Одоо өгөх бараа");
-  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => null; });
+  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => ({ focus() {}, print() {}, close() {}, addEventListener() {}, document: { readyState: "complete" } }); });
   await click('[role="group"][aria-label*="Цагаан"] [aria-label="Хасах"]');
   await page.press("Баримт хэвлэх");
   const html = await page.waitFor("хэвлэсэн", () => window.printed[0]);
@@ -195,73 +195,31 @@ test("олголт: 100-аас олон захиалга ирсэн бол үл�
   await page.waitFor("200 мөр", () => document.querySelectorAll('a[href*="code=PH-"]').length === 200);
 });
 
-/* ---------- Хүргэлт ---------- */
+/* ---------- Хүргэлтийн түүх: шатнууд нь deliveries.test.mjs-д ---------- */
 
 const dayCard = (ahead) => `button[aria-label^="${Number(ubDay(ahead).slice(5, 7))}-р сарын ${Number(ubDay(ahead).slice(8))}"]`;
 
-test("хүргэлт: өдөр солигдож байхад хуучин мөр дээр юу ч хийх боломжгүй", async () => {
+test("хүргэлтийн түүх: өдөр солигдож байхад хуучин жагсаалтыг хэвлэхгүй, анивчиж хоосрохгүй", async () => {
   const server = stockServer();
-  await open(server, "/deliveries");
-  await page.text("6 хүргэлтээс 2 нь хүргэгдсэн");
-  assert.equal(await button("Хүргэсэн"), "on");
+  await open(server, "/deliveries?tab=history");
+  await page.text("PH-000DEL");
   server.delay = 1_000;
   await click(dayCard(1));
-  await page.waitFor("хуучин мөр түгжигдсэн", () => [...document.querySelectorAll("main button")].filter((e) => ["Хүргэсэн", "Хэвлэж өгөх"].includes(e.innerText.trim())).every((e) => e.disabled));
-  assert.ok((await body()).includes("PH-000DEL"), "жагсаалт анивчиж хоосрохгүй");
+  await page.waitFor("хуучин өдөр түгжигдсэн", () => [...document.querySelectorAll("main button")].filter((e) => e.innerText.trim() === "Өдрийг хэвлэх").every((e) => e.disabled));
+  assert.ok((await body()).includes("PH-000DEL"));
   await gone("PH-000DEL");
-  assert.equal(await button("Хүргэсэн"), "on");
+  assert.equal(await button("Өдрийг хэвлэх"), "on");
   assert.deepEqual(writes(), []);
 });
 
-/** Хүргэгч сонгох жагсаалт. Хэрэглэгчийн нэрээр нь олно. */
-const courierOf = (name) => page.eval((n) => { const e = document.querySelector(`select[aria-label="${n}, хүргэгч"]`); return e && { value: e.value, text: e.selectedOptions[0].text, busy: e.getAttribute("aria-busy") === "true" }; }, name);
-const giveTo = (name, value) => page.waitFor(`${name}: ${value}`, ([n, v]) => { const e = document.querySelector(`select[aria-label="${n}, хүргэгч"]`); if (!e || e.disabled || ![...e.options].some((o) => o.value === v)) return false; e.value = v; e.dispatchEvent(new Event("change", { bubbles: true })); return true; }, [name, value]);
-
-test("хүргэлт: «Хүргэсэн» асууна, 5 даралт нэг хүсэлт, алдаа мөрөндөө, өөр мөрийн хүргэгч хэвээр", async () => {
-  const server = stockServer();
-  await open(server, "/deliveries");
-  await page.text("Хүннү хотхон");
-  await giveTo("Н. Билгүүн", "k2");
-  await page.waitFor("хадгалагдсан", () => { const e = document.querySelector('select[aria-label="Н. Билгүүн, хүргэгч"]'); return e.value === "k2" && e.getAttribute("aria-busy") === "false"; });
-  await page.eval(() => [...document.querySelectorAll("tbody tr")].find((e) => e.innerText.includes("PH-000DEL")).querySelectorAll("button").forEach((e) => e.innerText.trim() === "Хүргэсэн" && e.click()));
-  await page.text("хүргэсэн үү?");
-  await page.text("Хүргэгч: Б. Жолооч");
-  assert.deepEqual(writes().map((r) => [r.path, r.body]), [["/admin/deliveries/d2", { courierId: "k2" }]]);
-  server.fail = { status: 409, body: { error: { code: "QPAY_REQUIRED", message: "Хэрэглэгч QPay төлбөрөө бүрэн төлнө." } } };
-  server.delay = 250;
-  await page.press("Тийм, хүргэсэн", 5);
-  await nearby("Хэрэглэгч QPay төлбөрөө бүрэн төлнө.");
-  assert.equal(writes().length, 2);
-  server.fail = null;
-  await page.press("Тийм, хүргэсэн", 5);
-  await page.text("6 хүргэлтээс 3 нь хүргэгдсэн");
-  await page.settled();
-  assert.deepEqual(writes().slice(1).map((r) => [r.path, r.body]), Array(2).fill(["/admin/deliveries/d0", { status: "DELIVERED" }]));
-  assert.equal((await courierOf("Н. Билгүүн")).text, "Т. Унаа");
-});
-
-test("хүргэлт: өдөр, дүүрэг, төлөв, хайлт URL-д; дахин нээхэд хэвээр, хүсэлтийн тоо өмнөх шигээ", async () => {
-  await open(stockServer(), "/deliveries");
-  await page.text("Хүннү хотхон");
-  assert.deepEqual(asked(), ["/admin/couriers", "/admin/deliveries", "/admin/deliveries/history"]);
-  await tab("Дүүрэг", "Сүхбаатар 1");
-  await gone("Хүннү хотхон");
-  assert.equal(await page.eval(() => new URLSearchParams(location.search).get("district")), "Сүхбаатар");
-  assert.equal(sent("GET", "/admin/deliveries").length, 1, "дүүрэг солиход дахин татахгүй");
-  await page.goto(`${SHOP}/deliveries?days=${ubDay(0)},${ubDay(1)}&status=DELIVERED&q=PH-004`);
+test("хүргэлтийн түүх: өдрөөр нь хэвлэх хэвээр, «Дахин хэвлэсэн» гэж бичихгүй; өдөр URL-д", async () => {
+  await open(stockServer(), `/deliveries?tab=history&days=${ubDay(0)}`);
   await page.text("PH-004DEL");
-  const text = await body();
-  assert.ok(!text.includes("PH-005DEL") && !text.includes("PH-000DEL"));
-  assert.match(sent("GET", "/admin/deliveries").at(-1).query, /status=DELIVERED/);
-});
-
-test("хүргэлт: хэвлэх жагсаалтад хүргэсэн нь орохгүй", async () => {
-  await open(stockServer(), "/deliveries");
-  await page.text("Хүннү хотхон");
-  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => null; });
-  await page.press("Хэвлэж өгөх");
+  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => ({ focus() {}, print() {}, close() {}, addEventListener() {}, document: { readyState: "complete" } }); });
+  await page.press("Өдрийг хэвлэх");
   const html = await page.waitFor("хэвлэсэн", () => window.printed[0]);
-  assert.ok(html.includes("PH-000DEL") && !html.includes("PH-004DEL"));
+  assert.ok(html.includes("PH-000DEL") && html.includes("PH-004DEL") && !html.includes("Дахин хэвлэсэн"));
+  assert.deepEqual(writes(), []);
 });
 
 test("хүргэлтийн түүх: өдрөө сонгож үзнэ, хаяг нь URL-д", async () => {
@@ -269,7 +227,7 @@ test("хүргэлтийн түүх: өдрөө сонгож үзнэ, хаяг 
   await page.text("Б. Жолооч");
   await page.text("PH-000DEL");
   assert.equal(await button("Өдрийг хэвлэх"), "on");
-  assert.deepEqual(asked(), ["/admin/couriers", "/admin/deliveries", "/admin/deliveries/history"]);
+  assert.deepEqual(asked(), ["/admin/deliveries", "/admin/deliveries/history"]);
   // Түүхэнд ч дүүргээр нь ялгаж хэвлэнэ.
   await tab("Дүүрэг", "Сүхбаатар");
   await gone("PH-000DEL");
@@ -753,7 +711,7 @@ test("STAFF: барааг олгоно, хүргэлт, буцаалтыг зө�
   await page.goto(`${SHOP}/deliveries`);
   await page.text("Хүннү хотхон");
   await hidesOffice("хүргэлт");
-  assert.equal(await page.eval(() => [...document.querySelectorAll("tbody button, tbody input")].length), 0);
+  assert.equal(await page.eval(() => [...document.querySelectorAll("main article button, main article input, main article select")].length), 0);
   await page.goto(`${SHOP}/returns?month=${month}&days=${month}-20`);
   await page.text("148,500₮");
   await hidesOffice("буцаалт");
@@ -785,7 +743,7 @@ test("360px: хуваагдах зайгүй урт нэр, багц, бараа
   await open(server, "/handover", { width: 360, height: 780 });
   for (const [path, text, act] of [
     ["/handover", "Хүлээж байгаа"], ["/handover?code=PH-001ABC", "Одоо өгөх бараа"], ["/handover?q=9910", "хэрэглэгч олдлоо"], ["/handover?tab=done", "О. Сувд"],
-    ["/deliveries", "PH-000DEL", async () => { await page.press("Хүргэсэн"); await page.text("хүргэсэн үү?"); }], ["/deliveries?tab=history", "PH-000DEL"],
+    ["/deliveries", "PH-000DEL", async () => { await page.press("Хэвлээд жолоочид өгөх (4)"); await page.text("өгсөн үү?"); await sleep(750); await page.press("Тийм, өгсөн"); }], ["/deliveries?stage=out", "PH-000DEL", async () => { await page.eval(() => [...document.querySelectorAll("main article button")].find((e) => e.innerText.trim() === "Буцаж ирсэн").click()); await page.text("ирсэн үү?"); }], ["/deliveries?tab=history", "PH-000DEL"],
     [`/returns?month=${month}&days=${month}-20`, "148,500₮", async () => { await click('li input[type="checkbox"]'); await page.press("Шилжүүлсэн гэж тэмдэглэх"); }], [`/returns?month=${month}&days=${month}-20&tab=goods`, "297,000₮"],
     ["/batches", "23 ш дутуу"], ["/batches?batch=b2", "Энэ удаа ирсэн", async () => { await page.press("Бүгдийг бөглөх"); await page.press("Хэнд оногдохыг харах"); await page.text("PH-001ABC"); }],
     ["/batches?batch=b1&tab=cargo", "Карго хадгалах"], ["/batches?batch=b1&tab=products", "Бараа нэмэх", async () => { await page.press("Хасах"); }], ["/batches?batch=b2&tab=orders", "PH-001ABC", async () => { await page.press("Бүгдэд илгээх, 12 SMS"); }], ["/batches?batch=b2&tab=history", "Ирэлт бүртгэсэн"],

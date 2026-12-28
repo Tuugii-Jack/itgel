@@ -250,6 +250,8 @@ export interface Store {
   workHours: string;
   facebookUrl: string;
   deliveryDistricts?: string[];
+  /** Хүргэлтийн ачаалал ихтэй. */
+  deliveryBusy?: boolean;
   deliveryFees: { district: string; fee: number }[];
   bank: BankAccount | null;
   /** QPay — enabled=flag, ready=credential бэлэн (код ирсний дараа). */

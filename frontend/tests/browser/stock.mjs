@@ -31,7 +31,8 @@ export const arrived = (n) => Array.from({ length: n }, (_, i) => row(i, "ARRIVE
 const PLACES = [["Баянзүрх", "26-р хороо", "Хүннү хотхон, 312-р байр, 5 давхар, 41 тоот"], ["Баянзүрх", "14-р хороо", "Нарны зам, 22-р байр, 8 тоот"], ["Сүхбаатар", "8-р хороо", "5-р байр, 2 орц, 17 тоот"], ["Хан-Уул", "11-р хороо", "Ривер гарден, 204-р байр, 63 тоот"], ["Баянзүрх", "3-р хороо", "41-р байр, 9 тоот"], ["Архангай аймаг", "1-р сум", null]];
 export const drop = (i, ahead = 0, extra = {}) => ({
   id: `d${i}`, scheduledDay: noon(ubDay(ahead)), district: PLACES[i % 6][0], khoroo: PLACES[i % 6][1], addressText: PLACES[i % 6][2], courierId: i % 6 < 2 ? "k1" : null, courierName: i % 6 < 2 ? "Б. Жолооч" : null, courierManual: false, status: i % 6 > 3 ? "DELIVERED" : i % 6 < 2 ? "ASSIGNED" : "PENDING",
-  order: { id: `o${i}`, code: `PH-${String(i).padStart(3, "0")}DEL`, status: "ARRIVED", dueAmount: 0, cargoFee: 0, note: i % 6 === 0 ? "Орой 18 цагаас хойш" : null, customer: { name: NAMES[(i + 3) % NAMES.length], phone: `88${String(110000 + i)}` }, items: [{ name: ["Модон ор", "Хувцасны өлгүүр тавиур", "Гутлын шүүгээ"][i % 3], qty: 1, selections: {}, size: null, color: null }] }, ...extra,
+  chosenAt: new Date(Date.now() - (Math.max(0, -ahead) * 24 + 6 - (i % 6)) * HOUR).toISOString(),
+  order: { id: `o${i}`, code: `PH-${String(i).padStart(3, "0")}DEL`, status: "ARRIVED", dueAmount: 0, shopDueAmount: 0, cargoFee: 0, note: i % 6 === 0 ? "Орой 18 цагаас хойш" : null, customer: { name: NAMES[(i + 3) % NAMES.length], phone: `88${String(110000 + i)}` }, items: [{ name: ["Модон ор", "Хувцасны өлгүүр тавиур", "Гутлын шүүгээ"][i % 3], itemId: `d${i}-1`, qty: 1, selections: {}, size: null, color: null }] }, ...extra,
 });
 const deliveriesOf = (n) => [...Array.from({ length: n }, (_, i) => drop(i)), drop(1002, 1), drop(1003, 1), drop(1004, -1, { status: "DELIVERED", courierId: "k1", courierName: "Б. Жолооч" })];
 /** Хүргэгчид. Дүрэм нь backend/src/modules/deliveries/couriers.ts-тэй ижил: нэг газар нэг хүнд, гараар сонгосон нь дагахгүй. */
@@ -101,7 +102,7 @@ function stretch(server) {
 
 export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, deliveries = 6, payouts = 4, batches = 0, riders = 12, rounds = 9, orders = arrived(arrivedCount) } = {}) {
   return adminServer({ role, orders, more: (server, { full, refuse, write }) => {
-    Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), couriers: couriersOf(), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), sms: new Set(), smsExtra: 0, smsDraft: null, smsReply: null, slow: {} });
+    Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), trips: [], busy: false, refuseTrip: {}, couriers: couriersOf(), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), sms: new Set(), smsExtra: 0, smsDraft: null, smsReply: null, slow: {} });
     if (long) stretch(server);
     const reply = (data, meta) => ({ delay: server.delay, body: { data, ...(meta && { meta }) } });
     const goodsFor = (order) => { if (!server.goods.has(order.id)) server.goods.set(order.id, goodsOf(order).map((entry) => (long ? { ...entry, name: LONG.product, selections: { Өнгө: LONG.name } } : entry))); return server.goods.get(order.id); };
@@ -122,6 +123,14 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
     const ownerOf = (place) => server.couriers.find((row) => row.isActive && row.areas.includes(place));
     const given = (row) => ({ courierId: row?.id ?? null, courierName: row?.name ?? null, courierManual: false, status: row ? "ASSIGNED" : "PENDING" });
     const late = (entry) => open(entry) && deliveryDay(entry) < ubDay();
+    /* Гурван шат. Дүрэм нь backend/src/modules/deliveries/trips.ts-тэй ижил: жолоочид өгсөн ширхэг Бэлдэх дотор гарахгүй. */
+    const withCourier = (trip) => !trip.deliveredAt && !trip.returnedAt;
+    const waitingItems = (entry) => { const gone = new Set(server.trips.filter((trip) => !trip.returnedAt).flatMap((trip) => trip.itemIds)); return entry.order.items.filter((it) => !gone.has(it.itemId)); };
+    const stageRow = (entry, items, more) => ({ ...entry, scheduledDay: undefined, status: undefined, door: [entry.order.customer.phone, entry.district, entry.khoroo, entry.addressText].join("|"), givenAt: null, deliveredAt: null, batchId: null, ...more, order: { ...entry.order, items } });
+    const tripRow = (trip) => { const entry = server.deliveries.find((row) => row.id === trip.deliveryId); return stageRow(entry, entry.order.items.filter((it) => trip.itemIds.includes(it.itemId)), { ...trip, stage: trip.deliveredAt ? "done" : "out" }); };
+    const stageRows = { prepare: () => server.deliveries.filter(open).map((entry) => stageRow(entry, waitingItems(entry), { stage: "prepare" })).filter((row) => row.order.items.length > 0), out: () => server.trips.filter(withCourier).map(tripRow), done: () => server.trips.filter((trip) => trip.deliveredAt).map(tripRow) };
+    const oldest = (rows) => { const first = new Map(); for (const row of rows) if (!first.has(row.door) || row.chosenAt < first.get(row.door)) first.set(row.door, row.chosenAt); return rows.sort((a, b) => first.get(a.door).localeCompare(first.get(b.door)) || a.door.localeCompare(b.door) || a.chosenAt.localeCompare(b.chosenAt)); };
+    const denied = { status: 403, body: { error: { code: "FORBIDDEN", message: "Хандах эрхгүй." } } };
     const ref = (row) => (row ? { id: row.id, name: row.name } : null);
     const planOf = (mine, places, leaving) => {
       const changes = [...places.filter((place) => !mine.areas.includes(place)).map((place) => ({ place, from: ref(ownerOf(place)), to: ref(mine) })), ...mine.areas.filter((place) => !places.includes(place)).map((place) => ({ place, from: ref(mine), to: null }))]
@@ -147,7 +156,7 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
       return server.smsDraft?.(draft) ?? draft;
     };
 
-    return ({ method, path, query: raw, body }) => {
+    return ({ method, path, query: raw, body, key }) => {
       const query = new URLSearchParams(raw), wait = server.slow[query.get("code") ?? query.get("days") ?? ""] ?? 0;
       /* Олголт */
       if (path === "/admin/handover/lookup") {
@@ -192,6 +201,38 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         const total = (key) => sum(list, (entry) => entry[key]);
         return reply({ year: Number(query.get("year")), month: Number(query.get("month")), days: list, overdue: server.deliveries.filter(late).length, summary: { total: total("total"), pending: total("pending"), assigned: total("assigned"), delivered: total("delivered") } });
       }
+      if (path === "/admin/deliveries/board") {
+        const stage = query.get("stage"), rows = stageRows[stage]();
+        return { delay: server.slow.board ?? server.delay, body: { data: stage === "done" ? rows.reverse() : [false, true].flatMap((owing) => oldest(rows.filter((row) => (stage === "prepare" && row.order.shopDueAmount > 0) === owing))), meta: { counts: Object.fromEntries(Object.entries(stageRows).map(([key, of]) => [key, of().length])), pages: 1, busy: server.busy } } };
+      }
+      if (path === "/admin/deliveries/busy") return write(() => (full ? { body: { data: { busy: (server.busy = body.busy) } } } : denied));
+      if (path === "/admin/deliveries/give") return write(() => {
+        if (!full) return denied;
+        const givenAt = server.trips.find((trip) => trip.batchId === key)?.givenAt ?? new Date().toISOString(), done = [], failed = [];
+        for (const { id, courierId, items, ...place } of body.deliveries) {
+          const entry = server.deliveries.find((row) => row.id === id);
+          if (server.trips.some((trip) => trip.deliveryId === id && trip.batchId === key)) { done.push(id); continue; }
+          const message = server.refuseTrip[id] ?? (entry.courierId !== courierId ? `Хүргэгч нь ${entry.courierName} болж солигдсон байна. Дахин хэвлэж өгнө үү.` : ["district", "khoroo", "addressText"].some((key) => place[key] !== entry[key]) ? "Хаяг нь солигдсон. Дахин хэвлэнэ үү." : entry.order.shopDueAmount > 0 ? `Төлбөр ${entry.order.shopDueAmount.toLocaleString("en-US")}₮ дутуу байна. Бүрэн төлсний дараа жолоочид өгнө.` : items.some((it) => !waitingItems(entry).some((row) => row.itemId === it.itemId)) ? "Бараа нь аль хэдийн өгөгдсөн эсвэл өөрчлөгдсөн байна. Хуудсаа шинэчилнэ үү." : null);
+          if (message) { failed.push({ id, code: entry.order.code, message }); continue; }
+          server.trips.push({ id: `t${server.trips.length + 1}`, deliveryId: id, batchId: key, givenAt, deliveredAt: null, returnedAt: null, chosenAt: entry.chosenAt, courierId: entry.courierId, courierName: entry.courierName, itemIds: items.map((it) => it.itemId) });
+          done.push(id);
+        }
+        return { body: { data: { done, failed } } };
+      });
+      if (path === "/admin/deliveries/delivered") return write(() => {
+        if (!full) return denied;
+        const done = [], failed = [];
+        for (const id of body.ids) {
+          const trip = server.trips.find((row) => row.id === id), entry = server.deliveries.find((row) => row.id === trip.deliveryId), message = server.refuseTrip[id] ?? (trip.returnedAt ? "Буцаж ирсэн гэж тэмдэглэсэн байна. Хуудсаа шинэчилнэ үү." : null);
+          if (message) { failed.push({ id, code: entry.order.code, message }); continue; }
+          trip.deliveredAt ??= new Date().toISOString();
+          if (waitingItems(entry).length === 0) entry.status = "DELIVERED";
+          done.push(id);
+        }
+        return { body: { data: { done, failed } } };
+      });
+      const returned = /^\/admin\/deliveries\/trips\/(\w+)\/returned$/.exec(path);
+      if (returned) return write(() => { if (!full) return denied; server.trips.find((row) => row.id === returned[1]).returnedAt ??= new Date().toISOString(); return { body: { data: { returned: true } } }; });
       const delivery = /^\/admin\/deliveries\/(\w+)$/.exec(path);
       if (delivery) return write(() => {
         if (!full) return { status: 403, body: { error: { code: "FORBIDDEN", message: "Хандах эрхгүй." } } };
@@ -201,8 +242,8 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         return { body: { data: entry } };
       });
       if (path === "/admin/couriers" && method === "GET") {
-        const taken = new Set(server.couriers.flatMap((row) => row.areas)), waiting = (place) => server.deliveries.filter((entry) => open(entry) && !entry.courierName && entry.district === place).length;
-        return { delay: server.slowCouriers ?? server.delay, body: { data: { couriers: server.couriers.map((row) => ({ ...row, open: server.deliveries.filter((entry) => open(entry) && entry.courierId === row.id).length })), places: { city: CITY, aimag: AIMAG }, unassigned: [...CITY, ...AIMAG].filter((place) => !taken.has(place)).map((place) => ({ place, open: waiting(place) })) } } };
+        const taken = new Set(server.couriers.flatMap((row) => row.areas)), waiting = (place) => server.deliveries.filter((entry) => open(entry) && waitingItems(entry).length > 0 && !entry.courierName && entry.district === place).length;
+        return { delay: server.slowCouriers ?? server.delay, body: { data: { couriers: server.couriers.map((row) => ({ ...row, open: server.deliveries.filter((entry) => open(entry) && waitingItems(entry).length > 0 && entry.courierId === row.id).length, out: server.trips.filter((trip) => withCourier(trip) && trip.courierId === row.id).length })), places: { city: CITY, aimag: AIMAG }, unassigned: [...CITY, ...AIMAG].filter((place) => !taken.has(place)).map((place) => ({ place, open: waiting(place) })) } } };
       }
       if (path === "/admin/couriers") return write(() => { const made = { id: `n${server.couriers.length}`, name: body.name, phone: body.phone, isActive: true, areas: [] }; server.couriers.push(made); return { status: 201, body: { data: { id: made.id } } }; });
       const courier = /^\/admin\/couriers\/(\w+)(\/preview|\/areas)?$/.exec(path);
