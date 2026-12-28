@@ -1,7 +1,7 @@
 /** Лизингийн портал: захиалга, өнөөдрийн ажил, хэрэглэгч, борлуулалт. `admin.mjs`-ийн хуурамч серверт нэмэгдэх `/leasing/*` замууд.
  * Дүрэм нь backend/src/routes/leasing, modules/work/today.ts, lib/leasing.ts-тэй ижил. */
 import { createHash } from "node:crypto";
-import { adminServer, day, item, LONG, picture } from "./admin.mjs";
+import { adminServer, day, item, LONG, picture, titleOf } from "./admin.mjs";
 
 const HOUR = 3_600_000;
 /** Улаанбаатарын өдөр: «2026-12-23». `ahead` хоногоор. */
@@ -39,7 +39,7 @@ const refresh = (order) => {
 /** `back` хоногийн өмнөх лизинг, үндсэнээс `paid` төлсөн. 5, 13, 21 дэх хоногт хуваарь нь таарна. */
 export const lease = (i, back, status, subtotal, paid, extra = {}) => {
   const leasingFee = Math.round(subtotal * 0.12);
-  return refresh({ id: `l${i}`, code: `PH-L${String(i).padStart(2, "0")}GXD`, status, statusLabel: LABEL[status], states: [{ state: STATE[status], qty: 1 }], customer: { id: `c${i}`, name: PEOPLE[i % PEOPLE.length], phone: `99${String(200000 + i)}`, email: null }, itemCount: 1, subtotal, deliveryFee: 0, storageFee: 0, cargoFee: 0, paidAmount: leasingFee + paid, refundedAmount: 0, isLeasing: true, leasingFee,
+  return refresh({ id: `l${i}`, code: `PH-L${String(i).padStart(2, "0")}GXD`, title: titleOf(`PH-L${String(i).padStart(2, "0")}GXD`, day(back)), status, statusLabel: LABEL[status], states: [{ state: STATE[status], qty: 1 }], customer: { id: `c${i}`, name: PEOPLE[i % PEOPLE.length], phone: `99${String(200000 + i)}`, email: null }, itemCount: 1, subtotal, deliveryFee: 0, storageFee: 0, cargoFee: 0, paidAmount: leasingFee + paid, refundedAmount: 0, isLeasing: true, leasingFee,
     payeeKind: "LEASING", isResale: false, mixedOwnership: false, attributedMoney: false, unallocatedPaid: 0, unallocatedRefunded: 0, writtenOffAmount: 0, debtClosedAt: null, paymentClaimedAt: null, profit: 0, fulfilment: null, batch: ["IN_BATCH", "IN_TRANSIT", "ARRIVED"].includes(status) ? batch : null, createdAt: day(back), deletedAt: null, back, qty: 1, ...extra });
 };
 /** Лизингийн бэлэн борлуулалт: шимтгэл, хуваарьгүй. */
@@ -66,7 +66,7 @@ const tokenOf = (rows) => createHash("sha256").update(["leasing", "order", ...ro
 
 const sale = (i, back, goods, paid, extra = {}) => {
   const total = sum(goods, (entry) => entry.total), dueAmount = total - paid;
-  return { id: `l${i}`, code: `PH-S${String(i).padStart(2, "0")}WKN`, status: "CONFIRMED", createdAt: day(back), customer: { id: `c${i}`, name: PEOPLE[i % PEOPLE.length], phone: `99${String(200000 + i)}` }, items: goods, paidAmount: paid, refundedAmount: 0, dueAmount, unallocatedPaid: 0, unallocatedRefunded: 0, attributedMoney: false, mixedOwnership: false, paymentState: dueAmount < 0 ? "OVERPAID" : dueAmount === 0 ? "PAID" : paid > 0 ? "PARTIAL" : "UNPAID", sourceTransfer: null, ...extra };
+  return { id: `l${i}`, code: `PH-S${String(i).padStart(2, "0")}WKN`, status: "CONFIRMED", createdAt: day(back), customer: { id: `c${i}`, name: PEOPLE[i % PEOPLE.length], phone: `99${String(200000 + i)}` }, items: goods.map((entry, k) => (k ? entry : { ...entry, name: `Тавиур S${String(i).padStart(2, "0")}WKN` })), paidAmount: paid, refundedAmount: 0, dueAmount, unallocatedPaid: 0, unallocatedRefunded: 0, attributedMoney: false, mixedOwnership: false, paymentState: dueAmount < 0 ? "OVERPAID" : dueAmount === 0 ? "PAID" : paid > 0 ? "PARTIAL" : "UNPAID", sourceTransfer: null, ...extra };
 };
 const sold = (id, name, unitPrice, qty = 1) => ({ id, name, qty, unitPrice, total: unitPrice * qty, cancelled: false, transferredAt: null });
 const SALES = () => [
@@ -103,11 +103,11 @@ export function leasingServer({ role = "LEASING", orders = FEW(), sales = SALES(
     const draftOf = (body) => {
       const found = server.orders.filter((order) => body.orderIds.includes(order.id) && LEASE(order) && live(order) && order.dueAmount > 0 && !order.debtClosedAt);
       const texts = found.map((order) => ({ order, message: body.overrides?.find((row) => row.orderId === order.id)?.text ?? remind(body.kind, order, body.template?.trim() || server.settings[FIELD[body.kind]]) }));
-      const recipients = texts.filter((row) => row.message && row.order.customer.phone).map(({ order, message }) => ({ orderId: order.id, code: order.code, name: order.customer.name, phone: order.customer.phone, text: message, chars: [...message].length, segments: 1 }));
-      return { sender: "144773", channel: "leasing", recipients, skipped: texts.filter((row) => !row.message).map(({ order }) => ({ orderId: order.id, code: order.code, reason: "Мессеж хоосон" })), failed: [], previewToken: tokenOf(recipients.map((row) => ({ id: row.orderId, text: row.text }))) };
+      const recipients = texts.filter((row) => row.message && row.order.customer.phone).map(({ order, message }) => ({ orderId: order.id, name: order.customer.name, title: order.title, phone: order.customer.phone, text: message, chars: [...message].length, segments: 1 }));
+      return { sender: "144773", channel: "leasing", recipients, skipped: texts.filter((row) => !row.message).map(({ order }) => ({ orderId: order.id, name: order.customer.name, title: order.title, reason: "Мессеж хоосон" })), failed: [], previewToken: tokenOf(recipients.map((row) => ({ id: row.orderId, text: row.text }))) };
     };
     const stale = () => refuse(409, "Preview-ийн дараа хүлээн авагч эсвэл мессеж өөрчлөгдсөн. Дахин шалгана уу.");
-    const single = (order, message) => { const body = message ?? remind("due_today", order, server.settings.smsDueToday) ?? remind("overdue", order, server.settings.smsOverdue) ?? `itgel ${order.code} үлдэгдэл ${cash(order.dueAmount)}.`; return { sender: "144773", channel: "leasing", text: body, phone: order.customer.phone, name: order.customer.name, amount: order.dueAmount, chars: [...body].length, segments: 1, previewToken: tokenOf([{ id: order.id, text: body }]) }; };
+    const single = (order, message) => { const body = message ?? remind("due_today", order, server.settings.smsDueToday) ?? remind("overdue", order, server.settings.smsOverdue) ?? `itgel ${order.title} үлдэгдэл ${cash(order.dueAmount)}.`; return { sender: "144773", channel: "leasing", text: body, phone: order.customer.phone, name: order.customer.name, amount: order.dueAmount, chars: [...body].length, segments: 1, previewToken: tokenOf([{ id: order.id, text: body }]) }; };
     const goodsOf = (order) => ({ ...item(`${order.id}-1`, server.goodsName, order.subtotal, { qty: order.qty, unitPrice: order.subtotal / order.qty, selections: { Хэмжээ: "3 хаалга" }, image: picture, cancelled: order.transferred === true, transferredAt: order.transferred ? day(0) : null }), arrivedQty: ARRIVED.includes(order.status) ? order.qty : 0, handedOverQty: order.status === "HANDED_OVER" ? order.qty : 0, handedOverAt: order.status === "HANDED_OVER" ? day(0) : null, itgel: order.isLeasing ? { statusLabel: "Төлөөгүй", amount: order.subtotal, paidAmount: 0, remainingAmount: order.subtotal, confirmedAt: ubDay(-order.back) } : null });
     const paymentsOf = (order) => [...(server.payments[order.id] ?? []), ...(order.paidAmount ? [{ id: `p-${order.id}`, kind: "PAYMENT", amount: order.paidAmount, signedAmount: order.paidAmount, method: "QPAY", payeeKind: "LEASING", reference: "INV-1", note: null, actor: "system:qpay", createdAt: order.createdAt }] : [])];
 
@@ -140,9 +140,9 @@ export function leasingServer({ role = "LEASING", orders = FEW(), sales = SALES(
       }
       if (path === "/leasing/work/today") {
         const rows = {
-          due_today: () => server.orders.filter((order) => LEASE(order) && live(order)).flatMap((order) => { const steps = order.payPlan.steps.filter((step) => step.dueDay === ubDay()); return steps.length ? [{ id: order.id, code: order.code, amount: sum(steps, (step) => step.amount), paidAmount: sum(steps, (step) => step.paidAmount), remainingAmount: sum(steps, (step) => step.remaining), href: `/workspace/leasing?order=${order.id}` }] : []; }),
-          collected_today: () => server.orders.slice(0, 2).map((order) => ({ id: `p-${order.id}`, code: order.code, amount: 71000, at: day(0), href: `/workspace/leasing?order=${order.id}` })),
-          unpaid_itgel: () => server.orders.slice(0, 4).map((order) => ({ id: `s-${order.id}`, code: order.code, amount: order.subtotal, label: server.goodsName, href: "/workspace/shop/leasing-settlements?remaining=1" })),
+          due_today: () => server.orders.filter((order) => LEASE(order) && live(order)).flatMap((order) => { const steps = order.payPlan.steps.filter((step) => step.dueDay === ubDay()); return steps.length ? [{ id: order.id, title: order.customer.name, label: order.title, amount: sum(steps, (step) => step.amount), paidAmount: sum(steps, (step) => step.paidAmount), remainingAmount: sum(steps, (step) => step.remaining), href: `/workspace/leasing?order=${order.id}` }] : []; }),
+          collected_today: () => server.orders.slice(0, 2).map((order) => ({ id: `p-${order.id}`, title: order.customer.name, label: order.title, amount: 71000, at: day(0), href: `/workspace/leasing?order=${order.id}` })),
+          unpaid_itgel: () => server.orders.slice(0, 4).map((order) => ({ id: `s-${order.id}`, title: order.customer.name, amount: order.subtotal, label: server.goodsName === LONG.product ? server.goodsName : order.title, href: "/workspace/shop/leasing-settlements?remaining=1" })),
           money_exception: () => server.exceptions, sms_failed: () => server.smsFailed, sms_unknown: () => [],
         }[query.get("card")]();
         return { ...reply(...paged(rows, query, 30)), delay: server.delay || server.slow(path, query) };
@@ -157,7 +157,7 @@ export function leasingServer({ role = "LEASING", orders = FEW(), sales = SALES(
         const order = server.orders.find((entry) => entry.customer.id === who[1]);
         if (!order) return { status: 404, body: { error: { code: "NOT_FOUND", message: "Хэрэглэгч олдсонгүй." } } };
         const { person, own, live: active } = personOf(order, server.orders);
-        return reply({ ...person, stats: { orderCount: active.length, totalSpent: sum(active, (entry) => entry.subtotal), handedOver: own.filter((entry) => entry.status === "HANDED_OVER").length, cancelled: own.length - active.length, lastOrderAt: own[0].createdAt }, orders: own.map((entry) => ({ id: entry.id, code: entry.code, status: entry.status, statusLabel: entry.statusLabel, subtotal: entry.subtotal, dueAmount: entry.dueAmount, fulfilment: null, isLeasing: entry.isLeasing, leasingFee: entry.leasingFee, leasingFeePaid: entry.leasingFeePaid, payPlan: entry.payPlan, items: [{ ...goodsOf(entry), image: null }], createdAt: entry.createdAt })) });
+        return reply({ ...person, stats: { orderCount: active.length, totalSpent: sum(active, (entry) => entry.subtotal), handedOver: own.filter((entry) => entry.status === "HANDED_OVER").length, cancelled: own.length - active.length, lastOrderAt: own[0].createdAt }, orders: own.map((entry) => ({ id: entry.id, title: entry.title, status: entry.status, statusLabel: entry.statusLabel, subtotal: entry.subtotal, dueAmount: entry.dueAmount, fulfilment: null, isLeasing: entry.isLeasing, leasingFee: entry.leasingFee, leasingFeePaid: entry.leasingFeePaid, payPlan: entry.payPlan, items: [{ ...goodsOf(entry), image: null }], createdAt: entry.createdAt })) });
       }
 
       if (path === "/leasing/finance/ready/stock") return reply(server.stock);

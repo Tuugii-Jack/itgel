@@ -32,7 +32,7 @@ const PLACES = [["Баянзүрх", "26-р хороо", "Хүннү хотхо�
 export const drop = (i, ahead = 0, extra = {}) => ({
   id: `d${i}`, scheduledDay: noon(ubDay(ahead)), district: PLACES[i % 6][0], khoroo: PLACES[i % 6][1], addressText: PLACES[i % 6][2], courierId: i % 6 < 2 ? "k1" : null, courierName: i % 6 < 2 ? "Б. Жолооч" : null, courierManual: false, status: i % 6 > 3 ? "DELIVERED" : i % 6 < 2 ? "ASSIGNED" : "PENDING",
   chosenAt: new Date(Date.now() - (Math.max(0, -ahead) * 24 + 6 - (i % 6)) * HOUR).toISOString(),
-  order: { id: `o${i}`, code: `PH-${String(i).padStart(3, "0")}DEL`, status: "ARRIVED", dueAmount: 0, shopDueAmount: 0, cargoFee: 0, note: i % 6 === 0 ? "Орой 18 цагаас хойш" : null, customer: { name: NAMES[(i + 3) % NAMES.length], phone: `88${String(110000 + i)}` }, items: [{ name: ["Модон ор", "Хувцасны өлгүүр тавиур", "Гутлын шүүгээ"][i % 3], itemId: `d${i}-1`, qty: 1, selections: {}, size: null, color: null }] }, ...extra,
+  order: { id: `o${i}`, code: `PH-${String(i).padStart(3, "0")}DEL`, status: "ARRIVED", dueAmount: 0, shopDueAmount: 0, cargoFee: 0, note: i % 6 === 0 ? "Орой 18 цагаас хойш" : null, customer: { name: NAMES[(i + 3) % NAMES.length], phone: `88${String(110000 + i)}` }, items: [{ name: `Тавиур ${String(i).padStart(3, "0")}DEL`, itemId: `d${i}-1`, qty: 1, selections: {}, size: null, color: null }] }, ...extra,
 });
 const deliveriesOf = (n) => [...Array.from({ length: n }, (_, i) => drop(i)), drop(1002, 1), drop(1003, 1), drop(1004, -1, { status: "DELIVERED", courierId: "k1", courierName: "Б. Жолооч" })];
 /** Хүргэгчид. Дүрэм нь backend/src/modules/deliveries/couriers.ts-тэй ижил: нэг газар нэг хүнд, гараар сонгосон нь дагахгүй. */
@@ -46,7 +46,7 @@ const AIMAG = ["Архангай", "Баян-Өлгий", "Баянхонгор"
 
 /* --- Буцаалт --- */
 const BANKS = [["Хаан банк", "5012344417"], ["Голомт банк", "1100220926"], ["ХХБ", "4500117731"], ["", ""]];
-const payout = (i, day, extra = {}) => ({ day, customerId: `r${i}`, name: NAMES[i % NAMES.length], phone: `95${String(200000 + i)}`, email: null, bankName: BANKS[i % 4][0], bankAccountNumber: BANKS[i % 4][1], bankAccountName: BANKS[i % 4][1] ? NAMES[i % NAMES.length] : "", amount: [148500, 299000, 39900, 265000][i % 4], qty: 1, paidAmount: 0, orderCodes: [`PH-${String(i).padStart(3, "0")}RET`], paid: false, paidAt: null, ...extra });
+const payout = (i, day, extra = {}) => ({ day, customerId: `r${i}`, name: NAMES[i % NAMES.length], phone: `95${String(200000 + i)}`, email: null, bankName: BANKS[i % 4][0], bankAccountNumber: BANKS[i % 4][1], bankAccountName: BANKS[i % 4][1] ? NAMES[i % NAMES.length] : "", amount: [148500, 299000, 39900, 265000][i % 4], qty: 1, paidAmount: 0, goods: [`Тавиур ${String(i).padStart(3, "0")}RET`], paid: false, paidAt: null, ...extra });
 /** Энэ сарын 10-нд бүгд буцаасан, 20-нд `n` хүн, 30-нд 2 хүн. */
 const payoutsOf = (n) => [payout(900, "10", { paid: true }), ...Array.from({ length: n }, (_, i) => payout(i, "20")), payout(901, "30"), payout(902, "30")];
 
@@ -95,7 +95,7 @@ function stretch(server) {
   const customer = (order) => { order.customer = { ...order.customer, name: LONG.name, email: `${"a".repeat(48)}@example.test` }; };
   server.orders.forEach(customer);
   server.deliveries.forEach((entry) => { customer(entry.order); Object.assign(entry, { addressText: LONG.name, khoroo: LONG.name, courierName: entry.courierName && LONG.name }); entry.order.items[0].name = LONG.product; entry.order.note &&= LONG.name; });
-  server.payouts.forEach((entry) => Object.assign(entry, { name: LONG.name, bankName: entry.bankName && LONG.name, bankAccountName: entry.bankName && LONG.name, orderCodes: ["PH-000RET", "PH-001RET", "PH-002RET", "PH-003RET"] }));
+  server.payouts.forEach((entry) => Object.assign(entry, { name: LONG.name, bankName: entry.bankName && LONG.name, bankAccountName: entry.bankName && LONG.name, goods: ["Тавиур 000RET", "Тавиур 001RET", "Тавиур 002RET", "Тавиур 003RET"] }));
   server.batches.forEach((batch) => { batch.name = LONG.batch; batch.cargoRef = LONG.batch; batch.products.forEach((product) => { product.name = LONG.product; product.variants.forEach((v) => { v.label = LONG.name; }); }); });
   server.rounds.forEach((round) => { round.name = LONG.product; round.byVariant.forEach((v) => { v.selections = { Хэмжээ: LONG.name }; }); });
 }
@@ -116,8 +116,8 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
     };
     const person = (own) => {
       const views = own.map(found);
-      const items = views.flatMap((order) => order.items.map((entry) => ({ ...entry, orderId: order.id, orderCode: order.code, orderStatus: order.status, orderStatusLabel: order.statusLabel, dueAmount: order.dueAmount, shopDueAmount: order.shopDueAmount, leasingDueAmount: order.leasingDueAmount ?? 0, isLeasing: order.isLeasing, storageFee: 0, deliveryFee: 0, paidAmount: order.paidAmount, subtotal: order.subtotal, canPick: entry.pickableQty > 0 && order.canHandOver })));
-      const due = views.map((order) => ({ orderId: order.id, code: order.code, status: order.status, statusLabel: order.statusLabel, subtotal: order.subtotal, deliveryFee: 0, storageFee: 0, cargoFee: order.cargoFee, paidAmount: order.paidAmount, dueAmount: order.dueAmount, isLeasing: order.isLeasing, shopDueAmount: order.shopDueAmount, leasingDueAmount: order.leasingDueAmount ?? 0 }));
+      const items = views.flatMap((order) => order.items.map((entry) => ({ ...entry, orderId: order.id, orderCode: order.code, orderTitle: order.title, orderStatus: order.status, orderStatusLabel: order.statusLabel, dueAmount: order.dueAmount, shopDueAmount: order.shopDueAmount, leasingDueAmount: order.leasingDueAmount ?? 0, isLeasing: order.isLeasing, storageFee: 0, deliveryFee: 0, paidAmount: order.paidAmount, subtotal: order.subtotal, canPick: entry.pickableQty > 0 && order.canHandOver })));
+      const due = views.map((order) => ({ orderId: order.id, code: order.code, title: order.title, status: order.status, statusLabel: order.statusLabel, subtotal: order.subtotal, deliveryFee: 0, storageFee: 0, cargoFee: order.cargoFee, paidAmount: order.paidAmount, dueAmount: order.dueAmount, isLeasing: order.isLeasing, shopDueAmount: order.shopDueAmount, leasingDueAmount: order.leasingDueAmount ?? 0 }));
       const { id, name, phone, email } = own[0].customer;
       return { id, name, phone, email, totals: { items: items.length, waiting: items.filter((e) => e.itemStatus === "waiting").length, arrived: items.filter((e) => e.itemStatus === "arrived").length, handedOver: items.filter((e) => e.itemStatus === "handed_over").length, dueAmount: sum(due, (e) => e.shopDueAmount), shopDueAmount: sum(due, (e) => e.shopDueAmount), leasingDueAmount: sum(due, (e) => e.leasingDueAmount) }, orders: due, items };
     };
@@ -159,16 +159,16 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
     };
 
     return ({ method, path, query: raw, body, key }) => {
-      const query = new URLSearchParams(raw), wait = server.slow[query.get("code") ?? query.get("days") ?? ""] ?? 0;
+      const query = new URLSearchParams(raw), wait = server.slow[query.get("id") ?? query.get("code") ?? query.get("days") ?? ""] ?? 0;
       /* Олголт */
       if (path === "/admin/handover/lookup") {
         const order = server.orders.find((entry) => entry.code === query.get("code"));
         return order ? { delay: wait || server.delay, body: { data: found(order) } } : { delay: server.delay, ...refuse(404, "Ийм кодтой захиалга олдсонгүй.") };
       }
       if (path === "/admin/handover/customer") {
-        const q = query.get("q")?.toLowerCase(), scanned = server.orders.find((order) => order.code === query.get("code"))?.customer.id, own = new Map();
+        const q = query.get("q")?.toLowerCase(), scanned = query.get("id") ?? server.orders.find((order) => order.code === query.get("code"))?.customer.id, own = new Map();
         for (const order of server.orders) if (q ? `${order.customer.name} ${order.customer.phone}`.toLowerCase().includes(q) : order.customer.id === scanned) own.set(order.customer.id, [...(own.get(order.customer.id) ?? []), order]);
-        return own.size ? reply([...own.values()].slice(0, 10).map(person)) : { delay: server.delay, ...refuse(404, "Хэрэглэгч олдсонгүй.") };
+        return own.size ? { ...reply([...own.values()].slice(0, 10).map(person)), delay: wait || server.delay } : { delay: server.delay, ...refuse(404, "Хэрэглэгч олдсонгүй.") };
       }
       if (path === "/admin/handover/partial") return write(() => {
         const lines = body.items.map((line) => ({ line, goods: [...server.goods.values()].flat().find((entry) => entry.id === line.itemId) }));
@@ -185,7 +185,7 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         const due = body.dues.map((row) => ({ row, order: server.orders.find((entry) => entry.id === row.orderId) }));
         if (server.qpayPaid) { server.qpayPaid = false; for (const { order } of due) Object.assign(order, { shopDueAmount: 0, dueAmount: 0, cargoFee: 0, paymentState: "PAID" }); return refuse(409, "Энэ захиалгад QPay төлбөр орж, бүртгэгдлээ. Дахин мөнгө бүү ав. Үлдэгдлийг шинээр хараад олгоно уу."); }
         if (due.some(({ row, order }) => order.shopDueAmount !== row.amount)) return refuse(409, "Төлөх дүн өөрчлөгдсөн байна. Төлбөр бүртгээгүй, бараа олгоогүй. Шинэ дүнг хараад дахин дарна уу.");
-        for (const { row, order } of due) { server.cash.push({ id: `c${server.cash.length}`, at: new Date().toISOString(), kind: "PAYMENT", method: body.method, amount: row.amount, by: "Т. Админ", orderId: order.id, orderCode: order.code }); Object.assign(order, { shopDueAmount: 0, dueAmount: 0, paymentState: "PAID" }); }
+        for (const { row, order } of due) { server.cash.push({ id: `c${server.cash.length}`, at: new Date().toISOString(), kind: "PAYMENT", method: body.method, amount: row.amount, by: "Т. Админ", orderId: order.id, title: order.title, name: order.customer.name }); Object.assign(order, { shopDueAmount: 0, dueAmount: 0, paymentState: "PAID" }); }
         const lines = body.items.map((line) => ({ line, goods: [...server.goods.values()].flat().find((entry) => entry.id === line.itemId) }));
         for (const { line, goods: entry } of lines) entry.handedOverQty += line.qty;
         for (const order of server.orders) if (server.goods.has(order.id) && goodsFor(order).every((entry) => entry.handedOverQty >= entry.arrivedQty)) order.status = "HANDED_OVER";
@@ -200,7 +200,7 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
       }
       if (path === "/admin/handover/history") {
         const month = monthOf(query), today = ubDay(), at = noon(today);
-        const rows = [{ customerId: "c1", name: "О. Сувд", phone: "88005566", at, orderCodes: ["PH-3C8NRE"], items: [{ name: KETTLE, selections: { Өнгө: "Цэнхэр" }, size: null, color: "Цэнхэр", qty: 1 }], cash: 18000, card: 0, bank: 0 }];
+        const rows = [{ customerId: "c1", name: "О. Сувд", phone: "88005566", at, items: [{ name: KETTLE, selections: { Өнгө: "Цэнхэр" }, size: null, color: "Цэнхэр", qty: 1 }], cash: 18000, card: 0, bank: 0 }];
         const days = today.startsWith(month) ? [{ date: today, itemCount: 1, customerCount: 1, cash: 18000, card: 0, bank: 0, rows, unknownRecords: [] }] : [];
         return reply({ year: Number(query.get("year")), month: Number(query.get("month")), days, summary: { itemCount: days.length, customerCount: days.length, cash: 18000 * days.length, card: 0, bank: 0 } });
       }
@@ -236,7 +236,7 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
           const entry = server.deliveries.find((row) => row.id === id);
           if (server.trips.some((trip) => trip.deliveryId === id && trip.batchId === key)) { done.push(id); continue; }
           const message = server.refuseTrip[id] ?? (entry.courierId !== courierId ? `Хүргэгч нь ${entry.courierName} болж солигдсон байна. Дахин хэвлэж өгнө үү.` : ["district", "khoroo", "addressText"].some((key) => place[key] !== entry[key]) ? "Хаяг нь солигдсон. Дахин хэвлэнэ үү." : entry.order.shopDueAmount > 0 ? `Төлбөр ${entry.order.shopDueAmount.toLocaleString("en-US")}₮ дутуу байна. Бүрэн төлсний дараа жолоочид өгнө.` : items.some((it) => !waitingItems(entry).some((row) => row.itemId === it.itemId)) ? "Бараа нь аль хэдийн өгөгдсөн эсвэл өөрчлөгдсөн байна. Хуудсаа шинэчилнэ үү." : null);
-          if (message) { failed.push({ id, code: entry.order.code, message }); continue; }
+          if (message) { failed.push({ id, name: entry.order.customer.name, message }); continue; }
           server.trips.push({ id: `t${server.trips.length + 1}`, deliveryId: id, batchId: key, givenAt, deliveredAt: null, returnedAt: null, chosenAt: entry.chosenAt, courierId: entry.courierId, courierName: entry.courierName, itemIds: items.map((it) => it.itemId) });
           done.push(id);
         }
@@ -247,7 +247,7 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         const done = [], failed = [];
         for (const id of body.ids) {
           const trip = server.trips.find((row) => row.id === id), entry = server.deliveries.find((row) => row.id === trip.deliveryId), message = server.refuseTrip[id] ?? (trip.returnedAt ? "Буцаж ирсэн гэж тэмдэглэсэн байна. Хуудсаа шинэчилнэ үү." : null);
-          if (message) { failed.push({ id, code: entry.order.code, message }); continue; }
+          if (message) { failed.push({ id, name: entry.order.customer.name, message }); continue; }
           trip.deliveredAt ??= new Date().toISOString();
           if (waitingItems(entry).length === 0) entry.status = "DELIVERED";
           done.push(id);
@@ -325,12 +325,12 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         return reply({ ...batchView(batch), products: batch.products, arrivalNotes: batch.notes, orders: own.filter((order) => !order.batchOmittedAt), omittedOrders: own.filter((order) => order.batchOmittedAt), totalCargo: 0, totalDue: 0 });
       }
       if (rest === "") return write(() => { Object.assign(batch, body); const view = batchView(batch); return { body: { data: { id: view.id, name: view.name, stage: view.stage, stageLabel: view.stageLabel, deadline: view.deadline, closedAt: null, weightKg: view.weightKg, etaFrom: view.etaFrom, etaTo: view.etaTo, cargoRef: view.cargoRef } } }; });
-      if (rest === "/audit") return reply([{ id: "l1", actor: "admin:Т. Админ", action: "BATCH_ARRIVAL", entity: "Batch", entityId: batch.id, before: null, after: { allocated: 3, lines: [{ selections: { Өнгө: "хар" }, addQty: 3, arrivedQty: 8 }], allocations: [{ orderCode: "PH-001ABC", add: 3 }] }, createdAt: noon(ubDay(-1)) }]);
+      if (rest === "/audit") return reply([{ id: "l1", actor: "admin:Т. Админ", action: "BATCH_ARRIVAL", entity: "Batch", entityId: batch.id, before: null, after: { allocated: 3, lines: [{ selections: { Өнгө: "хар" }, addQty: 3, arrivedQty: 8 }], allocations: [{ orderCode: "PH-001ABC", add: 3 }] }, title: null, createdAt: noon(ubDay(-1)) }]);
       if (rest === "/advance") return write(() => { if (body?.from && body.from !== batch.stage) return refuse(409, "Багц аль хэдийн өөр шатанд байна."); batch.stage = NEXT[batch.stage]; return { body: { data: batchView(batch) } }; });
       if (rest === "/stage/revert") return write(() => { batch.stage = BACK[batch.stage]; return { body: { data: batchView(batch) } }; });
       if (rest === "/arrivals/preview") return write(() => ({ body: { data: {
         fifoNote: "Түрүүлж захиалсан захиалгад эхлээд хуваарилна. Энэ дарааллыг өөрчлөхгүй.",
-        lines: body.lines.map((line) => { const v = spot(line); return { ...line, label: v.label === "Үндсэн" ? "" : v.label, currentArrived: v.arrivedQty, orderedQty: v.orderedQty, allocations: Array.from({ length: line.addQty }, (_, i) => ({ orderId: `o${i}`, code: `PH-${String(i).padStart(3, "0")}ABC`, add: 1, remainingAfter: i === line.addQty - 1 && i % 2 ? 1 : 0, fullyArrived: !(i === line.addQty - 1 && i % 2) })), stillWaiting: line.addQty < v.remainingQty ? [{ orderId: "o9", code: "PH-009ABC", remaining: v.remainingQty - line.addQty }] : [] }; }),
+        lines: body.lines.map((line) => { const v = spot(line); return { ...line, label: v.label === "Үндсэн" ? "" : v.label, currentArrived: v.arrivedQty, orderedQty: v.orderedQty, allocations: Array.from({ length: line.addQty }, (_, i) => ({ orderId: `o${i}`, name: NAMES[i % NAMES.length], add: 1, remainingAfter: i === line.addQty - 1 && i % 2 ? 1 : 0, fullyArrived: !(i === line.addQty - 1 && i % 2) })), stillWaiting: line.addQty < v.remainingQty ? [{ orderId: "o9", name: "Б. Есүй", remaining: v.remainingQty - line.addQty }] : [] }; }),
         expected: body.lines.map((line) => ({ roundId: line.roundId, selections: line.selections, arrivedQty: spot(line).arrivedQty })),
       } } }));
       if (rest === "/arrivals") return write(() => {

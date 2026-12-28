@@ -70,14 +70,14 @@ export async function launchChrome() {
 }
 
 /**
- * Дотоод захиалгын код (PH-…) хэрэглэгчийн ямар ч дэлгэцэд гарах ёсгүй: бичвэр, aria-label, зургийн нэр, цонхны гарчиг. Тест бүрийн
+ * Дотоод захиалгын код (PH-…) хэрэглэгч, админы ямар ч дэлгэцэд гарах ёсгүй (ганц үл хамаарах нь төлбөрийн дэлгэрэнгүйн «Дотоод дугаар»): бичвэр, aria-label, зургийн нэр, цонхны гарчиг. Тест бүрийн
  * дэлгэц өөрчлөгдөх бүрд шалгаж, `page.close` дээр унагана. Холбоос, QR доторх нь дотоод дугаар тул зөвшөөрөгдөнө.
  */
 const WATCH_CODES = `(() => {
-  const attributes = ["aria-label", "aria-description", "title", "alt", "placeholder"], off = () => /^\\/(workspace|admin)(\\/|$)/.test(location.pathname);
-  const report = (where, text) => { const at = String(text ?? "").search(/PH-|[Бб]аталгааж(?:сан|лаа|на)/); if (at >= 0 && !off()) window.__codeSeen(location.pathname + " " + where + ": " + String(text).slice(Math.max(0, at - 40), at + 30)); };
+  const attributes = ["aria-label", "aria-description", "title", "alt", "placeholder"], admin = () => /^\\/(workspace|admin)(\\/|$)/.test(location.pathname);
+  const report = (where, text) => { const at = String(text ?? "").search(admin() ? /PH-/ : /PH-|[Бб]аталгааж(?:сан|лаа|на)/); if (at >= 0) window.__codeSeen(location.pathname + " " + where + ": " + String(text).slice(Math.max(0, at - 40), at + 30)); };
   const look = (node) => {
-    if (node.nodeType === 3) { if (!node.parentElement?.closest("script, style, noscript, template")) report("бичвэр", node.data); return; }
+    if (node.nodeType === 3) { if (!node.parentElement?.closest("script, style, noscript, template, [data-internal-number]")) report("бичвэр", node.data); return; }
     if (node.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(node.tagName)) return;
     for (const name of attributes) if (node.hasAttribute(name)) report(name, node.getAttribute(name));
     for (const child of node.childNodes) look(child);

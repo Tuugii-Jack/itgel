@@ -104,7 +104,7 @@ export function LeasingSmsPage() {
 
         <Section title="Юу гэж" className="lg:sticky lg:top-[95px]">
           <fieldset disabled={busy} className="m-0 min-w-0 border-0 p-0">
-            <Field label="Мессеж"><Textarea rows={5} resize="y" value={text} onChange={edit(setText)} placeholder="Жишээ: itgel PH-XXXXXX төлбөрөө төлнө үү." /></Field>
+            <Field label="Мессеж"><Textarea rows={5} resize="y" value={text} onChange={edit(setText)} placeholder="Жишээ: itgel төлбөрөө төлнө үү." /></Field>
           </fieldset>
           <p className={`tnum mt-1.5 mb-0 text-[14px] ${size.chars > MAX_CHARS ? "font-semibold text-danger" : "text-ink-2"}`}>{size.chars} / {MAX_CHARS} тэмдэгт{size.segments > 0 && `, ${size.segments} SMS`}. Кирилл 70, латин 160 тэмдэгт нэг SMS. Холбоос хасагдана.</p>
           {text.trim() && !draft && <div className="mt-4 rounded-[14px] rounded-tl-[4px] bg-primary-soft px-4 py-3 text-[16px] leading-[1.5] wrap-anywhere whitespace-pre-line">{text.trim()}</div>}

@@ -25,7 +25,7 @@ const listed = (person, full) => ({ ...publicPerson(person, full), orderCount: l
 const opened = (person, full) => ({
   ...publicPerson(person, full),
   stats: { orderCount: live(person).length, totalSpent: sum(live(person), (order) => order.subtotal), handedOver: person.orders.filter((order) => order.status === "HANDED_OVER").length, cancelled: person.orders.length - live(person).length, lastOrderAt: person.orders[0]?.createdAt ?? null },
-  orders: person.orders.map(({ id, code, status, statusLabel, isLeasing, subtotal, dueAmount, fulfilment, items, createdAt }) => ({ id, code, status, statusLabel, isLeasing, subtotal, dueAmount, fulfilment, items, createdAt })),
+  orders: person.orders.map(({ id, code, title, status, statusLabel, isLeasing, subtotal, dueAmount, fulfilment, items, createdAt }) => ({ id, code, title, status, statusLabel, isLeasing, subtotal, dueAmount, fulfilment, items, createdAt })),
 });
 
 /* --- Тайлан --- */
@@ -46,7 +46,7 @@ const revenueOf = (period, ids, rows) => {
 const archived = (i, status, extra = {}) => {
   const base = row(i, status, i % 3 === 1 ? "unpaid" : "paid");
   return { id: base.id, code: base.code, status, statusLabel: "", createdAt: base.createdAt, deleted: false, customer: { id: base.customer.id, name: base.customer.name, phone: base.customer.phone }, subtotal: base.subtotal, paidAmount: base.paidAmount, refundedAmount: 0, dueAmount: base.dueAmount, paymentState: base.paymentState, batch: base.batch && { id: "b1", name: base.batch.name },
-    items: [{ id: `ai${i}`, roundId: "r1", productId: "p1", name: "Ус буцалгагч", selections: { Өнгө: "Цэнхэр" }, size: null, color: null, qty: 2, unitPrice: 89000, total: 178000, cancelled: false, cancelReason: null }, { id: `aj${i}`, roundId: "r1", productId: "p2", name: "Модон ор", selections: {}, size: null, color: null, qty: 1, unitPrice: 266000, total: 266000, cancelled: i % 2 === 0, cancelReason: null }], ...extra };
+    items: [{ id: `ai${i}`, roundId: "r1", productId: "p1", name: `Тавиур ${String(i).padStart(3, "0")}ABC`, selections: { Өнгө: "Цэнхэр" }, size: null, color: null, qty: 2, unitPrice: 89000, total: 178000, cancelled: false, cancelReason: null }, { id: `aj${i}`, roundId: "r1", productId: "p2", name: "Модон ор", selections: {}, size: null, color: null, qty: 1, unitPrice: 266000, total: 266000, cancelled: i % 2 === 0, cancelReason: null }], ...extra };
 };
 export const archiveDays = (month) => ["09", "10", "11"].map((d, i) => ({ date: `${month}-${d}`, orders: 4 + i, revenue: 1248400 + i * 100000 }));
 const dayView = (date, rows) => { const own = rows.filter((order) => !order.deleted && order.status !== "CANCELLED"); return { date, summary: { orderCount: own.length, customerCount: own.length, qty: own.length * 2, revenue: sum(own, (order) => order.subtotal), cancelledCount: rows.length - own.length }, orders: rows }; };
@@ -55,7 +55,7 @@ const dayView = (date, rows) => { const own = rows.filter((order) => !order.dele
 const FINE = { orderMissing: false, itemMissing: false, orderCode: false, qty: false, unitPrice: false, ledger: false };
 export const lineOf = (i, extra = {}) => {
   const amount = [758000, 285000, 299000, 266000][i % 4], paidAmount = i % 4 === 0 ? 430000 : 0;
-  return { id: `s${i}`, ownerAdminId: "op1", ownerName: "Л. Админ", orderId: `o${i}`, orderItemId: `i${i}`, orderCode: `PH-${String(i).padStart(3, "0")}ABC`, orderCodeSnapshot: "", customerId: `c${i}`, customerName: NAMES[i % NAMES.length], customerNameSnapshot: "", customerPhone: null, productName: ["Сунадаг төмөр ор", "Өлгүүр тавиур", "Ус буцалгагч", "Модон ор"][i % 4], sku: "", qty: 1, unitPrice: amount, amount, confirmedAt: noon(ubDay(-3 - i)), day: ubDay(-3 - i), status: "OPEN", displayStatus: paidAmount ? "PARTIAL" : "UNPAID", statusLabel: paidAmount ? "Хэсэгчлэн төлсөн" : "Төлөөгүй", paidAmount, remainingAmount: amount - paidAmount, readyTransferId: null, lockPaymentId: null, selectable: true, lockedReason: null, mismatch: FINE, ...extra };
+  return { id: `s${i}`, ownerAdminId: "op1", ownerName: "Л. Админ", orderId: `o${i}`, orderItemId: `i${i}`, orderCode: `PH-${String(i).padStart(3, "0")}ABC`, orderCodeSnapshot: "", customerId: `c${i}`, customerName: NAMES[i % NAMES.length], customerNameSnapshot: "", customerPhone: null, productName: `Тавиур ${String(i).padStart(3, "0")}ABC`, sku: "", qty: 1, unitPrice: amount, amount, confirmedAt: noon(ubDay(-3 - i)), day: ubDay(-3 - i), status: "OPEN", displayStatus: paidAmount ? "PARTIAL" : "UNPAID", statusLabel: paidAmount ? "Хэсэгчлэн төлсөн" : "Төлөөгүй", paidAmount, remainingAmount: amount - paidAmount, readyTransferId: null, lockPaymentId: null, selectable: true, lockedReason: null, mismatch: FINE, ...extra };
 };
 export const paymentOf = (id, method, status, lines, extra = {}) => ({ id, ownerAdminId: "op1", ownerName: "Л. Админ", method, amount: sum(lines, (line) => line.amount), status, qpayInvoiceId: null, invoice: null, invoicePending: false, bankRef: method === "QPAY" ? null : "ХААН 240112", bankDate: method === "QPAY" ? null : noon(ubDay(-1)), receiptUrl: null, claimedBy: "admin", confirmedBy: null, confirmedAt: status === "CONFIRMED" ? noon(ubDay(-1)) : null, rejectedReason: null, note: null, createdAt: day(1), lines: lines.map((settlement) => ({ amount: settlement.remainingAmount, settlement })), ...extra });
 
@@ -113,7 +113,7 @@ export function peopleServer({ role = "ADMIN", people = Array.from({ length: 9 }
       if (path === "/admin/products") return reply(server.stock.map((entry) => ({ ...entry, images: [picture], category: { name: "Тавилга" }, options: [], rounds: [], currentRound: { sellPrice: 285000 } })), { total: server.stock.length, page: 1, pages: 1 });
 
       if (path === "/admin/archive/calendar") { const month = `${query.get("year")}-${query.get("month").padStart(2, "0")}`; return reply({ year: Number(query.get("year")), month: Number(query.get("month")), days: archiveDays(month), total: 15 }); }
-      if (path === "/admin/archive/day") return reply(dayView(query.get("date"), server.archive.map((order) => ({ ...order, code: `${order.code}${query.get("date").slice(8)}`, createdAt: noon(query.get("date")) }))));
+      if (path === "/admin/archive/day") return reply(dayView(query.get("date"), server.archive.map((order) => ({ ...order, items: order.items.map((line, i) => (i ? line : { ...line, name: `${line.name}${query.get("date").slice(8)}` })), createdAt: noon(query.get("date")) }))));
       if (path === "/admin/archive/search") return reply({ products: GOODS.filter((entry) => text(entry).includes(text(query.get("q")))).map((entry, i) => ({ id: `p${i}`, name: product(entry), image: picture, deleted: i === 0, roundCount: 2 })), customers: server.people.filter((person) => `${text(person.name)} ${person.phone}`.includes(text(query.get("q")))).map((person) => ({ id: person.id, name: person.name, phone: person.phone, orderCount: person.orders.length })) });
       const goods = /^\/admin\/archive\/product\/(\w+)$/.exec(path);
       if (goods) return reply({

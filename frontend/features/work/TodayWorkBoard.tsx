@@ -52,7 +52,7 @@ function leasingHref(key: string, href: string | undefined, owner: boolean): str
 const leasingRow = (row: TodayRow, key: string, owner: boolean): TodayRow => ({
   ...row,
   amount: row.remainingAmount ?? row.amount,
-  label: row.paidAmount ? (row.remainingAmount ? `${money(row.paidAmount)} төлсөн` : "Өнөөдрийнхөө төлөлтийг төлсөн") : row.label,
+  label: [row.label, row.paidAmount && (row.remainingAmount ? `${money(row.paidAmount)} төлсөн` : "өнөөдрийнхөө төлөлтийг төлсөн")].filter(Boolean).join(", "),
   href: row.relatedType === "order" && row.relatedId ? `/workspace/leasing?order=${encodeURIComponent(row.relatedId)}` : leasingHref(key, row.href, owner),
 });
 

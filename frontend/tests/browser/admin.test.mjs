@@ -26,7 +26,7 @@ const body = () => page.eval(() => document.body.innerText);
 const sent = (method, path) => page.requests.filter((r) => r.method === method && r.path === path);
 const writes = () => page.requests.filter((r) => r.method !== "GET");
 const boxes = () => page.eval(() => [...document.querySelectorAll('tbody input[type="checkbox"], li input[type="checkbox"]')].map((e) => ({ on: e.checked, off: e.disabled })));
-const pick = (...codes) => page.eval((all) => all.forEach((code) => document.querySelector(`input[aria-label="${code} сонгох"]`).click()), codes);
+const pick = (...codes) => page.eval((all) => all.forEach((code) => document.querySelector(`input[aria-label*="${code},"][aria-label$="сонгох"]`).click()), codes);
 const tab = (label) => page.eval((name) => [...document.querySelectorAll('nav[aria-label="Төлөв"] button')].find((e) => e.innerText.startsWith(name)).click(), label);
 const fill = (label, value) => page.eval(([name, text]) => {
   const field = [...document.querySelectorAll("label")].find((e) => e.innerText.startsWith(name)).querySelector("input, textarea");
@@ -39,26 +39,26 @@ const refused = { status: 409, body: { error: { code: "CONFLICT", message: "Тө
 
 test("шүүлт солигдож байхад хуучин мөр дээр бөөнөөр юу ч хийх боломжгүй", async () => {
   const server = adminServer();
-  await open(server, "/workspace/shop");
-  await page.text("PH-002ABC");
-  await pick("PH-002ABC", "PH-003ABC");
+  await open(server, "/workspace/shop?list=1");
+  await page.text("Тавиур 002ABC");
+  await pick("Тавиур 002ABC", "Тавиур 003ABC");
   await page.text("2 захиалга сонгосон");
   server.delay = 1_200;
   await tab("Төлөөгүй");
   // Хуучин мөрүүд бүдгэрч харагдсаар байна, гэхдээ сонголт алга болсон.
   await sleep(150);
-  assert.ok((await body()).includes("PH-002ABC"), "жагсаалт анивчиж хоосрохгүй");
+  assert.ok((await body()).includes("Тавиур 002ABC"), "жагсаалт анивчиж хоосрохгүй");
   assert.ok(!(await body()).includes("захиалга сонгосон"));
   assert.ok((await boxes()).every((box) => !box.on && box.off), "шинэ мөр иртэл сонгож болохгүй");
-  await pick("PH-002ABC");
+  await pick("Тавиур 002ABC");
   assert.ok(!(await body()).includes("захиалга сонгосон"));
-  await page.waitFor("шинэ шүүлт", () => !document.body.innerText.includes("PH-002ABC"));
+  await page.waitFor("шинэ шүүлт", () => !document.body.innerText.includes("Тавиур 002ABC"));
   assert.ok((await boxes()).every((box) => !box.off));
 
   // Хайлтад бичиж эхэлмэгц: сервер рүү хараахан хүсэлт яваагүй байсан ч.
-  await pick("PH-000ABC");
+  await pick("Тавиур 000ABC");
   await page.text("1 захиалга сонгосон");
-  await page.eval(() => document.querySelector('input[placeholder^="Код"]').focus());
+  await page.eval(() => document.querySelector('input[placeholder^="Нэр, утас"]').focus());
   await page.type("Анужин");
   await page.waitFor("сонголт хоосон", () => !document.body.innerText.includes("захиалга сонгосон"));
   assert.ok((await boxes()).every((box) => box.off));
@@ -67,39 +67,40 @@ test("шүүлт солигдож байхад хуучин мөр дээр бө
 
 test("цуцлах асуулт нээлттэй байхад буцах товч дарвал асуулт хаагдана", async () => {
   const server = adminServer();
-  await open(server, "/workspace/shop");
-  await page.text("PH-002ABC");
+  await open(server, "/workspace/shop?list=1");
+  await page.text("Тавиур 002ABC");
   await page.press("Захиалсан");
-  await page.waitFor("ганц мөр", () => !document.body.innerText.includes("PH-003ABC") && document.body.innerText.includes("PH-002ABC"));
-  await pick("PH-002ABC");
+  await page.waitFor("ганц мөр", () => !document.body.innerText.includes("Тавиур 003ABC") && document.body.innerText.includes("Тавиур 002ABC"));
+  await pick("Тавиур 002ABC");
   await page.press("Цуцлах");
   await page.text("1 захиалгыг цуцлах уу?");
   await page.eval(() => history.back());
-  await page.text("PH-003ABC");
+  await page.text("Тавиур 003ABC");
   assert.ok(!(await body()).includes("цуцлах уу?"));
-  await pick("PH-003ABC");
+  await pick("Тавиур 003ABC");
   await page.text("1 захиалга сонгосон");
   assert.ok(!(await body()).includes("цуцлах уу?"), "өөр сонголтод хуучин асуулт гарахгүй");
   assert.deepEqual(writes(), []);
 });
 
-test("бөөнөөр «Захиалсан» болгох товч байхгүй: төлбөр орвол өөрөө болно", async () => {
+test("бөөнөөр «Захиалсан» болгох товч байхгүй: төлбөр орвол өөрөө болно, ADMIN нэг нэгээр нь мөрөөс нь оруулна", async () => {
   await open(adminServer(), "/workspace/shop?status=NEW");
-  await page.text("PH-001ABC");
-  await pick("PH-000ABC", "PH-001ABC");
+  await page.text("Тавиур 001ABC");
+  await pick("Тавиур 000ABC", "Тавиур 001ABC");
   await page.text("2 захиалга сонгосон");
-  assert.doesNotMatch(await body(), /[Бб]аталгааж|Захиалсан болгох/);
+  assert.doesNotMatch(await body(), /[Бб]аталгааж/);
+  assert.ok(!(await page.eval(() => document.querySelector('[aria-label="Сонгосон захиалга"]').innerText)).includes("Захиалсан болгох"));
 });
 
 test("бөөнөөр цуцлахад кодтой нь асууж, нэг хүсэлт явуулна", async () => {
   const server = adminServer();
   server.delay = 250;
-  await open(server, "/workspace/shop");
-  await page.text("PH-002ABC");
-  await pick("PH-002ABC", "PH-003ABC");
+  await open(server, "/workspace/shop?list=1");
+  await page.text("Тавиур 002ABC");
+  await pick("Тавиур 002ABC", "Тавиур 003ABC");
   await page.press("Цуцлах");
   await page.text("2 захиалгыг цуцлах уу?");
-  assert.ok((await body()).includes("PH-002ABC, PH-003ABC. Төлсөн мөнгөний буцаалтыг"));
+  assert.match(await body(), /Тавиур 002ABC, [^;]+; [^;]+Тавиур 003ABC, [^;]+\. Төлсөн мөнгөний буцаалтыг/);
   await page.press("Үгүй");
   assert.deepEqual(writes(), []);
   await page.press("Цуцлах");
@@ -113,14 +114,14 @@ test("шүүлт, хайлт, нээлттэй захиалга URL-д; буца
   await page.waitFor("шүүсэн", () => [...document.querySelectorAll("tbody tr")].length === 8);
   assert.equal(await page.eval(() => document.querySelector('nav[aria-label="Төлөв"] [aria-pressed="true"]').innerText.trim().startsWith("Ирсэн")), true);
   await page.press("Бүгд");
-  await page.waitFor("бүх мөр", () => location.search === "?q=ABC" && document.querySelectorAll("tbody tr").length === 30);
+  await page.waitFor("бүх мөр", () => location.search === "?q=ABC&list=1" && document.querySelectorAll("tbody tr").length === 30);
   await page.eval(() => window.scrollTo(0, 900));
   const lists = sent("GET", "/admin/orders").length;
-  await page.eval(() => [...document.querySelectorAll("tbody a")].find((e) => e.innerText === "PH-020ABC").click());
+  await page.eval(() => [...document.querySelectorAll("tbody a")].find((e) => e.innerText === "Тавиур 020ABC").click());
   await page.text("Хувцасны өлгүүр тавиур");
   assert.match(await page.eval(() => location.search), /order=o20/);
   await page.eval(() => history.back());
-  await page.text("PH-020ABC");
+  await page.text("Тавиур 020ABC");
   await page.waitFor("байрлал", () => window.scrollY === 900);
   assert.equal(sent("GET", "/admin/orders").length, lists);
 });
@@ -131,13 +132,13 @@ test("захиалгыг шууд нээхэд зөвхөн түүний хүс�
   await page.settled();
   assert.deepEqual(page.requests.map((r) => r.path).sort(), ["/admin/auth/me", "/admin/orders/o1", "/admin/orders/o1/payments", "/admin/orders/o1/qpay", "/admin/orders/o1/qpay/payments"]);
   await page.press("Захиалга");
-  await page.text("PH-002ABC");
-  assert.equal(sent("GET", "/admin/orders").length, 1);
+  await page.text("Тавиур 002ABC");
+  assert.deepEqual([sent("GET", "/admin/orders").length, sent("GET", "/admin/orders/people").length], [0, 1]);
 });
 
 test("карт бүрд төлөөгүй, шилжүүлсэн гэсэн, бүрэн төлсөн өнгөөрөө ялгарна", async () => {
-  await open(adminServer(), "/workspace/shop", PHONE);
-  await page.text("PH-002ABC");
+  await open(adminServer(), "/workspace/shop?list=1", PHONE);
+  await page.text("Тавиур 002ABC");
   const colors = await page.eval(() => Object.fromEntries(["Төлөөгүй", "Шилжүүлсэн гэсэн", "Бүрэн төлсөн"].map((label) => [label, getComputedStyle([...document.querySelectorAll("li span")].find((e) => e.innerText === label)).color])));
   assert.equal(new Set(Object.values(colors)).size, 3, JSON.stringify(colors));
   assert.equal(await page.eval(() => document.querySelectorAll("table").length), 0, "утсанд хүснэгт байхгүй");
@@ -145,7 +146,7 @@ test("карт бүрд төлөөгүй, шилжүүлсэн гэсэн, бү�
   // Утсанд ч бөөнөөр ажиллана.
   await page.press("Бусад үйлдэл");
   await page.press("Сонгох");
-  await pick("PH-002ABC");
+  await pick("Тавиур 002ABC");
   await page.text("1 захиалга сонгосон");
 });
 
@@ -159,7 +160,7 @@ test("захиалга цуцлах: асууна, нэг хүсэлт, алда
   server.delay = 250;
   await page.press("Бусад үйлдэл");
   await page.press("Захиалга цуцлах");
-  await page.text("PH-001ABC захиалгыг цуцлах уу?");
+  await page.text("захиалгыг цуцлах уу?");
   assert.deepEqual(writes(), []);
   await page.press("Тийм, цуцлах", 5);
   await nearby("Төлөв өөрчлөгдсөн байна.");
@@ -340,7 +341,7 @@ test("STAFF-д данс, тайлан, шалгах төлбөр харагда�
   await page.text("Ирсэн, олгоогүй");
   await check("өнөөдөр");
   await page.goto("/workspace/shop");
-  await page.text("PH-002ABC");
+  await page.text("Тавиур 002ABC");
   await check("жагсаалт");
   assert.equal((await boxes()).length, 0, "бөөнөөр сонгох нүд байхгүй");
   await page.goto("/workspace/shop?order=o1");
@@ -373,7 +374,7 @@ test("360px дээр урт багц, урт нэр карт, хуудсыг ө�
   server.productName = LONG.product;
   server.alerts.forEach((alert) => { alert.order.customerName = LONG.name; alert.note = LONG.product; });
   // `innerWidth`-тэй харьцуулахгүй: утасны хөтөч агуулгаа дагаад түүнийг өөрийг нь томруулдаг.
-  for (const [path, text] of [["", "PH-001ABC"], ["?order=o1", LONG.product], ["/today", "Ирсэн, олгоогүй"], ["/today?card=arrived_unhanded", "PH-001ABC"], ["/payment-alerts", LONG.product], ["/orders/new", "Үүдний өлгүүртэй"], ["/menu", "Дэлгүүр нээх"]]) {
+  for (const [path, text] of [["", "Тавиур 001ABC"], ["?list=1", "Тавиур 001ABC"], ["?person=c1", "Тавиур 001ABC"], ["?order=o1", LONG.product], ["/today", "Ирсэн, олгоогүй"], ["/today?card=arrived_unhanded", "Тавиур 001ABC"], ["/payment-alerts", LONG.product], ["/orders/new", "Үүдний өлгүүртэй"], ["/menu", "Дэлгүүр нээх"]]) {
     await open(server, `/workspace/shop${path}`, { width: 360, height: 800 });
     await page.text(text);
     assert.equal(await page.eval(() => document.documentElement.scrollWidth), 360, path || "жагсаалт");

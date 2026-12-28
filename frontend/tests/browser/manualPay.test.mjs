@@ -53,7 +53,7 @@ for (const size of SCREENS) {
     // Хурдан давхар даралт «Тийм»-д буухгүй.
     await page.press("Үргэлжлүүлэх", 2);
     await page.text("285,000₮ бэлнээр авсан уу?");
-    await has("Хэрэглэгч", "PH-001ABC", "Арга", "Бэлэн");
+    await has("Хэрэглэгч", "Э. Анужин", "Захиалга", "Хувцасны өлгүүр тавиур ба 1 бараа, 12-р сарын", "Арга", "Бэлэн");
     assert.deepEqual(posts(PAY), []);
     await show("бэлнээр авсан уу"); await flat(); await shot(name("confirm"));
     server.delay = 250;
@@ -237,11 +237,11 @@ for (const size of SCREENS) test(`${size.width}: касс: арга, хүнээ�
   const server = stockServer(), api = server.api, at = new Date().toISOString();
   const none = (method) => ({ method, count: 0, amount: 0, refundCount: 0, refundAmount: 0 });
   const methods = [none("CARD"), { ...none("CASH"), count: 1, amount: 45000 }, none("BANK_TRANSFER"), none("QPAY")];
-  const line = (id, amount, corrected) => ({ id, at, kind: "PAYMENT", method: "CASH", amount, corrected, by: "Т. Админ", orderId: "o1", orderCode: `PH-${id}`, customer: "Б. Болор" });
+  const line = (id, amount, corrected) => ({ id, at, kind: "PAYMENT", method: "CASH", amount, corrected, by: "Т. Админ", orderId: "o1", title: `Тавиур ${id}`, name: "Б. Болор" });
   server.api = (request) => (request.path === "/admin/handover/cashbox" ? { body: { data: { date: at.slice(0, 10), own: false, methods, people: [{ name: "Т. Админ", methods }], rows: [line("OK1", 45000, false), line("BAD1", 30000, true)] } } } : api(request));
   await open(server, "/workspace/shop/handover?tab=cash", size);
   await page.text("Хэн бүртгэсэн");
-  await has("PH-OK1", "PH-BAD1", ", буруу бүртгэсэн", "45,000₮");
+  await has("Тавиур OK1", "Тавиур BAD1", ", буруу бүртгэсэн", "45,000₮");
   await hasNot("буцаалт", "75,000₮");
   const crossed = await page.eval(() => [...document.querySelectorAll("main .line-through")].map((e) => e.innerText));
   assert.deepEqual(crossed, ["30,000₮"]);

@@ -76,7 +76,7 @@ for (const size of SCREENS) {
     await page.type("Утсаар хүссэн");
     await page.press("Хадгалах", 3);
     await page.text("Захиалга зассан");
-    await atTop("PH-001ABC");
+    await atTop("12-р сарын");
     const [sent, ...again] = posts("/edit");
     assert.equal(again.length, 0);
     assert.ok(sent.key);

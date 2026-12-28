@@ -3,7 +3,7 @@ import { day, item } from "./admin.mjs";
 import { COLOR, editServer } from "./orderEdit.mjs";
 import { stockServer } from "./stock.mjs";
 
-export const WAITERS = [{ name: "О. Сувд", code: "PH-W001", orderedAt: "2026-12-10T04:00:00.000Z", qty: 1 }, { name: "Б. Болор", code: "PH-W002", orderedAt: "2026-12-12T04:00:00.000Z", qty: 2 }];
+export const WAITERS = [{ name: "О. Сувд", orderedAt: "2026-12-10T04:00:00.000Z", qty: 1 }, { name: "Б. Болор", orderedAt: "2026-12-12T04:00:00.000Z", qty: 2 }];
 const round = (id, type, sellPrice, extra = {}) => ({ id, roundNo: type === "ready" ? 2 : 1, status: type === "ready" ? "ACTIVE" : "CLOSED", type, closeAt: type === "ready" ? null : "2026-12-01T04:00:00.000Z", sellPrice, costPrice: 1, stock: 9, available: 9, deletedAt: null, ownerKind: "SHOP", optionPrices: [], skuStocks: [], ...extra });
 const chair = (dear) => ({ id: "chair", name: "Модон сандал", images: [], options: [COLOR], combos: [], sizes: [], colors: [], sizeChart: [], roundCount: 2, rounds: [
   round("r-pre", "preorder", 20_000, { optionPrices: dear ? [{ selections: { Өнгө: "Цагаан" }, sellPrice: 26_000, costPrice: 1 }] : [] }),
@@ -58,14 +58,14 @@ export function swapServer({ role = "ADMIN", dear = false, readyBlocked = null, 
 export function wrongServer({ role = "ADMIN", dear = false, waiting = [] } = {}) {
   const server = stockServer({ role }), key = { name: "Сонголт", values: ["160 см, хар", "200 см, хар", "120 см, цагаан"] };
   const rack = { id: "g1", name: "Хувцасны өлгүүр тавиур", images: [], options: [key], combos: [], sizes: [], colors: [], sizeChart: [], roundCount: 1, rounds: [round("g1", "preorder", 285_000, { optionPrices: dear ? [{ selections: { Сонголт: "120 см, цагаан" }, sellPrice: 300_000, costPrice: 1 }] : [] })] };
-  const wrong = Object.assign(server, { queue: [["A", "О. Сувд", 1, null], ["B", "Б. Болор", 2, null], ["C", "Д. Номин", 1, null], ["D", "Г. Тэмүүлэн", 1, "Жолоочид өгсөн барааг солихгүй."]].map(([id, name, qty, blocked]) => ({ itemId: `it${id}`, orderId: `or${id}`, code: `PH-${id}00`, name, orderedAt: "2026-12-10T04:00:00.000Z", qty, unitPrice: 285_000, blocked, version: "v1" })), refuseSwap: {}, swapped: new Map() });
+  const wrong = Object.assign(server, { queue: [["A", "О. Сувд", 1, null], ["B", "Б. Болор", 2, null], ["C", "Д. Номин", 1, null], ["D", "Г. Тэмүүлэн", 1, "Жолоочид өгсөн барааг солихгүй."]].map(([id, name, qty, blocked]) => ({ itemId: `it${id}`, orderId: `or${id}`, name, orderedAt: "2026-12-10T04:00:00.000Z", qty, unitPrice: 285_000, blocked, version: "v1" })), refuseSwap: {}, swapped: new Map() });
   const money = (total, dueAmount) => ({ subtotal: total, cargoFee: 0, storageFee: 0, total, netPaid: total - dueAmount, dueAmount });
   server.hook = ({ path, body, key: once }) => {
     if (path === "/admin/products/g1") return { body: { data: rack } };
     const at = /^\/admin\/batches\/b2\/wrong-colour(\/\w+)?$/.exec(path);
     if (!at) return null;
     if (at[1] === "/candidates") return { delay: server.delay, body: { data: wrong.queue.filter((row) => row.qty > 0) } };
-    const failed = (pick) => ({ itemId: pick.itemId, code: wrong.queue.find((row) => row.itemId === pick.itemId).code, message: wrong.refuseSwap[pick.itemId] });
+    const failed = (pick) => ({ itemId: pick.itemId, name: wrong.queue.find((row) => row.itemId === pick.itemId).name, message: wrong.refuseSwap[pick.itemId] });
     if (at[1] === "/preview") {
       const outcome = (pick) => { const now = dear && pick.price === "NEW" ? 300_000 : 285_000; return { changes: [], before: money(285_000 * pick.qty, 0), after: money(now * pick.qty, (now - 285_000) * pick.qty), swap: { reason: "WRONG", arrival: "HERE", price: pick.price ?? null, old: null, oldArrived: 0, waiting } }; };
       return { delay: server.delay, body: { data: { rows: body.picks.map((pick) => ({ itemId: pick.itemId, orderId: pick.orderId, outcome: outcome(pick) })), failed: [] } } };

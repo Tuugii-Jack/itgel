@@ -31,7 +31,7 @@ const asked = () => page.requests.map((r) => r.path).filter((path) => path !== "
 const gone = (text) => page.waitFor(`«${text}» алга болох`, (t) => !document.body.innerText.includes(t), text);
 const nearby = (text) => page.waitFor(`«${text}» алдаа`, (t) => [...document.querySelectorAll('main [role="alert"]')].some((e) => e.innerText.includes(t)), text);
 /** Дэлгэц уншигчидын нэрээр: олон «Нээх» дундаас яг тэрийг. */
-const press = (label) => page.waitFor(label, (name) => { const found = document.querySelector(`main [aria-label="${name}"]`); if (!found || found.disabled) return false; found.click(); return true; }, label);
+const press = (label) => page.waitFor(label, (name) => { const code = /^Тавиур \w+/.exec(name)?.[0], found = document.querySelector(code ? `main [aria-label*="${code}"][aria-label$="${name.slice(code.length + 1)}"]` : `main [aria-label="${name}"]`); if (!found || found.disabled) return false; found.click(); return true; }, label);
 /** Гарчгаар нь олсон талбар. */
 const field = (label, value) => page.waitFor(`талбар «${label}»`, ([name, text]) => {
   const input = [...document.querySelectorAll("label")].find((e) => e.getClientRects().length && e.innerText.trim().startsWith(name))?.querySelector("input, textarea, select");
@@ -204,7 +204,7 @@ test("хэрэглэгчийн захиалгыг нээгээд буцахад 
   await page.text("Захиалга нэмэх");
   await field("Нэр", "Бичиж байсан");
   server.orders.push({ ...server.people[1].orders[0], customer: { id: "c1", name: "Э. Анужин", phone: "99100001", email: null } });
-  await press("PH-010ABC нээх");
+  await press("Тавиур 010ABC нээх");
   await page.text("Төлбөр бүртгэх");
   assert.match(await page.eval(() => location.search), /id=c1.*order=o10/);
   await page.eval(() => history.back());
@@ -215,12 +215,12 @@ test("хэрэглэгчийн захиалгыг нээгээд буцахад 
 
 test("дутуу төлбөртэй захиалгын шүүлт URL-д, цуцлагдсан нь дутуу биш", async () => {
   await open(peopleServer(), "/customers?id=c2");
-  await page.text("PH-021ABC");
-  await page.text("PH-022ABC");
+  await page.text("Тавиур 021ABC");
+  await page.text("Тавиур 022ABC");
   await tab("Захиалгын шүүлт", "Дутуу төлбөртэй");
-  await gone("PH-021ABC");
-  assert.ok((await body()).includes("PH-020ABC"));
-  assert.ok(!(await body()).includes("PH-022ABC"), "цуцлагдсан захиалга");
+  await gone("Тавиур 021ABC");
+  assert.ok((await body()).includes("Тавиур 020ABC"));
+  assert.ok(!(await body()).includes("Тавиур 022ABC"), "цуцлагдсан захиалга");
   assert.match(await page.eval(() => location.search), /orders=due/);
 });
 
@@ -249,7 +249,7 @@ test("STAFF хэрэглэгчийг харна: данс, нийт орлого
   await page.text("Н. Билгүүн");
   await check("жагсаалт");
   await page.goto(`${SHOP}/customers?id=c1`);
-  await page.text("PH-010ABC");
+  await page.text("Тавиур 010ABC");
   await page.text("12-р байр, 40 тоот");
   await check("нэг хэрэглэгч");
   assert.equal(await page.eval(() => document.querySelectorAll("main input").length), 0);
@@ -267,7 +267,7 @@ test("хэрэглэгчид бүх өргөнд: урт нэртэй ч хуу�
 
 test("нэг хэрэглэгч бүх өргөнд: урт нэртэй ч хуудас өргөсөхгүй", async () => {
   const server = peopleServer({ long: true });
-  await fits(server, "/customers?id=c1", "PH-010ABC");
+  await fits(server, "/customers?id=c1", "Тавиур 010ABC");
 });
 
 /* --- Тайлан --- */
@@ -355,9 +355,9 @@ test("архив: өдөр хурдан сольсон үед хожуу ирс�
   await page.waitFor("удаан өдөр явсан", () => location.search.includes("-09"));
   await sleep(150);
   await pickDay(`${month}-10`);
-  await page.text("PH-000ABC10");
+  await page.text("Тавиур 000ABC10");
   await sleep(1_400);
-  assert.ok((await body()).includes("PH-000ABC10") && !(await body()).includes("PH-000ABC09"));
+  assert.ok((await body()).includes("Тавиур 000ABC10") && !(await body()).includes("Тавиур 000ABC09"));
   // Цуцалсан, устгасан нь нуугдахгүй. Энд юу ч өөрчлөх товчгүй.
   assert.ok((await body()).includes("Цуцлагдсан") && (await body()).includes("Устгасан"));
   assert.ok((await body()).includes("Өнгө: Цэнхэр"));
@@ -367,17 +367,17 @@ test("архив: өдөр хурдан сольсон үед хожуу ирс�
 test("архив: сар, өдөр URL-д; сар солигдож байхад өмнөх сарын өдрийг сонгож болохгүй", async () => {
   const server = peopleServer(), before = monthKeys(2)[0];
   await open(server, `/archive?day=${month}-10`);
-  await page.text("PH-000ABC10");
+  await page.text("Тавиур 000ABC10");
   assert.deepEqual(asked(), ["/admin/archive/calendar", "/admin/archive/day"]);
   server.slow = (path) => (path.endsWith("calendar") ? 700 : 0);
   await choose("Сар", before);
   await page.waitFor("сар солигдсон", () => location.search.includes("month=") && !location.search.includes("day="));
   await sleep(100);
   assert.ok(await page.eval(() => [...document.querySelectorAll("[data-day]")].every((e) => e.disabled)));
-  assert.ok(!(await body()).includes("PH-000ABC10"));
+  assert.ok(!(await body()).includes("Тавиур 000ABC10"));
   await page.waitFor("шинэ сар", (m) => Boolean(document.querySelector(`[data-day="${m}-10"]:not(:disabled)`)), before);
   await page.eval(() => history.back());
-  await page.text("PH-000ABC10");
+  await page.text("Тавиур 000ABC10");
 });
 
 test("архив: хайлт, нээсэн бараа, хэрэглэгч URL-д; алдаа гарвал хэлж, дахин оролдоно", async () => {
@@ -409,29 +409,29 @@ test("архив: хайлт, нээсэн бараа, хэрэглэгч URL-д
   await page.waitFor("нэг хүн", () => document.querySelectorAll("main li a").length === 1);
   await page.eval(() => document.querySelector("main li a").click());
   await page.text("Хамгийн их авдаг бараа");
-  await page.text("PH-000ABC");
+  await page.text("Тавиур 000ABC");
 });
 
 test("архив бүх өргөнд: урт нэртэй ч хуудас өргөсөхгүй", async () => {
   const server = peopleServer({ long: true });
-  for (const [path, text] of [[`/archive?day=${month}-10`, "PH-000ABC10"], ["/archive?tab=product&q=ор", LONG.product], ["/archive?tab=product&item=p0", "Хэдэн хүн авсан"], ["/archive?tab=customer&item=c1", "Хамгийн их авдаг бараа"]]) await fits(server, path, text);
+  for (const [path, text] of [[`/archive?day=${month}-10`, LONG.product], ["/archive?tab=product&q=ор", LONG.product], ["/archive?tab=product&item=p0", "Хэдэн хүн авсан"], ["/archive?tab=customer&item=c1", "Хамгийн их авдаг бараа"]]) await fits(server, path, text);
 });
 
 /* --- Лизингийн тооцоо --- */
 const SETTLE = "/admin/leasing-settlements";
 const ITGEL = "/leasing/finance/itgel";
-const check = (label) => page.waitFor(`чагт «${label}»`, (name) => { const box = [...document.querySelectorAll('main input[type="checkbox"]')].find((e) => e.getAttribute("aria-label") === name); if (!box || box.disabled) return false; box.click(); return true; }, label);
+const check = (label) => page.waitFor(`чагт «${label}»`, (name) => { const box = [...document.querySelectorAll('main input[type="checkbox"]')].find((e) => { const code = /^Тавиур \w+/.exec(name)?.[0], label = e.getAttribute("aria-label") ?? ""; return code ? label.includes(code) && label.endsWith("сонгох") : label === name || label.endsWith(`, ${name}`); }); if (!box || box.disabled) return false; box.click(); return true; }, label);
 
 test("лизингийн портал «Итгэлд төлөх»: QPay, хэсэгчилсэн төлөлтийн хүсэлт хэвээр", async () => {
   await open(peopleServer({ role: "LEASING" }), "/workspace/leasing/itgel");
   await page.text("Итгэлд төлөх");
-  await check("PH-000ABC сонгох");
-  await check("PH-001ABC сонгох");
+  await check("Тавиур 000ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
   await page.text("2 захиалга сонгосон");
   await page.press("QPay-ээр төлөх");
   await page.text("Банкны апп-аараа уншуулна уу");
   assert.deepEqual(writes().map((r) => [r.method, r.path, r.body]), [["POST", `${ITGEL}/pay`, { settlementIds: ["s0", "s1"], method: "QPAY" }]]);
-  await check("PH-002ABC сонгох");
+  await check("Тавиур 002ABC сонгох");
   await page.press("Хэсэгчлэн төлөх");
   await field("Төлөх дүн", "100000");
   await page.press("Хуваарилалт харах");
@@ -463,18 +463,18 @@ test("лизингийн портал: хүлээгдэж буй QPay-г шал�
   assert.deepEqual(page.requests.filter((r) => r.path.startsWith("/admin/") && r.path !== "/admin/auth/me"), []);
 });
 
-const missingOf = (n) => Array.from({ length: n }, (_, i) => ({ id: `m${i}`, code: `PH-1M6XF${i}`, customerName: "Р. Уянга", confirmedAt: null, amount: 758000, itemCount: 1, paidAmount: 0, recordedMissing: i === 0 }));
+const missingOf = (n) => Array.from({ length: n }, (_, i) => ({ id: `m${i}`, code: `PH-1M6XF${i}`, title: `Тавиур 1M6XF${i}, 12-р сарын 20`, customerName: "Р. Уянга", confirmedAt: null, amount: 758000, itemCount: 1, paidAmount: 0, recordedMissing: i === 0 }));
 
 test("тооцоо: дансны орлогыг хариуцагчаа сонгож, чагталж бүртгэнэ; хүсэлтийн агуулга өмнөх шигээ, 5 даралт нэг хүсэлт", async () => {
   const server = peopleServer();
   await open(server, "/leasing-settlements");
-  await page.text("PH-000ABC");
+  await page.text("Тавиур 000ABC");
   await sleep(300);
   assert.deepEqual(asked(), ["exceptions", "missing-owners", "operators", "payment-options", "payments", "settlements", "summary", "unpaid-ready-holds"].map((at) => `${SETTLE}/${at}`), "өмнөх шигээ 8 хүсэлт");
   assert.equal(await page.eval(() => document.querySelectorAll('main input[type="checkbox"]').length), 0, "хариуцагчгүйгээр чагталж болохгүй");
   await field("Хариуцагч", "op1");
-  await check("PH-000ABC сонгох");
-  await check("PH-001ABC сонгох");
+  await check("Тавиур 000ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
   await page.text("613,000₮");
   await page.press("Дансны орлого бүртгэх");
   assert.equal(await valueOf("Орсон дүн"), "613000");
@@ -534,7 +534,7 @@ test("тооцоо: хариуцагчгүй захиалгад асууж то�
   server.missing = missingOf(3);
   await open(server, "/leasing-settlements");
   await page.text("Хариуцагчгүй 3 захиалга");
-  await check("PH-1M6XF2 сонгох");
+  await check("Тавиур 1M6XF2 сонгох");
   await page.press("Тооцоо үүсгэх");
   await page.text("2 захиалгын тооцоог Л. Админ дээр үүсгэх үү?");
   assert.deepEqual(writes(), []);
@@ -550,7 +550,7 @@ test("тооцоо: шүүлт солигдмогц сонголт хоосор�
   const server = peopleServer();
   server.slow = (path, query) => (path.endsWith("/settlements") && query.get("status") === "PARTIAL" ? 1_300 : 0);
   await open(server, "/leasing-settlements?owner=op1");
-  await check("PH-001ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
   await page.text("1 захиалга, 1 мөр.");
   await page.press("Огноо, төлөв");
   await field("Төлөв", "PARTIAL");
@@ -570,22 +570,22 @@ test("тооцоо: олон бараатай захиалгыг мөрөөр ч
   const server = peopleServer({ lines });
   await open(server, "/leasing-settlements?owner=op1");
   await page.text("Дансны баталгаа хүлээж байна.");
-  await check("PH-000ABC, Ханын толь сонгох");
+  await check("Ханын толь сонгох");
   await page.text("1 захиалга, 1 мөр.");
   await page.press("Дараагийн мөрүүд");
-  await page.text("PH-060ABC");
+  await page.text("Тавиур 060ABC");
   await page.text("1 захиалга, 1 мөр.");
   await page.press("Харагдаж байгааг сонгох");
   await page.text("50 захиалга, 50 мөр.");
-  assert.ok(await page.eval(() => document.querySelector('[aria-label="PH-060ABC сонгох"]').disabled));
+  assert.ok(await page.eval(() => document.querySelector('[aria-label*="Тавиур 060ABC"][aria-label$="сонгох"]').disabled));
   await page.press("Сонголт цэвэрлэх");
   await gone("50 захиалга, 50 мөр.");
 });
 
 test("тооцоо: захиалга нээгээд буцахад сонголт хэвээр", async () => {
   await open(peopleServer(), "/leasing-settlements?owner=op1");
-  await check("PH-001ABC сонгох");
-  await page.press("PH-001ABC");
+  await check("Тавиур 001ABC сонгох");
+  await page.press("Э. Анужин");
   await page.text("Төлбөр бүртгэх");
   await page.eval(() => history.back());
   await page.text("1 захиалга, 1 мөр.");
@@ -594,7 +594,7 @@ test("тооцоо: захиалга нээгээд буцахад сонгол�
 
 test("тооцоо: OWNER харна, дансны орлого бүртгэх, батлах товчгүй", async () => {
   await open(peopleServer({ role: "OWNER" }), "/leasing-settlements?owner=op1");
-  await page.text("PH-000ABC");
+  await page.text("Тавиур 000ABC");
   assert.equal(await page.eval(() => document.querySelectorAll('main input[type="checkbox"]').length), 0);
   await tab("Тооцооны хэсэг", "Баталгаа хүлээж байгаа");
   await page.text("ХААН 240112");
@@ -604,7 +604,7 @@ test("тооцоо: OWNER харна, дансны орлого бүртгэх, 
 
 test("тооцоо бүх өргөнд: урт нэртэй ч хуудас өргөсөхгүй", async () => {
   const lines = [lineOf(0), lineOf(0, { id: "s9", sku: "SKU-1", qty: 3, lockedReason: "Түгжээтэй байна." }), lineOf(1), lineOf(2)];
-  for (const [path, text] of [["/leasing-settlements?owner=op1", "PH-000ABC"], ["/leasing-settlements?tab=pending", "ХААН 240112"], ["/leasing-settlements?tab=history", "Цуцалсан"]]) {
+  for (const [path, text] of [["/leasing-settlements?owner=op1", LONG.product], ["/leasing-settlements?tab=pending", "ХААН 240112"], ["/leasing-settlements?tab=history", "Цуцалсан"]]) {
     const server = peopleServer({ long: true, lines });
     server.missing = missingOf(2).map((order) => ({ ...order, customerName: LONG.name }));
     server.exceptions = [{ id: "e1", kind: "LATE", label: "Хоцорсон төлбөр", orderId: null, settlementPaymentId: null, qpayInvoiceId: "INV-1", reference: LONG.product, amount: 39900, note: LONG.product, createdAt: "" }];
