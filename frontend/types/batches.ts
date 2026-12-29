@@ -58,6 +58,9 @@ export interface BatchProduct {
   orderedQty: number;
   /** Төлөөгүй, багцад ороогүй ширхэг. */
   unpaidQty?: number;
+  /** Ачаа гарсны дараа нэмэгдсэн ширхэг: `orderedQty`-д орсон ч гарсан ачаанд байхгүй. */
+  addedQty?: number;
+  shippedAt?: string | null;
   customerCount: number;
   /** Сонголт (өнгө/хэмжээ) бүрийн захиалсан vs ирсэн. */
   variants?: BatchArrivalVariant[];
@@ -111,6 +114,7 @@ export interface BatchArrivalNote {
   qty: number;
   note: string;
   actor: string;
+  by?: string | null;
   createdAt: string;
   selections: Record<string, string> | unknown;
 }
@@ -196,6 +200,8 @@ export interface ArrivalSmsPreview {
 export interface BatchAuditRow {
   /** Аль хүний аль захиалга. */
   title?: string | null;
+  /** Хэн хийсэн, нэрээр. */
+  by?: string | null;
   id: string;
   actor: string;
   action: string;

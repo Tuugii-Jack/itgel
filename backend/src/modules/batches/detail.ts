@@ -9,6 +9,7 @@ import { attachOrdersForRound, findOrderIdsForBatch } from '../../services/batch
 import { summarizeRoundArrivals } from '../../services/batchArrival.js';
 import { unitCargoFee } from '../../services/cargoFee.js';
 import { computeTotals, paymentState, PAYMENT_STATE_LABEL } from '../../services/money.js';
+import { adminNames } from '../../services/adminNames.js';
 import { roundStats } from '../../services/roundStats.js';
 import { batchSummary } from '../../services/serialize.js';
 import { orderParts, partsText, TRANSIT_ROUND } from '../orders/state.js';
@@ -86,6 +87,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
   ]);
 
   const [arrivalSmsByOrder, added] = await Promise.all([arrivalStatusByOrder(orderRows), addedAfterShipping(batch.id, arrivals)]);
+  const noteActors = await adminNames(arrivalNotes.map((note) => note.actor));
 
   const serializeOrder = (order: (typeof orderRows)[number]) => {
     const state = paymentState(computeTotals(order));
@@ -194,6 +196,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
       qty: note.qty,
       note: note.note,
       actor: note.actor,
+      by: noteActors.get(note.actor) ?? null,
       createdAt: note.createdAt.toISOString(),
       selections: note.selections,
     })),

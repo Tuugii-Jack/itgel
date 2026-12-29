@@ -28,6 +28,7 @@ import type {
   PeopleMeta,
   PeopleSub,
   PeopleTab,
+  RoundState,
   PersonOrders,
   PersonRow,
 } from "@/types";
@@ -56,10 +57,10 @@ export const adminOrdersApi = {
       query,
     }),
 
-  ordersByProductDates: (closed?: "all" | "open" | "closed") =>
+  ordersByProductDates: (state?: RoundState) =>
     request<OrdersByProductDate[]>("/admin/orders/by-product/dates", {
       ...adminAuth,
-      query: { closed },
+      query: { state },
     }).then((r) => r.data),
 
   /** «Шалгах төлбөр» — ADMIN, OWNER. */

@@ -8,6 +8,8 @@ import type {
   BatchProduct,
   BatchStage,
   BatchSummary,
+  ShipRequest,
+  ShipResult,
   SwapExpected,
   WrongColourCandidate,
   WrongColourPick,
@@ -23,6 +25,12 @@ export const adminBatchesApi = {
     request<AdminBatchDetail>(`/admin/batches/${id}`, { ...adminAuth, query }).then(
       (r) => r.data,
     ),
+
+  /** «Замд болгох»: шинэ эсвэл байгаа ачаанд. `key` — нэг маягтын нэг түлхүүр: дахин дарахад хоёр дахь багц үүсэхгүй. */
+  shipRounds: (body: ShipRequest, key: string) =>
+    request<ShipResult>("/admin/batches/ship", { ...adminAuth, method: "POST", body, headers: { "Idempotency-Key": key } }).then((r) => r.data),
+  undoShipment: (id: string) =>
+    request<{ rounds: number; batchRemoved: boolean; already: boolean }>(`/admin/batches/shipments/${id}/undo`, { ...adminAuth, method: "POST" }).then((r) => r.data),
 
   createBatch: (body: {
     name: string;

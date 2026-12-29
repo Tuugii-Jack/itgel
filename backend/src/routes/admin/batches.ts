@@ -35,6 +35,7 @@ import {
   revertBatch,
 } from '../../services/batches.js';
 import { confirmBatchArrivalAdds, previewBatchArrivalAdds, registerBatchArrivals } from '../../services/batchArrival.js';
+import { adminNames } from '../../services/adminNames.js';
 import { roundStats } from '../../services/roundStats.js';
 import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { syncTransit, syncTransitOfRounds } from '../../modules/orders/transit.js';
@@ -203,9 +204,11 @@ adminBatchesRouter.get(
     const codes = [...new Set(logs.map(codeOf).filter((code): code is string => code !== null))];
     const orders = codes.length > 0 ? await prisma.order.findMany({ where: { code: { in: codes } }, select: { code: true, createdAt: true, items: TITLE_ITEMS, customer: { select: { name: true, phone: true } } } }) : [];
     const titles = new Map(orders.map((order) => [order.code, [order.customer.name?.trim() || order.customer.phone, orderTitle(order)].filter(Boolean).join(', ')]));
+    const names = await adminNames(logs.map((log) => log.actor));
     res.json({
       data: logs.map((log) => ({
         id: log.id,
+        by: names.get(log.actor) ?? null,
         title: titles.get(codeOf(log) ?? '') ?? null,
         actor: log.actor,
         action: log.action,

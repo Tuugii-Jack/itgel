@@ -11,6 +11,9 @@ import { dayLabel, money, MONTH_LABELS } from "@/lib/format";
 import { useWide } from "@/lib/useWide";
 import type { AdminBatchDetail, BatchProduct } from "@/types";
 
+/** Ачаа гарсны дараа нэмэгдсэн: захиалсан тоонд орсон ч энэ ачаанд яваагүй байж болно. */
+const Added = ({ product }: { product: BatchProduct }) => (product.addedQty ? <span className="tnum block text-[15px] font-semibold text-warn">Ачаа гарсны дараа нэмэгдсэн {product.addedQty} ш</span> : null);
+
 const sum = (product: BatchProduct, key: "orderedQty" | "arrivedQty" | "remainingQty") => (product.variants ?? []).reduce((total, variant) => total + variant[key], 0);
 
 export function BatchProducts({ batch, picking, setPicking, failureOf, onRemove, onAdded }: { batch: AdminBatchDetail; picking: boolean; setPicking: (open: boolean) => void; failureOf: (key: string) => string | undefined; onRemove: (roundId: string) => Promise<boolean>; onAdded: (count: number) => Promise<unknown> }) {
@@ -34,7 +37,7 @@ export function BatchProducts({ batch, picking, setPicking, failureOf, onRemove,
                 const left = sum(product, "remainingQty");
                 return (
                   <tr key={product.roundId}>
-                    <td className={`${cell} pl-5`}><span className="flex items-center gap-3"><ProductImage src={product.image} alt="" className="size-12 shrink-0 rounded-[9px]" /><span><strong className="block text-[16px] wrap-anywhere">{product.name}</strong><span className="tnum text-ink-2">{product.roundNo}-р гаргалт</span></span></span></td>
+                    <td className={`${cell} pl-5`}><span className="flex items-center gap-3"><ProductImage src={product.image} alt="" className="size-12 shrink-0 rounded-[9px]" /><span><strong className="block text-[16px] wrap-anywhere">{product.name}</strong><span className="tnum text-ink-2">{product.roundNo}-р гаргалт</span><Added product={product} /></span></span></td>
                     <td className={`${cell} tnum text-right`}>{sum(product, "orderedQty")} ш</td><td className={`${cell} tnum text-right`}>{sum(product, "arrivedQty")} ш</td><td className={`${cell} tnum text-right font-bold ${left > 0 ? "text-warn" : "text-ok"}`}>{left} ш</td>
                     <td className={cell}><ProductStatusBadge status={product.status} /></td>
                     <td className={`${cell} max-w-[420px] pr-5 text-right`}>{remove(product)}{failure(product) && <div className="mt-2 text-left"><ErrorNote>{failure(product)}</ErrorNote></div>}</td>
@@ -48,7 +51,7 @@ export function BatchProducts({ batch, picking, setPicking, failureOf, onRemove,
             const left = sum(product, "remainingQty");
             return (
               <li key={product.roundId} className="rounded-[14px] border border-line bg-bg p-3.5">
-                <div className="flex items-start gap-3"><ProductImage src={product.image} alt="" className="size-14 shrink-0 rounded-[10px]" /><div className="min-w-0"><div className="text-[17px] leading-tight font-bold wrap-anywhere">{product.name}</div><div className="tnum mt-1 mb-1.5 text-[15px] text-ink-2">{product.roundNo}-р гаргалт</div><ProductStatusBadge status={product.status} /></div></div>
+                <div className="flex items-start gap-3"><ProductImage src={product.image} alt="" className="size-14 shrink-0 rounded-[10px]" /><div className="min-w-0"><div className="text-[17px] leading-tight font-bold wrap-anywhere">{product.name}</div><div className="tnum mt-1 mb-1.5 text-[15px] text-ink-2">{product.roundNo}-р гаргалт<Added product={product} /></div><ProductStatusBadge status={product.status} /></div></div>
                 <div className="tnum mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3 text-[15px]"><span>{sum(product, "orderedQty")} захиалсан, {sum(product, "arrivedQty")} ирсэн, <strong className={left > 0 ? "text-warn" : "text-ok"}>{left} дутуу</strong></span>{remove(product)}</div>
                 {failure(product) && <div className="mt-3"><ErrorNote>{failure(product)}</ErrorNote></div>}
               </li>

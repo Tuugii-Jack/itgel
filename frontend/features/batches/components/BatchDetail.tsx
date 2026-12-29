@@ -41,7 +41,7 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
 
   const line = progressLine(batch);
   const unlinked = batch.unlinkedQty ?? 0;
-  const unpaid = unpaidQty(batch);
+  const unpaid = unpaidQty(batch), added = batch.products.reduce((sum, product) => sum + (product.addedQty ?? 0), 0);
   const numbers = [["Захиалсан", batch.orderedQty ?? 0, "text-ink"], ...(unlinked > 0 ? [["Багцад холбосон", batch.linkedQty ?? 0, "text-ink"]] : []), ["Ирсэн", batch.arrivedQty ?? 0, "text-ok"], ["Дутуу", batch.remainingQty ?? 0, (batch.remainingQty ?? 0) > 0 ? "text-warn" : "text-ok"]] as [string, number, string][];
   const facts = [batch.cargoRef && `Карго ${batch.cargoRef}`, `${dayLabel(batch.createdAt)}-нд үүссэн`, batch.etaFrom && batch.etaTo && `${rangeLabel(batch.etaFrom, batch.etaTo)}-нд ирэх`, batch.deadline && `${dayLabel(batch.deadline)}-нд захиалга хаагдах`, batch.weightKg != null && `${batch.weightKg} кг`].filter(Boolean).join(", ");
   const move = (next: boolean) => async () => {
@@ -77,6 +77,8 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
         </Panel>
 
         {unlinked > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`${unlinked} ш захиалсан бараа энэ багцад холбогдоогүй`}>Ирсэн, дутууг бүрэн гэж тооцохгүй. Ирэлт бүртгэхийн өмнө «Бараа» хэсгээс тухайн барааг нэмнэ.</Notice></div>}
+
+        {added > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`Ачаа гарсны дараа ${added} ш нэмэгдсэн`}>Захиалсан тоонд орсон ч гарсан ачаанд байхгүй байж магадгүй. Аль бараа болохыг «Бараа» хэсэгт харна.</Notice></div>}
 
         {unpaid > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`${unpaid} ш захиалга багцад ороогүй, төлбөр нь дутуу`}>{batch.stage === "IN_TRANSIT" ? "Барааны үнэ бүрэн төлөгдмөгц, эсвэл ADMIN «Захиалсан»-д оруулмагц багцад өөрөө орно. «Агуулахад» шатанд шилжүүлснээс хойш нэмэгдэхгүй." : "Багц «Зам дээр» байхад захиалсан бараа л багцад ордог."}</Notice></div>}
 
