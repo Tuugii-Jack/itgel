@@ -29,7 +29,7 @@ export const ProductOrderCard = memo(function ProductOrderCard({ row, buyers, on
     setOpen(!open);
     if (!open && !buyers) return load();
   };
-  const active = buyers?.orders.filter((buyer) => !buyer.cancelled) ?? [];
+  const active = buyers?.orders.filter((buyer) => !buyer.cancelled && buyer.ordered !== false) ?? [];
   return (
     <li className="rounded-[14px] border border-line bg-bg p-4 lg:px-6 lg:py-5">
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
@@ -41,6 +41,7 @@ export const ProductOrderCard = memo(function ProductOrderCard({ row, buyers, on
           </div>
         </div>
         <div className="tnum flex items-baseline gap-6"><span className="text-[30px] leading-none font-extrabold tracking-[-0.02em] text-secondary">{row.qty} ш</span><span className="text-[16px] leading-[1.45]">{row.customerCount} хүн<br /><span className="text-ink-2">{money(row.revenue)}</span></span></div>
+        {(row.unpaidQty ?? 0) > 0 && <div className="tnum w-full text-[15px] text-ink-2">Тоонд ороогүй: {row.unpaidQty} ш төлөөгүй, сагсанд байна.</div>}
       </div>
       {row.byVariant.length > 0 && <div className="mt-3.5 flex flex-wrap gap-2">{row.byVariant.map((variant, i) => <span key={i} className={chip}><span className="wrap-anywhere">{selectionValues(variant.selections, variant.size, variant.color) || "Сонголтгүй"}</span><strong>{variant.qty}</strong></span>)}</div>}
       <Pressable aria-expanded={open} onClick={toggle} className="mt-2.5 flex min-h-11 items-center gap-1.5 text-[16px] font-semibold text-secondary">Хэн авсныг харах<ChevronDown className={`size-5 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden /></Pressable>

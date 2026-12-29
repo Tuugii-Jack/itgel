@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BackLink } from "@/components/layout/BackBar";
 import { Button, buttonClass, ChoiceGroup, ErrorNote, LinkButton, LinkPending, Notice, Skeleton, Stepper } from "@/components/ui";
 import { BagIcon, BoxIcon, ClockIcon, TruckIcon } from "@/components/ui/icons";
-import { useCart } from "@/lib/cart";
+import { useCartCount } from "@/lib/cartCount";
 import { closingClock } from "@/lib/closing";
 import { money, rangeLabel } from "@/lib/format";
 import { comboOf, optionValueMissing, optionValueSoldOut, priceLabel, selectedSkuStock, selectionImage, selectionValues } from "@/lib/options";
@@ -202,7 +202,7 @@ function CloseClock({ closeAt }: { closeAt: string }) {
 }
 
 function CartLink() {
-  const { count } = useCart();
+  const count = useCartCount();
   return (
     <Link href="/cart" prefetch={false} aria-label={count > 0 ? `Сагс, ${count} бараа` : "Сагс"} className="press absolute top-3 right-3 grid size-11 place-items-center rounded-full border border-line bg-bg text-secondary md:hidden">
       <BagIcon />

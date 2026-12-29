@@ -4,6 +4,10 @@ import { money } from "./format";
 
 type PayOrder = Pick<AdminOrderRow, "status" | "subtotal" | "paidAmount" | "refundedAmount" | "dueAmount" | "cargoFee" | "storageFee" | "paymentClaimedAt" | "isLeasing" | "leasingFeePaid" | "leasingPrincipalDue" | "debtClosedAt">;
 
+/** Барааны үнэ (лизингт шимтгэл) бүтэн орсон. Карго, хураамж хамаарахгүй. Серверийн `isProductPaid`-тай ижил. */
+export const isGoodsPaid = (order: Pick<AdminOrderRow, "isLeasing" | "leasingFeePaid" | "paidAmount" | "refundedAmount" | "subtotal">): boolean =>
+  order.isLeasing ? Boolean(order.leasingFeePaid) : order.paidAmount - order.refundedAmount >= order.subtotal;
+
 /**
  * Захиалгын жагсаалтад төлбөрийн байдлыг нэг мөрөөр. «Төлөөгүй», «Шилжүүлсэн гэсэн», «Бүрэн төлсөн» гурав өнгөөрөө ч
  * ялгарна: хэрэглэгчийн мэдэгдэл нь мөнгө орсны баталгаа биш.

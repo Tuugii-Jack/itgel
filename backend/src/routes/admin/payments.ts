@@ -218,7 +218,7 @@ adminPaymentsRouter.post(
     params: correctionParams,
     body: z.object({
       reason: z.string().trim().min(1, 'Шалтгаанаа бичнэ үү.').max(300),
-      seen: z.object({ dueAfter: z.number().int(), handedQty: z.number().int(), courierQty: z.number().int(), settled: z.boolean() }),
+      seen: z.object({ dueAfter: z.number().int(), handedQty: z.number().int(), courierQty: z.number().int(), settled: z.boolean(), toCart: z.boolean().optional() }),
     }),
   }),
   asyncHandler(async (req, res) => {

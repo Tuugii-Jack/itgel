@@ -46,7 +46,7 @@ for (const size of [PHONE, WIDE]) {
     await open(adminServer({ orders: orders() }), "", size);
     await only("PH-000ABC", "PH-001ABC", "PH-002ABC");
     assert.deepEqual(await tabs("Хэсэг"), ["Идэвхтэй 3", "Дууссан", "Цуцлагдсан"]);
-    assert.deepEqual((await tabs("Төлөв")).map((text) => text.replace(/ \d+$/, "")), ["Бүгд", "Шинэ", "Төлбөр шалгах", "Баталгаажсан", "Багцад", "Зам дээр", "Ирсэн", "Өгсөн, төлбөр дутуу"]);
+    assert.deepEqual((await tabs("Төлөв")).map((text) => text.replace(/ \d+$/, "")), ["Бүгд", "Төлөөгүй", "Төлбөр шалгах", "Захиалсан", "Замд", "Ирсэн", "Олгосон, төлбөр дутуу"]);
     const active = await rows();
     assert.match(active["PH-002ABC"], /Төлбөр дутуу/);
     assert.match(active["PH-002ABC"], /Карго 18,000₮ дутуу/);
@@ -97,7 +97,7 @@ for (const size of [PHONE, WIDE]) {
 test("өмнөх холбоосууд ажиллана: төлөв, хайлт, багцаар дууссан захиалга ч олдоно", async () => {
   await open(adminServer({ orders: orders() }), "?status=HANDED_OVER");
   await only("PH-002ABC", "PH-003ABC", "PH-004ABC");
-  assert.deepEqual([await on("Хэсэг"), (await on("Төлөв")).replace(/ \d+$/, ""), asked().get("stage"), asked().get("status")], ["Бүх захиалга", "Өгсөн", null, "HANDED_OVER"]);
+  assert.deepEqual([await on("Хэсэг"), (await on("Төлөв")).replace(/ \d+$/, ""), asked().get("stage"), asked().get("status")], ["Бүх захиалга", "Олгосон", null, "HANDED_OVER"]);
   await page.goto("/workspace/shop?q=PH-003ABC");
   await only("PH-003ABC");
   assert.equal(await on("Хэсэг"), "Бүх захиалга 1");
@@ -111,9 +111,9 @@ test("өмнөх холбоосууд ажиллана: төлөв, хайлт, 
   await page.waitFor("төлбөр шалгах", () => document.querySelector('nav[aria-label="Төлөв"] [aria-pressed="true"]')?.innerText.startsWith("Төлбөр шалгах"));
 });
 
-test("Идэвхтэй доторх «Өгсөн, төлбөр дутуу» дууссаныг оруулахгүй; хэсэг доторх хайлт тэр хэсэгтээ", async () => {
+test("Идэвхтэй доторх «Олгосон, төлбөр дутуу» дууссаныг оруулахгүй; хэсэг доторх хайлт тэр хэсэгтээ", async () => {
   await open(adminServer({ orders: orders() }));
-  await tab("Төлөв", "Өгсөн");
+  await tab("Төлөв", "Олгосон");
   await only("PH-002ABC");
   assert.equal(await page.eval(() => location.search), "?stage=active&status=HANDED_OVER");
   await tab("Төлөв", "Бүгд");

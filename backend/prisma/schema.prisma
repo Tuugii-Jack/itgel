@@ -180,6 +180,7 @@ model ProductRound {
   batch        Batch?             @relation(fields: [batchId], references: [id])
   orderItems   OrderItem[]
   optionPrices RoundOptionPrice[]
+  cartLines    CartLine[]
   skuStocks    RoundSkuStock[]
   cargoFees    RoundCargoFee[]
   readyTransferLines ReadyStockTransferLine[]
@@ -311,6 +312,7 @@ model Customer {
   phoneOtps     PhoneOtp[]
   phoneVerifications PhoneVerification[]
   checkoutKeys  CheckoutIdempotency[]
+  cartLines     CartLine[]
 }
 
 model PhoneOtp {
@@ -403,6 +405,28 @@ model SmsDispatch {
 }
 
 /// Нэг checkout үйлдлийн давхар захиалгыг (customerId, key) unique-аар хориглоно.
+/// Хүний сагсанд буцсан бараа: төлөгдөлгүй цуцлагдсан, эсвэл сагсандаа өөрчилсөн захиалгаас. Хөтчийн сагс энд бичигдэхгүй.
+model CartLine {
+  id          String   @id @default(cuid())
+  customerId  String
+  roundId     String
+  selections  Json     @default("{}")
+  skuKey      String   @default("")
+  qty         Int
+  /// Захиалсан үеийн нэгж үнэ. Одоогийн үнэ нь өөр бол сагсанд хэлнэ.
+  seenPrice   Int
+  /// Сүүлд аль захиалгаас буцсан.
+  fromOrderId String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  customer Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  round    ProductRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, roundId, skuKey])
+  @@index([roundId])
+}
+
 model CheckoutIdempotency {
   id             String   @id @default(cuid())
   customerId     String
@@ -542,6 +566,10 @@ model Order {
 
   /// Лизингээр авсан захиалга. Энгийн QPay захиалгад false.
   isLeasing  Boolean @default(false)
+  /// Бүтэн төлөгдөөгүй байхад ADMIN «Захиалсан»-д оруулсан цаг, хэн. Төлбөр залруулахад сагс руу буцахгүй.
+  placedByAdminAt DateTime?
+  placedByAdmin   String?
+
   /// Нийт үнийн 10% — лизингийн шимтгэл. Лизинг биш бол 0.
   leasingFee Int     @default(0)
 

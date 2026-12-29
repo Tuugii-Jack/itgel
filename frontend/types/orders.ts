@@ -11,6 +11,9 @@ import type { BatchSummary } from "./batches";
 import type { LeasingPayKind, LeasingPayPlan } from "./leasing";
 
 export interface OrderItem {
+  /** Серверийн бодсон төлөв: «Замд», «2 нь ирсэн, 1 нь замд». */
+  stateLabel?: string;
+  states?: GoodsPart[];
   id: string;
   /** Хэсэгчилсэн цуцлалт — дүнд ордоггүй. */
   cancelled: boolean;
@@ -165,6 +168,85 @@ export interface PublicOrder {
   };
 }
 
+/** «Миний захиалга»-ын нэг мөр: `GET /me/goods`. */
+export interface CustomerGoods {
+  id: string;
+  orderCode: string;
+  name: string;
+  image: string | null;
+  selections: Record<string, string>;
+  size: string | null;
+  color: string | null;
+  qty: number;
+  states: GoodsPart[];
+  /** Хамгийн хоцорсон ширхгийн төлөв. */
+  state: GoodsState;
+  /** Явцын зурвасын будагдсан хэсэг, 0–4. */
+  step: number;
+  stateLabel: string;
+  at: string | null;
+  eta: { from: string; to: string | null } | null;
+  delivery: { qty: number; out: number } | null;
+  refundPayoutOn: string | null;
+  refundPaid: boolean;
+  orderedAt: string;
+}
+/** Захиалсны дараа төлөх үлдсэн мөнгө. `CARGO` нь авах аргаа сонгосон ирсэн бараанд. */
+export interface GoodsBalance { orderCode: string; name: string; kind: "GOODS" | "LEASING" | "CARGO"; amount: number; late: boolean; dueDay: string | null }
+export interface CustomerGoodsPage {
+  data: CustomerGoods[];
+  meta: { total: number; page: number; pageSize: number; pages: number; counts: Record<"all" | "ordered" | "arrived" | "taken", number> };
+  /** Ирсэн, авах аргаа сонгоогүй бараа, тэдгээрийн төлөх карго. */
+  arrived: { count: number; cargo: number };
+  balances: GoodsBalance[];
+}
+
+/** Сагсан дахь төлөөгүй захиалга: `GET /me/cart`. */
+export interface CartOrder {
+  code: string;
+  createdAt: string;
+  /** `stock` — бэлэн барааны авч болох дээд тоо. Урьдчилсан захиалгад null. */
+  items: (OrderItem & { stock?: number | null })[];
+  subtotal: number;
+  paidAmount: number;
+  dueAmount: number;
+  /** Одоо QPay-ээр төлөх дүн: лизингт шимтгэл, бусад нь бүтэн үлдэгдэл. */
+  payAmount: number;
+  isLeasing: boolean;
+  leasingFee: number;
+  payeeKind: InventoryOwnerKind;
+  canSwitch: boolean;
+  /** Төлөх боломжгүй шалтгаан: захиалга авах хугацаа дууссан. */
+  blocked: string | null;
+  /** Мөнгө огт ороогүй. */
+  removable: boolean;
+  /** Өөрийн үүсгэсэн, мөнгө огт ороогүй: барааг нь нэг нэгээр хасаж, тоог нь солино. */
+  editable: boolean;
+}
+
+/** Захиалгаас буцаж серверийн сагсанд үлдсэн бараа, одоогийн үнэ, үлдэгдлээр. `productId` нь тойргийн дугаар. */
+export interface SavedCartLine {
+  id: string;
+  productId: string;
+  name: string;
+  image: string | null;
+  type: "order" | "ready";
+  selections: Record<string, string>;
+  size: string | null;
+  color: string | null;
+  qty: number;
+  price: number;
+  /** Захиалсан үеийн үнэ нь өөр байсан бол. */
+  priceWas: number | null;
+  arriveFrom: string;
+  arriveTo: string;
+  stock: number;
+  ownerKind: InventoryOwnerKind;
+  /** Захиалга нь хаагдсан, дууссан бол `false`. */
+  available: boolean;
+  noCombo: boolean;
+}
+
 export interface MyOrder {
   code: string;
   status: OrderStatus;
@@ -228,11 +310,18 @@ export type OrderMissing =
   | { kind: "WAITING" | "TO_HAND" | "TO_DELIVER"; name: string; qty: number }
   | { kind: "SHOP_DUE" | "LEASING_DUE"; amount: number };
 
+/** Нэг ширхгийн харагдах төлөв. Дотоод `status`-аас ялгаатай: бараа бүрээр, ачааны багцаар бодогдоно. */
+export type GoodsState = "UNPAID" | "ORDERED" | "ON_THE_WAY" | "ARRIVED" | "TAKEN" | "CANCELLED";
+/** Урагшилснаас нь эхэлсэн ширхгүүд. */
+export interface GoodsPart { state: GoodsState; qty: number }
+
 export interface AdminOrderRow {
   id: string;
   code: string;
   status: OrderStatus;
+  /** «Замд», «2 нь ирсэн, 1 нь замд». */
   statusLabel: string;
+  states?: GoodsPart[];
   customer: {
     id: string;
     name: string | null;
@@ -283,8 +372,12 @@ export interface AdminOrderRow {
 }
 
 export interface AdminOrderDetail extends Omit<AdminOrderRow, "itemCount" | "completion"> {
+  /** Бүтэн төлөгдөөгүй байхад ADMIN «Захиалсан»-д оруулсан. */
+  placedByAdminAt?: string | null;
   completion?: (OrderCompletion & { missing: OrderMissing[] }) | null;
   items: (OrderItem & {
+    stateLabel?: string;
+    states?: GoodsPart[];
     costPriceSnapshot: number;
     profit: number;
     cancelledAt: string | null;

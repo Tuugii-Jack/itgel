@@ -11,7 +11,8 @@ const text = (value) => String(value ?? "").toLowerCase();
 export const cash = (value) => `${value.toLocaleString("en-US")}₮`;
 export const GAPS = [5, 8, 8];
 export const PEOPLE = ["Ч. Мишээл", "Э. Анужин", "Г. Содон", "Ж. Оюун", "А. Хулан", "Р. Уянга", "Б. Энхээ", "Л. Даваа", "Н. Билгүүн"];
-const LABEL = { NEW: "Шинэ", CONFIRMED: "Баталгаажсан", IN_BATCH: "Багцад орсон", IN_TRANSIT: "Зам дээр", ARRIVED: "Агуулахад ирсэн", HANDED_OVER: "Хүлээлгэн өгсөн", CANCELLED: "Цуцлагдсан" };
+const LABEL = { NEW: "Төлөөгүй", CONFIRMED: "Захиалсан", IN_BATCH: "Захиалсан", IN_TRANSIT: "Замд", ARRIVED: "Ирсэн", HANDED_OVER: "Олгосон", CANCELLED: "Цуцлагдсан" };
+const STATE = { NEW: "UNPAID", CONFIRMED: "ORDERED", IN_BATCH: "ORDERED", IN_TRANSIT: "ON_THE_WAY", ARRIVED: "ARRIVED", HANDED_OVER: "TAKEN", CANCELLED: "CANCELLED" };
 const ARRIVED = ["ARRIVED", "HANDED_OVER"];
 const batch = { id: "b1", name: "12-р сарын 3-р ачаа", stage: "IN_TRANSIT", stageLabel: "Зам дээр" };
 
@@ -38,7 +39,7 @@ const refresh = (order) => {
 /** `back` хоногийн өмнөх лизинг, үндсэнээс `paid` төлсөн. 5, 13, 21 дэх хоногт хуваарь нь таарна. */
 export const lease = (i, back, status, subtotal, paid, extra = {}) => {
   const leasingFee = Math.round(subtotal * 0.12);
-  return refresh({ id: `l${i}`, code: `PH-L${String(i).padStart(2, "0")}GXD`, status, statusLabel: LABEL[status], customer: { id: `c${i}`, name: PEOPLE[i % PEOPLE.length], phone: `99${String(200000 + i)}`, email: null }, itemCount: 1, subtotal, deliveryFee: 0, storageFee: 0, cargoFee: 0, paidAmount: leasingFee + paid, refundedAmount: 0, isLeasing: true, leasingFee,
+  return refresh({ id: `l${i}`, code: `PH-L${String(i).padStart(2, "0")}GXD`, status, statusLabel: LABEL[status], states: [{ state: STATE[status], qty: 1 }], customer: { id: `c${i}`, name: PEOPLE[i % PEOPLE.length], phone: `99${String(200000 + i)}`, email: null }, itemCount: 1, subtotal, deliveryFee: 0, storageFee: 0, cargoFee: 0, paidAmount: leasingFee + paid, refundedAmount: 0, isLeasing: true, leasingFee,
     payeeKind: "LEASING", isResale: false, mixedOwnership: false, attributedMoney: false, unallocatedPaid: 0, unallocatedRefunded: 0, writtenOffAmount: 0, debtClosedAt: null, paymentClaimedAt: null, profit: 0, fulfilment: null, batch: ["IN_BATCH", "IN_TRANSIT", "ARRIVED"].includes(status) ? batch : null, createdAt: day(back), deletedAt: null, back, qty: 1, ...extra });
 };
 /** Лизингийн бэлэн борлуулалт: шимтгэл, хуваарьгүй. */

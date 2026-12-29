@@ -1,5 +1,5 @@
 import { prisma } from '../../prisma.js';
-import { badRequest, conflict } from '../../lib/errors.js';
+import { badRequest, conflict, isAppError } from '../../lib/errors.js';
 import {
   indexExpiredReserved,
   loadExpiredReservedHolds,
@@ -12,6 +12,7 @@ import { normalizeSelections, optionsFromVariants } from '../../lib/options.js';
 import { comboLabel, findSku } from '../../lib/skuStock.js';
 import { getSettingsCached } from '../../services/settings.js';
 import type { NewOrderLine } from './createWithCode.js';
+import { snapshotOrderLines } from './lineSnapshots.js';
 
 export type CheckoutLine = {
   /** Дэлгүүрийн зүгээс ТОЙРГИЙН id — /products тэрийг буцаадаг. */
@@ -89,6 +90,20 @@ export function checkOrderable(
       expired.bySku.get(skuExpiredKey(round.id, sku.skuKey)) ?? 0,
     ),
   };
+}
+
+/** Сагсны нэг мөрийн одоогийн үнэ, үлдэгдэл. Захиалга үүсгэхтэй ижил дүрэм: эндээс авсан үнийг `expectedPrice` болгож илгээнэ. */
+export function quoteLine(item: CheckoutLine, checkout: Awaited<ReturnType<typeof loadCheckout>>): { available: boolean; price: number | null; stock: number | null; reason?: 'COMBO_UNAVAILABLE' } {
+  try {
+    const { stock } = checkOrderable(item, checkout);
+    if (stock !== null && stock <= 0) return { available: false, price: null, stock: null };
+    return { available: true, price: snapshotOrderLines([{ ...item, qty: 1 }], checkout.byId)[0]!.unitPrice, stock };
+  } catch (error) {
+    if (!isAppError(error)) throw error;
+    // Бараа нь зарагдсаар байгаа, зөвхөн энэ хослол байхгүй: хэрэглэгч өөр сонголт авч болохыг мэднэ.
+    const combo = (error.details as { code?: string } | undefined)?.code === 'COMBO_UNAVAILABLE';
+    return { available: false, price: null, stock: null, ...(combo && { reason: 'COMBO_UNAVAILABLE' as const }) };
+  }
 }
 
 /** Хэрэглэгчийн харсан үнэ серверийнхээс зөрвөл захиалгыг бүхэлд нь зогсооно. Үнэ илгээгээгүй мөрийг алгасна. */

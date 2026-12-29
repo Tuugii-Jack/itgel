@@ -210,9 +210,6 @@ test("шинэ агуулга гармагц дарагдсан давхар д�
 });
 
 test("төлбөр дутуу тул багцад ороогүй ширхэг", () => {
-  const batch = (linkedQty, ...orderedQty) => ({ linkedQty, products: orderedQty.map((qty) => ({ orderedQty: qty })) });
-  assert.equal(unpaidQty(batch(0, 6)), 6);
-  assert.equal(unpaidQty(batch(5, 4, 2)), 1);
-  assert.equal(unpaidQty(batch(6, 4, 2)), 0);
-  assert.equal(unpaidQty(batch(7, 4)), 0);
+  const batch = (...unpaid) => ({ products: unpaid.map((unpaidQty) => ({ unpaidQty })) });
+  assert.deepEqual([unpaidQty(batch(6)), unpaidQty(batch(1, 2)), unpaidQty(batch(0)), unpaidQty({ products: [{}] })], [6, 3, 0, 0]);
 });

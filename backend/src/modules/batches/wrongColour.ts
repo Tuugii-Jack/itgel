@@ -6,7 +6,7 @@ import { prisma } from '../../prisma.js';
 import { AppError, forbidden, notFound } from '../../lib/errors.js';
 import { accountedQtyOf } from '../../lib/itemQty.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
-import { isProductPaid } from '../../services/money.js';
+import { isOrdered } from '../orders/state.js';
 import { selectionsFromItem } from '../../services/readyStock.js';
 import { qtyWithCourier } from '../deliveries/withCourier.js';
 import { editVersion, swapBlock } from '../orders/editRules.js';
@@ -34,7 +34,7 @@ export async function wrongColourCandidates(batchId: string, { roundId, selectio
     where: { roundId, cancelledAt: null, order: { deletedAt: null, status: { not: 'CANCELLED' }, batchOmittedAt: null } },
     include: { order: { include: { customer: { select: { name: true } }, items: { orderBy: { id: 'asc' }, include: { round: true } } } } },
   });
-  const rows = items.filter((item) => skuKeyOf(selectionsFromItem(item)) === key && accountedQtyOf(item) < item.qty && isProductPaid(item.order))
+  const rows = items.filter((item) => skuKeyOf(selectionsFromItem(item)) === key && accountedQtyOf(item) < item.qty && isOrdered(item.order))
     .sort((a, b) => a.order.createdAt.getTime() - b.order.createdAt.getTime() || a.id.localeCompare(b.id));
   const out = await qtyWithCourier(prisma, { orderId: { in: rows.map((row) => row.orderId) } });
   const outOf = (ids: string[]) => new Map([...out].filter(([id]) => ids.includes(id)));

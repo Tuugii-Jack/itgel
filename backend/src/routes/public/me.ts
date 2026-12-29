@@ -6,7 +6,11 @@ import { badRequest, conflict, forbidden, notFound, unauthorized } from "../../l
 import { toIso } from "../../lib/date.js";
 import { orderCanChooseFulfilment } from "../../lib/itemFulfilment.js";
 import { requireCustomer, resolveAuth } from "../../middleware/auth.js";
-import { asyncHandler, query, validate } from "../../middleware/validate.js";
+import { asyncHandler, param, query, validate } from "../../middleware/validate.js";
+import { readCheckoutIdempotencyKey } from "../../lib/checkoutIdempotency.js";
+import { cartPieces, customerCart, changeCartOrder, removeFromCart } from "../../modules/orders/cart.js";
+import { MAX_LINE_QTY, setCartLine } from "../../modules/orders/cartLines.js";
+import { customerGoods, GOODS_TABS, type GoodsTab } from "../../modules/orders/goods.js";
 import { qtyWithCourier } from "../../modules/deliveries/withCourier.js";
 import { computeTotals, paymentState } from "../../services/money.js";
 import { serializeLeasing } from "../../lib/leasing.js";
@@ -17,6 +21,7 @@ import {
 } from "../../lib/leasingContact.js";
 import { customerNextActionOf, isReadyStockOrder } from "../../modules/orders/customerNextAction.js";
 import { chooseFulfilment, howToGetBody, type HowToGet } from "../../modules/orders/chooseFulfilment.js";
+import { CUSTOMER_STATE_LABEL, goodsParts, isOnTheWay, isOrdered, partsText } from "../../modules/orders/state.js";
 import { customerTimeline } from "../../modules/orders/timeline.js";
 import {
   customerFacingStatusLabel,
@@ -29,7 +34,7 @@ import {
   refundPayoutStatus,
 } from "../../services/serialize.js";
 import { paidRefundIds } from "../../services/returns.js";
-import { ipLimiters, RateLimiter } from "../../lib/rateLimit.js";
+import { customerRateLimit, ipLimiters, RateLimiter } from "../../lib/rateLimit.js";
 import { currentLeasingPayGaps, getSettingsCached } from "../../services/settings.js";
 import {
   findPendingEmailChange,
@@ -116,8 +121,8 @@ publicMeRouter.get(
       where: { id: req.auth!.sub },
     });
     if (!customer) throw notFound("Хэрэглэгч олдсонгүй.");
-    const workspace = await peekWorkspace(customer.phone);
-    res.json({ data: { ...serializeCustomer(customer), workspace } });
+    const [workspace, cartCount] = await Promise.all([peekWorkspace(customer.phone), cartPieces(customer.id)]);
+    res.json({ data: { ...serializeCustomer(customer), workspace, cartCount } });
   }),
 );
 
@@ -344,14 +349,79 @@ publicMeRouter.post(
   }),
 );
 
+const removeLimiter = customerRateLimit(30, 10 * 60 * 1000);
+
 const ordersQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
 
-/** Багц нь гаргалтаараа холбогдсон захиалга. Хуучин захиалга багцдаа шууд холбогддог байсан. */
-const linked = (order: { items: { cancelledAt: Date | null; round: { batchId: string | null } }[] }) =>
-  order.items.some((item) => !item.cancelledAt && item.round.batchId !== null);
+/** GET /api/me/cart — төлөөгүй захиалгууд нь: аль ч төхөөрөмж дээр сагсанд гарна. */
+publicMeRouter.get(
+  "/cart",
+  requireCustomer,
+  asyncHandler(async (req, res) => {
+    const key = readCheckoutIdempotencyKey(req.headers["idempotency-key"]);
+    res.json({ data: await customerCart(req.auth!.sub, await currentLeasingPayGaps(), key ?? undefined) });
+  }),
+);
+
+const qtyBody = (min: number) => z.object({ qty: z.number().int().min(min).max(MAX_LINE_QTY) });
+const cartLineId = z.object({ id: z.string().min(1).max(60) });
+
+/** PATCH /api/me/cart/lines/:id — сагсанд буцсан барааны тоо. */
+publicMeRouter.patch(
+  "/cart/lines/:id",
+  requireCustomer,
+  validate({ params: cartLineId, body: qtyBody(1) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await setCartLine(req.auth!.sub, param(req, "id"), (req.body as { qty: number }).qty) });
+  }),
+);
+
+/** DELETE /api/me/cart/lines/:id */
+publicMeRouter.delete(
+  "/cart/lines/:id",
+  requireCustomer,
+  validate({ params: cartLineId }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await setCartLine(req.auth!.sub, param(req, "id"), 0) });
+  }),
+);
+
+/** PATCH /api/me/cart/:code — төлөөгүй захиалгын нэг барааг хасах (0), тоог солих. Үлдсэн бараа сагсанд буцна. */
+publicMeRouter.patch(
+  "/cart/:code",
+  requireCustomer,
+  removeLimiter,
+  validate({ params: z.object({ code: z.string().min(3).max(20) }), body: qtyBody(0).extend({ itemId: z.string().min(1) }) }),
+  asyncHandler(async (req, res) => {
+    const { itemId, qty } = req.body as { itemId: string; qty: number };
+    res.json({ data: await changeCartOrder(param(req, "code").toUpperCase(), req.auth!.sub, itemId, qty) });
+  }),
+);
+
+/** DELETE /api/me/cart/:code — мөнгө огт ороогүй захиалгаа сагснаас хасаж цуцална. */
+publicMeRouter.delete(
+  "/cart/:code",
+  requireCustomer,
+  removeLimiter,
+  validate({ params: z.object({ code: z.string().min(3).max(20) }) }),
+  asyncHandler(async (req, res) => {
+    await removeFromCart(param(req, "code").toUpperCase(), req.auth!.sub);
+    res.json({ data: { removed: true } });
+  }),
+);
+
+/** GET /api/me/goods — «Миний захиалга»: бараа бүр нэг мөр, тоо, хуудаслалт сервер дээр. */
+publicMeRouter.get(
+  "/goods",
+  requireCustomer,
+  validate({ query: ordersQuery.extend({ state: z.enum(GOODS_TABS).default("all") }) }),
+  asyncHandler(async (req, res) => {
+    res.json(await customerGoods(req.auth!.sub, query<{ state: GoodsTab; page: number; pageSize: number }>(req), await currentLeasingPayGaps()));
+  }),
+);
 
 /** POST /api/me/goods/fulfilment — өөр өөр захиалгын ирсэн барааг хамт, нэг хаягаар. Бүгд хадгалагдана, эсвэл аль нь ч үгүй. */
 publicMeRouter.post(
@@ -412,7 +482,7 @@ publicMeRouter.get(
         return {
           code: order.code,
           status: order.status,
-          statusLabel: customerFacingStatusLabel(order),
+          statusLabel: customerFacingStatusLabel(order, order),
           subtotal: order.subtotal,
           deliveryFee: order.deliveryFee,
           storageFee: order.storageFee,
@@ -437,7 +507,8 @@ publicMeRouter.get(
           items: order.items.map((item) => ({
             ...publicOrderItem(item, { rows: order.payments, paidIds }),
             /** Ирээгүй ширхэг нь багцаар замд гарсан. Захиалгын бусад бараа хараахан гараагүй байж болно. */
-            onTheWay: linked(order) ? item.round.batchId !== null : order.batchId !== null,
+            onTheWay: isOnTheWay(order, item),
+            stateLabel: partsText(goodsParts(order, item), CUSTOMER_STATE_LABEL),
           })),
           refundPayoutOn: refund.refundPayoutOn,
           refundPaid: refund.refundPaid,
@@ -454,6 +525,8 @@ publicMeRouter.get(
             batchEtaFrom: order.batch?.etaFrom,
             batchEtaTo: order.batch?.etaTo,
             readyStock: isReadyStockOrder(order),
+            ordered: isOrdered(order),
+            onTheWay: order.items.some((item) => isOnTheWay(order, item)),
           }),
           createdAt: order.createdAt.toISOString(),
           handedOverAt: toIso(order.handedOverAt),

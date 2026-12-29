@@ -1,6 +1,7 @@
 import type { AdminCustomer, LeasingPayPlan, OrderItem, OrderStatus } from "@/types";
 
 export type CustomerOrder = {
+  statusLabel?: string;
   id: string;
   code: string;
   status: OrderStatus;

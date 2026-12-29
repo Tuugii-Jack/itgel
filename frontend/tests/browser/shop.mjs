@@ -32,16 +32,17 @@ export const settings = {
   leasingSmsOverdue: "", leasingSmsArrivedUnpaid: "", leasingSettlementAdminId: null, updatedAt: "2026-12-01T00:00:00.000Z",
 };
 
-const stages = (at) => ["Захиалсан", "Баталгаажсан", "Замд", "Ирсэн", "Олгосон"].map((label, i) => (
-  { key: ["placed", "confirmed", "transit", "arrived", "handed"][i], label, reached: i <= at, current: i === at }));
+/** `at`: 0 төлөөгүй, 1 захиалсан, 2 замд, 3 ирсэн, 4 авсан. */
+const stages = (at) => ["Захиалсан", "Замд", "Ирсэн", "Авсан"].map((label, i) => (
+  { key: ["placed", "transit", "arrived", "handed"][i], label, reached: i < at, current: i === at - 1 }));
 export const myOrder = (code, at = 1) => ({
-  code, status: "CONFIRMED", statusLabel: "Баталгаажсан", subtotal: 285000, deliveryFee: 0, storageFee: 0, cargoFee: 0, paidAmount: 285000,
+  code, status: "CONFIRMED", statusLabel: "Захиалсан", subtotal: 285000, deliveryFee: 0, storageFee: 0, cargoFee: 0, paidAmount: 285000,
   refundedAmount: 0, dueAmount: 0, paymentState: "PAID", isLeasing: false, leasingFee: 0, itemCount: 1, items: [], timeline: [], payPlan: null,
   canChooseFulfilment: false, fulfilment: null, delivery: null, contact: null, createdAt: "2026-12-20T04:00:00.000Z", splitOrders: [], customer: { name: "Болор", phone: "9900****" },
   nextAction: { key: "wait", title: "Одоо юу хийх вэ?", detail: "Бэлтгэж байна.", cta: null, nextPayAmount: null, nextPayAt: null, etaFrom: null, etaTo: null, pickupQr: null, progress: stages(at) },
 });
 export const adminOrder = {
-  id: "order1", code: "PH-ADM111", status: "NEW", statusLabel: "Шинэ", customer: { id: "c", name: "Туршилт", phone: "99000000", email: null }, items: [],
+  id: "order1", code: "PH-ADM111", status: "NEW", statusLabel: "Төлөөгүй", states: [{ state: "UNPAID", qty: 1 }], customer: { id: "c", name: "Туршилт", phone: "99000000", email: null }, items: [],
   subtotal: 240000, deliveryFee: 0, storageFee: 0, cargoFee: 0, cargoPayMethod: null, paidAmount: 0, refundedAmount: 0, dueAmount: 240000, total: 240000,
   netPaid: 0, paymentState: "UNPAID", paymentStateLabel: "Төлөгдөөгүй", payeeKind: "SHOP", writtenOffAmount: 0, debtClosedAt: null, isResale: false,
   isLeasing: false, leasingFee: 0, leasingFeePaid: false, payPlan: null, paymentClaimedAt: null, qpayInvoiceId: "INV", qpayInvoiceAt: null, fulfilment: null,
@@ -56,12 +57,60 @@ export const cartOf = (...items) => ({
   }))),
 });
 
+const isUnpaid = (order) => order.status === "NEW" && order.paidAmount < order.subtotal;
+/** `GET /me/cart`-ийн нэг захиалга (backend/src/modules/orders/cart.ts). Лизингийн шимтгэл 10%. */
+export const cartOrder = (order) => ({
+  code: order.code, createdAt: order.createdAt, items: order.items.map((item) => ({ ...item, stock: products.find((p) => p.id === item.roundId)?.type === "ready" ? 4 + item.qty : null })), subtotal: order.subtotal, paidAmount: order.paidAmount, dueAmount: order.dueAmount, isLeasing: Boolean(order.isLeasing), leasingFee: order.isLeasing ? order.subtotal / 10 : 0,
+  payAmount: order.isLeasing ? order.subtotal / 10 : order.dueAmount, payeeKind: order.payeeKind ?? "SHOP", canSwitch: order.paidAmount === 0 && order.payeeKind !== "OWNED", blocked: order.blocked ?? null, removable: order.paidAmount === 0,
+  /** `typed` — админ шивсэн захиалга: бүхэлд нь л хасна. */
+  editable: order.paidAmount === 0 && !order.typed,
+});
+
+const partsOf = (order, item) => {
+  if (item.cancelled || order.status === "CANCELLED") return [{ state: "CANCELLED", qty: item.qty }];
+  const taken = item.handedOverQty ?? (item.itemStatus === "handed_over" ? item.qty : 0), here = item.pickableQty ?? 0;
+  return [{ state: "TAKEN", qty: taken }, { state: "ARRIVED", qty: here }, { state: item.onTheWay ? "ON_THE_WAY" : "ORDERED", qty: item.qty - taken - here }].filter((part) => part.qty > 0);
+};
+const WORDS = { ORDERED: "Захиалсан", ON_THE_WAY: "Замд", ARRIVED: "Ирсэн", TAKEN: "Авсан", CANCELLED: "Цуцлагдсан" }, STEP = { ORDERED: 1, ON_THE_WAY: 2, ARRIVED: 3, TAKEN: 4, CANCELLED: 0 };
+export const wordsOf = (parts) => (parts.length === 1 ? WORDS[parts[0].state] : parts.map((part) => `${part.qty} нь ${WORDS[part.state].toLowerCase()}`).join(", "));
+const balancesOf = (order) => {
+  const goods = order.isLeasing ? 0 : Math.max(0, order.subtotal - order.paidAmount), base = { orderCode: order.code, name: order.items.length > 1 ? `${order.items[0].name} ба ${order.items.length - 1} бараа` : order.items[0]?.name, late: false, dueDay: null };
+  const chosen = order.items.some((item) => item.fulfilment && (item.pickableQty ?? 0) > 0), cargo = chosen && !order.isLeasing ? order.dueAmount - goods : 0;
+  return [...(goods > 0 ? [{ ...base, kind: "GOODS", amount: goods }] : []), ...(order.isLeasing && order.leasingPrincipalDue > 0 ? [{ ...base, kind: "LEASING", amount: order.leasingPrincipalDue }] : []), ...(cargo > 0 ? [{ ...base, kind: "CARGO", amount: cargo }] : [])];
+};
+/** `GET /me/goods` (backend/src/modules/orders/goods.ts): төлөөгүй захиалга орохгүй. */
+export function goodsReply(orders, query = "", more = {}) {
+  const search = new URLSearchParams(query), state = search.get("state") ?? "all", page = Number(search.get("page") ?? 1), pageSize = Number(search.get("pageSize") ?? 20);
+  const rows = orders.filter((order) => !isUnpaid(order)).flatMap((order) => order.items.map((item) => {
+    const states = partsOf(order, item), last = states.at(-1).state, courier = order.withCourier?.[item.id] ?? 0, ship = item.fulfilment === "DELIVERY" ? (item.pickableQty ?? 0) : 0;
+    return {
+      id: item.id, orderCode: order.code, name: item.name, image: item.image ?? null, selections: item.selections ?? {}, size: null, color: null, qty: item.qty, states, state: last, step: STEP[last], stateLabel: wordsOf(states),
+      at: item.at ?? order.createdAt, eta: last === "ON_THE_WAY" && order.nextAction?.etaFrom ? { from: order.nextAction.etaFrom, to: order.nextAction.etaTo } : null, delivery: ship > 0 ? { qty: ship, out: courier } : null,
+      refundPayoutOn: item.refundPayoutOn ?? null, refundPaid: Boolean(item.refundPaid), orderedAt: order.createdAt,
+    };
+  }));
+  const has = { all: () => true, ordered: (row) => row.states.some((part) => part.state === "ORDERED" || part.state === "ON_THE_WAY"), arrived: (row) => row.states.some((part) => part.state === "ARRIVED"), taken: (row) => row.states.some((part) => part.state === "TAKEN") };
+  const counts = Object.fromEntries(Object.entries(has).map(([key, test]) => [key, rows.filter(test).length])), shown = rows.filter(has[state]);
+  const open = orders.filter((order) => order.canChooseFulfilment && !(order.isLeasing && order.leasingPrincipalDue > 0)), choosable = open.flatMap((order) => order.items.filter((item) => (item.pickableQty ?? 0) > 0 && !item.fulfilment));
+  return { data: shown.slice((page - 1) * pageSize, page * pageSize), meta: { total: shown.length, page, pageSize, pages: Math.max(1, Math.ceil(shown.length / pageSize)), counts }, arrived: { count: choosable.length, cargo: choosable.reduce((sum, item) => sum + (item.cargoFee ?? 0), 0) }, balances: orders.filter((order) => !isUnpaid(order) && order.status !== "CANCELLED").flatMap((order) => balancesOf(order)), ...more };
+}
+
 /**
  * `POST /orders`-ийн жинхэнэ дүрэм (backend/src/routes/public/orders.ts): нэг түлхүүр — нэг захиалга, өөр агуулгатай
  * давтвал 409. `net` хариуг яаж хүргэхийг шийднэ: "ok" | "lost" (захиалга үүссэн, хариу тасарсан) | "offline" (огт хүрээгүй).
  */
 export function orderServer() {
-  const server = { orders: [], net: "ok", delay: 0 };
+  /** `lines` — захиалгаас буцаж серверийн сагсанд үлдсэн бараа (backend/src/modules/orders/cartLines.ts). */
+  const server = { orders: [], lines: [], net: "ok", delay: 0 };
+  const saveLine = (item, qty) => {
+    const same = server.lines.find((line) => line.productId === item.roundId && JSON.stringify(line.selections) === JSON.stringify(item.selections)), product = products.find((p) => p.id === item.roundId);
+    if (same) same.qty += qty;
+    else server.lines.push({ id: `L${item.id}-${server.lines.length}`, qty, productId: item.roundId, name: item.name, image: null, type: product?.type ?? "order", selections: item.selections, size: null, color: null, ownerKind: "SHOP", arriveFrom: "", arriveTo: "", price: item.total / item.qty, priceWas: null, stock: product?.type === "ready" ? 4 : 0, available: true, noCombo: false });
+  };
+  /** Захиалга цуцлагдахтай хамт бараа нь сагсанд буцна. `itemId`-ийн тоо `qty` болно, 0 бол хассан. */
+  const giveBack = (order, itemId, qty) => { for (const item of order.items) { const next = item.id === itemId ? qty : item.qty; if (next > 0) saveLine(item, next); } };
+  /** Хугацаа нь дуусаж өөрөө цуцлагдсан. */
+  server.expire = (code) => { const order = server.orders.find((row) => row.code === code); server.cancel(code); giveBack(order); };
   const byKey = new Map();
   const send = (reply) => ({ delay: server.delay, ...(server.net === "ok" ? reply : { drop: true }) });
   server.routes = {
@@ -71,31 +120,57 @@ export function orderServer() {
       const saved = byKey.get(key);
       if (saved && saved.text !== text) return send({ status: 409, body: { error: { code: "CONFLICT", message: "Энэ Idempotency-Key өөр захиалгад ашиглагдсан.", details: { code: "IDEMPOTENCY_KEY_REUSED", orderCode: saved.order.code, splitCodes: [] } } } });
       if (saved) return send({ status: 201, body: { data: saved.order } });
+      const taken = (body.cartLines ?? []).map((ref) => server.lines.find((line) => line.id === ref.id && line.qty === ref.qty));
+      if (taken.some((line) => !line)) return send({ status: 409, body: { error: { code: "CONFLICT", message: "Сагс тань өөр төхөөрөмж дээр өөрчлөгдсөн байна. Бараа, тоогоо шалгаад дахин дарна уу.", details: { code: "CART_CHANGED" } } } });
+      server.lines = server.lines.filter((line) => !taken.includes(line));
       const order = {
-        ...myOrder(`PH-NEW${server.orders.length + 1}`, 0), status: "NEW", statusLabel: "Төлбөр хүлээж байна", paymentState: "UNPAID", paidAmount: 0,
-        isLeasing: Boolean(body.leasing), items: body.items.map((item, i) => ({ id: `i${i}`, productId: item.productId, roundId: item.productId, qty: item.qty, selections: item.selections ?? {}, name: products.find((product) => product.id === item.productId)?.name ?? "Бараа", total: item.expectedPrice * item.qty, cancelled: false, itemStatus: "waiting" })),
+        ...myOrder(`PH-NEW${server.orders.length + 1}`, 0), status: "NEW", statusLabel: "Төлөөгүй", paymentState: "UNPAID", paidAmount: 0,
+        isLeasing: Boolean(body.leasing), payeeKind: body.leasing ? "LEASING" : "SHOP", items: body.items.map((item, i) => ({ id: `i${i}`, productId: item.productId, roundId: item.productId, qty: item.qty, selections: item.selections ?? {}, name: products.find((product) => product.id === item.productId)?.name ?? "Бараа", total: item.expectedPrice * item.qty, cancelled: false, itemStatus: "waiting" })),
       };
       order.subtotal = order.dueAmount = order.items.reduce((sum, item) => sum + item.total, 0);
       server.orders.push(order);
-      if (key) byKey.set(key, { text, order });
+      if (key) byKey.set(key, { text, order, taken });
       return send({ status: 201, body: { data: order } });
     },
     "GET /me/orders": () => ({ body: { data: server.orders, meta: { totalSpent: 0, activeCount: server.orders.length } } }),
+    // Сагс нээх нь `net`-ээс хамаарахгүй: туршилт захиалах хүсэлтийн хариуг л таслана.
+    "GET /me/cart": (_, { key }) => ({ body: { data: { orders: server.orders.filter((row) => isUnpaid(row) && row.code !== server.removed).map(cartOrder).toReversed(), lines: server.lines, placed: byKey.has(key) ? [{ ...byKey.get(key).order, items: byKey.get(key).order.items.map((item) => ({ ...item, qty: item.qty - (byKey.get(key).taken.find((line) => line.productId === item.roundId)?.qty ?? 0) })).filter((item) => item.qty > 0) }] : [] } } }),
   };
   const change = (code, patch) => Object.assign(server.orders.find((row) => row.code === code), patch);
   /** Хугацаа нь дуусч устсан захиалга: 404 (backend/src/cron). */
   server.remove = (code) => { server.removed = code; };
   server.cancel = (code) => change(code, { status: "CANCELLED", statusLabel: "Цуцлагдсан" });
+  /** Сагснаас хассан захиалгууд. `server.refuse` — төлбөр нь орчихсон г.м. татгалзал. */
+  server.taken = [];
   server.pay = (code) => {
     const { subtotal } = server.orders.find((row) => row.code === code);
-    change(code, { paymentState: "PAID", paidAmount: subtotal, dueAmount: 0, statusLabel: "Төлсөн" });
+    change(code, { paymentState: "PAID", paidAmount: subtotal, dueAmount: 0, statusLabel: "Захиалсан" });
   };
   /** Хожуу үүссэн захиалгын зам: `/orders/PH-NEW1`, `/orders/PH-NEW1/pay-method`. */
   server.dynamic = ({ method, path, body }) => {
+    const line = /^\/me\/cart\/lines\/(.+)$/.exec(path);
+    if (line) {
+      const found = server.lines.find((row) => row.id === line[1]);
+      if (method === "DELETE") server.lines = server.lines.filter((row) => row !== found); else if (found) found.qty = body.qty;
+      return { delay: server.delay, body: { data: { changed: Boolean(found) } } };
+    }
+    if (method === "PATCH" && path.startsWith("/me/cart/")) {
+      if (server.refuse) { server.refuse.effect?.(); return { status: 409, body: { error: { code: "CONFLICT", message: server.refuse.message, details: { code: "ALREADY_ORDERED" } } } }; }
+      const order = server.orders.find((row) => row.code === path.split("/").at(-1)), open = order.status !== "CANCELLED";
+      if (open) { server.cancel(order.code); giveBack(order, body.itemId, body.qty); }
+      return server.loseChange ? { drop: true } : { delay: server.delay, body: { data: { changed: open, note: null } } };
+    }
+    if (method === "DELETE" && path.startsWith("/me/cart/")) {
+      const code = path.split("/").at(-1);
+      if (server.refuse) { server.refuse.effect?.(); return { status: 409, body: { error: { code: "CONFLICT", message: server.refuse.message, details: { code: "ALREADY_ORDERED" } } } }; }
+      server.taken.push(code);
+      server.cancel(code);
+      return { body: { data: { removed: true } } };
+    }
     const order = server.orders.find((row) => path.startsWith(`/orders/${row.code}`));
     if (!order) return null;
     if (order.code === server.removed) return { status: 404, body: { error: { code: "NOT_FOUND", message: "Захиалга олдсонгүй." } } };
-    if (method === "PATCH") order.isLeasing = body.leasing;
+    if (method === "PATCH") { order.isLeasing = body.leasing; order.payeeKind = body.leasing ? "LEASING" : "SHOP"; }
     if (path.endsWith("/qpay/invoice")) return { body: { data: { invoiceId: "INV", qrText: "qr", qrImage: null, shortUrl: null, urls: [], amount: order.dueAmount, createdAt: null } } };
     return { body: { data: order } };
   };
@@ -107,6 +182,8 @@ export function shopApi(routes = {}) {
   const defaults = {
     "GET /me": () => ({ body: { data: me } }),
     "GET /me/orders": () => ({ body: { data: [myOrder("PH-AAA111", 2), myOrder("PH-BBB222", 1)], meta: { totals: {} } } }),
+    "GET /me/cart": () => ({ body: { data: { orders: [], placed: [] } } }),
+    "GET /me/goods": (_, request) => ({ body: goodsReply((routes["GET /me/orders"] ?? defaults["GET /me/orders"])(undefined, request).body.data, request.query) }),
     "GET /store": () => ({ body: { data: store } }),
     "GET /home": () => ({ body: { data: { store, categories: [{ id: "cat", name: "Гэр ахуй", sortOrder: 0, productCount: 2 }], ads: [], order: list([products[0]]), ready: list([products[1]]) } } }),
     "GET /categories": () => ({ body: { data: [{ id: "cat", name: "Гэр ахуй", sortOrder: 0, productCount: 2 }] } }),

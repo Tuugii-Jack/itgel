@@ -14,6 +14,7 @@ import { reserveReadyStock } from './readyStock.js';
 import { releaseExpiredReadyHoldsForRounds } from './stockHold.js';
 import { changeOrderStatus } from './orders.js';
 import { recordPayment } from './payments.js';
+import { confirmPaidOrder } from '../modules/orders/autoConfirm.js';
 import { payNewOrder, type NewOrderPayment } from '../modules/orders/manualPayment.js';
 import { getSettings, leasingFeeFromSettings } from './settings.js';
 import { snapshotLeasingOperatorAdminId } from './itgelSettlement.js';
@@ -81,6 +82,7 @@ export async function createOrderOnce(once: OrderOnce | undefined, create: () =>
   }
   // Үүссэн ч баталгаажихаасаа өмнө тасарсан бол гүйцээнэ. Ажилтан дараа нь өөрчилсөн төлөвийг хөндөхгүй.
   if (status === 'CONFIRMED') await confirmNew(id, actor);
+  else await confirmPaidOrder(id, actor, { fresh: true });
   return prisma.order.findUniqueOrThrow({ where: { id } });
 }
 
@@ -211,6 +213,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     }
     await confirmNew(order.id, input.actor, now);
   }
+  // «Одоо төлсөн» бүтэн бол шууд «Захиалсан».
+  if (input.pay) await confirmPaidOrder(order.id, input.actor, { fresh: true });
 
   return prisma.order.findUniqueOrThrow({ where: { id: order.id } });
 }

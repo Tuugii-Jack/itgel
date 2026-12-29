@@ -26,7 +26,7 @@ export function RoundBuyerList({ orders, onOpenOrder }: { orders: RoundBuyer[]; 
   const [scope, setScope] = useState<BuyerScope>("active");
   const counts = roundBuyerCounts(orders);
   const shown = filterRoundBuyers(orders, scope, search);
-  const status = (buyer: RoundBuyer) => (buyer.cancelled ? <><Badge tone="danger">Цуцлагдсан</Badge>{buyer.cancelReason && <span className="mt-1 block text-[14px] text-ink-2">{buyer.cancelReason}</span>}</> : <OrderBadge status={buyer.status} />);
+  const status = (buyer: RoundBuyer) => (buyer.cancelled ? <><Badge tone="danger">Цуцлагдсан</Badge>{buyer.cancelReason && <span className="mt-1 block text-[14px] text-ink-2">{buyer.cancelReason}</span>}</> : <OrderBadge status={buyer.status} label={buyer.statusLabel} />);
   const choice = (buyer: RoundBuyer) => selectionValues(buyer.selections, buyer.size, buyer.color) || "Сонголтгүй";
   const open = (buyer: RoundBuyer) => onOpenOrder && <Button size="sm" variant="outline" aria-label={`${buyer.code} нээх`} onClick={() => onOpenOrder(buyer.orderId)}>Нээх</Button>;
   const pay = (buyer: RoundBuyer) => { const line = payOf(buyer); return <span className={`tnum font-semibold ${PAY_TEXT[line.tone]}`}>{line.text}</span>; };

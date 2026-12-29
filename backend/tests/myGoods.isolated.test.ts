@@ -135,8 +135,9 @@ it('жагсаалт мөр бүрийн замд яваа эсэхийг хэл
   const batch = await prisma.batch.create({ data: { name: 'Б-1' } });
   const mixed = await order(null, [{ arrivedQty: 0 }], { status: 'IN_BATCH', batchId: batch.id }), extra = await seedCatalog();
   await prisma.orderItem.create({ data: { orderId: mixed.id, roundId: extra.round.id, productId: extra.product.id, nameSnapshot: 'Багцгүй', qty: 1, unitPrice: 10_000, costPriceSnapshot: 1 } });
-  await prisma.productRound.update({ where: { id: mixed.roundId }, data: { batchId: batch.id } });
+  await prisma.productRound.update({ where: { id: mixed.roundId }, data: { batchId: batch.id, closeAt: new Date() } });
   const old = await order(mixed.customer, [{ arrivedQty: 0 }], { status: 'IN_TRANSIT', batchId: batch.id }), waiting = await order(mixed.customer, [{ arrivedQty: 0 }], { status: 'CONFIRMED' });
+  await prisma.productRound.updateMany({ where: { id: { in: [old.roundId, waiting.roundId] } }, data: { closeAt: new Date() } });
   const rows = (await send(mixed.customer, 'GET', '/me/orders?pageSize=50')).data as any[];
   const seen = (code: string) => Object.fromEntries(rows.find((row) => row.code === code).items.map((item: any) => [item.name, item.onTheWay]));
   expect([seen(mixed.code), seen(old.code), seen(waiting.code)]).toEqual([{ 'Бараа 1': true, 'Багцгүй': false }, { 'Бараа 1': true }, { 'Бараа 1': false }]);

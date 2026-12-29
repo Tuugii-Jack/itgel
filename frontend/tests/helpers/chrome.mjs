@@ -75,7 +75,7 @@ export async function launchChrome() {
  */
 const WATCH_CODES = `(() => {
   const attributes = ["aria-label", "aria-description", "title", "alt", "placeholder"], off = () => /^\\/(workspace|admin)(\\/|$)/.test(location.pathname);
-  const report = (where, text) => { const at = String(text ?? "").indexOf("PH-"); if (at >= 0 && !off()) window.__codeSeen(location.pathname + " " + where + ": " + String(text).slice(Math.max(0, at - 40), at + 30)); };
+  const report = (where, text) => { const at = String(text ?? "").search(/PH-|[Бб]аталгааж(?:сан|лаа|на)/); if (at >= 0 && !off()) window.__codeSeen(location.pathname + " " + where + ": " + String(text).slice(Math.max(0, at - 40), at + 30)); };
   const look = (node) => {
     if (node.nodeType === 3) { if (!node.parentElement?.closest("script, style, noscript, template")) report("бичвэр", node.data); return; }
     if (node.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(node.tagName)) return;
@@ -107,7 +107,7 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
   const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   const call = (method, params) => send(method, params, sessionId);
-  const page = { context: browserContextId, requests: [], errors: [], /** Дэлгэцэд гарсан дотоод код. */ codes: [], slowPages: 0, slowScripts: 0 };
+  const page = { context: browserContextId, requests: [], errors: [], /** Хэрэглэгчийн дэлгэцэд гарсан дотоод код, «Баталгаажсан» гэсэн хуучин төлөв. */ codes: [], slowPages: 0, slowScripts: 0 };
   /** Хариу нь ирээгүй хүсэлтийн тоо, сүүлд хүсэлт эсвэл хариу гарсан цаг: `page.settled`. */
   let open = 0;
   let quietSince = Date.now();
@@ -238,7 +238,7 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
   page.close = async () => {
     listeners.delete(sessionId);
     await send("Target.disposeBrowserContext", { browserContextId });
-    assert.deepEqual([...new Set(page.codes.splice(0))], [], "дотоод код дэлгэцэд гарлаа");
+    assert.deepEqual([...new Set(page.codes.splice(0))], [], "дотоод код, эсвэл «Баталгаажсан» хэрэглэгчийн дэлгэцэд гарлаа");
   };
   return page;
 }

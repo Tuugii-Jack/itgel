@@ -23,10 +23,11 @@ export function manualPayBody(draft: ManualDraft, due: number) {
 }
 
 /** Залруулбал юу болохыг хэлэх анхааруулгууд. */
-export function correctionWarnings(effect: Pick<CorrectionPreview, "handedQty" | "courierQty" | "settled">): string[] {
+export function correctionWarnings(effect: Pick<CorrectionPreview, "handedQty" | "courierQty" | "settled" | "toCart">): string[] {
   return [
     ...(effect.handedQty > 0 ? [`Бараа нь олгогдсон (${effect.handedQty} ширхэг).`] : []),
     ...(effect.courierQty > 0 ? [`Бараа нь жолоочид өгөгдсөн (${effect.courierQty} ширхэг).`] : []),
     ...(effect.settled ? ["Лизингийн тооцоонд орсон. Тооцоо өөрөө өөрчлөгдөхгүй, тусад нь шалгана уу."] : []),
+    ...(effect.toCart ? ["Бүтэн төлөгдөөгүй болж, бараа нь хэрэглэгчийн сагс руу буцна."] : []),
   ];
 }

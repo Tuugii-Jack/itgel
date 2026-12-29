@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { customerNextActionOf, customerOrderProgress } from '../src/modules/orders/customerNextAction.js';
+import { CUSTOMER_STATE_LABEL, goodsParts, isOrdered, partsText, STATE_LABEL } from '../src/modules/orders/state.js';
 import type { OrderTotals } from '../src/services/money.js';
 
 const paid: OrderTotals = {
@@ -20,6 +21,7 @@ describe('хэрэглэгчийн захиалгын явц', () => {
   it('хэсэгчилсэн ирэлтийг бүтэн ирсэн мэт харуулахгүй', () => {
     const progress = customerOrderProgress({
       status: 'ARRIVED',
+      ordered: true,
       items: [
         { qty: 1, arrivedAt: new Date(), arrivedQty: 1, handedOverAt: null },
         { qty: 1, arrivedAt: null, arrivedQty: 0, handedOverAt: null },
@@ -32,6 +34,7 @@ describe('хэрэглэгчийн захиалгын явц', () => {
   it('цуцлагдсан захиалгад шат гэрэлтэхгүй', () => {
     const progress = customerOrderProgress({
       status: 'CANCELLED',
+      ordered: true,
       items: [{ qty: 1, arrivedAt: new Date(), arrivedQty: 1, handedOverAt: null }],
     });
     expect(progress.every((s) => !s.reached && !s.current)).toBe(true);
@@ -41,38 +44,43 @@ describe('хэрэглэгчийн захиалгын явц', () => {
     const progress = customerOrderProgress({
       status: 'CONFIRMED',
       readyStock: true,
+      ordered: true,
       items: [{ qty: 1, arrivedAt: null, arrivedQty: 0, handedOverAt: null }],
     });
-    expect(progress.map((s) => s.key)).toEqual(['placed', 'confirmed', 'arrived', 'handed']);
+    expect(progress.map((s) => s.key)).toEqual(['placed', 'arrived', 'handed']);
   });
 
-  it('төлөөгүй шинэ захиалгыг баталгаажсан гэж харуулахгүй', () => {
+  it('төлөөгүй захиалгад аль ч шат эхлээгүй; захиалмагц «Захиалсан», багцад ормогц «Замд»', () => {
     const items = [{ qty: 1, arrivedAt: null, arrivedQty: 0, handedOverAt: null }];
-    const at = (status: string, readyStock = false) => customerOrderProgress({ status, readyStock, items }).filter((s) => s.reached).map((s) => s.key);
-    expect(at('NEW')).toEqual(['placed']);
-    expect(at('NEW', true)).toEqual(['placed']);
-    expect(at('CONFIRMED')).toEqual(['placed', 'confirmed']);
-    expect(at('CONFIRMED', true)).toEqual(['placed', 'confirmed']);
+    const at = (ordered: boolean, onTheWay = false) => customerOrderProgress({ status: 'NEW', ordered, onTheWay, items }).filter((s) => s.reached).map((s) => s.label);
+    expect([at(false), at(true), at(true, true)]).toEqual([[], ['Захиалсан'], ['Захиалсан', 'Замд']]);
   });
 
-  it('барааны үнэ бүрэн төлөгдсөн шинэ захиалгыг баталгаажсан гэж харуулна', () => {
-    const items = [{ qty: 1, arrivedAt: null, arrivedQty: 0, handedOverAt: null }];
-    const current = (totals: OrderTotals, status = 'NEW', readyStock = false) =>
-      customerNextActionOf({ code: 'PH-AAAAAA', status, items, totals, readyStock }).progress.find((s) => s.current)?.key;
-    expect(current(paid)).toBe('confirmed');
-    expect(current(paid, 'NEW', true)).toBe('confirmed');
-    expect(current({ ...paid, paidAmount: 0, netPaid: 0, dueAmount: 100_000 })).toBe('placed');
-    expect(current({ ...paid, paidAmount: 99_999, netPaid: 99_999, dueAmount: 1 })).toBe('placed');
-    // Буцаасан мөнгө төлсөнд тооцогдохгүй; лизингийн шимтгэл дангаараа барааны үнэ биш.
-    expect(current({ ...paid, refundedAmount: 40_000, netPaid: 60_000, dueAmount: 40_000 })).toBe('placed');
-    expect(current({ ...paid, leasingFee: 10_000, total: 110_000, paidAmount: 10_000, netPaid: 10_000, dueAmount: 100_000 })).toBe('placed');
-    // Карго, хураамж дараа нэмэгдсэн ч барааны үнэ төлөгдсөн хэвээр.
-    expect(current({ ...paid, cargoFee: 5_000, total: 105_000, dueAmount: 5_000 })).toBe('confirmed');
-    expect(customerNextActionOf({ code: 'PH-AAAAAA', status: 'CANCELLED', items, totals: paid }).progress.every((s) => !s.reached)).toBe(true);
+  it('«Захиалсан эсэх» нэг дүрмээр: бүтэн төлсөн, шимтгэл орсон, эсвэл ADMIN оруулсан', () => {
+    const row = { status: 'NEW' as const, subtotal: 100_000, paidAmount: 100_000, refundedAmount: 0, leasingFee: 0, shopPaidAmount: 0 };
+    expect(isOrdered(row)).toBe(true);
+    expect(isOrdered({ ...row, paidAmount: 0 })).toBe(false);
+    expect(isOrdered({ ...row, paidAmount: 99_999 })).toBe(false);
+    // Буцаасан мөнгө төлсөнд тооцогдохгүй. Лизингт шимтгэл нь хангалттай, дэлгүүрт төлсөн карго шимтгэл биш.
+    expect(isOrdered({ ...row, refundedAmount: 1 })).toBe(false);
+    expect(isOrdered({ ...row, leasingFee: 10_000, paidAmount: 10_000 })).toBe(true);
+    expect(isOrdered({ ...row, leasingFee: 10_000, paidAmount: 10_000, shopPaidAmount: 5_000 })).toBe(false);
+    // ADMIN дутуу төлбөртэй оруулсан; цуцалсан.
+    expect([isOrdered({ ...row, status: 'CONFIRMED', paidAmount: 0 }), isOrdered({ ...row, status: 'CANCELLED' })]).toEqual([true, false]);
+  });
+
+  it('нэг мөрийн ширхэг өөр төлөвтэй бол тоогоор нь хэлнэ', () => {
+    const order = { status: 'IN_TRANSIT' as const, subtotal: 1, paidAmount: 1, refundedAmount: 0, leasingFee: 0, shopPaidAmount: 0, batchId: 'b', batchOmittedAt: null, items: [] as never[] };
+    const say = (qty: number, arrivedQty: number, handedOverQty: number, batchId: string | null = 'b', labels = STATE_LABEL) =>
+      partsText(goodsParts(order, { qty, arrivedQty, handedOverQty, round: { batchId, closeAt: new Date() } }), labels);
+    expect([say(3, 2, 0), say(3, 3, 0), say(3, 0, 0), say(4, 3, 1)]).toEqual(['2 нь ирсэн, 1 нь замд', 'Ирсэн', 'Замд', '1 нь олгосон, 2 нь ирсэн, 1 нь замд']);
+    expect([say(1, 1, 1), say(1, 1, 1, 'b', CUSTOMER_STATE_LABEL)]).toEqual(['Олгосон', 'Авсан']);
+    expect(partsText(goodsParts({ ...order, batchId: null }, { qty: 1, round: { batchId: null, closeAt: new Date() } }))).toBe('Захиалсан');
   });
 
   it('олгох боломжтой үед л pickup QR өгнө', () => {
     const waiting = customerNextActionOf({
+      ordered: true,
       code: 'PH-AAAAAA',
       status: 'IN_TRANSIT',
       items: [{ qty: 1, arrivedAt: null, arrivedQty: 0, handedOverAt: null }],
@@ -82,6 +90,7 @@ describe('хэрэглэгчийн захиалгын явц', () => {
     expect(waiting.etaFrom).toBeNull();
 
     const ready = customerNextActionOf({
+      ordered: true,
       code: 'PH-AAAAAA',
       status: 'ARRIVED',
       items: [{ qty: 1, arrivedAt: new Date(), arrivedQty: 1, handedOverAt: null }],
@@ -93,6 +102,7 @@ describe('хэрэглэгчийн захиалгын явц', () => {
 
   it('хэсэгчилсэн ирэлт/олголтын тоог хэрэглэгчид зөв харуулна', () => {
     const next = customerNextActionOf({
+      ordered: true,
       code: 'PH-CCCCCC',
       status: 'ARRIVED',
       items: [
@@ -113,6 +123,7 @@ describe('хэрэглэгчийн захиалгын явц', () => {
 
   it('бүгд ирсэн, юу ч олгоогүй бол тоо жагсаахгүй: энгийн өгүүлбэр хангалттай', () => {
     const next = customerNextActionOf({
+      ordered: true,
       code: 'PH-DDDDDD', status: 'ARRIVED', totals: paid,
       items: [{ qty: 1, arrivedAt: new Date(), arrivedQty: 1, handedOverAt: null }],
     });
@@ -121,6 +132,7 @@ describe('хэрэглэгчийн захиалгын явц', () => {
 
   it('хэсэгчилсэн төлбөрийг барааны явцаас тусад нь заана', () => {
     const next = customerNextActionOf({
+      ordered: true,
       code: 'PH-BBBBBB',
       status: 'ARRIVED',
       items: [{ qty: 1, arrivedAt: new Date(), arrivedQty: 1, handedOverAt: null }],
@@ -140,11 +152,11 @@ describe('хэрэглэгчийн захиалгын явц', () => {
       canChooseFulfilment: true,
     };
     const owes = { ...paid, subtotal: 100_000, leasingFee: 10_000, paidAmount: 40_000, netPaid: 40_000, dueAmount: 70_000 };
-    const next = customerNextActionOf({ ...order, totals: owes });
+    const next = customerNextActionOf({ ordered: true, ...order, totals: owes });
     expect(next).toMatchObject({ key: 'pay_then_pickup', cta: 'pay', nextPayAmount: 70_000, pickupQr: null });
     expect(next.detail).toMatch(/Бараа ирсэн.*үлдэгдлээ бүрэн төлсний дараа/);
     // Бүрэн төлсөн бол өмнөх шигээ авах аргаа сонгоно, QR нь гарна.
-    const settled = customerNextActionOf({ ...order, totals: { ...owes, paidAmount: 110_000, netPaid: 110_000, dueAmount: 0 } });
+    const settled = customerNextActionOf({ ordered: true, ...order, totals: { ...owes, paidAmount: 110_000, netPaid: 110_000, dueAmount: 0 } });
     expect(settled).toMatchObject({ key: 'choose_fulfilment', pickupQr: 'itgel:pickup:PH-LLLLLL' });
   });
 });

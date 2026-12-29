@@ -4,6 +4,8 @@ export interface Me {
   phone: string | null;
   name: string | null;
   emailVerified: boolean;
+  /** Төлөөгүй захиалгын ширхэг: «Сагс»-ны тоонд. Зөвхөн `GET /me`-д ирнэ. */
+  cartCount?: number;
   address: {
     district: string | null;
     khoroo: string | null;

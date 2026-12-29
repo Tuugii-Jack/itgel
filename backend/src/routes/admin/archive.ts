@@ -14,7 +14,7 @@ import { notFound } from '../../lib/errors.js';
 import { selectionsOf } from '../../lib/options.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 import { computeTotals, paymentState } from '../../services/money.js';
-import { orderStatusLabel } from '../../services/serialize.js';
+import { orderParts, partsText, TRANSIT_ROUND } from '../../modules/orders/state.js';
 
 /**
  * Архив — юу ч алдагдахгүй уншдаг давхарга.
@@ -86,7 +86,7 @@ function itemRow(item: {
 
 const orderInclude = {
   customer: true,
-  items: true,
+  items: { include: { round: TRANSIT_ROUND } },
   batch: { select: { id: true, name: true } },
 } as const;
 
@@ -122,12 +122,12 @@ function archivedOrder(order: {
   customer: { id: string; name: string | null; phone: string | null };
   batch: { id: string; name: string } | null;
   items: Parameters<typeof itemRow>[0][];
-}): ArchivedOrder {
+} & Omit<Parameters<typeof orderParts>[0], 'leasingFee'> & { leasingFee?: number }): ArchivedOrder {
   return {
     id: order.id,
     code: order.code,
     status: order.status,
-    statusLabel: orderStatusLabel(order.status as never),
+    statusLabel: partsText(orderParts(order)),
     createdAt: order.createdAt.toISOString(),
     deleted: order.deletedAt !== null,
     customer: {
@@ -300,7 +300,7 @@ adminArchiveRouter.get(
           orderId: item.order.id,
           code: item.order.code,
           status: item.order.status,
-          statusLabel: orderStatusLabel(item.order.status),
+          statusLabel: partsText(orderParts(item.order)),
           orderDeleted: item.order.deletedAt !== null,
           createdAt: item.order.createdAt.toISOString(),
           customer: {

@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { conflict, notFound } from '../../lib/errors.js';
-import { ORDER_STATUS_LABEL } from '../../lib/orderStatus.js';
+import { orderParts, partsText } from '../../modules/orders/state.js';
 import { parsePickupLookup } from '../../lib/pickupQr.js';
 import { isLeasingResale } from '../../lib/inventoryOwner.js';
 import { leasingFeeHold, leasingHoldsGoods, leasingView, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
@@ -17,7 +17,7 @@ import { handoverHistory } from '../../services/handoverHistory.js';
 import { todayCashbox } from '../../services/cashbox.js';
 import { COUNTER_METHODS, payAndHandOver, type CounterMethod } from '../../modules/orders/counterPayment.js';
 import type { HandOverLine } from '../../modules/orders/handover.js';
-import { adminOrderItem, LINE_PRODUCT, publicOrderItem } from '../../services/serialize.js';
+import { adminOrderItem, ADMIN_ITEMS, publicOrderItem } from '../../services/serialize.js';
 import { syncOrderCargoFee, syncOrdersCargoFees } from '../../services/cargoFee.js';
 import { syncOrderStorageFee, syncOrdersStorageFees } from '../../services/storageFee.js';
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
@@ -69,7 +69,7 @@ adminHandoverRouter.get(
       where: { code: code.toUpperCase(), deletedAt: null },
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
+        items: ADMIN_ITEMS,
         batch: true,
         delivery: true,
       },
@@ -157,7 +157,7 @@ adminHandoverRouter.get(
           where: { deletedAt: null, status: { not: 'CANCELLED' }, ...SHOP_STAFF_ORDER_WHERE },
           orderBy: { createdAt: 'desc' },
           include: {
-            items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
+            items: ADMIN_ITEMS,
           },
         },
       },
@@ -182,7 +182,7 @@ adminHandoverRouter.get(
           },
           orderBy: { createdAt: 'desc' },
           include: {
-            items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
+            items: ADMIN_ITEMS,
           },
         },
       },
@@ -196,7 +196,7 @@ adminHandoverRouter.get(
             orderId: order.id,
             code: order.code,
             status: order.status,
-            statusLabel: ORDER_STATUS_LABEL[order.status],
+            statusLabel: partsText(orderParts(order)),
             subtotal: order.subtotal,
             deliveryFee: order.deliveryFee,
             storageFee: order.storageFee,
@@ -221,7 +221,7 @@ adminHandoverRouter.get(
               orderId: order.id,
               orderCode: order.code,
               orderStatus: order.status,
-              orderStatusLabel: ORDER_STATUS_LABEL[order.status],
+              orderStatusLabel: partsText(orderParts(order)),
               dueAmount: order.dueAmount,
               shopDueAmount: shopDue,
               leasingDueAmount: leasingDue,
@@ -427,7 +427,7 @@ adminHandoverRouter.post(
       where: { id: order.id },
       include: {
         customer: true,
-        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT } },
+        items: ADMIN_ITEMS,
         batch: true,
         delivery: true,
       },

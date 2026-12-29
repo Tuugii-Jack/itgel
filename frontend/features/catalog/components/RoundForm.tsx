@@ -166,7 +166,7 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
           <p className="mt-4 mb-4 text-[16px] leading-[1.5] text-ink-2">{status !== "ACTIVE" ? `Төлөв нь «${STATUSES.find((row) => row.value === status)?.label}» тул дэлгүүрээс захиалж болохгүй.` : closeAt ? <>Захиалга <strong className="text-ink">{closeText(close)}</strong> цагт өөрөө хаагдана.</> : "Үлдэгдэл дуусахад өөрөө зогсоно."}</p>
           {error && <div className="mb-3"><ErrorNote>{error}</ErrorNote></div>}
           {asking ? (
-            <Confirm question="Захиалга авахаа зогсоох уу?" yes="Тийм, хаах" busyText="Хааж байна…" onNo={() => setAsking(false)} onYes={save}>Төлөөгүй захиалга цуцлагдаж, төлсөн нь «Зам дээр» болно.</Confirm>
+            <Confirm question="Захиалга авахаа зогсоох уу?" yes="Тийм, хаах" busyText="Хааж байна…" onNo={() => setAsking(false)} onYes={save}>Төлөөгүй захиалга цуцлагдана. Төлсөн нь ачааны багцад орох хүртлээ «Захиалсан» хэвээр.</Confirm>
           ) : (
             <Button size="bar" full disabled={Boolean(missing) || saving} busyText="Хадгалж байна…" onClick={() => (closing ? setAsking(true) : save())}>{round ? "Хадгалах" : "Гаргах"}</Button>
           )}

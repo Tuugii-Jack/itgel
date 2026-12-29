@@ -58,7 +58,7 @@ export default function CreateOrderPage() {
   return <CreateOrder mayRecord={user?.role === "ADMIN"} />;
 }
 
-function CreateOrder({ mayRecord }: { /** «Одоо төлсөн»: зөвхөн ADMIN. */ mayRecord: boolean }) {
+function CreateOrder({ mayRecord }: { /** «Одоо төлсөн», «Төлөөгүй ч захиалах»: зөвхөн ADMIN. */ mayRecord: boolean }) {
   const navigate = useNavigate();
   const toast = useToast();
   const [buyer, setBuyer] = useState<Buyer>(NOBODY);
@@ -125,9 +125,9 @@ function CreateOrder({ mayRecord }: { /** «Одоо төлсөн»: зөвхө�
           <div className="flex items-baseline justify-between gap-3"><span className="tnum text-[17px] font-semibold">{pieces} ширхэг</span><span className="tnum text-[32px] leading-tight font-extrabold tracking-[-0.03em] text-secondary">{money(subtotal)}</span></div>
           <p className="mt-2 mb-4 text-[15px] leading-[1.45] text-ink-2">Карго, хүргэлт, хадгалалтын хураамж дараа нэмэгдэнэ.</p>
           <div className="mb-4 flex flex-col gap-2">
-            <ChoiceCard selected={paymentChoice === "unpaid"} onSelect={() => setPaymentChoice("unpaid")} title="Төлбөр хүлээнэ">Хэрэглэгч QPay-ээр төлсний дараа баталгаажна.</ChoiceCard>
-            <ChoiceCard selected={paymentChoice === "confirmed_unpaid"} onSelect={() => setPaymentChoice("confirmed_unpaid")} title="Төлөөгүй ч баталгаажуулах">Үлдэгдэлтэй захиалга болж үлдэнэ.</ChoiceCard>
-            {mayRecord && <ChoiceCard selected={paymentChoice === "paid_now"} onSelect={() => setPaymentChoice("paid_now")} title="Одоо төлсөн">Төлбөр нь захиалгатай хамт бүртгэгдэнэ. Дараа нь баталгаажуулна.</ChoiceCard>}
+            <ChoiceCard selected={paymentChoice === "unpaid"} onSelect={() => setPaymentChoice("unpaid")} title="Төлбөр хүлээнэ">Хэрэглэгчийн сагсанд гарна. Төлмөгц «Захиалсан» болно.</ChoiceCard>
+            {mayRecord && <ChoiceCard selected={paymentChoice === "confirmed_unpaid"} onSelect={() => setPaymentChoice("confirmed_unpaid")} title="Төлөөгүй ч захиалах">Шууд «Захиалсан» болно. Бүрэн төлөх хүртэл барааг олгохгүй.</ChoiceCard>}
+            {mayRecord && <ChoiceCard selected={paymentChoice === "paid_now"} onSelect={() => setPaymentChoice("paid_now")} title="Одоо төлсөн">Төлбөр нь захиалгатай хамт бүртгэгдэнэ. Бүтэн төлсөн бол шууд «Захиалсан» болно.</ChoiceCard>}
           </div>
           {paying && subtotal > 0 && <div className="mb-4 flex flex-col gap-3.5 rounded-[14px] border border-line p-4"><ManualPayFields draft={pay} due={subtotal} onChange={(patch) => setPay((old) => ({ ...old, ...patch, ...(patch.method && patch.method !== old.method && { reference: "" }) }))} /></div>}
           <Field label="Тэмдэглэл (заавал биш)"><Textarea value={note} onChange={(value) => setNote(value.slice(0, 500))} rows={2} placeholder="Жишээ: утсаар захиалсан" /></Field>

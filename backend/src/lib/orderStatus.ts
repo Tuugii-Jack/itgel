@@ -10,13 +10,14 @@ export const ORDER_FLOW: OrderStatus[] = [
   'HANDED_OVER',
 ];
 
+/** Дотоод алхмын харагдах нэр. Барааных нь мэдэгдэж байвал `modules/orders/state.ts`-ийн `goodsParts`, `orderParts`-ыг хэрэглэнэ. */
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
-  NEW: 'Шинэ',
-  CONFIRMED: 'Баталгаажсан',
-  IN_BATCH: 'Багцад орсон',
-  IN_TRANSIT: 'Зам дээр',
-  ARRIVED: 'Агуулахад ирсэн',
-  HANDED_OVER: 'Хүлээлгэн өгсөн',
+  NEW: 'Төлөөгүй',
+  CONFIRMED: 'Захиалсан',
+  IN_BATCH: 'Захиалсан',
+  IN_TRANSIT: 'Замд',
+  ARRIVED: 'Ирсэн',
+  HANDED_OVER: 'Олгосон',
   CANCELLED: 'Цуцлагдсан',
 };
 

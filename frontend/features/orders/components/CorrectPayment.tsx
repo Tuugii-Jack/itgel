@@ -26,7 +26,7 @@ export function CorrectPayment({ orderId, payment, onSaved, onStale }: { orderId
   };
   const save = async () => {
     if (!effect) return;
-    const body = { reason: reason.trim(), seen: { dueAfter: effect.dueAfter, handedQty: effect.handedQty, courierQty: effect.courierQty, settled: effect.settled } };
+    const body = { reason: reason.trim(), seen: { dueAfter: effect.dueAfter, handedQty: effect.handedQty, courierQty: effect.courierQty, settled: effect.settled, toCart: effect.toCart } };
     setError(null);
     try {
       await adminApi.correctPayment(orderId, payment.id, body, attempts.keyFor([payment.id, body.reason]));

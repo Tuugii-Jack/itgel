@@ -35,6 +35,7 @@ import {
 import { confirmBatchArrivalAdds, previewBatchArrivalAdds, registerBatchArrivals } from '../../services/batchArrival.js';
 import { roundStats } from '../../services/roundStats.js';
 import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
+import { syncTransit, syncTransitOfRounds } from '../../modules/orders/transit.js';
 import { batchSummary } from '../../services/serialize.js';
 import { syncCargoFeesForRounds, unitCargoFee } from '../../services/cargoFee.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
@@ -242,7 +243,7 @@ adminBatchesRouter.post(
           where: {
             deletedAt: null,
             batchId: null,
-            status: { in: ['CONFIRMED', 'IN_BATCH'] },
+            status: { in: ['CONFIRMED', 'IN_BATCH', 'IN_TRANSIT'] },
             id: { in: body.orderIds },
           },
           select: { id: true },
@@ -484,7 +485,7 @@ adminBatchesRouter.post(
 
     const actor = actorOf(req);
 
-    // Төлөгдөөгүйг цуцлаад, төлснийг «Зам дээр» болгоно (хаагдах үед хийгдээгүй бол).
+    // Төлөгдөөгүйг цуцална (хаагдах үед хийгдээгүй бол).
     const run = startCancelRun();
     for (const id of ids) {
       await finalizeRoundClose(id, actor, run);
@@ -598,6 +599,7 @@ adminBatchesRouter.delete(
     });
 
     await lockedTransaction(async (tx) => {
+      await lockRoundsWithOrders(tx, [round.id]);
       await detachOrdersForRound(tx, round.id, batchId);
       if (orderCount > 0) {
         await tx.productRound.update({
@@ -610,6 +612,7 @@ adminBatchesRouter.delete(
           data: { deletedAt: new Date(), status: 'ARCHIVED', batchId: null },
         });
       }
+      await syncTransitOfRounds(tx, [round.id], { actor: actorOf(req), reason: `Бараа «${batch.name}» багцаас гарсан` });
     });
 
     await audit({
@@ -884,7 +887,7 @@ adminBatchesRouter.post(
               id: { in: add },
               deletedAt: null,
               batchId: null,
-              status: { in: ['CONFIRMED', 'IN_BATCH'] },
+              status: { in: ['CONFIRMED', 'IN_BATCH', 'IN_TRANSIT'] },
             },
             data: { batchId: batch.id, batchOmittedAt: null },
           })
@@ -897,6 +900,7 @@ adminBatchesRouter.post(
           })
         : { count: 0 };
 
+      await syncTransit(tx, [...add, ...remove], { actor: actorOf(req), reason: `Багц «${batch.name}»-ын захиалга өөрчлөгдсөн` });
       return { added: added.count, removed: removed.count };
     });
 

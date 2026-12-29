@@ -5,10 +5,11 @@ import {
   pickableQtyOf,
   waitingQtyOf,
 } from '../../lib/itemQty.js';
-import { goodsPaid, paymentState, type OrderTotals } from '../../services/money.js';
+import { paymentState, type OrderTotals } from '../../services/money.js';
 import { pickupQrValue } from '../../lib/pickupQr.js';
+import { CUSTOMER_STATE_LABEL } from './state.js';
 
-export type CustomerProgressKey = 'placed' | 'confirmed' | 'transit' | 'arrived' | 'handed';
+export type CustomerProgressKey = 'placed' | 'transit' | 'arrived' | 'handed';
 
 export type CustomerNextAction = {
   key: string;
@@ -24,18 +25,16 @@ export type CustomerNextAction = {
 };
 
 const PREORDER_STAGES: { key: CustomerProgressKey; label: string }[] = [
-  { key: 'placed', label: 'Захиалсан' },
-  { key: 'confirmed', label: 'Баталгаажсан' },
-  { key: 'transit', label: 'Замд' },
-  { key: 'arrived', label: 'Ирсэн' },
-  { key: 'handed', label: 'Олгосон' },
+  { key: 'placed', label: CUSTOMER_STATE_LABEL.ORDERED },
+  { key: 'transit', label: CUSTOMER_STATE_LABEL.ON_THE_WAY },
+  { key: 'arrived', label: CUSTOMER_STATE_LABEL.ARRIVED },
+  { key: 'handed', label: CUSTOMER_STATE_LABEL.TAKEN },
 ];
 
 const READY_STAGES: { key: CustomerProgressKey; label: string }[] = [
-  { key: 'placed', label: 'Захиалсан' },
-  { key: 'confirmed', label: 'Баталгаажсан' },
-  { key: 'arrived', label: 'Ирсэн' },
-  { key: 'handed', label: 'Олгосон' },
+  { key: 'placed', label: CUSTOMER_STATE_LABEL.ORDERED },
+  { key: 'arrived', label: CUSTOMER_STATE_LABEL.ARRIVED },
+  { key: 'handed', label: CUSTOMER_STATE_LABEL.TAKEN },
 ];
 
 type ItemLike = {
@@ -77,36 +76,28 @@ export function isReadyStockOrder(order: {
   return !order.batch && (active.length ? active : order.items).every((item) => item.round.closeAt === null);
 }
 
+/** Захиалсан → Замд → Ирсэн → Авсан. Төлөгдөөгүй захиалгад аль ч шат нь эхлээгүй. */
 export function customerOrderProgress(input: {
   status: string;
   items: ItemLike[];
   readyStock?: boolean;
-  /** Барааны үнэ бүрэн төлөгдсөн. Ажилтан баталгаажуултал төлөв нь NEW хэвээр. */
-  paid?: boolean;
+  /** Захиалсан: төлбөр нь орсон, эсвэл ADMIN оруулсан. */
+  ordered: boolean;
+  /** Ирээгүй бараа нь ачааны багцад орсон. */
+  onTheWay?: boolean;
 }): CustomerNextAction['progress'] {
   const active = input.items.filter((item) => !item.cancelledAt);
-  const hasWaiting = active.some((item) => waitingQtyOf(qtyLine(item)) > 0);
-  const hasArrivedOpen = active.some((item) => pickableQtyOf(qtyLine(item)) > 0);
-  const allHanded =
-    active.length > 0 && active.every((item) => handedQtyOf(qtyLine(item)) >= item.qty);
+  const allHanded = active.length > 0 && active.every((item) => handedQtyOf(qtyLine(item)) >= item.qty);
   const stages = input.readyStock ? READY_STAGES : PREORDER_STAGES;
-
-  let current: CustomerProgressKey = 'placed';
-  if (input.status === 'CANCELLED') current = 'placed';
-  else if (allHanded || input.status === 'HANDED_OVER') current = 'handed';
-  else if (hasArrivedOpen) current = 'arrived';
-  else if (input.status === 'IN_TRANSIT' || input.status === 'IN_BATCH') current = 'transit';
-  else if (input.status === 'ARRIVED' && hasWaiting) current = 'arrived';
-  else if (input.status === 'CONFIRMED' || (input.status === 'NEW' && input.paid)) current = 'confirmed';
-  else if (input.status === 'ARRIVED') current = 'arrived';
-
-  const order: CustomerProgressKey[] = stages.map((s) => s.key);
-  const currentIndex = order.indexOf(current);
-  return stages.map((stage, i) => ({
-    ...stage,
-    reached: input.status === 'CANCELLED' ? false : i <= currentIndex,
-    current: input.status !== 'CANCELLED' && stage.key === current,
-  }));
+  const current: CustomerProgressKey | null = input.status === 'CANCELLED' || !input.ordered
+    ? null
+    : allHanded || input.status === 'HANDED_OVER'
+      ? 'handed'
+      : active.some((item) => pickableQtyOf(qtyLine(item)) > 0) || input.status === 'ARRIVED'
+        ? 'arrived'
+        : input.onTheWay ? 'transit' : 'placed';
+  const currentIndex = stages.findIndex((stage) => stage.key === current);
+  return stages.map((stage, i) => ({ ...stage, reached: i <= currentIndex, current: i === currentIndex }));
 }
 
 export function customerNextActionOf(input: {
@@ -120,6 +111,8 @@ export function customerNextActionOf(input: {
   batchEtaFrom?: Date | string | null;
   batchEtaTo?: Date | string | null;
   readyStock?: boolean;
+  ordered: boolean;
+  onTheWay?: boolean;
 }): CustomerNextAction {
   const feeHold = leasingFeeHold({
     isLeasing: Boolean(input.isLeasing),
@@ -164,7 +157,8 @@ export function customerNextActionOf(input: {
     status: input.status,
     items: input.items,
     readyStock: input.readyStock,
-    paid: goodsPaid(input.totals),
+    ordered: input.ordered,
+    onTheWay: input.onTheWay,
   });
 
   const base = {
@@ -214,7 +208,7 @@ export function customerNextActionOf(input: {
     };
   }
   if (allHanded || input.status === 'HANDED_OVER') {
-    return { key: 'done', title: 'Бараа олгосон', detail: 'Энэ захиалгын барааг хүлээлгэн өгсөн.', cta: 'contact', ...base, pickupQr: null };
+    return { key: 'done', title: 'Бараагаа авсан', detail: 'Танд баярлалаа.', cta: 'contact', ...base, pickupQr: null };
   }
   if (pickablePieces > 0) {
     if (input.canChooseFulfilment) {
@@ -234,7 +228,7 @@ export function customerNextActionOf(input: {
       ...base,
     };
   }
-  if (waitingPieces > 0 && (input.status === 'IN_TRANSIT' || input.status === 'IN_BATCH' || input.status === 'ARRIVED')) {
+  if (waitingPieces > 0 && input.onTheWay) {
     return {
       key: 'wait_arrival',
       title: 'Одоо юу хийх вэ?',
@@ -249,7 +243,7 @@ export function customerNextActionOf(input: {
   return {
     key: 'wait',
     title: 'Одоо юу хийх вэ?',
-    detail: 'Захиалгыг бэлтгэж байна. Төлбөр болон барааны явцыг эндээс харна.',
+    detail: 'Захиалсан. Ачаанд гармагц энд «Замд» гэж харагдана.',
     cta: 'contact',
     ...base,
     pickupQr: null,

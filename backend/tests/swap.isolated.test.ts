@@ -288,14 +288,14 @@ describe('үнэ, дүн', () => {
     expect([await one.lines(), (await one.open()).edits[0].swap.price]).toEqual([[['Улаан', 1, 1, 20_000], ['Цэнхэр', 1, 1, 20_000]], 'ORIGINAL']);
   });
 
-  it('шинэ үнээр үлдэгдэл үүссэн ч ирсэн бараа багцад тоологдсоор, ирээгүй нь үлдэгдлээ төлтөл хуваарилагдахгүй', async () => {
+  it('шинэ үнээр үлдэгдэл үүссэн ч ирсэн бараа багцад тоологдсоор, ирээгүй нь ч захиалсан хэвээр: багцад тоологдоно', async () => {
     const item = await goods();
     await item.priced('Цэнхэр', 26_000);
     const one = await order(item, { arrived: 1 }), later = await order(item);
     await ok(one, { price: 'NEW' });
     expect([(await one.row()).dueAmount, await item.counts(), await item.total()]).toEqual([6_000, { Улаан: '1/0', Цэнхэр: '1/1' }, [2, 1, 0]]);
     await ok(later, { reason: 'REQUEST', arrival: 'LATER', price: 'NEW' });
-    expect(await item.counts()).toEqual({ Цэнхэр: '1/1' });
+    expect(await item.counts()).toEqual({ Цэнхэр: '2/1' });
     // Хямд өнгө рүү: илүү төлөлт харагдана, мөнгө автоматаар хөдлөхгүй.
     await ok(one, { to: 'Хар', price: 'NEW' });
     expect([(await one.row()).dueAmount, (await one.row()).payments.length]).toEqual([0, 1]);

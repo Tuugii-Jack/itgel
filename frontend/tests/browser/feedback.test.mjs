@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { ADMIN, adminOrder, cartOf, CUP, myOrder, products, shopApi, SHOPPER } from "./shop.mjs";
+import { ADMIN, adminOrder, cartOf, orderServer, CUP, myOrder, products, shopApi, SHOPPER } from "./shop.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -47,15 +47,14 @@ async function waitsUntil(target, waiting) {
 }
 
 test("захиалга үүссэн ч төлбөрийн хуудас нээгдтэл дарсан товч хүлээнэ", async () => {
-  await open("/cart", {
-    storage: { ...SHOPPER, ...cartOf(products[1]) },
-    routes: { "POST /orders": () => ({ delay: 300, body: { data: { code: "PH-NEW111", splitOrders: [] } } }) },
-  });
-  await page.text("Захиалаад төлөх");
+  const server = orderServer();
+  server.delay = 300;
+  await open("/cart", { storage: { ...SHOPPER, ...cartOf(products[1]) }, routes: { ...server.routes, dynamic: server.dynamic } });
+  await page.text("QPay-ээр төлөх");
   page.slowPages = 1_500;
-  await page.press("Захиалаад төлөх", 5);
-  await waitsUntil("/success/PH-NEW111", "Захиалга үүсгэж байна…");
-  assert.deepEqual(writes(), ["POST /orders"]);
+  await page.press("QPay-ээр төлөх", 5);
+  await waitsUntil("/success/PH-NEW1", "Төлбөр рүү орж байна…");
+  assert.deepEqual(writes().filter((row) => row === "POST /orders"), ["POST /orders"]);
 });
 
 test("захиалга үүсээгүй бол товч идэвхжиж, алдаа нэг л удаа харагдана", async () => {
@@ -63,11 +62,11 @@ test("захиалга үүсээгүй бол товч идэвхжиж, алд
     storage: { ...SHOPPER, ...cartOf(products[1]) },
     routes: { "POST /orders": () => ({ status: 409, body: { error: { code: "CONFLICT", message: "Аяга дууссан байна." } } }) },
   });
-  await page.press("Захиалаад төлөх");
+  await page.press("QPay-ээр төлөх");
   await page.text("Аяга дууссан байна.");
-  await page.waitFor("товч буцаж идэвхжих", () => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "Захиалаад төлөх" && !e.disabled && !e.getAttribute("aria-busy")));
+  await page.waitFor("товч буцаж идэвхжих", () => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "QPay-ээр төлөх" && !e.disabled && !e.getAttribute("aria-busy")));
   assert.equal(await page.eval(() => document.body.innerText.split("Аяга дууссан байна.").length - 1), 1);
-  await page.press("Захиалаад төлөх");
+  await page.press("QPay-ээр төлөх");
   await page.sends("POST", "/orders", 2);
   await page.settled();
   assert.equal(writes().length, 2);

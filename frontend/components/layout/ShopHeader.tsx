@@ -7,7 +7,7 @@ import type { ReactNode } from "react";
 import { LinkPending } from "@/components/ui";
 import { BagIcon, PhoneIcon, TruckIcon, UserIcon } from "@/components/ui/icons";
 import type { StoreContact } from "@/features/catalog/sections";
-import { useCart } from "@/lib/cart";
+import { useCartCount } from "@/lib/cartCount";
 import { phoneLabel } from "@/lib/format";
 import { trimTrailingSlash } from "@/lib/pathname";
 import { useSession } from "@/lib/session";
@@ -19,7 +19,7 @@ const ownMobileBar = (path: string) => /^\/(order|cart|profile|t|p\/.*|t\/.*|suc
 
 export function ShopHeader({ store }: { store: StoreContact | null }) {
   const { me } = useSession();
-  const cart = useCart();
+  const count = useCartCount();
   const path = trimTrailingSlash(usePathname());
   const phone = store?.phone;
 
@@ -55,11 +55,11 @@ export function ShopHeader({ store }: { store: StoreContact | null }) {
             <UserIcon />
             <span className="max-w-[84px] truncate lg:max-w-[140px]">{me?.name?.trim() || "Профайл"}</span>
           </HeaderLink>
-          <HeaderLink href="/cart" prefetch={cart.count > 0 ? undefined : false} className="hidden bg-primary-soft md:flex">
+          <HeaderLink href="/cart" prefetch={count > 0 ? undefined : false} className="hidden bg-primary-soft md:flex">
             <BagIcon />
             Сагс
-            {cart.count > 0 && (
-              <span key={cart.count} className="cart-bump tnum min-w-6 rounded-full bg-primary px-1.5 text-center text-[14px] leading-6">{cart.count}</span>
+            {count > 0 && (
+              <span key={count} className="cart-bump tnum min-w-6 rounded-full bg-primary px-1.5 text-center text-[14px] leading-6">{count}</span>
             )}
           </HeaderLink>
         </div>

@@ -16,6 +16,7 @@ import {
   type VariantTally,
 } from '../lib/options.js';
 import { LEASING_FEE_HOLD_WHERE } from '../lib/leasing.js';
+import { isOrdered, orderedWhere } from '../modules/orders/state.js';
 
 export type ClosedFilter = 'all' | 'open' | 'closed';
 
@@ -29,6 +30,9 @@ export interface OrdersByProductQuery {
   page: number;
   pageSize: number;
 }
+
+/** Захиалсан бараатай тойрог л жагсаалтад гарна. Төлөөгүй ширхэг нь мөрөндөө тусдаа тоогоор. */
+const orderedItemWhere = (): Prisma.OrderItemWhereInput => ({ AND: [liveItemWhere, { order: orderedWhere() }] });
 
 const liveItemWhere: Prisma.OrderItemWhereInput = {
   cancelledAt: null,
@@ -95,7 +99,7 @@ function roundListWhere(q: OrdersByProductQuery, now: Date): Prisma.ProductRound
     deletedAt: null,
     ownerKind: 'SHOP',
     ...(parts.length > 0 ? { AND: parts } : {}),
-    orderItems: { some: liveItemWhere },
+    orderItems: { some: orderedItemWhere() },
   };
 }
 
@@ -115,6 +119,8 @@ export interface OrdersByProductRow {
   customerCount: number;
   orderCount: number;
   qty: number;
+  /** Төлөөгүй ширхэг. `qty`-д ороогүй. */
+  unpaidQty: number;
   revenue: number;
   byKind: KindTally[];
   byVariant: VariantTally[];
@@ -155,7 +161,7 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
             size: true,
             color: true,
             orderId: true,
-            order: { select: { customerId: true } },
+            order: { select: { customerId: true, status: true, subtotal: true, paidAmount: true, refundedAmount: true, leasingFee: true, shopPaidAmount: true } },
           },
         });
 
@@ -163,6 +169,7 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
     string,
     {
       qty: number;
+      unpaidQty: number;
       revenue: number;
       customers: Set<string>;
       orders: Set<string>;
@@ -182,11 +189,17 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
       byRound.get(item.roundId) ??
       {
         qty: 0,
+        unpaidQty: 0,
         revenue: 0,
         customers: new Set<string>(),
         orders: new Set<string>(),
         lines: [],
       };
+    byRound.set(item.roundId, bucket);
+    if (!isOrdered(item.order)) {
+      bucket.unpaidQty += item.qty;
+      continue;
+    }
     bucket.qty += item.qty;
     bucket.revenue += item.unitPrice * item.qty;
     bucket.customers.add(item.order.customerId);
@@ -197,7 +210,6 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
       color: color ?? item.color,
       qty: item.qty,
     });
-    byRound.set(item.roundId, bucket);
   }
 
   const rows: OrdersByProductRow[] = rounds.map((round) => {
@@ -223,6 +235,7 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
       customerCount: stats?.customers.size ?? 0,
       orderCount: stats?.orders.size ?? 0,
       qty: stats?.qty ?? 0,
+      unpaidQty: stats?.unpaidQty ?? 0,
       revenue: stats?.revenue ?? 0,
       byKind: tallied.byKind,
       byVariant: tallied.byVariant,
@@ -242,7 +255,7 @@ export async function ordersByProductDates(closed: ClosedFilter): Promise<
       ownerKind: 'SHOP',
       closeAt: { not: null },
       ...closedWhere(closed, now),
-      orderItems: { some: liveItemWhere },
+      orderItems: { some: orderedItemWhere() },
     },
     select: { closeAt: true },
   });

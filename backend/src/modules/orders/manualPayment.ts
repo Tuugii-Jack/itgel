@@ -116,7 +116,7 @@ export async function recordManualPayment(input: ManualPaymentInput): Promise<Re
       if (!result) throw error;
     }
   }
-  // Лизингийн шимтгэл орсон бол баталгаажна. Дэлгүүрийн захиалгыг ажилтан өөрөө баталгаажуулна.
+  // Барааны үнэ, лизингийн шимтгэл бүтэн орсон бол шууд «Захиалсан» болно.
   await confirmPaidOrder(orderId, actor, { fresh: true });
   return result;
 }

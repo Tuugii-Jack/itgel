@@ -11,7 +11,8 @@ import {
   previousBatchStage,
   stepsToStatus,
 } from '../lib/orderStatus.js';
-import { isProductPaid } from './money.js';
+import { isOrdered } from '../modules/orders/state.js';
+import { syncTransit } from '../modules/orders/transit.js';
 import { lockedTransaction } from '../lib/retryDeadlock.js';
 import { lockOrders, lockRounds } from '../lib/orderLock.js';
 import { qtyWithCourier, WITH_COURIER_WORDS } from '../modules/deliveries/withCourier.js';
@@ -61,10 +62,10 @@ export async function findOrderIdsForBatch(
         ? { batchOmittedAt: { not: null } }
         : { batchOmittedAt: null };
 
-  // Идэвхтэй жагсаалтад барааны үнэ төлөгдсөн захиалга орно.
-  // Карго/агуулахын үлдэгдэл (`dueAmount > 0`) багцаас хасах ёсгүй.
+  // Идэвхтэй жагсаалтад захиалсан бүгд орно: төлсөн, ADMIN оруулсан, засварын зөрүүтэй. Үлдэгдэл багцаас хасах ёсгүй.
   const paidSelect = {
     id: true,
+    status: true,
     subtotal: true,
     paidAmount: true,
     refundedAmount: true,
@@ -101,7 +102,7 @@ export async function findOrderIdsForBatch(
   for (const order of merged) {
     if (seen.has(order.id)) continue;
     seen.add(order.id);
-    if (omitted !== true && !isProductPaid(order)) continue;
+    if (omitted !== true && !isOrdered(order)) continue;
     ids.push(order.id);
   }
   return ids;
@@ -117,10 +118,7 @@ export async function lockRoundsWithOrders(tx: Tx, roundIds: string[]): Promise<
   await lockRounds(tx, roundIds);
 }
 
-/**
- * Тойрогт захиалсан, барааны үнэ төлөгдсөн захиалгуудыг багцад хавсаргана.
- * Карго/агуулахын үлдэгдэл хамаарахгүй.
- */
+/** Тойргийн захиалсан (`isOrdered`) захиалгуудыг багцад хавсаргана. */
 export async function attachOrdersForRound(
   tx: Tx,
   roundId: string,
@@ -148,9 +146,9 @@ export async function attachOrdersForRound(
       status: { notIn: FROZEN_ORDER_STATUSES },
       OR: [{ batchId: null }, { batchId }],
     },
-    select: { id: true, batchId: true, subtotal: true, paidAmount: true, refundedAmount: true, leasingFee: true, shopPaidAmount: true },
+    select: { id: true, status: true, batchId: true, subtotal: true, paidAmount: true, refundedAmount: true, leasingFee: true, shopPaidAmount: true },
   });
-  const paid = paidOrders.filter(isProductPaid);
+  const paid = paidOrders.filter(isOrdered);
   // Багцын хуудас нээх бүрд дуудагддаг: аль хэдийн хавсаргасан захиалгыг дахин бичиж, төлбөрийг нь хүлээлгэхгүй.
   const orderIds = paid.filter((o) => o.batchId !== batchId).map((o) => o.id);
   const linked = paid.length - orderIds.length;
@@ -617,6 +615,7 @@ export async function omitOrderFromBatch(
         batchOmittedAt: new Date(),
       },
     });
+    await syncTransit(tx, [orderId], { actor, reason: 'Багцаас хассан' });
 
     await audit(
       {
@@ -653,9 +652,9 @@ export async function reinstateOrderInBatch(
     });
     if (!order) throw notFound('Хассан захиалга олдсонгүй.');
 
-    if (!isProductPaid(order)) {
+    if (!isOrdered(order)) {
       throw conflict(
-        `Барааны төлбөр дутуу. Мөнгө бүрэн орсны дараа дахин оруулна.`,
+        `Барааны төлбөр дутуу. Мөнгө бүрэн орсны дараа, эсвэл ADMIN «Захиалсан»-д оруулсны дараа дахин оруулна.`,
         { dueAmount: order.dueAmount },
       );
     }
@@ -664,6 +663,7 @@ export async function reinstateOrderInBatch(
       where: { id: orderId },
       data: { batchOmittedAt: null },
     });
+    await syncTransit(tx, [orderId], { actor, reason: 'Багцад дахин оруулсан' });
 
     await audit(
       {

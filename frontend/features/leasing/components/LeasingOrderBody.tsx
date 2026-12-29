@@ -1,6 +1,7 @@
 "use client";
 
-import { ORDER_STATUS_LABEL, Panel } from "@/components/admin/shared";
+import { Panel } from "@/components/admin/shared";
+import { STATE_STEPS, stepOf } from "@/features/orders/lib/states";
 import { OrderQpayCard } from "@/components/admin/OrderQpay";
 import { Section } from "@/components/admin/Section";
 import { Button, ErrorNote, ProgressStrip, Skeleton } from "@/components/ui";
@@ -11,7 +12,6 @@ import { OrderHistory } from "@/features/orders/components/OrderHistory";
 import { OrderItems } from "@/features/orders/components/OrderItems";
 import { PaymentLines, Sum } from "@/features/orders/components/PaymentSummary";
 import { RecordRefund } from "@/features/orders/components/RecordRefund";
-import { ORDER_FLOW } from "@/features/orders/components/StatusActions";
 import type { OrderWorkspaceApi, useOrderDetail } from "@/features/orders/hooks/useOrderDetail";
 import { money, recentInline } from "@/lib/format";
 import { leasingGoodsArrived, leasingPercentTag } from "@/lib/leasing";
@@ -71,7 +71,7 @@ export function LeasingOrderBody({ detail, order, ledger, api, onChanged }: { de
           failure={failure}
           onCancel={(itemId, reason, refund) => run(`item:${itemId}`, () => api.cancelOrderItem(order.id, itemId, { reason, refund }), "Бараа цуцлагдлаа.")}
         />
-        {!cancelled && <Panel className="px-4 py-4 lg:px-6 lg:py-5"><ProgressStrip label="Барааны явц" steps={ORDER_FLOW.map((key) => ORDER_STATUS_LABEL[key])} current={ORDER_FLOW.indexOf(order.status)} /></Panel>}
+        {!cancelled && <Panel className="px-4 py-4 lg:px-6 lg:py-5"><ProgressStrip label="Барааны явц" steps={STATE_STEPS} current={stepOf(order.states ?? [])} /></Panel>}
         {(canTransfer || canRefund) && (
           <Section
             title={canTransfer ? "Хэрэглэгч авахгүй болсон бол" : "Мөнгө буцаасан бол"}

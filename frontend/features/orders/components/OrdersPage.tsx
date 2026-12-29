@@ -63,11 +63,12 @@ function List({ list, loading, fresh, moreLoading, error, summary, batches, sele
   const [picking, setPicking] = useState(false);
   const { deleted, stage } = filters;
   const rows = list?.rows ?? [];
-  const tab: Tab = filters.claimed ? "claimed" : ((filters.status || "all") as Tab);
+  // Хуучин «Багцад» холбоос «Захиалсан» руу.
+  const tab: Tab = filters.claimed ? "claimed" : ((filters.status === "IN_BATCH" ? "CONFIRMED" : filters.status || "all") as Tab);
 
   // Сервер зөвхөн эдгээр тоог өгдөг. Нээлттэй табын тоо жагсаалтаасаа ирнэ.
   const counts: Partial<Record<Tab, number>> = summary ? { NEW: summary.newOrders, claimed: summary.paymentClaims, IN_TRANSIT: summary.inTransit, ARRIVED: summary.arrived } : {};
-  const tabs: TabItem<Tab>[] = ([["all", "Бүгд"], ["NEW", "Шинэ"], ...(full ? [["claimed", "Төлбөр шалгах"]] : []), ["CONFIRMED", "Баталгаажсан"], ["IN_BATCH", "Багцад"], ["IN_TRANSIT", "Зам дээр"], ["ARRIVED", "Ирсэн"], ...(stage === "all" ? [["HANDED_OVER", "Өгсөн"], ["CANCELLED", "Цуцлагдсан"]] : [["HANDED_OVER", "Өгсөн, төлбөр дутуу"]])] as [Tab, string][])
+  const tabs: TabItem<Tab>[] = ([["all", "Бүгд"], ["NEW", ORDER_STATUS_LABEL.NEW], ...(full ? [["claimed", "Төлбөр шалгах"]] : []), ["CONFIRMED", ORDER_STATUS_LABEL.CONFIRMED], ["IN_TRANSIT", ORDER_STATUS_LABEL.IN_TRANSIT], ["ARRIVED", ORDER_STATUS_LABEL.ARRIVED], ...(stage === "all" ? [["HANDED_OVER", ORDER_STATUS_LABEL.HANDED_OVER], ["CANCELLED", ORDER_STATUS_LABEL.CANCELLED]] : [["HANDED_OVER", "Олгосон, төлбөр дутуу"]])] as [Tab, string][])
     .map(([id, label]) => ({ id, label, count: id === tab && fresh ? list?.total : counts[id] }));
 
   const stages: TabItem<OrderStage>[] = (["all", "active", "done", "cancelled"] as const).filter((id) => id !== "all" || stage === "all")
@@ -207,7 +208,6 @@ function BulkBar({ rows, selected, fresh, batches, pick, reload }: Pick<ReturnTy
         </Confirm>
       ) : (
         <>
-          <Button size="sm" disabled={running > 0} busyText="Баталгаажуулж байна…" onClick={() => move("CONFIRMED")}>Баталгаажуулах</Button>
           <Select value="" onChange={(id) => { if (id) void addToBatch(id); }} disabled={running > 0} placeholder="Багцад нэмэх" options={batches.filter((row) => row.stage === "IN_TRANSIT").map((row) => ({ value: row.id, label: row.name }))} className="border-[#d6d3d1] font-semibold" />
           <Button size="sm" variant="danger" disabled={running > 0} onClick={() => setAskingFor(chosen)}>Цуцлах</Button>
           <Button size="sm" variant="ghost" disabled={running > 0} onClick={() => { setError(null); pick(() => new Set()); }}>Болих</Button>

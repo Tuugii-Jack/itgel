@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { chooseFulfilment, howToGetBody, type HowToGet } from '../../modules/orders/chooseFulfilment.js';
+import { consumeCartLines } from '../../modules/orders/cartLines.js';
 import { createOrderWithUniqueCode } from '../../modules/orders/createWithCode.js';
 import { assertExpectedPrices, checkOrderable, loadCheckout } from '../../modules/orders/checkoutLines.js';
 import { assertCancelStillSafe, closeInvoicesToSwitch } from '../../modules/orders/cancel.js';
@@ -26,6 +27,7 @@ import { releaseExpiredReadyHoldsForRounds } from '../../services/stockHold.js';
 import { customerNextActionOf, isReadyStockOrder } from '../../modules/orders/customerNextAction.js';
 import { explainOwnHold } from '../../modules/orders/ownHold.js';
 import { customerTrips } from '../../modules/deliveries/trips.js';
+import { CUSTOMER_STATE_LABEL, goodsParts, isOnTheWay, isOrdered, partsText } from '../../modules/orders/state.js';
 import { customerTimeline } from '../../modules/orders/timeline.js';
 import { batchSummary, CUSTOMER_REFUNDS, LINE_PRODUCT, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
 import { paidRefundIds } from '../../services/returns.js';
@@ -79,6 +81,8 @@ const createBody = z.object({
     )
     .min(1, 'Дор хаяж нэг бараа сонгоно уу.')
     .max(MAX_CHECKOUT_LINES),
+  /** Серверийн сагснаас орсон мөрүүд: `items`-ийн тоонд багтсан, захиалга үүсэхтэй хамт сагснаас гарна. */
+  cartLines: z.array(z.object({ id: z.string().min(1).max(60), qty: z.number().int().min(1).max(50) })).max(MAX_CHECKOUT_LINES).optional(),
 });
 
 /** POST /api/orders — нэвтэрсэн хэрэглэгч. Нэг хэрэглэгч 10 минутад 10 захиалга. */
@@ -193,10 +197,10 @@ publicOrdersRouter.post(
         );
         created.push(order);
       }
-      return created;
+      return { created, fromCart: await consumeCartLines(tx, customerId, body.cartLines ?? []) };
     };
 
-    const serializeCreated = (createdOrders: Awaited<ReturnType<typeof persistOrders>>) => {
+    const serializeCreated = ({ created: createdOrders, fromCart }: Awaited<ReturnType<typeof persistOrders>>) => {
       const order = createdOrders[0]!;
       const extras = createdOrders.slice(1);
       return {
@@ -209,6 +213,8 @@ publicOrdersRouter.post(
         leasingFee: order.leasingFee,
         payeeKind: order.payeeKind,
         createdAt: order.createdAt.toISOString(),
+        /** Серверийн сагснаас авсан ширхэг: хөтчийн сагснаас дахин хасахгүй. */
+        ...(fromCart.length > 0 && { fromCart }),
         splitOrders: extras.map((row) => ({
           code: row.code,
           status: row.status,
@@ -235,16 +241,16 @@ publicOrdersRouter.post(
           await tx.checkoutIdempotency.create({
             data: { customerId, idempotencyKey, payloadHash },
           });
-          const createdOrders = await persistOrders(tx);
-          const data = serializeCreated(createdOrders);
+          const saved = await persistOrders(tx);
+          const data = serializeCreated(saved);
           await tx.checkoutIdempotency.update({
             where: { customerId_idempotencyKey: { customerId, idempotencyKey } },
             data: {
               response: data as Prisma.InputJsonValue,
-              orderIds: createdOrders.map((row) => row.id),
+              orderIds: saved.created.map((row) => row.id),
             },
           });
-          return createdOrders;
+          return saved;
         },
         // Вэбийн 15 секундээс өмнө эцсийн хариу гарна: амжихгүй бол бүтнээр нь буцаана.
         { timeout: 12_000 },
@@ -342,7 +348,7 @@ publicOrdersRouter.get(
       data: {
         code: order.code,
         status: order.status,
-        statusLabel: customerFacingStatusLabel(order),
+        statusLabel: customerFacingStatusLabel(order, order),
         subtotal,
         deliveryFee: 0,
         storageFee,
@@ -378,7 +384,7 @@ publicOrdersRouter.get(
           phone: maskPhone(order.customer.phone),
           email: order.customer.email,
         },
-        items: order.items.map((item) => publicOrderItem(item, { rows: order.payments, paidIds })),
+        items: order.items.map((item) => ({ ...publicOrderItem(item, { rows: order.payments, paidIds }), onTheWay: isOnTheWay(order, item), states: goodsParts(order, item), stateLabel: partsText(goodsParts(order, item), CUSTOMER_STATE_LABEL) })),
         refundPayoutOn: refund.refundPayoutOn,
         refundPaid: refund.refundPaid,
         batch: batchSummary(order.batch),
@@ -406,6 +412,8 @@ publicOrdersRouter.get(
           batchEtaFrom: order.batch?.etaFrom,
           batchEtaTo: order.batch?.etaTo,
           readyStock: isReadyStockOrder(order),
+          ordered: isOrdered(order),
+          onTheWay: order.items.some((item) => isOnTheWay(order, item)),
         }),
       },
     });
@@ -450,6 +458,9 @@ publicOrdersRouter.patch(
     if (!order) throw notFound('Захиалга олдсонгүй.');
     if (order.status === 'CANCELLED') {
       throw conflict('Цуцлагдсан захиалга дээр төлбөрийн хэлбэр солих боломжгүй.');
+    }
+    if (isOrdered(order)) {
+      throw conflict('Захиалсан барааны төлбөрийн хэлбэрийг солих боломжгүй.');
     }
     if (order.payeeKind === 'LEASING' && !order.isLeasing) {
       throw conflict('Лизингийн бэлэн барааны захиалгыг лизингээр төлөх боломжгүй.');

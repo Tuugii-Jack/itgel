@@ -143,6 +143,8 @@ export interface RoundBuyer {
   unitPrice: number;
   total: number;
   cancelled: boolean;
+  /** Төлсөн, эсвэл ADMIN оруулсан: нийлүүлэгч рүү захиалах тоонд орно. */
+  ordered?: boolean;
   cancelReason: string | null;
 }
 
@@ -168,6 +170,8 @@ export interface RoundOrders {
     revenue: number;
     profit: number;
     unpaidCount: number;
+    /** Төлөөгүй ширхэг. `qty`-д ороогүй. */
+    unpaidQty?: number;
     cancelledCount: number;
     byStatus: Partial<Record<OrderStatus, number>>;
     /** Нийлүүлэгч рүү захиалах жагсаалт — сонголтоор. */
@@ -200,6 +204,8 @@ export interface OrdersByProductRow {
   customerCount: number;
   orderCount: number;
   qty: number;
+  /** Төлөөгүй ширхэг. `qty`-д ороогүй. */
+  unpaidQty?: number;
   revenue: number;
   byKind: { kind: string; rows: { value: string; qty: number }[] }[];
   byVariant: {

@@ -22,68 +22,48 @@ export interface TimelineStep {
   estimatedAt: string | null;
 }
 
-/** Захиалгын дотор хамгийн сүүлд хаагдах тойргийн огноо. */
-function latestCloseAt(order: OrderWithItems): Date | null {
-  let latest: Date | null = null;
-  for (const item of order.items) {
-    const closeAt = item.round?.closeAt;
-    if (closeAt && (!latest || closeAt > latest)) latest = closeAt;
-  }
-  return latest;
-}
-
 const TIMELINE_ORDER: OrderStatus[] = [
   'NEW',
   'CONFIRMED',
-  'IN_BATCH',
   'IN_TRANSIT',
   'ARRIVED',
   'HANDED_OVER',
 ];
 
-/** Дизайн дээрх timeline — алхам бүр `at` эсвэл `estimatedAt`-тай. */
+/** Явцын мөрүүд — алхам бүр `at` эсвэл `estimatedAt`-тай. */
 export function buildTimeline(order: OrderWithItems, now = new Date()): TimelineStep[] {
   const eta = estimatedArrival(order);
-  const currentIndex = TIMELINE_ORDER.indexOf(order.status);
+  const currentIndex = TIMELINE_ORDER.indexOf(order.status === 'IN_BATCH' ? 'CONFIRMED' : order.status);
 
   // Ирээдүйн алхам бүрд огноо ЗААВАЛ байх ёстой — огноогүй бол хэрэглэгч санддаг.
-  const closeAt = latestCloseAt(order);
   const confirmEta = addDays(order.createdAt, 1);
-  const supplierEta = order.batch?.closedAt ?? closeAt ?? addDays(order.createdAt, 2);
 
   const steps: { key: string; label: string; status: OrderStatus; at: Date | null; estimatedAt: Date | null }[] = [
     { key: 'placed', label: 'Захиалга өгсөн', status: 'NEW', at: order.createdAt, estimatedAt: null },
     {
       key: 'confirmed',
-      label: 'Баталгаажсан',
+      label: goodsPaid(order) || !order.placedByAdminAt ? 'Төлбөр орсон' : 'Захиалсан',
       status: 'CONFIRMED',
       at: order.confirmedAt,
       estimatedAt: confirmEta,
     },
     {
-      key: 'sent_to_supplier',
-      label: 'Нийлүүлэгч рүү явсан',
-      status: 'IN_BATCH',
-      at: order.inBatchAt,
-      estimatedAt: supplierEta,
-    },
-    {
       key: 'in_transit',
-      label: 'Зам дээр',
+      label: 'Замд',
       status: 'IN_TRANSIT',
       at: order.inTransitAt,
       estimatedAt: eta.from,
     },
     {
       key: 'arrived',
-      label: 'Агуулахад ирсэн',
+      label: 'Ирсэн',
       status: 'ARRIVED',
       at: order.arrivedAt,
       estimatedAt: eta.to,
     },
     {
       key: 'handed_over',
-      label: 'Хүлээлгэн өгсөн',
+      label: 'Олгосон',
       status: 'HANDED_OVER',
       at: order.handedOverAt,
       estimatedAt: eta.to,
@@ -131,13 +111,13 @@ export function buildTimeline(order: OrderWithItems, now = new Date()): Timeline
   return result;
 }
 
-/** Хэрэглэгчийн явц: бүтэн төлсөн ч ажилтан баталгаажуулаагүй захиалгад төлбөр нь баталгаажсан гэж харагдана. */
+/** Хэрэглэгчийн явц: төлбөр нь орсон ч шалгагдаж байгаа захиалгад ч «Төлбөр орсон» гэж харагдана. */
 export function customerTimeline(order: OrderWithItems): TimelineStep[] {
   const steps = buildTimeline(order);
   if (order.status !== 'NEW' || !goodsPaid(order)) return steps;
   return steps.map((step) => {
     if (step.key === 'placed') return { ...step, status: 'done' };
-    if (step.key === 'confirmed') return { ...step, label: 'Төлбөр баталгаажсан', status: 'current', estimatedAt: null };
+    if (step.key === 'confirmed') return { ...step, label: 'Төлбөр орсон', status: 'current', estimatedAt: null };
     return step;
   });
 }

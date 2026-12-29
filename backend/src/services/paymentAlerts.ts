@@ -7,7 +7,7 @@ import { prisma } from '../prisma.js';
 import { audit } from '../lib/audit.js';
 import { isOwnerRole } from '../lib/adminRoles.js';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors.js';
-import { ORDER_STATUS_LABEL } from '../lib/orderStatus.js';
+import { orderParts, partsText, TRANSIT_ROUND } from '../modules/orders/state.js';
 import { lockOrder } from '../lib/orderLock.js';
 import { confirmPaidOrder } from '../modules/orders/autoConfirm.js';
 import { revertOrderStatusInTx } from '../modules/orders/lifecycle.js';
@@ -43,7 +43,8 @@ function actionsFor(kind: string, order: AlertOrder | null, role: string | undef
 const alertOrderSelect = {
   id: true, code: true, status: true, deletedAt: true, isLeasing: true, payeeKind: true,
   paidAmount: true, refundedAmount: true, subtotal: true, leasingFee: true, storageFee: true, cargoFee: true,
-  shopPaidAmount: true,
+  shopPaidAmount: true, batchId: true, batchOmittedAt: true,
+  items: { select: { qty: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, cancelledAt: true, round: TRANSIT_ROUND } },
   customer: { select: { name: true, phone: true } },
 } satisfies Prisma.OrderSelect;
 
@@ -73,7 +74,7 @@ export async function listPaymentAlerts(input: { page: number; pageSize: number;
       order: row.order && {
         id: row.order.id,
         code: row.order.code,
-        statusLabel: ORDER_STATUS_LABEL[row.order.status],
+        statusLabel: partsText(orderParts(row.order)),
         deleted: row.order.deletedAt != null,
         customerName: row.order.customer.name?.trim() || row.order.customer.phone || 'Нэргүй',
       },

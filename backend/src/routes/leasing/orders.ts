@@ -36,8 +36,9 @@ import {
   PAYMENT_STATE_LABEL,
   paymentState,
 } from '../../services/money.js';
-import { buildTimeline, changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
-import { batchSummary, LINE_PRODUCT, orderStatusLabel } from '../../services/serialize.js';
+import { orderParts, partsText, TRANSIT_ROUND } from '../../modules/orders/state.js';
+import { assertManualStatus, assertMayPlace, buildTimeline, changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
+import { batchSummary, LINE_PRODUCT } from '../../services/serialize.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { getSettingsCached, leasingPayGapsOf } from '../../services/settings.js';
 import { dispatchSms, EARLIER_SMS_OPEN } from '../../services/smsDispatch.js';
@@ -307,7 +308,8 @@ leasingOrdersRouter.get(
           unitPrice: true,
           costPriceSnapshot: true,
           cancelledAt: true,
-          round: { select: { ownerKind: true, ownerAdminId: true } },
+          arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true,
+          round: { select: { ownerKind: true, ownerAdminId: true, ...TRANSIT_ROUND.select } },
         },
       },
       payments: { select: { kind: true, payeeKind: true, amount: true, correctsId: true } },
@@ -373,7 +375,7 @@ leasingOrdersRouter.get(
         id: order.id,
         code: order.code,
         status: order.status,
-        statusLabel: orderStatusLabel(order.status),
+        statusLabel: partsText(orderParts(order)),
         customer: {
           id: order.customer.id,
             name: order.customer.name?.trim() || null,
@@ -486,6 +488,8 @@ leasingOrdersRouter.patch(
     };
     const orderId = param(req, 'id');
     await assertLeasingOrderMutation(orderId, req.auth!);
+    assertManualStatus(status);
+    if (force) assertMayPlace(req.auth?.role ?? '');
 
     if (status === 'CONFIRMED' && !force) {
       const totals = await loadOrderTotals(orderId);
@@ -519,7 +523,7 @@ leasingOrdersRouter.post(
     await assertLeasingOrderMutation(orderId, req.auth!);
     const { reason, from } = (req.body ?? {}) as { reason?: string; from?: OrderStatus };
 
-    await revertOrderStatus(orderId, { actor: actorOf(req), reason, from });
+    await revertOrderStatus(orderId, { actor: actorOf(req), reason, from, role: req.auth?.role ?? '' });
     res.json({ data: await scopedLeasingOrderResponse(req.auth!, orderId) });
   }),
 );
@@ -542,6 +546,8 @@ leasingOrdersRouter.post(
       force?: boolean;
     };
     const actor = actorOf(req);
+    assertManualStatus(status);
+    if (force) assertMayPlace(req.auth?.role ?? '');
 
     const orders = await prisma.order.findMany({
       where: { id: { in: ids }, AND: [leasingVisibleOrderWhere(req.auth!)] },

@@ -8,18 +8,12 @@ import { money } from "@/lib/format";
 import type { OrderStatus } from "@/types";
 
 /**
- * Захиалгын урсгал — backend/src/lib/orderStatus.ts-ийн ORDER_FLOW.
- * Зөвхөн дараагийн алхам руу, эсвэл (хүлээлгэн өгөөгүй бол) цуцлах руу шилжинэ.
+ * Захиалгын урсгал — backend/src/lib/orderStatus.ts-ийн ORDER_FLOW. Гараар хийдэг алхам хоёр л байна: бүтэн төлөгдөөгүй захиалгыг
+ * ADMIN «Захиалсан»-д оруулах, ирсэн барааг олгох. Замд, Ирсэн нь ачааны багц, ирэлтийн бүртгэлээс өөрөө гарна.
  */
 export const ORDER_FLOW: OrderStatus[] = ["NEW", "CONFIRMED", "IN_BATCH", "IN_TRANSIT", "ARRIVED", "HANDED_OVER"];
 
-const NEXT_LABEL: Partial<Record<OrderStatus, string>> = {
-  CONFIRMED: "Баталгаажуулах",
-  IN_BATCH: "Багцад оруулах",
-  IN_TRANSIT: "Замд гаргах",
-  ARRIVED: "Ирсэн болгох",
-  HANDED_OVER: "Хүлээлгэн өгсөн болгох",
-};
+const NEXT_LABEL: Partial<Record<OrderStatus, string>> = { CONFIRMED: "Захиалсан болгох", HANDED_OVER: "Олгосон болгох" };
 
 const step = (from: OrderStatus, by: 1 | -1): OrderStatus | null => {
   const at = ORDER_FLOW.indexOf(from);
@@ -41,20 +35,24 @@ type Props = {
   shortfall: { status: OrderStatus; missing: number } | null;
   /** Мөнгө нь ороогүй: гол ажил нь төлбөр шалгах, төлөв ахиулах биш. */
   unpaid: boolean;
+  /** Зөвхөн ADMIN: бүтэн төлөгдөөгүй захиалгыг «Захиалсан»-д оруулах, эргүүлэх. */
+  mayPlace: boolean;
+  /** Барааны үнэ бүтэн төлөгдсөн: «Захиалсан»-аас буцахгүй. */
+  goodsPaid: boolean;
   onShortfallClose: () => void;
 };
 
 /** Толгойн товчнууд. Асуулт, алдаа нь `StatusQuestions`-оор толгойн доор бүтэн өргөнөөр гарна. */
 export function useStatusActions(props: Props) {
-  const { code, status, hasHandedOverItems, disabled, busyKey, onChange, onRevert, handoverHref, allowHandover = true, error, shortfall, unpaid, onShortfallClose } = props;
+  const { code, status, hasHandedOverItems, disabled, busyKey, onChange, onRevert, handoverHref, allowHandover = true, error, shortfall, unpaid, mayPlace, goodsPaid, onShortfallClose } = props;
   const [ask, setAsk] = useState<"cancel" | "revert" | null>(null);
   const [more, setMore] = useState(false);
   const proposed = step(status, 1);
-  const next = proposed === "HANDED_OVER" && !allowHandover ? null : proposed;
+  const next = proposed === "HANDED_OVER" ? (allowHandover ? proposed : null) : proposed === "CONFIRMED" && (mayPlace || goodsPaid) ? proposed : null;
   const previous = step(status, -1);
   const canCancel = status !== "CANCELLED" && status !== "HANDED_OVER" && !hasHandedOverItems;
-  const canRevert = status !== "NEW";
-  const revertLabel = status === "CANCELLED" ? "Цуцлалтыг буцаах" : `«${previous ? ORDER_STATUS_LABEL[previous] : ""}» руу буцаах`;
+  const canRevert = status === "CONFIRMED" ? mayPlace && !goodsPaid : status === "ARRIVED" || status === "HANDED_OVER" || status === "CANCELLED";
+  const revertLabel = status === "CANCELLED" ? "Цуцлалтыг буцаах" : status === "ARRIVED" ? "Ирэлтийг буцаах" : `«${previous ? ORDER_STATUS_LABEL[previous] : ""}» руу буцаах`;
 
   const buttons = (
     <>
@@ -79,12 +77,12 @@ export function useStatusActions(props: Props) {
       )}
       {ask === "revert" && (
         <Confirm question={`${revertLabel} уу?`} yes="Тийм, буцаах" busyText="Буцааж байна…" onNo={() => setAsk(null)} onYes={async () => { await onRevert(); setAsk(null); setMore(false); }}>
-          {status === "CANCELLED" ? "Захиалга цуцлахаас өмнөх төлөвтөө орж, бэлэн барааны үлдэгдэл дахин хасагдана." : status === "ARRIVED" ? "Аваагүй барааны ирсэн тоо арилна." : "Төлөв нэг алхам буцна. Төлбөр өөрчлөгдөхгүй."}
+          {status === "CANCELLED" ? "Захиалга цуцлахаас өмнөх төлөвтөө орж, бэлэн барааны үлдэгдэл дахин хасагдана." : status === "ARRIVED" ? "Аваагүй барааны ирсэн тоо арилна." : status === "CONFIRMED" ? "Бараа хэрэглэгчийн сагс руу буцна. Төлбөр өөрчлөгдөхгүй." : "Төлөв нэг алхам буцна. Төлбөр өөрчлөгдөхгүй."}
         </Confirm>
       )}
       {shortfall && (
-        <Confirm question={`${money(shortfall.missing)} дутуу байна`} yes="Дутуу ч үргэлжлүүлэх" no="Болих" busyText="Хадгалж байна…" onNo={onShortfallClose} onYes={() => onChange(shortfall.status, true)}>
-          Эхлээд QPay төлбөрийг шалгаарай. Үргэлжлүүлбэл захиалга үлдэгдэлтэйгээр «{ORDER_STATUS_LABEL[shortfall.status]}» болно.
+        <Confirm question={`${money(shortfall.missing)} дутуу байна`} yes="Дутуу ч захиалах" no="Болих" busyText="Хадгалж байна…" onNo={onShortfallClose} onYes={() => onChange(shortfall.status, true)}>
+          Эхлээд QPay төлбөрийг шалгаарай. Үргэлжлүүлбэл үлдэгдэлтэйгээр «{ORDER_STATUS_LABEL[shortfall.status]}» болж, нийлүүлэгч рүү захиалах тоонд орно. Бүрэн төлөх хүртэл барааг олгохгүй.
         </Confirm>
       )}
       {error && <ErrorNote>{error}</ErrorNote>}

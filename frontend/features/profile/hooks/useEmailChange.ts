@@ -34,7 +34,7 @@ export function useEmailChange(setBusy: Dispatch<SetStateAction<boolean>>) {
       setEmailStep("form");
       setNewEmail("");
       setEmailCode("");
-      toast.success("И-мэйл баталгаажлаа.");
+      toast.success("И-мэйл шинэчлэгдлээ.");
     } catch (e) {
       toast.error(e instanceof ApiError ? e.message : "Код буруу байна.");
     } finally {

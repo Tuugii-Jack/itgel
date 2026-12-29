@@ -31,10 +31,10 @@ const names = { [COAT]: "өлгүүр", [CUP]: "аяга" };
 /** Хадгалагдсан сагс: «өлгүүр 1, аяга 2». */
 const saved = (page) => page.eval((key) => JSON.parse(localStorage.getItem(key) ?? "[]").map((line) => [line.productId, line.qty]), KEY)
   .then((lines) => lines.map(([id, qty]) => `${names[id]} ${qty}`).join(", "));
-/** Дэлгэц дээрх сагс. */
-const shown = (page) => page.eval(() => [...document.querySelectorAll('[role="group"][aria-label$="тоо ширхэг"]')].filter((e) => e.getClientRects().length)
+/** Дэлгэц дээрх сагс: төлөөгүй захиалгын хэсэггүй. */
+const shown = (page) => page.eval(() => [...document.querySelectorAll('[role="group"][aria-label$="тоо ширхэг"]')].filter((e) => e.getClientRects().length && !e.closest('[aria-label="Төлөөгүй бараа"]'))
   .map((e) => `${e.getAttribute("aria-label").startsWith("Аяга") ? "аяга" : "өлгүүр"} ${e.querySelector("span").innerText}`).join(", "));
-const shows = (page, text) => page.waitFor(`сагс «${text}»`, (t) => [...document.querySelectorAll('[role="group"][aria-label$="тоо ширхэг"]')].filter((e) => e.getClientRects().length)
+const shows = (page, text) => page.waitFor(`сагс «${text}»`, (t) => [...document.querySelectorAll('[role="group"][aria-label$="тоо ширхэг"]')].filter((e) => e.getClientRects().length && !e.closest('[aria-label="Төлөөгүй бараа"]'))
   .map((e) => `${e.getAttribute("aria-label").startsWith("Аяга") ? "аяга" : "өлгүүр"} ${e.querySelector("span").innerText}`).join(", ") === t, text);
 /** Мөрийн «Нэмэх», «Хасах» эсвэл хогийн сав. */
 const tap = (page, name, action) => page.waitFor(`${name}: ${action}`, ([start, what]) => {
@@ -168,7 +168,7 @@ test("шинэ үнэ: төлөх дүн, илгээх үнэ, «өмнөх үн
   await shows(a, "аяга 2");
   assert.ok((await text()).includes("54,000₮"));
   assert.ok(!(await text()).includes("25,000₮"));
-  await a.press("Захиалаад төлөх");
+  await a.press("QPay-ээр төлөх");
   await a.waitFor("төлбөрийн хуудас", () => location.pathname === "/success/PH-NEW1");
   const sent = a.requests.find((r) => r.method === "POST" && r.path === "/orders").body.items;
   assert.deepEqual(sent.map((item) => [item.qty, item.expectedPrice]), [[2, 27000]]);
@@ -190,26 +190,21 @@ test("хасаад шинэ үнээр дахин нэмсэн бараанд ө
   assert.ok(text.includes("25,000₮") && !text.includes("30,000₮"), text.slice(0, 200));
 });
 
-test("төлсний дараа зөвхөн захиалсан бараа хасагдана, хуулбарласан хоёр цонх ч нэг л удаа хасна", async () => {
+test("захиалга үүсэхэд захиалсан ширхэг л хасагдана: нөгөө цонхонд энэ хооронд нэмсэн нь үлдэнэ", async () => {
   const server = orderServer();
   a = await tab("/cart", { server, cart: rows(0, 2) });
-  await a.press("Захиалаад төлөх");
-  await a.waitFor("төлбөрийн хуудас", () => location.pathname === "/success/PH-NEW1");
-  const draft = await a.eval(() => ({ ...sessionStorage }));
-  // «Цонхыг хуулбарлах» нь sessionStorage-ийг ч хуулдаг: хоёулаа энэ захиалгыг санана.
-  b = await tab("/order", { server, context: a.context });
-  await b.eval((copy) => { for (const [key, value] of Object.entries(copy)) sessionStorage.setItem(key, value); }, draft);
-  await b.goto("/success/PH-NEW1");
-  await b.text("Төлбөр хүлээж байна");
-  // Төлөхийн өмнө нэмж авсан нь дараагийн захиалга.
+  b = await tab("/cart", { server, context: a.context });
+  await shows(b, "аяга 2");
+  server.delay = 900;
+  await a.press("QPay-ээр төлөх");
+  await sleep(200);
   await b.eval(([key, next]) => localStorage.setItem(key, next), [KEY, rows(1, 5)]);
-  server.pay("PH-NEW1");
-  for (const page of [a, b]) {
-    await page.goto("/success/PH-NEW1");
-    await page.text("Захиалга баталгаажлаа");
-    await sleep(200);
-  }
+  await a.waitFor("төлбөрийн хуудас", () => location.pathname === "/success/PH-NEW1");
   assert.equal(await saved(a), "өлгүүр 1, аяга 3");
+  // Нөгөө цонхонд буцаж ороход ч дахин хасагдахгүй, төлөөгүй нь тусдаа харагдана.
+  await b.goto("/cart");
+  await b.text("Төлбөр төлөгдөөгүй байна");
+  await shows(b, "өлгүүр 1, аяга 3");
 });
 
 for (const [what, broken, keys] of [

@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
-/** Захиалгын барааны хаалт дуусаад багцад ороогүй байхад ч «Замд» шат байна. Бэлэн бараанд байхгүй. */
+/** Захиалсан → Замд → Ирсэн → Авсан. Замд нь зөвхөн ачааны багцад орсноор. Бэлэн бараанд «Замд» шат байхгүй. */
 let app: { url: string; close: () => Promise<void> };
 let prisma: typeof import('../src/prisma.js').prisma;
 let seed: typeof import('./helpers/seedAdmin.js');
@@ -14,9 +14,9 @@ beforeAll(async () => {
 afterAll(() => app?.close());
 
 type Stage = { key: string; reached: boolean; current: boolean };
-async function stagesOf(closeAt: Date | null, status: 'CONFIRMED' | 'IN_TRANSIT', withCancelledPreorder = false) {
+async function stagesOf(closeAt: Date | null, status: 'CONFIRMED' | 'IN_TRANSIT', withCancelledPreorder = false, inBatch = false) {
   const { customer, round, product, t } = await seed.seedCatalog();
-  await prisma.productRound.update({ where: { id: round.id }, data: { closeAt } });
+  await prisma.productRound.update({ where: { id: round.id }, data: { closeAt, ...(inBatch && { batchId: (await prisma.batch.create({ data: { name: `PP-${t}` } })).id }) } });
   const line = { roundId: round.id, productId: product.id, nameSnapshot: 'x', qty: 1, unitPrice: 5_000, costPriceSnapshot: 1 };
   const other = withCancelledPreorder ? await prisma.productRound.create({ data: { productId: product.id, roundNo: 2, costPrice: 1, sellPrice: 1, closeAt: new Date() } }) : null;
   const order = await prisma.order.create({ data: {
@@ -31,13 +31,16 @@ async function stagesOf(closeAt: Date | null, status: 'CONFIRMED' | 'IN_TRANSIT'
   return { keys: one.map((stage) => stage.key), now: one.find((stage) => stage.current)?.key };
 }
 
-it('багцад ороогүй, замд яваа захиалгын бараа: «Замд» шат гэрэлтэнэ', async () => {
-  expect(await stagesOf(new Date(Date.now() - 86_400_000), 'IN_TRANSIT')).toEqual({ keys: ['placed', 'confirmed', 'transit', 'arrived', 'handed'], now: 'transit' });
+it('хаалт дууссан ч багцад ороогүй бараа «Захиалсан»; багцад ормогц «Замд»', async () => {
+  const closed = new Date(Date.now() - 86_400_000), keys = ['placed', 'transit', 'arrived', 'handed'];
+  // Өмнөх журмаар хаагдангуутаа IN_TRANSIT болсон хуучин захиалга ч.
+  expect(await stagesOf(closed, 'IN_TRANSIT')).toEqual({ keys, now: 'placed' });
+  expect(await stagesOf(closed, 'IN_TRANSIT', false, true)).toEqual({ keys, now: 'transit' });
 });
 
 it('хаалт болоогүй захиалгын барааны дараагийн шат «Замд»; бэлэн бараанд энэ шат байхгүй', async () => {
-  expect(await stagesOf(new Date(Date.now() + 86_400_000), 'CONFIRMED')).toEqual({ keys: ['placed', 'confirmed', 'transit', 'arrived', 'handed'], now: 'confirmed' });
-  const ready = { keys: ['placed', 'confirmed', 'arrived', 'handed'], now: 'confirmed' };
+  expect(await stagesOf(new Date(Date.now() + 86_400_000), 'CONFIRMED')).toEqual({ keys: ['placed', 'transit', 'arrived', 'handed'], now: 'placed' });
+  const ready = { keys: ['placed', 'arrived', 'handed'], now: 'placed' };
   expect(await stagesOf(null, 'CONFIRMED')).toEqual(ready);
   expect(await stagesOf(null, 'CONFIRMED', true), 'цуцалсан мөр тооцогдохгүй').toEqual(ready);
 });

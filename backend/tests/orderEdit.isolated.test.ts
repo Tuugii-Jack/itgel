@@ -610,10 +610,12 @@ describe('зэрэг явах засвар, түүх', () => {
     const a = await goods({ stock: 9 }), b = await goods({ stock: 9, price: 35_000 });
     await b.price(35_000, 15_000);
     const order = await place([line(a, 2)]);
+    const { roundStats } = await import('../src/services/roundStats.js');
+    expect(await roundStats([a.id])).toEqual(new Map([[a.id, { qty: 0, customerCount: 0, unpaidQty: 2 }]]));
+    await order.pay();
     const [item] = await order.items();
     await ok(order, [{ itemId: item!.id, productId: b.id, selections: color('Хар'), qty: 1 }]);
     expect((await order.open()).profit).toBe(20_000);
-    const { roundStats } = await import('../src/services/roundStats.js');
     const stats = await roundStats([a.id, b.id]);
     expect([stats.get(a.id)?.qty ?? 0, stats.get(b.id)?.qty]).toEqual([0, 1]);
   });

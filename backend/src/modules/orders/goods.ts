@@ -1,0 +1,136 @@
+import { Prisma } from '@prisma/client';
+import { payoutDateForReturn, toIso } from '../../lib/date.js';
+import { itemNeedsFulfilment, orderCanChooseFulfilment } from '../../lib/itemFulfilment.js';
+import { pickableQtyOf } from '../../lib/itemQty.js';
+import { leasingHoldsGoods, serializeLeasing } from '../../lib/leasing.js';
+import { goodsLabel } from '../../lib/orderWords.js';
+import { prisma } from '../../prisma.js';
+import { shopDueAmount, unpaidCargoFee } from '../../services/money.js';
+import { paidRefundIds } from '../../services/returns.js';
+import { CUSTOMER_REFUNDS, LINE_PRODUCT, publicOrderItem } from '../../services/serialize.js';
+import { qtyWithCourier } from '../deliveries/withCourier.js';
+import { CUSTOMER_STATE_LABEL, goodsParts, ORDERED_SQL, orderedWhere, partsText, type GoodsState } from './state.js';
+
+/** «Миний захиалга»-ын 4 нүд. «Захиалсан» дотор Замд яваа бараа орно. Цуцлагдсан зөвхөн «Бүгд»-д. */
+export const GOODS_TABS = ['all', 'ordered', 'arrived', 'taken'] as const;
+export type GoodsTab = (typeof GOODS_TABS)[number];
+
+/** `lib/itemQty.ts`-ийн `handedQtyOf`, `arrivedQtyOf`-той ижил дүрэм. */
+const HANDED = Prisma.sql`(CASE WHEN i."handedOverQty" > 0 THEN LEAST(i."handedOverQty", i.qty) WHEN i."handedOverAt" IS NOT NULL THEN i.qty ELSE 0 END)`;
+const ARRIVED = Prisma.sql`LEAST(i."arrivedQty", i.qty)`;
+
+/** Төлөгдсөн, эсвэл ADMIN оруулсан бүх бараа. Төлөгдөлгүй цуцлагдсан нь сагснаас хасагдсан зүйл тул орохгүй. */
+const goodsOf = (customerId: string) => Prisma.sql`
+  SELECT i.id, o."createdAt" AS at,
+         (i."cancelledAt" IS NULL AND o.status <> 'CANCELLED') AS live,
+         GREATEST(${ARRIVED}, ${HANDED}) < i.qty AS waiting,
+         ${ARRIVED} > ${HANDED} AS here,
+         ${HANDED} > 0 AS taken
+  FROM "OrderItem" i JOIN "Order" o ON o.id = i."orderId"
+  WHERE o."customerId" = ${customerId} AND o."deletedAt" IS NULL AND i.qty > 0
+    AND (${ORDERED_SQL} OR (o.status = 'CANCELLED' AND (o."confirmedAt" IS NOT NULL OR o."paidAmount" > 0)))`;
+
+const IN_TAB: Record<GoodsTab, Prisma.Sql> = {
+  all: Prisma.sql`TRUE`, ordered: Prisma.sql`g.live AND g.waiting`, arrived: Prisma.sql`g.live AND g.here`, taken: Prisma.sql`g.live AND g.taken`,
+};
+
+const ROW = {
+  product: LINE_PRODUCT,
+  round: { select: { batchId: true, closeAt: true, batch: { select: { etaFrom: true, etaTo: true } } } },
+  order: { include: { payments: CUSTOMER_REFUNDS, items: { select: { cancelledAt: true, round: { select: { batchId: true, closeAt: true } } } } } },
+} satisfies Prisma.OrderItemInclude;
+type Row = Prisma.OrderItemGetPayload<{ include: typeof ROW }>;
+
+/** Явцын зурвасын хэдэн хэсэг будагдах вэ. Хэсэгчилсэн мөрөнд хамгийн хоцорсон ширхгээр: бүтэн ирсэн мэт харагдахгүй. */
+const STEP: Record<GoodsState, number> = { UNPAID: 0, CANCELLED: 0, ORDERED: 1, ON_THE_WAY: 2, ARRIVED: 3, TAKEN: 4 };
+
+function whenOf(state: GoodsState, { order, ...item }: Row): Date | null {
+  switch (state) {
+    case 'TAKEN': return item.handedOverAt ?? order.handedOverAt;
+    case 'ARRIVED': return item.arrivedAt ?? order.arrivedAt;
+    case 'ON_THE_WAY': return order.inTransitAt;
+    case 'CANCELLED': return item.cancelledAt ?? order.cancelledAt;
+    default: return order.confirmedAt ?? order.createdAt;
+  }
+}
+
+function goodsRow(row: Row, courier: number, paidIds: ReadonlySet<string>) {
+  const { order, ...item } = row;
+  const line = publicOrderItem(row, { rows: order.payments, paidIds }), parts = goodsParts(order, row), state = parts[parts.length - 1]!.state;
+  const delivering = item.fulfilment === 'DELIVERY' && state !== 'CANCELLED' ? pickableQtyOf(item) : 0;
+  return {
+    id: item.id,
+    orderCode: order.code,
+    name: line.name, image: line.image, selections: line.selections, size: line.size, color: line.color, qty: line.qty,
+    states: parts,
+    state,
+    step: STEP[state],
+    stateLabel: partsText(parts, CUSTOMER_STATE_LABEL),
+    /** Тэр төлөвт орсон өдөр. Мэдэгдэхгүй бол null. */
+    at: toIso(whenOf(state, row)),
+    /** Замд яваа барааны багцын ирэх хугацаа. */
+    eta: state === 'ON_THE_WAY' && row.round.batch?.etaFrom ? { from: row.round.batch.etaFrom.toISOString(), to: toIso(row.round.batch.etaTo) } : null,
+    /** Хүргүүлэхээр сонгосон ширхэг: `out` нь жолоочид өгсөн, үлдсэн нь бэлдэгдэж байна. */
+    delivery: delivering > 0 ? { qty: delivering, out: Math.min(delivering, courier) } : null,
+    refundPayoutOn: line.refundPayoutOn, refundPaid: line.refundPaid,
+    orderedAt: order.createdAt.toISOString(),
+  };
+}
+export type CustomerGoodsRow = ReturnType<typeof goodsRow>;
+
+const LIVE_ORDER = { items: { orderBy: { id: 'asc' } } } satisfies Prisma.OrderInclude;
+
+/**
+ * Захиалсны дараа төлөх үлдсэн мөнгө: солилт, засварын зөрүү, ADMIN дутуу төлбөртэй оруулсан, лизингийн ойрын төлөлт, авах аргаа
+ * сонгосон ирсэн барааны карго, хураамж. Авах арга сонгоогүй карго нь «ирсэн» картад.
+ */
+function balancesOf(order: Prisma.OrderGetPayload<{ include: typeof LIVE_ORDER }>, gaps: number[] | null) {
+  if (order.debtClosedAt || order.dueAmount <= 0) return [];
+  const base = { orderCode: order.code, name: goodsLabel(order.items), late: false, dueDay: null as string | null };
+  const { payPlan, nextPayKind, nextPayAmount } = serializeLeasing(order, gaps);
+  const goods = order.isLeasing ? 0 : Math.max(0, Math.min(order.dueAmount, order.subtotal - (order.paidAmount - order.refundedAmount)));
+  const chosen = order.items.some((item) => !item.cancelledAt && item.fulfilment !== null && pickableQtyOf(item) > 0);
+  const cargo = chosen ? Math.max(0, shopDueAmount(order) - goods) : 0;
+  return [
+    ...(goods > 0 ? [{ ...base, kind: 'GOODS' as const, amount: goods }] : []),
+    ...(order.isLeasing && nextPayKind === 'PRINCIPAL' && nextPayAmount > 0
+      ? [{ ...base, kind: 'LEASING' as const, amount: nextPayAmount, late: Boolean(payPlan?.overdue), dueDay: payPlan?.steps.find((step) => step.remaining > 0)?.dueDay ?? null }] : []),
+    ...(cargo > 0 ? [{ ...base, kind: 'CARGO' as const, amount: cargo }] : []),
+  ];
+}
+
+export async function customerGoods(customerId: string, q: { state: GoodsTab; page: number; pageSize: number }, gaps: number[] | null) {
+  const [counted, ids, open] = await Promise.all([
+    prisma.$queryRaw<Record<GoodsTab, number>[]>`
+      SELECT COUNT(*)::int AS "all", COUNT(*) FILTER (WHERE ${IN_TAB.ordered})::int AS ordered,
+             COUNT(*) FILTER (WHERE ${IN_TAB.arrived})::int AS arrived, COUNT(*) FILTER (WHERE ${IN_TAB.taken})::int AS taken
+      FROM (${goodsOf(customerId)}) g`,
+    prisma.$queryRaw<{ id: string }[]>`
+      SELECT g.id FROM (${goodsOf(customerId)}) g WHERE ${IN_TAB[q.state]}
+      ORDER BY g.at DESC, g.id DESC LIMIT ${q.pageSize} OFFSET ${(q.page - 1) * q.pageSize}`,
+    // Дээд карт, үлдэгдэл: дуусаагүй захиалгууд л. Хуудаслалтаас хамаарахгүй.
+    prisma.order.findMany({
+      where: { customerId, deletedAt: null, AND: [orderedWhere(), { OR: [{ status: 'ARRIVED' }, { dueAmount: { gt: 0 } }] }] },
+      include: LIVE_ORDER, orderBy: { createdAt: 'desc' }, take: 200,
+    }),
+  ]);
+  const rows = await prisma.orderItem.findMany({ where: { id: { in: ids.map((row) => row.id) } }, include: ROW });
+  const [courier, paidIds] = await Promise.all([
+    qtyWithCourier(prisma, { id: { in: rows.map((row) => row.id) } }),
+    paidRefundIds(customerId, [...new Set(rows.flatMap((row) => row.order.payments.map((refund) => payoutDateForReturn(refund.createdAt))))]),
+  ]);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const counts = counted[0]!, total = counts[q.state];
+
+  const choosable = open.filter((order) => orderCanChooseFulfilment(order) && !leasingHoldsGoods(order));
+  return {
+    data: ids.flatMap(({ id }) => (byId.has(id) ? [goodsRow(byId.get(id)!, courier.get(id) ?? 0, paidIds)] : [])),
+    meta: { total, page: q.page, pageSize: q.pageSize, pages: Math.max(1, Math.ceil(total / q.pageSize)), counts },
+    /** Ирсэн, авах аргаа сонгоогүй бараа, төлөх карго, хураамж. */
+    arrived: {
+      count: choosable.reduce((sum, order) => sum + order.items.filter(itemNeedsFulfilment).length, 0),
+      cargo: choosable.reduce((sum, order) => sum + unpaidCargoFee(order), 0),
+    },
+    balances: open.flatMap((order) => balancesOf(order, gaps)),
+  };
+}

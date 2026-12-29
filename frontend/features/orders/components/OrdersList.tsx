@@ -36,7 +36,7 @@ function progressNote(order: AdminOrderRow, deleted: boolean): string {
 const when = (order: AdminOrderRow, deleted: boolean) => `${deleted && order.deletedAt ? `Устгасан ${recentInline(order.deletedAt)}` : order.completion?.done ? doneAt(order.completion) : recentLabel(order.createdAt)}, ${order.itemCount} ш`;
 /** Дууссан захиалгад төлсөн дүн нь: бараа, карго, хураамж бүгд орно. */
 const sumOf = (order: AdminOrderRow) => money(order.completion?.done ? order.paidAmount - order.refundedAmount : order.subtotal);
-const StageBadge = ({ order }: { order: AdminOrderRow }) => (order.completion?.done ? <Badge tone="ok">Дууссан</Badge> : owes(order) ? <Badge tone="warn">Төлбөр дутуу</Badge> : <OrderBadge status={order.status} />);
+const StageBadge = ({ order }: { order: AdminOrderRow }) => (order.completion?.done ? <Badge tone="ok">Дууссан</Badge> : owes(order) ? <Badge tone="warn">Төлбөр дутуу</Badge> : <OrderBadge status={order.status} label={order.statusLabel} />);
 
 /** Шинэ цонхонд нээж болох жинхэнэ холбоос. Энгийн даралт жагсаалтаа хадгалж нээнэ. */
 function OpenLink({ order, onOpen, className, children, label }: { order: AdminOrderRow; onOpen: (id: string) => void; className: string; children: ReactNode; label?: string }) {

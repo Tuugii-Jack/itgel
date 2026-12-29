@@ -18,12 +18,13 @@ import { lockBatchArrival, lockOrder, lockRounds } from '../../lib/orderLock.js'
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
 import { syncOrderCargoFee } from '../../services/cargoFee.js';
-import { isProductPaid, recalcOrderTotals, type OrderTotals } from '../../services/money.js';
+import { recalcOrderTotals, type OrderTotals } from '../../services/money.js';
 import { consumeReadyStock, releaseReadyStock, reserveReadyStock, restoreReadyStock, selectionsFromItem } from '../../services/readyStock.js';
 import { getSettingsCached } from '../../services/settings.js';
 import { releaseExpiredReadyHoldsForRounds, setItemHold } from '../../services/stockHold.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
-import { confirmPaidOrder, joinClosedRound } from './autoConfirm.js';
+import { confirmPaidOrder } from './autoConfirm.js';
+import { syncTransit } from './transit.js';
 import { assertCancelStillSafe, closeOrderInvoices, type ClosedInvoices } from './cancel.js';
 import { pickSelections } from './checkoutLines.js';
 import { addBlock, editVersion, isReady, lineEditBlock, orderEditBlock, swapBlock } from './editRules.js';
@@ -138,27 +139,21 @@ async function settleBatch(tx: Tx, order: Order, swapped = false): Promise<void>
 /** Бараа нь солигдсон захиалгын төлөв: бэлэн бараа орсон бол «Ирсэн», ирсэн бараа үлдээгүй бол буцна. */
 async function settleStatus(tx: Tx, order: Order, options: { actor: string; now: Date }): Promise<void> {
   if (order.status === 'NEW') return;
-  const items = await tx.orderItem.findMany({ where: { orderId: order.id, cancelledAt: null }, select: { arrivedQty: true, round: { select: { closeAt: true, status: true, batchId: true } } } });
+  const items = await tx.orderItem.findMany({ where: { orderId: order.id, cancelledAt: null }, select: { arrivedQty: true, round: { select: { closeAt: true } } } });
   if (items.some((item) => item.round.closeAt === null)) {
     await advanceOrderInTx(tx, order, 'ARRIVED', { ...options, reason: 'Захиалга засахад бэлэн бараа орсон' });
     return;
   }
   if (items.some((item) => item.arrivedQty > 0)) return;
-  const onTheWay = items.some(({ round }) => round.status === 'CLOSED' || round.batchId !== null || (round.closeAt !== null && round.closeAt <= options.now));
-  const status = onTheWay && order.status !== 'CONFIRMED' ? 'IN_TRANSIT' : 'CONFIRMED';
-  const fresh = await tx.order.findUniqueOrThrow({ where: { id: order.id } });
-  if (status === order.status || (status === 'IN_TRANSIT' && order.status === 'IN_BATCH')) {
-    if (status === 'CONFIRMED' && isProductPaid(fresh)) await joinClosedRound(tx, fresh, options);
-    return;
+  // Ирсэн бараа үлдээгүй бол «Захиалсан», багцад орсон бараатай бол «Замд».
+  if (order.status === 'ARRIVED') {
+    await tx.order.update({ where: { id: order.id }, data: { status: 'CONFIRMED', arrivedAt: null, arrivalNotifiedAt: null, inBatchAt: null, inTransitAt: null } });
+    await audit({
+      actor: options.actor, action: 'STATUS_REVERT', entity: 'Order', entityId: order.id,
+      before: { status: order.status }, after: { status: 'CONFIRMED', reason: 'Захиалга засахад ирээгүй бараагаар солигдсон' },
+    }, tx);
   }
-  await tx.order.update({
-    where: { id: order.id },
-    data: { status, arrivedAt: null, arrivalNotifiedAt: null, ...(status === 'CONFIRMED' && { inTransitAt: null, inBatchAt: null }) },
-  });
-  await audit({
-    actor: options.actor, action: 'STATUS_REVERT', entity: 'Order', entityId: order.id,
-    before: { status: order.status }, after: { status, reason: 'Захиалга засахад ирээгүй бараагаар солигдсон' },
-  }, tx);
+  await syncTransit(tx, [order.id], { ...options, reason: 'Захиалга засахад бараа солигдсон' });
 }
 
 /** Барааны хуучин, шинэ гаргалтын багц. Ачаа бүртгэхтэй нэг түгжээ: тоо нь зэрэг хоёр талаас өөрчлөгдөхгүй. */

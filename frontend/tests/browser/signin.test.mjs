@@ -122,7 +122,7 @@ test("утас хуудсыг хаасан ч буцаж ирэхэд үргэл
   await page.goto("/order");
   server.receive();
   await page.goto("/cart");
-  await page.text("Захиалаад төлөх");
+  await page.text("QPay-ээр төлөх");
   assert.equal(server.starts.length, 1);
   assert.equal(server.finishes, 1);
 });

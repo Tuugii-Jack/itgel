@@ -44,7 +44,7 @@ test("шүүлт солигдож байхад хуучин мөр дээр бө
   await pick("PH-002ABC", "PH-003ABC");
   await page.text("2 захиалга сонгосон");
   server.delay = 1_200;
-  await tab("Шинэ");
+  await tab("Төлөөгүй");
   // Хуучин мөрүүд бүдгэрч харагдсаар байна, гэхдээ сонголт алга болсон.
   await sleep(150);
   assert.ok((await body()).includes("PH-002ABC"), "жагсаалт анивчиж хоосрохгүй");
@@ -69,7 +69,7 @@ test("цуцлах асуулт нээлттэй байхад буцах тов�
   const server = adminServer();
   await open(server, "/workspace/shop");
   await page.text("PH-002ABC");
-  await page.press("Баталгаажсан");
+  await page.press("Захиалсан");
   await page.waitFor("ганц мөр", () => !document.body.innerText.includes("PH-003ABC") && document.body.innerText.includes("PH-002ABC"));
   await pick("PH-002ABC");
   await page.press("Цуцлах");
@@ -83,18 +83,12 @@ test("цуцлах асуулт нээлттэй байхад буцах тов�
   assert.deepEqual(writes(), []);
 });
 
-test("бөөнөөр баталгаажуулах: 5 даралт нэг хүсэлт, болоогүй нь сонгоотой, шалтгаан нь товчны дэргэд", async () => {
-  const server = adminServer();
-  server.delay = 300;
-  await open(server, "/workspace/shop?status=NEW");
+test("бөөнөөр «Захиалсан» болгох товч байхгүй: төлбөр орвол өөрөө болно", async () => {
+  await open(adminServer(), "/workspace/shop?status=NEW");
   await page.text("PH-001ABC");
-  server.orders[0].dueAmount = 0;
   await pick("PH-000ABC", "PH-001ABC");
-  await page.press("Баталгаажуулах", 5);
-  await nearby("PH-001ABC: Төлбөр дутуу");
-  assert.equal(sent("POST", "/admin/orders/bulk-status").length, 1);
-  await page.text("1 захиалга сонгосон");
-  assert.ok(await page.eval(() => Boolean(document.querySelector('[aria-label="Сонгосон захиалга"] [role="alert"]'))), "самбар дотор");
+  await page.text("2 захиалга сонгосон");
+  assert.doesNotMatch(await body(), /[Бб]аталгааж|Захиалсан болгох/);
 });
 
 test("бөөнөөр цуцлахад кодтой нь асууж, нэг хүсэлт явуулна", async () => {
@@ -173,10 +167,13 @@ test("захиалга цуцлах: асууна, нэг хүсэлт, алда
   assert.equal(await valueOf("Банкны гүйлгээний дугаар"), "ХААН 77");
   server.fail = null;
   // Амжилттай төлөв солигдоход ч маягт арилахгүй.
-  await page.press("Баталгаажуулах");
+  await page.press("Захиалсан болгох");
   await page.text("285,000₮ дутуу байна");
-  await page.press("Дутуу ч үргэлжлүүлэх", 5);
-  await page.text("Багцад оруулах");
+  await page.press("Дутуу ч захиалах", 5);
+  await page.text("Төлөв «Захиалсан» боллоо.");
+  // Багц, ирэлт нь замд, ирсэн болгоно: гараар ахиулах товч байхгүй. Дутуу нь тод харагдана.
+  await page.text("Барааны төлбөр дутуу, үлдэгдэл 285,000₮");
+  assert.doesNotMatch(await body(), /Замд гаргах|Багцад оруулах|Ирсэн болгох/);
   assert.deepEqual(sent("PATCH", "/admin/orders/o1/status").map((r) => r.body.force ?? false), [false, false, true]);
   assert.equal(await valueOf("Банкны гүйлгээний дугаар"), "ХААН 77");
 });
@@ -334,7 +331,7 @@ test("захиалга оруулах: 5 даралт нэг захиалга, �
 
 test("STAFF-д данс, тайлан, шалгах төлбөр харагдахгүй, хориотой хаяг руу хүсэлт ч явахгүй", async () => {
   const server = adminServer({ role: "STAFF" });
-  const hidden = ["Шалгах төлбөр", "Тайлан", "Дансаар орсон", "Захиалга оруулах", "Баталгаажуулах", "Буцаалт бүртгэх", "Лизингийн тооцоо", "Тохиргоо"];
+  const hidden = ["Шалгах төлбөр", "Тайлан", "Дансаар орсон", "Захиалга оруулах", "Захиалсан болгох", "Буцаалт бүртгэх", "Лизингийн тооцоо", "Тохиргоо"];
   const check = async (where) => {
     const text = await body();
     for (const word of hidden) assert.ok(!text.includes(word), `${where}: ${word}`);

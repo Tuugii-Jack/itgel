@@ -3,7 +3,8 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startFakeQpay } from './helpers/fakeQpay.js';
 
 /** Дотоод захиалгын код хэрэглэгчийн QPay-ийн утга, и-мэйл, SMS, алдааны бичвэрт гарахгүй. Жинхэнэ үйлчилгээ рүү юу ч гарахгүй. */
-const CODE = /PH-/;
+/** Дотоод код, хуучин «Баталгаажсан» төлөв хоёул хүнд харагдахгүй. */
+const CODE = /PH-|[Бб]аталгааж(?:сан|лаа)/;
 const mail = vi.hoisted(() => ({ sent: [] as { to: string; subject: string; text: string; html?: string }[] }));
 vi.mock('../src/services/mail.js', async (original) => ({ ...await original<typeof import('../src/services/mail.js')>(), sendMail: async (letter: (typeof mail.sent)[number]) => { mail.sent.push(letter); return { ok: true }; } }));
 
@@ -84,15 +85,15 @@ describe('QPay-ийн утга', () => {
   });
 });
 
-it('баталгаажсан и-мэйл бараагаа нэрлэнэ', async () => {
-  const { order, who } = await made(['Модон ор', 'Ширээ'], {}, { email: `${randomUUID()}@itgel.test`, emailVerifiedAt: new Date(), notifyPayment: true });
-  const { notifyOrderConfirmed } = await import('../src/modules/orders/notify.js');
+it('«Төлбөр орлоо» и-мэйл бараагаа нэрлэнэ', async () => {
+  const { order, who } = await made(['Модон ор', 'Ширээ'], { status: 'CONFIRMED', paidAmount: 120_000, dueAmount: 0 }, { email: `${randomUUID()}@itgel.test`, emailVerifiedAt: new Date(), notifyPayment: true });
+  const { notifyOrderPlaced } = await import('../src/modules/orders/notify.js');
   mail.sent.length = 0;
-  expect(await notifyOrderConfirmed(order)).toBe(true);
+  expect(await notifyOrderPlaced(order)).toBe(true);
   expect(mail.sent).toHaveLength(1);
   const [letter] = mail.sent;
-  expect(letter).toMatchObject({ to: who.email, subject: 'Итгэл — Захиалга баталгаажлаа: Модон ор ба 1 бараа' });
-  expect(letter!.text).toContain('Таны «Модон ор ба 1 бараа» захиалгын төлбөрийг хүлээн авч');
+  expect(letter).toMatchObject({ to: who.email, subject: 'Итгэл — Төлбөр орлоо: Модон ор ба 1 бараа' });
+  expect(letter!.text).toContain('Таны «Модон ор ба 1 бараа» захиалгын төлбөр орлоо');
   expect(`${letter!.subject}\n${letter!.text}\n${letter!.html}`).not.toMatch(CODE);
 });
 

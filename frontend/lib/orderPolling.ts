@@ -36,7 +36,7 @@ export function isTrackPaymentOpen(order: PollOrder | null | undefined): boolean
   if (!order || order.status === "CANCELLED") return false;
   if (!awaitingPayment(order.paymentState) || order.dueAmount <= 0) return false;
   const goodsPaid = order.paidAmount - order.refundedAmount >= order.subtotal;
-  if (!order.isLeasing && goodsPaid && ["IN_BATCH", "IN_TRANSIT", "ARRIVED"].includes(order.status)) {
+  if (!order.isLeasing && goodsPaid && ["CONFIRMED", "IN_BATCH", "IN_TRANSIT", "ARRIVED"].includes(order.status)) {
     // Карго, хадгалалтын хураамж: бараа ирж, авах аргаа сонгосны дараа. Дэлгүүр төлбөр орсны дараа л бараагаа өгдөг
     // бөгөөд бэлэн мөнгө авдаггүй тул өөрөө авах хүн ч эндээс төлнө.
     const items = order.items ?? [];

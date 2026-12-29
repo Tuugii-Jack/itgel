@@ -20,12 +20,12 @@ export const ORDER_STATUS_TONE: Record<OrderStatus, Tone> = {
 };
 
 export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
-  NEW: "Шинэ",
-  CONFIRMED: "Баталгаажсан",
-  IN_BATCH: "Багцад орсон",
-  IN_TRANSIT: "Зам дээр",
-  ARRIVED: "Агуулахад ирсэн",
-  HANDED_OVER: "Хүлээлгэн өгсөн",
+  NEW: "Төлөөгүй",
+  CONFIRMED: "Захиалсан",
+  IN_BATCH: "Захиалсан",
+  IN_TRANSIT: "Замд",
+  ARRIVED: "Ирсэн",
+  HANDED_OVER: "Олгосон",
   CANCELLED: "Цуцлагдсан",
 };
 
@@ -60,8 +60,9 @@ export function ProductStatusBadge({ status }: { status: ProductStatus }) {
   return <Badge tone={PRODUCT_STATUS_TONE[status]}>{PRODUCT_STATUS_LABEL[status]}</Badge>;
 }
 
-export function OrderBadge({ status }: { status: OrderStatus }) {
-  return <Badge tone={ORDER_STATUS_TONE[status]}>{ORDER_STATUS_LABEL[status]}</Badge>;
+/** `label` нь серверийн бодсон төлөв: «2 нь ирсэн, 1 нь замд». */
+export function OrderBadge({ status, label }: { status: OrderStatus; label?: string }) {
+  return <Badge tone={ORDER_STATUS_TONE[status]}>{label ?? ORDER_STATUS_LABEL[status]}</Badge>;
 }
 
 export function LeasingBadge() {

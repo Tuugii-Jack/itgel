@@ -6,6 +6,7 @@ import { audit } from '../../lib/audit.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { closeOrderInvoices } from '../../modules/orders/cancel.js';
+import { assertCartPayable } from '../../modules/orders/cart.js';
 import { ORDER_EDIT } from '../../modules/orders/edit.js';
 import { qpayDescription } from '../../lib/orderWords.js';
 import { customerRateLimit } from '../../lib/rateLimit.js';
@@ -215,6 +216,8 @@ publicQpayRouter.post(
         },
       );
     }
+
+    await assertCartPayable(order.id);
 
     if (amount <= 0) {
       if (order.isLeasing && leasing.nextPayKind === 'PRINCIPAL') {

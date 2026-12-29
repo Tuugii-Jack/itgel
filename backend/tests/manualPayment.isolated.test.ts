@@ -61,7 +61,7 @@ const pay = (one: Placed, method: string, { by = who.ADMIN, key = randomUUID(), 
   send({ ...by.headers, 'Idempotency-Key': key }, 'POST', `/admin/orders/${one.id}/payments`, { method, amount, due, ...(method === 'BANK_TRANSFER' && { reference: ref() }), ...extra });
 const ledger = async (one: Placed, by: By = who.ADMIN) => (await send(by.headers, 'GET', `/admin/orders/${one.id}/payments`)).data;
 const preview = (one: Placed, paymentId: string, by: By = who.ADMIN) => send(by.headers, 'GET', `/admin/orders/${one.id}/payments/${paymentId}/correction`);
-const seenOf = (data: any) => ({ dueAfter: data.dueAfter, handedQty: data.handedQty, courierQty: data.courierQty, settled: data.settled });
+const seenOf = (data: any) => ({ dueAfter: data.dueAfter, handedQty: data.handedQty, courierQty: data.courierQty, settled: data.settled, toCart: data.toCart });
 const correct = (one: Placed, paymentId: string, seen: unknown, { by = who.ADMIN, key = randomUUID(), reason = 'Өөр захиалгынх' }: { by?: By; key?: string; reason?: string } = {}) =>
   send({ ...by.headers, 'Idempotency-Key': key }, 'POST', `/admin/orders/${one.id}/payments/${paymentId}/correction`, { reason, seen });
 /** Залруулаад үр дүнг буцаана. */
@@ -76,7 +76,7 @@ async function give(one: Placed): Promise<string> {
 const CLEAN = { rows: [], paid: 0, refunded: 0, due: 10_000 };
 
 describe('гараар бүртгэх', () => {
-  it('карт, бэлэн, данс: бүтэн ба хэсэгчлэн; хэн, арга, дугаар нь дэвтэрт; ажилтан баталгаажуулна', async () => {
+  it('карт, бэлэн, данс: бүтэн ба хэсэгчлэн; хэн, арга, дугаар нь дэвтэрт; бүтэн төлмөгц шууд «Захиалсан»', async () => {
     const id = randomUUID().slice(0, 8);
     for (const [method, extra, reference] of [['CARD', { reference: ' 0042 ' }, '0042'], ['CARD', {}, null], ['CASH', { reference: 'x' }, null], ['BANK_TRANSFER', { reference: `хб  ${id}` }, `ХБ ${id.toUpperCase()}`]] as const) {
       const one = await order();
@@ -84,14 +84,16 @@ describe('гараар бүртгэх', () => {
       expect([done.status, done.message, done.data?.replayed]).toEqual([201, '', false]);
       const [payment] = (await one.now()).payments;
       expect(payment).toMatchObject({ kind: 'PAYMENT', method, amount: 10_000, reference, payeeKind: 'SHOP', actor: `admin:${who.ADMIN.id}` });
-      // Одоогийн дүрэм: дэлгүүрийн захиалгыг ажилтан өөрөө баталгаажуулна.
-      expect([(await one.now()).status, (await one.now()).dueAmount]).toEqual(['NEW', 0]);
+      expect([(await one.now()).status, (await one.now()).dueAmount]).toEqual(['CONFIRMED', 0]);
       expect((await ledger(one)).payments[0]).toMatchObject({ by: who.ADMIN.name, corrected: false, correctable: true });
       expect(await prisma.auditLog.count({ where: { action: 'PAYMENT_RECORDED', entityId: one.id, actor: `admin:${who.ADMIN.id}` } })).toBe(1);
     }
     const part = await order();
     expect((await pay(part, 'CASH', { amount: 4_000 })).status).toBe(201);
     expect(await part.money()).toEqual({ rows: [['PAYMENT', 'CASH', 4_000]], paid: 4_000, refunded: 0, due: 6_000 });
+    expect((await part.now()).status).toBe('NEW');
+    expect((await pay(part, 'CARD', { amount: 6_000, due: 6_000 })).status).toBe(201);
+    expect((await part.now()).status).toBe('CONFIRMED');
   });
 
   it('эрх: зөвхөн ADMIN; OWNER зөвхөн харна; STAFF, LEASING, хэрэглэгч, зочин чадахгүй', async () => {
@@ -268,16 +270,15 @@ describe('захиалгатай хамт төлөх', () => {
   }
   const NOTHING = { orders: 0, payments: 0, stock: 5 };
 
-  it('захиалга, төлбөр хамт: карт, бэлэн, данс, хэсэгчлэн; захиалга шинэ хэвээр, ажилтан баталгаажуулна', async () => {
+  it('захиалга, төлбөр хамт: карт, бэлэн, данс, хэсэгчлэн; бүтэн төлсөн бол шууд «Захиалсан»', async () => {
     for (const [method, amount, extra] of [['CASH', 40_000, {}], ['CARD', 15_000, { reference: '77' }], ['BANK_TRANSFER', 40_000, { reference: ref() }]] as const) {
       const { create, state } = await shelf();
       const made = await create({ method, amount, ...extra });
       expect([made.status, made.message]).toEqual([201, '']);
-      expect(made.data).toMatchObject({ status: 'NEW', paidAmount: amount, dueAmount: 40_000 - amount });
+      expect(made.data).toMatchObject({ status: amount === 40_000 ? 'ARRIVED' : 'NEW', statusLabel: amount === 40_000 ? 'Ирсэн' : 'Төлөөгүй', paidAmount: amount, dueAmount: 40_000 - amount });
       expect(await prisma.payment.findFirstOrThrow({ where: { orderId: made.data.id } })).toMatchObject({ method, amount, payeeKind: 'SHOP', actor: `admin:${who.ADMIN.id}` });
       expect((await prisma.orderItem.findFirstOrThrow({ where: { orderId: made.data.id } })).stockHold).toBe('CONSUMED');
       expect(await state()).toMatchObject({ orders: 1, payments: 1 });
-      expect((await send(who.ADMIN.headers, 'PATCH', `/admin/orders/${made.data.id}/status`, { status: 'CONFIRMED' })).status).toBe(amount === 40_000 ? 200 : 409);
     }
   });
 
@@ -314,7 +315,7 @@ describe('буруу бүртгэснийг залруулах', () => {
       const one = await order();
       expect((await pay(one, method, { amount: 7_000 })).status).toBe(201);
       const id = (await one.now()).payments[0]!.id, before = (await preview(one, id)).data;
-      expect(before).toEqual({ amount: 7_000, method, paidAmount: 7_000, dueAmount: 3_000, dueAfter: 10_000, handedQty: 0, courierQty: 0, settled: false });
+      expect(before).toEqual({ amount: 7_000, method, paidAmount: 7_000, dueAmount: 3_000, dueAfter: 10_000, handedQty: 0, courierQty: 0, settled: false, toCart: false });
       expect((await correct(one, id, seenOf(before), { reason: '  ' })).status).toBe(400);
       expect((await correct(one, id, { ...seenOf(before), dueAfter: 1 })).code).toBe('CORRECTION_CHANGED');
       expect((await correct(one, id, seenOf(before))).message).toBe('');

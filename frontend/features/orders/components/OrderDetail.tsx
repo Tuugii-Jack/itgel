@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { Download, Printer } from "lucide-react";
-import { LeasingBadge, LeasingGoodsBadge, ORDER_STATUS_LABEL, PageHead, Panel } from "@/components/admin/shared";
+import { LeasingBadge, LeasingGoodsBadge, PageHead, Panel } from "@/components/admin/shared";
 import { OrderQpayCard } from "@/components/admin/OrderQpay";
 import { OrderExportPanel } from "@/components/admin/OrderExportPanel";
 import { SmsPreviewDialog } from "@/components/leasing/SmsPreviewDialog";
@@ -11,7 +11,7 @@ import { Badge, Button, buttonClass, ErrorNote, LinkPending, Notice, ProgressStr
 import { LeasingOrderBody } from "@/features/leasing/components/LeasingOrderBody";
 import { adminApi } from "@/lib/api";
 import { useAdminSession } from "@/lib/admin-session";
-import { recentLabel } from "@/lib/format";
+import { money, recentLabel } from "@/lib/format";
 import { hasCustomizedSms } from "@/lib/smsEditOnce";
 import { useToast } from "@/lib/toast";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
@@ -26,7 +26,9 @@ import { PaymentSummary } from "./PaymentSummary";
 import { RecordPayment } from "./RecordPayment";
 import { RecordRefund } from "./RecordRefund";
 import { SwapItem } from "./SwapItem";
-import { ORDER_FLOW, useStatusActions } from "./StatusActions";
+import { isGoodsPaid } from "@/lib/orderPayLine";
+import { STATE_STEPS, stepOf } from "../lib/states";
+import { useStatusActions } from "./StatusActions";
 
 /** Захиалгын дэлгэрэнгүй: үндсэн админ, лизингийн портал хоёулаа. Мөнгө, бараа, түүх нэг хуудсанд. */
 export function OrderDetail({
@@ -74,6 +76,8 @@ export function OrderDetail({
     error: failureOf("status"),
     shortfall,
     unpaid: (order?.dueAmount ?? 0) > 0 && order?.status === "NEW",
+    mayPlace: user?.role === "ADMIN",
+    goodsPaid: Boolean(order && isGoodsPaid(order)),
     onShortfallClose: () => setShortfall(null),
   });
   const back = { label: backLabel, onClick: onClose };
@@ -120,7 +124,7 @@ export function OrderDetail({
 
   const { totals } = ledger;
   const canRecord = roleAllowsRecording && ledger.manualPayment?.allowed === true && !order.debtClosedAt && totals.dueAmount > 0;
-  const step = ORDER_FLOW.indexOf(order.status);
+  const mixed = (order.states?.length ?? 0) > 1, stillOwes = !leasingPortal && order.status !== "NEW" && order.status !== "CANCELLED" && !order.debtClosedAt && !isGoodsPaid(order);
   const kind = leasingPortal ? null : order.isLeasing ? "лизингийн захиалга" : order.isResale ? "лизингийн бэлэн борлуулалт" : null;
 
   return (
@@ -159,11 +163,12 @@ export function OrderDetail({
       <div className={`mb-4 flex flex-col gap-3 lg:mb-5${leasingPortal ? " empty:hidden" : ""}`}>
         {order.status === "CANCELLED"
           ? <Notice tone="danger" title="Захиалга цуцлагдсан">{canWriteStatus ? "Андуурсан бол «Бусад үйлдэл» дотроос цуцлалтыг буцаана." : ""}</Notice>
-          : !leasingPortal && <Panel className="px-4 py-4 lg:px-6 lg:py-5"><ProgressStrip label="Захиалгын явц" steps={ORDER_FLOW.map((key) => ORDER_STATUS_LABEL[key])} current={step} /></Panel>}
+          : !leasingPortal && <Panel className="px-4 py-4 lg:px-6 lg:py-5"><ProgressStrip label="Барааны явц" steps={STATE_STEPS} current={stepOf(order.states ?? [])} />{mixed && <p className="tnum mt-3 mb-0 text-[16px] font-semibold">{order.statusLabel}</p>}</Panel>}
+        {stillOwes && <Notice tone="warn" title={`Барааны төлбөр дутуу, үлдэгдэл ${money(order.dueAmount)}`}>{order.placedByAdminAt ? `ADMIN ${recentLabel(order.placedByAdminAt)} дутуу төлбөртэй «Захиалсан»-д оруулсан. ` : ""}Бүрэн төлөх хүртэл барааг олгохгүй, жолоочид өгөхгүй.</Notice>}
         {!leasingPortal && order.completion && <Completion completion={order.completion} />}
         {stale && <Notice tone="warn" title={stale} />}
         {lockShopPayments && <Notice tone="info">Лизингийн QPay, буцаалтыг лизингийн админ хариуцна. Гараар авсан төлбөрийг зөвхөн үндсэн ADMIN энд бүртгэнэ.</Notice>}
-        {order.mixedOwnership && !canWritePayments && <Notice tone="warn">Холимог эзэмшлийн хуучин захиалга. Төлөв, цуцлалт, төлбөр, нөөцийг эзэмшигч удирдана. Хуваарилсан дүн нь баталгаажсан эзний орлого биш, хуваарилаагүй үлдэгдэл тусдаа харагдана.</Notice>}
+        {order.mixedOwnership && !canWritePayments && <Notice tone="warn">Холимог эзэмшлийн хуучин захиалга. Төлөв, цуцлалт, төлбөр, нөөцийг эзэмшигч удирдана. Хуваарилсан дүн нь эзний орсон орлого биш, хуваарилаагүй үлдэгдэл тусдаа харагдана.</Notice>}
       </div>
 
       {leasingPortal ? <LeasingOrderBody detail={detail} order={order} ledger={ledger} api={api} onChanged={onChanged} /> : (
