@@ -5,7 +5,7 @@ const db = vi.hoisted(() => ({
   tx: {
     $queryRaw: vi.fn(),
     $executeRaw: vi.fn(),
-    actorIdempotency: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+    actorIdempotency: { findUnique: vi.fn(), createMany: vi.fn(), update: vi.fn() },
     order: {
       findFirst: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(),
       findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn(),
@@ -94,12 +94,10 @@ beforeEach(() => {
     waiting.handedOverAt = new Date();
     return 1;
   });
-  db.tx.actorIdempotency.findUnique.mockResolvedValue(null);
-  db.tx.actorIdempotency.create.mockImplementation(async ({ data }) => ({
-    id: 'idem-1',
-    response: null,
-    ...data,
-  }));
+  db.tx.actorIdempotency.createMany.mockImplementation(async ({ data }) => {
+    db.tx.actorIdempotency.findUnique.mockResolvedValue({ id: 'idem-1', response: null, ...data[0] });
+    return { count: 1 };
+  });
   db.tx.actorIdempotency.update.mockResolvedValue({});
   db.tx.order.findFirst.mockImplementation(async () => ({ ...order }));
   db.tx.order.findUnique.mockImplementation(async () => ({ ...order }));

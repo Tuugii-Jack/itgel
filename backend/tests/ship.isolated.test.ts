@@ -365,6 +365,16 @@ describe('зэрэгцээ', () => {
     expect(won).toHaveLength(RACES);
   }, 120_000);
 
+  it('нэг түлхүүртэй өөр хоёр сонголт яг зэрэг: нэг нь болж, нөгөө нь 409', async () => {
+    const results = await race(30, async () => {
+      const [a, b] = [await goods(), await goods()], key = randomUUID();
+      await Promise.all([order([{ item: a }]), order([{ item: b }])]);
+      const replies = await Promise.all([ship([a], {}, { key }), ship([b], {}, { key })]);
+      return { statuses: replies.map((reply) => reply.status).sort(), code: replies.find((reply) => reply.status === 409)?.code, batches: [await a.batch(), await b.batch()].filter(Boolean).length };
+    });
+    for (const result of results) expect(result).toEqual({ statuses: [201, 409], code: 'IDEMPOTENCY_KEY_REUSED', batches: 1 });
+  });
+
   it(`буцаах ба ирэлт бүртгэх зэрэг: ${RACES} удаа, аль нэг нь л болно`, async () => {
     const outcomes = await race(RACES, async () => {
       const item = await goods(), buyer = await order([{ item, qty: 2 }]), done = await shipped([item]);
