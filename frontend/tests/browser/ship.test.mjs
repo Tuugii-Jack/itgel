@@ -24,13 +24,13 @@ const PATH = "/workspace/shop/orders/by-product";
 const open = async (server, query = "", size = WIDE) => {
   page = await chrome.newPage({ origin: web.origin, api: server.api, ...ADMIN, ...size });
   await page.goto(PATH + query);
-  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => ({ focus() {}, print() {}, close() {}, addEventListener() {}, document: { readyState: "complete" } }); });
+  await page.eval(() => { window.printed = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.printed.push(text)); return "about:blank"; }; window.open = () => ({ focus() {}, print() {}, close() {}, addEventListener() {}, document: { readyState: "complete" } }); const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (!this.download) click.call(this); }; });
 };
-const shot = async (name) => { if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/${name}.png`, await page.screenshot()); };
+const shot = async (name) => { if (process.env.SHOTS) await sleep(400); if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/${name}.png`, await page.screenshot()); };
 const flat = async () => assert.equal(await page.eval(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
 const body = () => page.eval(() => document.body.innerText);
 const tabs = () => page.eval(() => [...document.querySelectorAll('nav[aria-label="Гаргалтын шүүлт"] button')].map((e) => e.innerText.replace(/\s+/g, " ").trim()));
-const tab = (start) => page.waitFor(`таб «${start}»`, (text) => { const e = [...document.querySelectorAll("main nav button, dialog nav button")].find((b) => b.innerText.trim().startsWith(text)); e?.click(); return Boolean(e); }, start);
+const tab = (start) => page.waitFor(`таб «${start}»`, (text) => { const e = [...document.querySelectorAll("main nav button, dialog nav button")].find((b) => b.innerText.replace(/\s+/g, " ").trim().startsWith(text)); e?.click(); return Boolean(e); }, start);
 const cards = () => page.eval(() => [...document.querySelectorAll("main li h2")].map((e) => e.innerText.trim()));
 const only = (...names) => page.waitFor(`бараа ${names}`, (want) => !document.querySelector('main [aria-busy="true"]') && JSON.stringify([...document.querySelectorAll("main li h2")].map((e) => e.innerText.trim())) === JSON.stringify(want), names);
 const pick = (name) => page.waitFor(`${name} сонгох`, (n) => { const e = document.querySelector(`main input[type="checkbox"][aria-label^="${n}, "]`); if (!e || e.disabled) return false; e.click(); return true; }, name);

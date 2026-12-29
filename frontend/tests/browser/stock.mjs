@@ -311,7 +311,8 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         const busy = own.filter(({ round }) => stateOf(round) !== "waiting");
         if (busy.length > 0) return refuse(409, `Замд болгоогүй. ${busy.map(({ round }) => `«${round.name}»: аль хэдийн «${round.batch?.name}»-нд орсон`).join(". ")}.`, { code: "NOT_SHIPPABLE", rounds: [] });
         const label = (selections) => Object.values(selections).filter(Boolean).join(", ");
-        const changes = own.flatMap(({ seen, round }) => round.byVariant.flatMap((variant) => { const was = seen.variants.find((entry) => label(entry.selections) === label(variant.selections))?.qty ?? 0; return was === variant.qty ? [] : [{ roundId: round.roundId, name: round.name, label: label(variant.selections), seen: was, now: variant.qty }]; }));
+        const count = (variants, name) => sum(variants.filter((entry) => label(entry.selections) === name), (entry) => entry.qty);
+        const changes = own.flatMap(({ seen, round }) => [...new Set(round.byVariant.map((variant) => label(variant.selections)))].flatMap((name) => { const was = count(seen.variants, name), now = count(round.byVariant, name); return was === now ? [] : [{ roundId: round.roundId, name: round.name, label: name, seen: was, now }]; }));
         if (changes.length > 0) return refuse(409, "Хэвлэснээс хойш тоо өөрчлөгдсөн. Замд болгоогүй.", { code: "COUNT_CHANGED", changes });
         const old = body.batchId && server.batches.find((batch) => batch.id === body.batchId), batch = old || batchOf(`s${server.shipKeys.size + 1}`, body.name, "IN_TRANSIT", [], { etaFrom: body.etaFrom && noon(body.etaFrom), etaTo: body.etaTo && noon(body.etaTo) });
         if (!old) server.batches.unshift(batch);
