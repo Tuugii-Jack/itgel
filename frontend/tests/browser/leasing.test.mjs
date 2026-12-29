@@ -310,7 +310,7 @@ test("загвар: хадгалахад зөвхөн тэр талбар явн
   // Хадгалаагүй загвар зөвхөн энэ удаа: бичвэр шинэчлэгдэнэ, хайлт бичвэрийг арилгахгүй.
   await page.press("Зөвхөн энэ удаа хэрэглэх");
   await page.waitFor("жишээ мессеж", () => document.querySelector('[aria-label="SMS сануулах"]').innerText.includes("Шинэ загвар Г. Содон 328,000"));
-  await set('main input[placeholder^="Код"]', "Содон");
+  await set('main input[placeholder^="Нэр, утас"]', "Содон");
   await page.waitFor("хайлт", () => document.querySelectorAll("tbody tr").length === 1);
   assert.ok((await body()).includes("Шинэ загвар Г. Содон"));
   await page.press("Загвар засах");
