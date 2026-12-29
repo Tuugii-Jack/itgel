@@ -84,7 +84,7 @@ test("цуцлах асуулт нээлттэй байхад буцах тов�
 });
 
 test("бөөнөөр «Захиалсан» болгох товч байхгүй: төлбөр орвол өөрөө болно, ADMIN нэг нэгээр нь мөрөөс нь оруулна", async () => {
-  await open(adminServer(), "/workspace/shop?status=NEW");
+  await open(adminServer(), "/workspace/shop?list=1&status=NEW");
   await page.text("Тавиур 001ABC");
   await pick("Тавиур 000ABC", "Тавиур 001ABC");
   await page.text("2 захиалга сонгосон");
@@ -110,11 +110,11 @@ test("бөөнөөр цуцлахад кодтой нь асууж, нэг хү�
 });
 
 test("шүүлт, хайлт, нээлттэй захиалга URL-д; буцахад жагсаалт хэвээр, дахин татахгүй", async () => {
-  await open(adminServer({ orders: many(60) }), "/workspace/shop?status=ARRIVED&q=ABC");
+  await open(adminServer({ orders: many(60) }), "/workspace/shop?list=1&status=ARRIVED&q=ABC");
   await page.waitFor("шүүсэн", () => [...document.querySelectorAll("tbody tr")].length === 8);
   assert.equal(await page.eval(() => document.querySelector('nav[aria-label="Төлөв"] [aria-pressed="true"]').innerText.trim().startsWith("Ирсэн")), true);
   await page.press("Бүгд");
-  await page.waitFor("бүх мөр", () => location.search === "?q=ABC&list=1" && document.querySelectorAll("tbody tr").length === 30);
+  await page.waitFor("бүх мөр", () => location.search === "?list=1&q=ABC" && document.querySelectorAll("tbody tr").length === 30);
   await page.eval(() => window.scrollTo(0, 900));
   const lists = sent("GET", "/admin/orders").length;
   await page.eval(() => [...document.querySelectorAll("tbody a")].find((e) => e.innerText === "Тавиур 020ABC").click());

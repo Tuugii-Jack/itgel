@@ -34,6 +34,13 @@ const tab = (label, start) => page.waitFor(`таб «${start}»`, ([name, text])
 const only = (...want) => page.waitFor(`хүмүүс ${want}`, (list) => { const seen = [...document.querySelectorAll('tbody tr a[href*="person="], main li a[href*="?person="]:not([href*="handover"])')].filter((e) => !e.getAttribute("href").includes("handover")).map((e) => (e.querySelector("strong") ?? e).innerText.trim()); return !document.querySelector('main [aria-busy="true"]') && JSON.stringify(seen) === JSON.stringify(list); }, want);
 const press = (label) => page.waitFor(label, (name) => { const e = [...document.querySelectorAll("main button, main a, dialog button")].find((x) => x.getClientRects().length && !x.disabled && (x.getAttribute("aria-label") ?? x.innerText.trim()) === name); e?.click(); return Boolean(e); }, label);
 const search = () => page.eval(() => decodeURIComponent(location.search));
+/** «Төлөөгүй», «Цуцлагдсан»: гарчиг, буцах, хайлт, жагсаалт, Хэвлэх, Excel л. */
+const plain = async () => {
+  await page.settled();
+  assert.deepEqual([await tabs("Хэсэг"), await tabs("Төлөв")], [[], []]);
+  await hasNot("Устсан", "Бүх багц", "Шүүлт цэвэрлэх", "Сонгох");
+  assert.deepEqual(await page.eval(() => [document.querySelectorAll('main input[type="checkbox"], main select').length, [...document.querySelectorAll("main button")].map((e) => e.innerText.trim()).filter((text) => ["Хэвлэх", "Excel"].includes(text)), Boolean(document.querySelector('main input[placeholder="Нэр, утас, и-мэйл"]'))]), [0, ["Хэвлэх", "Excel"], true]);
+};
 const wrote = (path) => page.requests.filter((r) => r.method !== "GET" && (!path || r.path === path));
 const asked = (path) => page.requests.filter((r) => r.method === "GET" && r.path === path);
 const lineOf = (name) => page.eval((n) => [...document.querySelectorAll("tbody tr, main li")].find((e) => e.innerText.includes(n))?.innerText.replace(/\s+/g, " ").trim(), name);
@@ -167,6 +174,7 @@ for (const size of SCREENS) {
     await page.text("Төлөөгүй захиалга");
     await page.text("Тавиур 007ABC");
     await flat();
+    await plain();
     await shot(`unpaid-${size.width}`);
     const place = await page.eval(() => [...document.querySelectorAll("button[aria-label]")].find((e) => e.getAttribute("aria-label").includes("Тавиур 003ABC") && e.innerText === "Захиалсан болгох").getAttribute("aria-label"));
     await press(place);
@@ -182,10 +190,41 @@ for (const size of SCREENS) {
     await page.goto("/workspace/shop?stage=cancelled");
     await page.text("Цуцлагдсан захиалга");
     await page.text("Х. Энэрэл");
+    await flat();
+    await plain();
+    await shot(`cancelled-${size.width}`);
+    await page.eval(() => document.querySelector('input[placeholder="Нэр, утас, и-мэйл"]').focus());
+    await page.type("байхгүй хүн");
+    await page.text("Захиалга олдсонгүй.");
+    await plain();
     await page.goto("/workspace/shop?deleted=1");
     await page.text("Устсан захиалга");
   });
 }
+
+test("хуучин холбоос ижил утгатай цэсэндээ очно; тохирох цэсгүй нь жагсаалтдаа", async () => {
+  const server = shop();
+  for (const [from, to, ...names] of [
+    ["?status=CONFIRMED", "?sub=waiting", "Б. Болор", "Ч. Мишээл"], ["?status=IN_BATCH", "?sub=waiting", "Б. Болор", "Ч. Мишээл"], ["?status=IN_TRANSIT", "?sub=transit", "Б. Болор"],
+    ["?status=ARRIVED&q=сувд", "?q=сувд&tab=arrived", "О. Сувд"], ["?status=HANDED_OVER", "?tab=taken", "Б. Болор"], ["?stage=done", "?tab=taken", "Б. Болор"],
+  ]) {
+    await open(server, encodeURI(from));
+    await only(...names);
+    assert.deepEqual([await search(), await page.eval(() => document.querySelector("h1").innerText), await tabs("Хэсэг")], [to, "Захиалга", []], from);
+    assert.equal(asked("/admin/orders").length, 0, `${from}: хуучин жагсаалт татахгүй`);
+    await page.close();
+  }
+  for (const [path, title] of [["?status=NEW", "Төлөөгүй захиалга"], ["?status=NEW&stage=active", "Төлөөгүй захиалга"], ["?status=CANCELLED", "Цуцлагдсан захиалга"]]) {
+    await open(server, path);
+    await page.text(title);
+    await plain();
+    await page.close();
+  }
+  await open(server, "?claimed=1");
+  await page.text("Шилжүүлсэн гэсэн");
+  await page.goto("/workspace/shop?stage=active&status=HANDED_OVER");
+  await page.waitFor("жагсаалт", () => document.querySelector('nav[aria-label="Төлөв"] [aria-pressed="true"]')?.innerText.startsWith("Олгосон, төлбөр дутуу"));
+});
 
 test("хайлт: нэр, утас, бараа, дотоод код; хоосон бол бусад цэс, төлөөгүйгээс хайх зам", async () => {
   await open(shop());
