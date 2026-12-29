@@ -94,6 +94,16 @@ model Category {
   @@index([isActive, sortOrder])
 }
 
+/// Барааны төрлийн бэлэн жагсаалтад админы нэмсэн нэр. Барааны төрөл `ProductVariant.kind`-д өөрөө хадгалагдана.
+model OptionType {
+  id        String   @id @default(cuid())
+  name      String
+  /// Жижиг үсгээр, нэг зайтай: ижил нэр нэг л удаа.
+  key       String   @unique
+  createdBy String
+  createdAt DateTime @default(now())
+}
+
 /**
  * Барааны загвар — дахин ашиглагдах хэсэг.
  *

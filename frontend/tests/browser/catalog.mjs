@@ -12,6 +12,7 @@ export const ubDate = (ahead) => new Date(Date.now() + (8 + ahead * 24) * HOUR).
 const CATEGORIES = ["Гэр ахуйн тавилга", "Цахилгаан бараа", "Хүүхдийн хувцас", "Улирлын бараа"].map((name, i) => ({ id: `cat${i}`, name, isActive: i !== 3, sortOrder: i, createdAt: "2026-12-01T00:00:00.000Z" }));
 export const SIZE = { name: "Урт", values: ["120 см", "160 см", "200 см"] };
 export const COLOR = { name: "Өнгө", values: ["Хар", "Цагаан"] };
+const PRESETS = ["Хэмжээ", "Өнгө", "Код", "Багтаамж", "Материал", "Загвар", "Амт"];
 export const combos = (options) => options.reduce((all, option) => all.flatMap((row) => option.values.map((value) => ({ ...row, [option.name]: value }))), [{}]);
 const price = (selections, sellPrice) => ({ kind: "", value: "", selections, price: sellPrice, sellPrice, costPrice: 0 });
 
@@ -44,7 +45,7 @@ const many = (n) => Array.from({ length: n }, (_, i) => product(`x${i}`, `Бар
  */
 export function catalogServer({ role = "ADMIN", count = 0, long = false, products = count ? many(count) : FEW() } = {}) {
   return adminServer({ role, more: (server, { full, refuse }) => {
-    Object.assign(server, { products, categories: CATEGORIES.map((row) => ({ ...row })), net: "ok", uploads: () => null, uploaded: 0, slow: {}, nextId: 0 });
+    Object.assign(server, { products, categories: CATEGORIES.map((row) => ({ ...row })), net: "ok", uploads: () => null, uploaded: 0, slow: {}, nextId: 0, types: [] });
     if (long) {
       products.forEach((row) => { row.name = LONG.product; row.options = row.options.map((option) => ({ name: LONG.name.slice(0, 40), values: option.values.map((_, i) => `${LONG.name.slice(0, 36)}${i}`) })); row.rounds.forEach((r) => { r.optionPrices = []; r.skuStocks = []; if (r.batch) r.batch = { ...r.batch, name: LONG.batch }; }); });
       server.categories.forEach((row) => { row.name = LONG.name; });
@@ -80,6 +81,17 @@ export function catalogServer({ role = "ADMIN", count = 0, long = false, product
 
     return ({ method, path, query: raw, body }) => {
       const query = new URLSearchParams(raw);
+      /* Төрлийн бэлэн жагсаалт (backend/src/modules/catalog/optionTypes.ts): үндсэн нэрс, араас нь админы нэмсэн; ижил нэр нэг л удаа. */
+      if (path === "/admin/option-types" && method === "GET") return { delay: server.delay, ...(server.typesFail ?? { body: { data: [...PRESETS.map((name) => ({ id: null, name })), ...server.types] } }) };
+      if (path.startsWith("/admin/option-types")) return write(() => {
+        if (role !== "ADMIN") return fail(403, "FORBIDDEN", "Төрлийн жагсаалтыг зөвхөн үндсэн ADMIN өөрчилнө.");
+        if (method === "DELETE") { server.types = server.types.filter((row) => row.id !== path.split("/").at(-1)); return { body: { data: { id: path.split("/").at(-1) } } }; }
+        const name = body.name.replace(/\s+/g, " ").trim(), same = (row) => row.name.toLowerCase() === name.toLowerCase(), old = [...PRESETS.map((preset) => ({ id: null, name: preset })), ...server.types].find(same);
+        if (old) return { body: { data: old } };
+        const made = { id: `type${++server.nextId}`, name };
+        server.types.push(made);
+        return { status: 201, body: { data: made } };
+      });
       if (!full && /^\/admin\/categories/.test(path)) return fail(403, "FORBIDDEN", "Хандах эрхгүй.");
       if (path === "/admin/categories" && method === "GET") return { delay: server.delay, body: { data: [...server.categories].sort(byName).map((row) => ({ ...row, productCount: live().filter((p) => p.categoryId === row.id).length })) } };
       if (path === "/admin/categories") return write(() => { const made = { id: `new${++server.nextId}`, name: body.name, isActive: true, sortOrder: body.sortOrder ?? 0, createdAt: hours(0) }; server.categories.push(made); return { status: 201, body: { data: made } }; });

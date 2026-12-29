@@ -273,9 +273,15 @@ test("бараа засах: бие хуучинтай ижил; тайлбар�
   assert.deepEqual(second.options[1].values, ["Хар", "Цагаан", "Саарал"]);
 });
 
-/** «Төрөл нэмэх» → «Өөр төрөл» → нэрийг нь бичнэ. */
+/** ADMIN: «Төрөл нэмэх» → «Шинэ төрөл» → зөвхөн энэ бараанд. Бусад: «Өөр төрөл» → нэрийг нь мөрөнд нь бичнэ. */
 const ownType = async (name) => {
   await click("Төрөл нэмэх");
+  if ((await page.eval(() => document.body.innerText)).includes("Шинэ төрөл")) {
+    await click("Шинэ төрөл");
+    await set("Шинэ төрлийн нэр", name);
+    await click("Зөвхөн энэ бараанд");
+    return;
+  }
   await click("Өөр төрөл");
   await set("Төрлийн нэр", name);
   await click("Болсон");

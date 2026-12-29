@@ -169,7 +169,7 @@ export function ReadyForm({ product, round, categories, owners, known, onClose, 
           </Section>
           {hasOptions && <StockSection product={draft} draft={draft.round} onChange={editRound} reserved={round?.reserved} bySku={counted} onBySku={() => { setError(null); setBySku(true); }} />}
           <ProductImages gallery={gallery} locked={saving} usedBy={(url) => valuesWith(draft.options, url)} />
-          <ProductOptionsEditor options={draft.options} onChange={setOptions} onTyped={(index, text) => { typed.current[index] = text; }} onRenaming={(edit) => { renaming.current = edit; }} gallery={gallery} renamed="Нэр солигдлоо. Энэ утгын тоо ширхгийг дахин бичнэ үү." />
+          <ProductOptionsEditor fetchTypes={leasingApi.optionTypes} options={draft.options} onChange={setOptions} onTyped={(index, text) => { typed.current[index] = text; }} onRenaming={(edit) => { renaming.current = edit; }} gallery={gallery} renamed="Нэр солигдлоо. Энэ утгын тоо ширхгийг дахин бичнэ үү." />
         </fieldset>
         <Section title="Дэлгүүрт" className="lg:sticky lg:top-[95px]">
           <label className="flex min-h-[74px] cursor-pointer items-center justify-between gap-4 border-y border-line py-3">

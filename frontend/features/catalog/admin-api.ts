@@ -1,5 +1,5 @@
 import { adminAuth, request, uploadBinary, type Query } from "@/lib/api/client";
-import type { AdminAd, AdminCategory, AdminProduct, AdminRound, RoundOrders, SkuStock } from "@/types";
+import type { AdminAd, AdminCategory, AdminProduct, AdminRound, OptionType, RoundOrders, SkuStock } from "@/types";
 
 export const adminCatalogApi = {
   products: (query?: Query) =>
@@ -154,6 +154,15 @@ export const adminCatalogApi = {
       ...adminAuth,
       method: "DELETE",
     }).then((r) => r.data),
+
+  optionTypes: () => request<OptionType[]>("/admin/option-types", adminAuth).then((r) => r.data),
+
+  /** Байгаа нэрийг дахин нэмбэл анхныхыг нь буцаана. */
+  addOptionType: (name: string) =>
+    request<OptionType>("/admin/option-types", { ...adminAuth, method: "POST", body: { name } }).then((r) => r.data),
+
+  removeOptionType: (id: string) =>
+    request<{ id: string }>(`/admin/option-types/${id}`, { ...adminAuth, method: "DELETE" }).then((r) => r.data),
 
   ads: () => request<AdminAd[]>("/admin/ads", adminAuth).then((r) => r.data),
 

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { CalendarDays, Check } from "lucide-react";
 import { Section } from "@/components/admin/Section";
 import { Button, ErrorNote } from "@/components/ui";
+import { useAdminSession } from "@/lib/admin-session";
 import { adminApi, ApiError } from "@/lib/api";
 import { useToast } from "@/lib/toast";
 import type { AdminCategory, AdminProduct } from "@/types";
@@ -30,6 +31,7 @@ export function ProductForm({ product, categories, backLabel = "Бараа", onC
   onSaved: (result?: { productId: string; release?: ReleaseKind }) => void | Promise<void>;
 }) {
   const toast = useToast();
+  const { user } = useAdminSession();
   const [draft, setDraft] = useState<ProductDraft>(() => seedProduct(product, categories[0]?.id ?? ""));
   const [opened] = useState(() => JSON.stringify(draft));
   const [saving, setSaving] = useState(false);
@@ -109,7 +111,7 @@ export function ProductForm({ product, categories, backLabel = "Бараа", onC
         <fieldset disabled={saving} className="m-0 flex min-w-0 flex-col gap-3.5 border-0 p-0 lg:gap-5">
           <ProductBasicsCard name={draft.name} onName={(name) => edit({ name })} description={draft.description} onDescription={(description) => edit({ description })} categoryId={draft.categoryId} onCategory={(categoryId) => edit({ categoryId })} categories={categories} descriptionRows={4} />
           <ProductImages gallery={gallery} locked={saving} usedBy={(url) => [...valuesWith(draft.options, url), ...combosWith(draft.options, draft.combos, url)]} />
-          <ProductOptionsEditor options={draft.options} onChange={setOptions} onTyped={(index, text) => { typed.current[index] = text; }} onRenaming={(edit) => { renaming.current = edit; }} gallery={gallery} renamed={(product?.roundCount ?? 0) > 0 && "Нэр солигдлоо. Гаргалт дээрх үнэ, үлдэгдэл хуучин нэрээрээ байгаа: хадгалсны дараа гаргалтаа нээж шалгана уу."} />
+          <ProductOptionsEditor fetchTypes={adminApi.optionTypes} manageTypes={user?.role === "ADMIN"} options={draft.options} onChange={setOptions} onTyped={(index, text) => { typed.current[index] = text; }} onRenaming={(edit) => { renaming.current = edit; }} gallery={gallery} renamed={(product?.roundCount ?? 0) > 0 && "Нэр солигдлоо. Гаргалт дээрх үнэ, үлдэгдэл хуучин нэрээрээ байгаа: хадгалсны дараа гаргалтаа нээж шалгана уу."} />
           <ComboSection options={draft.options} rows={draft.combos} onChange={(combos) => edit({ combos })} gallery={gallery} />
           <SizeChartEditor rows={draft.sizeChart} onChange={(sizeChart) => edit({ sizeChart })} />
         </fieldset>
