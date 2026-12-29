@@ -37,7 +37,7 @@ import {
   ADMIN_ITEMS,
 } from '../../services/serialize.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
-import { listOrdersByProduct, ordersByProductDates } from '../../services/ordersByProduct.js';
+import { listOrdersByProduct, ordersByProductDates, ROUND_STATES, type RoundState } from '../../services/ordersByProduct.js';
 import { getSettingsCached, leasingPayGapsOf } from '../../services/settings.js';
 import { attachItgelToItems } from '../../services/itgelSettlement.js';
 import { resolveAdminOrderCustomer } from '../../services/adminOrderCustomer.js';
@@ -285,6 +285,8 @@ adminOrdersRouter.get(
 const byProductQuery = z
   .object({
     closed: z.enum(['all', 'open', 'closed']).default('all'),
+    /** Захиалга авч байгаа, Замд гараагүй, Замд. Заагаагүй бол бүгд. */
+    state: z.enum(ROUND_STATES).optional(),
     year: z.coerce.number().int().min(2020).max(2100).optional(),
     month: z.coerce.number().int().min(1).max(12).optional(),
     /** Нэг өдөр — хуучин клиент. */
@@ -334,6 +336,7 @@ adminOrdersRouter.get(
         : [];
     const result = await listOrdersByProduct({
       closed: q.closed,
+      state: q.state,
       year: q.year,
       month: q.month,
       days,
@@ -348,6 +351,7 @@ adminOrdersRouter.get(
         page: result.page,
         pageSize: result.pageSize,
         pages: Math.ceil(result.total / result.pageSize),
+        counts: result.counts,
       },
     });
   }),
@@ -358,11 +362,12 @@ adminOrdersRouter.get(
   validate({
     query: z.object({
       closed: z.enum(['all', 'open', 'closed']).default('all'),
+      state: z.enum(ROUND_STATES).optional(),
     }),
   }),
   asyncHandler(async (req, res) => {
-    const q = query<{ closed: 'all' | 'open' | 'closed' }>(req);
-    res.json({ data: await ordersByProductDates(q.closed) });
+    const q = query<{ closed: 'all' | 'open' | 'closed'; state?: RoundState }>(req);
+    res.json({ data: await ordersByProductDates(q.closed, q.state) });
   }),
 );
 

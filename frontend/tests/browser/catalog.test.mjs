@@ -906,7 +906,7 @@ test("захиалга, багц, бараагаар: шүүлтээ хариу 
   const pages = [
     ["?list=1", adminServer(), "Төлөв", "Төлөөгүй", "Бүгд", "Тавиур 002ABC"],
     ["/batches", stockServer(), "Ирэлт", "Замд", "Бүгд", "12-р сарын 2-р ачаа"],
-    ["/orders/by-product?closed=all", stockServer(), null, "Хаагдаагүй", "Бүгд", "Хувцасны өлгүүр тавиур"],
+    ["/orders/by-product?closed=all", stockServer(), "Гаргалтын шүүлт", "Захиалга авч байгаа", "Бүгд", "Хувцасны өлгүүр тавиур"],
   ];
   const tab = (nav, name) => page.waitFor(`таб «${name}»`, ([label, start]) => { const found = [...document.querySelectorAll("nav button[aria-pressed]")].filter((e) => !label || e.closest("nav").getAttribute("aria-label") === label).find((e) => e.innerText.trim().startsWith(start)); found?.click(); return Boolean(found); }, [nav, name]);
   for (const [path, server, nav, other, first, row] of pages) {

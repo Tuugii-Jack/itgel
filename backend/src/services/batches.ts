@@ -28,6 +28,9 @@ const STATUS_TIMESTAMP: Partial<Record<OrderStatus, string>> = {
   CANCELLED: 'cancelledAt',
 };
 
+/** `isOrdered` шалгахад хэрэгтэй талбарууд. */
+const ORDERED_SELECT = { status: true, subtotal: true, paidAmount: true, refundedAmount: true, leasingFee: true, shopPaidAmount: true } as const;
+
 /** Багцад холбохдоо/салгахдаа хөндөхгүй захиалгын төлөв. */
 const FROZEN_ORDER_STATUSES: OrderStatus[] = ['CANCELLED', 'HANDED_OVER'];
 
@@ -241,8 +244,8 @@ export async function promoteOrdersForBatchStage(
 }
 
 /**
- * Тойрог багцаас салахад: зөвхөн энэ тойргоор багцад орсон захиалгын
- * batchId-г цэвэрлэнэ (бусад тойрог нь тэр багцад үлдээсэн бол үлдээнэ).
+ * Тойрог багцаас салахад: зөвхөн энэ тойргоор багцад орсон захиалгын batchId-г цэвэрлэнэ (бусад тойрог нь тэр багцад үлдээсэн
+ * бол үлдээнэ). Хоосорсон захиалга өөр ачаанд бараатай бол тэр ачаанд нь холбогдоно.
  */
 export async function detachOrdersForRound(
   tx: Tx,
@@ -253,25 +256,25 @@ export async function detachOrdersForRound(
     where: {
       roundId,
       cancelledAt: null,
-      order: { deletedAt: null, batchId },
+      order: { deletedAt: null, status: { notIn: FROZEN_ORDER_STATUSES }, OR: [{ batchId }, { batchId: null }] },
     },
     select: { orderId: true },
   });
   const candidateIds = [...new Set(items.map((i) => i.orderId))];
   if (candidateIds.length === 0) return 0;
 
-  // Бусад тойрог нь энэ багцад байгаа эсэхийг шалгана.
-  const stillLinked = await tx.orderItem.findMany({
+  // Захиалгын бусад бараа аль ачаанд байгаа вэ.
+  const others = await tx.orderItem.findMany({
     where: {
       orderId: { in: candidateIds },
       cancelledAt: null,
       roundId: { not: roundId },
-      round: { batchId, deletedAt: null },
-      order: { deletedAt: null },
+      round: { batchId: { not: null }, deletedAt: null, batch: { deletedAt: null } },
     },
-    select: { orderId: true },
+    select: { orderId: true, round: { select: { batchId: true } } },
+    orderBy: { id: 'asc' },
   });
-  const keep = new Set(stillLinked.map((i) => i.orderId));
+  const keep = new Set(others.filter((i) => i.round.batchId === batchId).map((i) => i.orderId));
   const clearIds = candidateIds.filter((id) => !keep.has(id));
   if (clearIds.length === 0) return 0;
 
@@ -284,6 +287,17 @@ export async function detachOrdersForRound(
     },
     data: { batchId: null },
   });
+
+  const next = new Map<string, string[]>(), placed = new Set(keep);
+  for (const { orderId, round } of others) {
+    if (placed.has(orderId)) continue;
+    placed.add(orderId);
+    next.set(round.batchId!, [...(next.get(round.batchId!) ?? []), orderId]);
+  }
+  if (next.size > 0) {
+    const ordered = new Set((await tx.order.findMany({ where: { id: { in: [...next.values()].flat() }, batchId: null, batchOmittedAt: null }, select: { id: true, ...ORDERED_SELECT } })).filter(isOrdered).map((o) => o.id));
+    for (const [other, ids] of next) await tx.order.updateMany({ where: { id: { in: ids.filter((id) => ordered.has(id)) }, batchId: null }, data: { batchId: other } });
+  }
   return result.count;
 }
 

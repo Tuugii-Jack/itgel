@@ -4,11 +4,14 @@ import { useState } from "react";
 import { BATCH_STAGE_LABEL, PageHead, Panel } from "@/components/admin/shared";
 import { AskButton, Badge, Button, ErrorNote, Notice, ProgressStrip, Skeleton, Stale, Tabs } from "@/components/ui";
 import { OrderDetail } from "@/features/orders/components/OrderDetail";
+import { isFullAdmin } from "@/lib/admin-role";
 import { adminApi } from "@/lib/api";
 import { dayLabel, rangeLabel } from "@/lib/format";
 import { useToast } from "@/lib/toast";
+import { useAdminSession } from "@/lib/admin-session";
 import { useDeferredReload } from "@/lib/useDeferredReload";
 import { useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
+import type { BatchShipment } from "@/types";
 import { useBatchDetail } from "../hooks/useBatchDetail";
 import { progressLine, STAGES, unpaidQty } from "../stage";
 import { BatchHistory } from "./BatchHistory";
@@ -17,6 +20,7 @@ import { BatchProducts } from "./BatchProducts";
 import { Cargo } from "./Cargo";
 import { EditBatch } from "./BatchForms";
 import { Receive } from "./Receive";
+import { Shipments } from "./Shipments";
 
 const TABS = ["receive", "cargo", "products", "orders", "history"] as const;
 type TabId = (typeof TABS)[number];
@@ -24,6 +28,7 @@ type TabId = (typeof TABS)[number];
 /** Нэг багц: ирэлт, карго, бараа, захиалга, түүх. Таб нь URL-д; ирэлт, каргод бичсэн тоо таб солиход арилахгүй. */
 export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: string; onBack: () => void; onListChanged: () => void }) {
   const toast = useToast();
+  const { user } = useAdminSession();
   const [tabRaw, setTab] = useWorkspaceQuery("tab", "receive");
   const [orderId, setOrderId] = useWorkspaceQuery("order");
   const tab: TabId = (TABS as readonly string[]).includes(tabRaw) ? (tabRaw as TabId) : "receive";
@@ -41,7 +46,7 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
 
   const line = progressLine(batch);
   const unlinked = batch.unlinkedQty ?? 0;
-  const unpaid = unpaidQty(batch);
+  const unpaid = unpaidQty(batch), added = batch.products.reduce((sum, product) => sum + (product.addedQty ?? 0), 0);
   const numbers = [["Захиалсан", batch.orderedQty ?? 0, "text-ink"], ...(unlinked > 0 ? [["Багцад холбосон", batch.linkedQty ?? 0, "text-ink"]] : []), ["Ирсэн", batch.arrivedQty ?? 0, "text-ok"], ["Дутуу", batch.remainingQty ?? 0, (batch.remainingQty ?? 0) > 0 ? "text-warn" : "text-ok"]] as [string, number, string][];
   const facts = [batch.cargoRef && `Карго ${batch.cargoRef}`, `${dayLabel(batch.createdAt)}-нд үүссэн`, batch.etaFrom && batch.etaTo && `${rangeLabel(batch.etaFrom, batch.etaTo)}-нд ирэх`, batch.deadline && `${dayLabel(batch.deadline)}-нд захиалга хаагдах`, batch.weightKg != null && `${batch.weightKg} кг`].filter(Boolean).join(", ");
   const move = (next: boolean) => async () => {
@@ -50,6 +55,12 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
     if (next && cargoUnsaved) return setTab("cargo");
     const target = BATCH_STAGE_LABEL[(next ? batch.nextStage : batch.previousStage)!];
     if (await run("stage", () => (next ? adminApi.advanceBatch(batch.id, batch.stage) : adminApi.revertBatchStage(batch.id, batch.stage)))) toast.success(`Багц «${target}» шатанд орлоо.`);
+  };
+  const undoShipment = async (shipment: BatchShipment) => {
+    let removed = false;
+    if (!(await run(`ship:${shipment.id}`, async () => { removed = (await adminApi.undoShipment(shipment.id)).batchRemoved; }))) return;
+    toast.success(`Буцаалаа. ${shipment.left} бараа «Замд гараагүй» болсон.${removed ? " Хоосорсон ачаа арилсан." : ""}`);
+    if (removed) onBack();
   };
   const addProducts = () => { setTab("products"); setPicking(true); };
 
@@ -76,7 +87,11 @@ export function BatchDetail({ batchId, onBack, onListChanged }: { batchId: strin
           <Tabs className="border-t border-line px-4 py-3 md:px-4 md:py-0 md:border-b-0!" label="Ачааны ажлууд" value={tab} onChange={setTab} items={[{ id: "receive", label: "Хүлээн авах" }, { id: "cargo", label: "Карго" }, { id: "products", label: "Бараа", count: batch.products.length }, { id: "orders", label: "Захиалга", count: hasOrders ? batch.orders.length : undefined }, { id: "history", label: "Түүх" }]} />
         </Panel>
 
+        <Shipments shipments={batch.shipments ?? []} canUndo={isFullAdmin(user?.role)} failureOf={failureOf} onUndo={undoShipment} />
+
         {unlinked > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`${unlinked} ш захиалсан бараа энэ багцад холбогдоогүй`}>Ирсэн, дутууг бүрэн гэж тооцохгүй. Ирэлт бүртгэхийн өмнө «Бараа» хэсгээс тухайн барааг нэмнэ.</Notice></div>}
+
+        {added > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`Ачаа гарсны дараа ${added} ш нэмэгдсэн`}>Захиалсан тоонд орсон ч гарсан ачаанд байхгүй байж магадгүй. Аль бараа болохыг «Бараа» хэсэгт харна.</Notice></div>}
 
         {unpaid > 0 && <div className="mb-4 lg:mb-5"><Notice tone="warn" title={`${unpaid} ш захиалга багцад ороогүй, төлбөр нь дутуу`}>{batch.stage === "IN_TRANSIT" ? "Барааны үнэ бүрэн төлөгдмөгц, эсвэл ADMIN «Захиалсан»-д оруулмагц багцад өөрөө орно. «Агуулахад» шатанд шилжүүлснээс хойш нэмэгдэхгүй." : "Багц «Зам дээр» байхад захиалсан бараа л багцад ордог."}</Notice></div>}
 

@@ -5,7 +5,7 @@ import { ChevronDown } from "lucide-react";
 import { ProductImage } from "@/components/ProductImage";
 import { Button, ErrorNote, Pressable, Skeleton } from "@/components/ui";
 import { ApiError } from "@/lib/api";
-import { customerNameLabel, dayLabel, money, phoneLabel } from "@/lib/format";
+import { customerNameLabel, dayLabel, money, phoneLabel, rangeLabel } from "@/lib/format";
 import { selectionValues } from "@/lib/options";
 import type { OrdersByProductRow, RoundOrders } from "@/types";
 import { closingText } from "../productOrderView";
@@ -14,7 +14,7 @@ const SHOWN = 3;
 const chip = "tnum inline-flex max-w-full gap-2.5 rounded-[8px] bg-surface-2 px-3 py-1.5 text-[15px]";
 
 /** Нэг бараа: нийт тоо, өнгө хэмжээ. Хэн авсныг дарахад л татна (`onBuyers`). */
-export const ProductOrderCard = memo(function ProductOrderCard({ row, buyers, onBuyers, onOpen }: { row: OrdersByProductRow; buyers: RoundOrders | undefined; onBuyers: (roundId: string) => Promise<unknown>; onOpen: (roundId: string) => void }) {
+export const ProductOrderCard = memo(function ProductOrderCard({ row, picked, locked, onPick, buyers, onBuyers, onOpen }: { row: OrdersByProductRow; picked: boolean; locked: boolean; onPick: (roundId: string) => void; buyers: RoundOrders | undefined; onBuyers: (roundId: string) => Promise<unknown>; onOpen: (roundId: string) => void }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const load = async () => {
@@ -31,13 +31,15 @@ export const ProductOrderCard = memo(function ProductOrderCard({ row, buyers, on
   };
   const active = buyers?.orders.filter((buyer) => !buyer.cancelled && buyer.ordered !== false) ?? [];
   return (
-    <li className="rounded-[14px] border border-line bg-bg p-4 lg:px-6 lg:py-5">
+    <li className={`rounded-[14px] border bg-bg p-4 lg:px-6 lg:py-5 ${picked ? "border-secondary" : "border-line"}`}>
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
         <div className="flex min-w-0 flex-1 basis-64 items-center gap-3.5">
+          <label className="-m-2.5 grid size-11 shrink-0 cursor-pointer place-items-center"><input type="checkbox" aria-label={`${row.name}, ${row.roundNo}-р гаргалт сонгох`} checked={picked} disabled={locked} onChange={() => onPick(row.roundId)} className="size-6 cursor-pointer accent-secondary" /></label>
           <ProductImage src={row.image} alt="" className="size-[68px] shrink-0 rounded-[11px]" />
           <div className="min-w-0">
             <h2 className="m-0 text-[18px] leading-[1.3] font-bold"><Pressable onClick={() => onOpen(row.roundId)} className="min-h-0! text-left font-bold wrap-anywhere hover:underline">{row.name}</Pressable></h2>
             <div className="text-[15px] text-ink-2">{closingText(row, dayLabel)}, {row.roundNo}-р гаргалт, нэгж {money(row.sellPrice)}</div>
+            {row.batch && <div className="tnum text-[15px] wrap-anywhere text-ink-2">{[`«${row.batch.name}»`, row.batch.etaFrom && `ирэх ${rangeLabel(row.batch.etaFrom, row.batch.etaTo ?? row.batch.etaFrom)}`, row.arrivedQty > 0 && `${row.arrivedQty} ш ирсэн`].filter(Boolean).join(", ")}</div>}
           </div>
         </div>
         <div className="tnum flex items-baseline gap-6"><span className="text-[30px] leading-none font-extrabold tracking-[-0.02em] text-secondary">{row.qty} ш</span><span className="text-[16px] leading-[1.45]">{row.customerCount} хүн<br /><span className="text-ink-2">{money(row.revenue)}</span></span></div>

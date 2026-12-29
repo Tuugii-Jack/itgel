@@ -21,6 +21,7 @@ import { sendBatchArrivalSms, previewBatchArrivalSms } from '../../modules/batch
 import { loadBatchDetail } from '../../modules/batches/detail.js';
 import { listEligibleMonths, listEligibleRounds } from '../../modules/batches/eligible.js';
 import { listBatches } from '../../modules/batches/list.js';
+import { shipRounds, undoShipment, type ShipInput } from '../../modules/batches/ship.js';
 import {
   advanceBatch,
   attachOrdersForRound,
@@ -34,6 +35,7 @@ import {
   revertBatch,
 } from '../../services/batches.js';
 import { confirmBatchArrivalAdds, previewBatchArrivalAdds, registerBatchArrivals } from '../../services/batchArrival.js';
+import { adminNames } from '../../services/adminNames.js';
 import { roundStats } from '../../services/roundStats.js';
 import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { syncTransit, syncTransitOfRounds } from '../../modules/orders/transit.js';
@@ -202,9 +204,11 @@ adminBatchesRouter.get(
     const codes = [...new Set(logs.map(codeOf).filter((code): code is string => code !== null))];
     const orders = codes.length > 0 ? await prisma.order.findMany({ where: { code: { in: codes } }, select: { code: true, createdAt: true, items: TITLE_ITEMS, customer: { select: { name: true, phone: true } } } }) : [];
     const titles = new Map(orders.map((order) => [order.code, [order.customer.name?.trim() || order.customer.phone, orderTitle(order)].filter(Boolean).join(', ')]));
+    const names = await adminNames(logs.map((log) => log.actor));
     res.json({
       data: logs.map((log) => ({
         id: log.id,
+        by: names.get(log.actor) ?? null,
         title: titles.get(codeOf(log) ?? '') ?? null,
         actor: log.actor,
         action: log.action,
@@ -216,6 +220,36 @@ adminBatchesRouter.get(
       })),
     });
   }),
+);
+
+const shipBody = z.object({
+  /** Ажилтны дэлгэцэд харагдсан, хэвлэсэн тоо: зөрвөл юу ч өөрчлөхгүй. */
+  rounds: z.array(z.object({
+    roundId: z.string().min(1),
+    qty: z.number().int().min(0).max(1_000_000),
+    variants: z.array(z.object({ selections: z.record(z.string().max(40), z.string().max(80)), qty: z.number().int().min(0).max(1_000_000) })).max(300),
+  })).min(1).max(200),
+  batchId: z.string().min(1).optional(),
+  name: z.string().trim().min(1).max(80).optional(),
+  etaFrom: dateInput.nullable().optional(),
+  etaTo: dateInput.nullable().optional(),
+}).refine((body) => Boolean(body.batchId) !== Boolean(body.name), { message: 'Шинэ ачааны нэр, эсвэл байгаа ачаа хоёрын аль нэгийг сонгоно.' });
+
+/** POST /batches/ship — «Замд болгох»: шинэ эсвэл байгаа ачаанд бараануудыг нэг дор. Бүгд, эсвэл аль нь ч үгүй. */
+adminBatchesRouter.post(
+  '/ship',
+  validate({ body: shipBody }),
+  asyncHandler(async (req, res) => {
+    const key = readActorIdempotencyKey(req.headers['idempotency-key']);
+    res.status(201).json({ data: await shipRounds(req.body as ShipInput, actorOf(req), { actorId: req.auth!.sub, key }) });
+  }),
+);
+
+/** POST /batches/shipments/:id/undo — бараанууд «Замд гараагүй» руу буцна. Ирсэн гэж бүртгэгдсэн бол 409. */
+adminBatchesRouter.post(
+  '/shipments/:id/undo',
+  validate({ params: idParams }),
+  asyncHandler(async (req, res) => { res.json({ data: await undoShipment(param(req, 'id'), actorOf(req)) }); }),
 );
 
 /**

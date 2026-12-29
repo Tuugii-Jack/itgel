@@ -9,11 +9,13 @@ import { attachOrdersForRound, findOrderIdsForBatch } from '../../services/batch
 import { summarizeRoundArrivals } from '../../services/batchArrival.js';
 import { unitCargoFee } from '../../services/cargoFee.js';
 import { computeTotals, paymentState, PAYMENT_STATE_LABEL } from '../../services/money.js';
+import { adminNames } from '../../services/adminNames.js';
 import { roundStats } from '../../services/roundStats.js';
 import { batchSummary } from '../../services/serialize.js';
 import { orderParts, partsText, TRANSIT_ROUND } from '../orders/state.js';
 import { EMPTY_BATCH_QTY, qtyByBatchIds } from './list.js';
 import { batchProgressLabel, batchProgressOf } from './progress.js';
+import { addedAfterShipping, shipmentsOf } from './ship.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export async function loadBatchDetail(id: string, opts: { includeOrders?: boolean } = {}) {
@@ -84,7 +86,8 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
     }),
   ]);
 
-  const arrivalSmsByOrder = await arrivalStatusByOrder(orderRows);
+  const [arrivalSmsByOrder, added, shipments] = await Promise.all([arrivalStatusByOrder(orderRows), addedAfterShipping(batch.id, arrivals), shipmentsOf(batch)]);
+  const noteActors = await adminNames(arrivalNotes.map((note) => note.actor));
 
   const serializeOrder = (order: (typeof orderRows)[number]) => {
     const state = paymentState(computeTotals(order));
@@ -169,6 +172,9 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
         /** Төлөөгүй, багцад ороогүй ширхэг. */
         unpaidQty: s?.unpaidQty ?? 0,
         customerCount: s?.customerCount ?? 0,
+        /** Ачаа гарсны дараа нэмэгдсэн ширхэг: `orderedQty`-д орсон ч гарсан ачаанд байхгүй. */
+        addedQty: added.get(round.id)?.qty ?? 0,
+        shippedAt: added.get(round.id)?.at ?? null,
         variants,
       };
     }),
@@ -183,6 +189,8 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
     remainingQty,
     progress,
     progressLabel: batchProgressLabel(progress, qty.unlinkedQty),
+    /** «Замд болгох» үйлдлүүд: буцаах товч, эсвэл яагаад болохгүй нь. */
+    shipments,
     arrivalNotes: arrivalNotes.map((note) => ({
       id: note.id,
       roundId: note.roundId,
@@ -190,6 +198,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
       qty: note.qty,
       note: note.note,
       actor: note.actor,
+      by: noteActors.get(note.actor) ?? null,
       createdAt: note.createdAt.toISOString(),
       selections: note.selections,
     })),

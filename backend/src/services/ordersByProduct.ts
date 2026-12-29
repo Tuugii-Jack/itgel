@@ -16,12 +16,21 @@ import {
   type VariantTally,
 } from '../lib/options.js';
 import { LEASING_FEE_HOLD_WHERE } from '../lib/leasing.js';
+import { accountedQtyOf } from '../lib/itemQty.js';
 import { isOrdered, orderedWhere } from '../modules/orders/state.js';
 
 export type ClosedFilter = 'all' | 'open' | 'closed';
 
+/**
+ * «Бараагаар»-ын гурван хэсэг: Захиалга авч байгаа, Замд гараагүй (хаагдсан, багцгүй), Замд. Бэлэн бараа, бүрэн ирсэн гаргалт алинд ч орохгүй.
+ * «Замд» эсэх дүрэм `state.ts`-ийн `isOnTheWay`-тай ижил.
+ */
+export const ROUND_STATES = ['open', 'waiting', 'transit'] as const;
+export type RoundState = (typeof ROUND_STATES)[number];
+
 export interface OrdersByProductQuery {
   closed: ClosedFilter;
+  state?: RoundState;
   year?: number;
   month?: number;
   /** Сонгосон өдрүүд — жишээ нь 1, 5, 14. Хоосон бол сар/оныг бүхэлд нь. */
@@ -42,6 +51,23 @@ const liveItemWhere: Prisma.OrderItemWhereInput = {
     NOT: LEASING_FEE_HOLD_WHERE,
   },
 };
+
+const orderIs = (...parts: Prisma.OrderWhereInput[]): Prisma.OrderWhereInput => ({ AND: [liveItemWhere.order as Prisma.OrderWhereInput, orderedWhere(), ...parts] });
+/** Захиалсан, хараахан ирээгүй ширхэгтэй мөр. */
+const comingItem = (...parts: Prisma.OrderWhereInput[]): Prisma.OrderItemWhereInput => {
+  const { qty } = prisma.orderItem.fields;
+  return { cancelledAt: null, handedOverAt: null, arrivedQty: { lt: qty }, handedOverQty: { lt: qty }, order: orderIs(...parts) };
+};
+/** Захиалга нь өөрөө багцад холбогддог байсан хуучин бүртгэл: гаргалт нь багцгүй ч замд. */
+const LINKED_ORDER: Prisma.OrderWhereInput = { batchOmittedAt: null, batchId: { not: null }, items: { none: { cancelledAt: null, round: { batchId: { not: null } } } } };
+/** Захиалга авч байгаа: хугацаа нь болоогүй, хаагаагүй. */
+export const takingOrders = (now: Date): Prisma.ProductRoundWhereInput => ({ closeAt: { gt: now }, status: { notIn: ['CLOSED', 'ARCHIVED'] } });
+
+export function roundStateWhere(state: RoundState, now: Date): Prisma.ProductRoundWhereInput {
+  if (state === 'open') return { ...takingOrders(now), batchId: null };
+  if (state === 'waiting') return { closeAt: { not: null }, batchId: null, NOT: takingOrders(now), orderItems: { some: comingItem({ NOT: LINKED_ORDER }) } };
+  return { closeAt: { not: null }, OR: [{ batchId: { not: null }, orderItems: { some: comingItem() } }, { batchId: null, NOT: takingOrders(now), orderItems: { some: comingItem(LINKED_ORDER) } }] };
+}
 
 function dayRange(year: number, month: number, day: number): { gte: Date; lte: Date } | null {
   const stamp = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
@@ -91,7 +117,7 @@ function closedWhere(closed: ClosedFilter, now: Date): Prisma.ProductRoundWhereI
 function roundListWhere(q: OrdersByProductQuery, now: Date): Prisma.ProductRoundWhereInput {
   const dateFilter = closeAtWhere(q);
   const statusFilter = closedWhere(q.closed, now);
-  const parts: Prisma.ProductRoundWhereInput[] = [];
+  const parts: Prisma.ProductRoundWhereInput[] = q.state ? [roundStateWhere(q.state, now)] : [];
   if (Object.keys(statusFilter).length > 0) parts.push(statusFilter);
   if (dateFilter) parts.push(dateFilter);
   if (q.q) parts.push({ product: { name: { contains: q.q, mode: 'insensitive' } } });
@@ -110,6 +136,12 @@ export interface OrdersByProductRow {
   name: string;
   image: string | null;
   status: string;
+  /** `ready` — бэлэн бараа, `arrived` — бүрэн ирсэн: «Замд болгох» эдгээрт хамаарахгүй. */
+  state: RoundState | 'ready' | 'arrived';
+  batch: { id: string; name: string; etaFrom: string | null; etaTo: string | null } | null;
+  arrivedQty: number;
+  leadMinDays: number;
+  leadMaxDays: number;
   closed: boolean;
   closeAt: string | null;
   createdAt: string;
@@ -131,11 +163,14 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
   total: number;
   page: number;
   pageSize: number;
+  counts: Record<RoundState, number>;
 }> {
   const now = new Date();
   const where = roundListWhere(q, now);
 
-  const [total, rounds] = await Promise.all([
+  const countOf = (state: RoundState) => prisma.productRound.count({ where: roundListWhere({ ...q, closed: 'all', state }, now) });
+  const [open, waiting, transit, total, rounds] = await Promise.all([
+    countOf('open'), countOf('waiting'), countOf('transit'),
     prisma.productRound.count({ where }),
     prisma.productRound.findMany({
       where,
@@ -144,9 +179,15 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
       take: q.pageSize,
       include: {
         product: { select: { id: true, name: true, images: true } },
+        batch: { select: { id: true, name: true, etaFrom: true, etaTo: true } },
       },
     }),
   ]);
+  const shown = rounds.map((round) => round.id);
+  const idsIn = async (state: RoundState) => new Set((shown.length === 0 ? [] : await prisma.productRound.findMany({ where: { id: { in: shown }, ...roundStateWhere(state, now) }, select: { id: true } })).map((row) => row.id));
+  const [isOpen, isWaiting, isTransit] = q.state ? [] : await Promise.all(ROUND_STATES.map(idsIn));
+  const stateOf = (round: (typeof rounds)[number]): OrdersByProductRow['state'] =>
+    q.state ?? (round.closeAt === null ? 'ready' : isOpen!.has(round.id) ? 'open' : isWaiting!.has(round.id) ? 'waiting' : isTransit!.has(round.id) ? 'transit' : 'arrived');
 
   const items =
     rounds.length === 0
@@ -160,6 +201,10 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
             selections: true,
             size: true,
             color: true,
+            arrivedQty: true,
+            arrivedAt: true,
+            handedOverQty: true,
+            handedOverAt: true,
             orderId: true,
             order: { select: { customerId: true, status: true, subtotal: true, paidAmount: true, refundedAmount: true, leasingFee: true, shopPaidAmount: true } },
           },
@@ -170,6 +215,7 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
     {
       qty: number;
       unpaidQty: number;
+      arrivedQty: number;
       revenue: number;
       customers: Set<string>;
       orders: Set<string>;
@@ -190,6 +236,7 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
       {
         qty: 0,
         unpaidQty: 0,
+        arrivedQty: 0,
         revenue: 0,
         customers: new Set<string>(),
         orders: new Set<string>(),
@@ -201,6 +248,7 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
       continue;
     }
     bucket.qty += item.qty;
+    bucket.arrivedQty += accountedQtyOf(item);
     bucket.revenue += item.unitPrice * item.qty;
     bucket.customers.add(item.order.customerId);
     bucket.orders.add(item.orderId);
@@ -224,6 +272,11 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
       name: round.product.name,
       image: round.product.images[0] ?? null,
       status: round.status,
+      state: stateOf(round),
+      batch: round.batch && { id: round.batch.id, name: round.batch.name, etaFrom: round.batch.etaFrom?.toISOString() ?? null, etaTo: round.batch.etaTo?.toISOString() ?? null },
+      arrivedQty: stats?.arrivedQty ?? 0,
+      leadMinDays: round.leadMinDays,
+      leadMaxDays: round.leadMaxDays,
       closed,
       closeAt: round.closeAt?.toISOString() ?? null,
       createdAt: round.createdAt.toISOString(),
@@ -242,10 +295,10 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
     };
   });
 
-  return { rows, total, page: q.page, pageSize: q.pageSize };
+  return { rows, total, page: q.page, pageSize: q.pageSize, counts: { open, waiting, transit } };
 }
 
-export async function ordersByProductDates(closed: ClosedFilter): Promise<
+export async function ordersByProductDates(closed: ClosedFilter, state?: RoundState): Promise<
   { date: string; year: number; month: number; day: number; count: number }[]
 > {
   const now = new Date();
@@ -254,7 +307,7 @@ export async function ordersByProductDates(closed: ClosedFilter): Promise<
       deletedAt: null,
       ownerKind: 'SHOP',
       closeAt: { not: null },
-      ...closedWhere(closed, now),
+      AND: [closedWhere(closed, now), ...(state ? [roundStateWhere(state, now)] : [])],
       orderItems: { some: orderedItemWhere() },
     },
     select: { closeAt: true },
