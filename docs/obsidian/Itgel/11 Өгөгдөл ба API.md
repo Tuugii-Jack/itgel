@@ -4,7 +4,7 @@ Schema: `backend/prisma/schema.prisma`. Route: `backend/src/routes`. Үндсэ�
 
 | Бүлэг | Гол өгөгдөл |
 |---|---|
-| Каталог | Category, Product, ProductRound, ProductVariant, SizeChartRow, SKU/сонголтын үнэ |
+| Каталог | Category, OptionType, Product, ProductRound, ProductVariant, SizeChartRow, SKU/сонголтын үнэ |
 | Хэрэглэгч/эрх | Customer, AdminUser, AdminLoginPhone, PhoneOtp, сессийн tokenVersion |
 | Захиалга | Order, OrderItem, QpayInvoice, Payment |
 | Ачаа/олголт | Batch, BatchShipment, BatchArrivalNote, ирсэн/олгосон qty, олголтын баримт |
