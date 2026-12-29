@@ -14,6 +14,7 @@ import { batchSummary } from '../../services/serialize.js';
 import { orderParts, partsText, TRANSIT_ROUND } from '../orders/state.js';
 import { EMPTY_BATCH_QTY, qtyByBatchIds } from './list.js';
 import { batchProgressLabel, batchProgressOf } from './progress.js';
+import { addedAfterShipping } from './ship.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export async function loadBatchDetail(id: string, opts: { includeOrders?: boolean } = {}) {
@@ -84,7 +85,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
     }),
   ]);
 
-  const arrivalSmsByOrder = await arrivalStatusByOrder(orderRows);
+  const [arrivalSmsByOrder, added] = await Promise.all([arrivalStatusByOrder(orderRows), addedAfterShipping(batch.id, arrivals)]);
 
   const serializeOrder = (order: (typeof orderRows)[number]) => {
     const state = paymentState(computeTotals(order));
@@ -169,6 +170,9 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
         /** Төлөөгүй, багцад ороогүй ширхэг. */
         unpaidQty: s?.unpaidQty ?? 0,
         customerCount: s?.customerCount ?? 0,
+        /** Ачаа гарсны дараа нэмэгдсэн ширхэг: `orderedQty`-д орсон ч гарсан ачаанд байхгүй. */
+        addedQty: added.get(round.id)?.qty ?? 0,
+        shippedAt: added.get(round.id)?.at ?? null,
         variants,
       };
     }),

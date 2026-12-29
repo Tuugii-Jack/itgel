@@ -819,8 +819,27 @@ model Batch {
   orders       Order[]
   rounds       ProductRound[]
   arrivalNotes BatchArrivalNote[]
+  shipments    BatchShipment[]
 
   @@index([stage])
+}
+
+/// «Замд болгох» нэг дарах бүрийн бүртгэл: ямар бараа, хэдэн ширхэг гарсан, хэн, хэзээ, буцаасан эсэх.
+model BatchShipment {
+  id           String    @id @default(cuid())
+  batchId      String
+  /// Багц энэ үйлдлээр шинээр үүссэн: буцаахад хоосон үлдвэл арилна.
+  createdBatch Boolean   @default(false)
+  /// [{ roundId, qty, variants: [{ key, label, qty }], dates: [{ from, to, items }] }]
+  lines        Json
+  actor        String
+  createdAt    DateTime  @default(now())
+  undoneAt     DateTime?
+  undoneBy     String?
+
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
 }
 
 /// Гэмтэл/дутуу/илүү — борлуулах үлдэгдэл, төлбөрт автоматаар нөлөөлөхгүй.

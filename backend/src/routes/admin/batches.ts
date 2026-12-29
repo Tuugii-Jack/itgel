@@ -21,6 +21,7 @@ import { sendBatchArrivalSms, previewBatchArrivalSms } from '../../modules/batch
 import { loadBatchDetail } from '../../modules/batches/detail.js';
 import { listEligibleMonths, listEligibleRounds } from '../../modules/batches/eligible.js';
 import { listBatches } from '../../modules/batches/list.js';
+import { shipRounds, undoShipment, type ShipInput } from '../../modules/batches/ship.js';
 import {
   advanceBatch,
   attachOrdersForRound,
@@ -216,6 +217,36 @@ adminBatchesRouter.get(
       })),
     });
   }),
+);
+
+const shipBody = z.object({
+  /** Ажилтны дэлгэцэд харагдсан, хэвлэсэн тоо: зөрвөл юу ч өөрчлөхгүй. */
+  rounds: z.array(z.object({
+    roundId: z.string().min(1),
+    qty: z.number().int().min(0).max(1_000_000),
+    variants: z.array(z.object({ selections: z.record(z.string().max(40), z.string().max(80)), qty: z.number().int().min(0).max(1_000_000) })).max(300),
+  })).min(1).max(200),
+  batchId: z.string().min(1).optional(),
+  name: z.string().trim().min(1).max(80).optional(),
+  etaFrom: dateInput.nullable().optional(),
+  etaTo: dateInput.nullable().optional(),
+}).refine((body) => Boolean(body.batchId) !== Boolean(body.name), { message: 'Шинэ ачааны нэр, эсвэл байгаа ачаа хоёрын аль нэгийг сонгоно.' });
+
+/** POST /batches/ship — «Замд болгох»: шинэ эсвэл байгаа ачаанд бараануудыг нэг дор. Бүгд, эсвэл аль нь ч үгүй. */
+adminBatchesRouter.post(
+  '/ship',
+  validate({ body: shipBody }),
+  asyncHandler(async (req, res) => {
+    const key = readActorIdempotencyKey(req.headers['idempotency-key']);
+    res.status(201).json({ data: await shipRounds(req.body as ShipInput, actorOf(req), { actorId: req.auth!.sub, key }) });
+  }),
+);
+
+/** POST /batches/shipments/:id/undo — бараанууд «Замд гараагүй» руу буцна. Ирсэн гэж бүртгэгдсэн бол 409. */
+adminBatchesRouter.post(
+  '/shipments/:id/undo',
+  validate({ params: idParams }),
+  asyncHandler(async (req, res) => { res.json({ data: await undoShipment(param(req, 'id'), actorOf(req)) }); }),
 );
 
 /**
