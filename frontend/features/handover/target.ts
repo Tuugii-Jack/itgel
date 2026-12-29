@@ -1,3 +1,4 @@
+import { dayOf } from "@/lib/format";
 import { orderName } from "@/lib/orderName";
 import { leasingAccountDue, shopDueOf } from "@/lib/leasing";
 import { selectionValues } from "@/lib/options";
@@ -54,7 +55,7 @@ export type ReceiptSource = { name: string | null; phone: string | null; items: 
 type Item = Found["items"][number] | HandoverCustomerItem;
 
 /** «…, 12-р сарын 28» → «12-р сарын 28-ны захиалга» */
-const orderedOf = (title: string) => `${title.slice(title.lastIndexOf(", ") + 2)}-ны захиалга`;
+const orderedOf = (title: string) => `${dayOf(title.slice(title.lastIndexOf(", ") + 2))} захиалга`;
 
 function lineOf(item: Item, orderCode: string, title: string, leasing: boolean, give: boolean): GiveLine {
   const pickable = item.cancelled ? 0 : (item.pickableQty ?? 0);

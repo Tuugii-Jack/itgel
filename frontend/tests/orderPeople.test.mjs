@@ -38,3 +38,8 @@ test("Excel: «Дотоод дугаар» анхдагчаар унтрааст
     assert.equal(loadOrderExportSelection().orderCode, true);
   } finally { delete globalThis.window; }
 });
+
+test("өдрийн нөхцөл", async () => {
+  const { dayOf } = await import("../lib/format.ts");
+  assert.deepEqual([1, 2, 4, 9, 10, 11, 14, 20, 21, 28, 30, 31].map((day) => dayOf(`12-р сарын ${day}`).split(" ").at(-1)), ["1-ний", "2-ны", "4-ний", "9-ний", "10-ны", "11-ний", "14-ний", "20-ны", "21-ний", "28-ны", "30-ны", "31-ний"]);
+});

@@ -12,6 +12,9 @@ export function num(amount: number): string {
   return amount.toLocaleString("en-US");
 }
 
+/** Өдрийн «-ны» нөхцөл: «1-ний», «28-ны», «4-ний». «12-р сарын 28» гэх мэт өдрөөр төгссөн бичвэрт. */
+export const dayOf = (label: string): string => `${label}-${/(^|\D)(1|4|9|[23][149]|1[149])$/.test(label) ? "ний" : "ны"}`;
+
 /** Тооны «-аас» нөхцөл: «6-аас», «2-оос», «4-өөс», «20-иос». Сүүлчийн хэлэгдэх үгийнх нь эгшгээр. */
 export function fromCount(n: number): string {
   const ones = ["", "ээс", "оос", "аас", "өөс", "аас", "аас", "оос", "аас", "өөс"][n % 10];

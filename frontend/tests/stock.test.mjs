@@ -171,7 +171,7 @@ test("олголт: серверийн зөвшөөрсөн мөр л өгөгд
   assert.equal(orderTarget(order({ dueAmount: 18, cargoFee: 18, canHandOver: false })).lines[0].give, false, "үлдэгдэлтэй");
   assert.equal(orderTarget(order({ canHandOver: false, isLeasing: true, leasingFeePaid: true, leasingPrincipalDue: 60 })).leasingDue, 60);
   const person = customerTarget({ id: "c", name: "Болд", phone: null, email: null, totals: { items: 2, waiting: 0, arrived: 2, handedOver: 0, dueAmount: 18 }, orders: [], items: [{ ...item("a"), orderCode: "PH-1", orderTitle: "Ор, 12-р сарын 1", canPick: true }, { ...item("b"), orderCode: "PH-2", orderTitle: "Ор, 12-р сарын 5", canPick: false }] });
-  assert.deepEqual(person.lines.map((line) => [line.orderCode, line.ordered, line.ready, line.give]), [["PH-1", "12-р сарын 1-ны захиалга", true, true], ["PH-2", "12-р сарын 5-ны захиалга", true, false]]);
+  assert.deepEqual(person.lines.map((line) => [line.orderCode, line.ordered, line.ready, line.give]), [["PH-1", "12-р сарын 1-ний захиалга", true, true], ["PH-2", "12-р сарын 5-ны захиалга", true, false]]);
 });
 
 test("дэлгүүрт авах төлбөр: эрхээрээ, бүтэн үлдэгдэл, хүргэлт ба лизингийн үлдэгдэлтэйд үгүй", () => {

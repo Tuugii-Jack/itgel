@@ -182,7 +182,7 @@ test("олголт: нэрээр хайхад олон хүнээс сонгон
   await page.goto(SHOP + (await page.eval(() => location.pathname.slice("/workspace/shop".length) + location.search)));
   await page.text("Хүлээлгэн өгөх, 8 ш");
   const text = await page.eval(() => document.querySelector('[aria-label="Олгох бараа"]').innerText);
-  assert.ok(text.includes("12-р сарын 1-ны захиалга") && text.includes("12-р сарын 5-ны захиалга") && !text.includes("12-р сарын 9"));
+  assert.ok(text.includes("12-р сарын 1-ний захиалга") && text.includes("12-р сарын 5-ны захиалга") && !text.includes("12-р сарын 9"));
 });
 
 test("хэсэгчлэн олгоход баримт дээр одоо өгөх тоо гарна, захиалсан бүх тоо биш", async () => {
