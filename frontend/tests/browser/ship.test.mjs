@@ -31,7 +31,6 @@ const flat = async () => assert.equal(await page.eval(() => document.documentEle
 const body = () => page.eval(() => document.body.innerText);
 const tabs = () => page.eval(() => [...document.querySelectorAll('nav[aria-label="Гаргалтын шүүлт"] button')].map((e) => e.innerText.replace(/\s+/g, " ").trim()));
 const tab = (start) => page.waitFor(`таб «${start}»`, (text) => { const e = [...document.querySelectorAll("main nav button, dialog nav button")].find((b) => b.innerText.replace(/\s+/g, " ").trim().startsWith(text)); e?.click(); return Boolean(e); }, start);
-const cards = () => page.eval(() => [...document.querySelectorAll("main li h2")].map((e) => e.innerText.trim()));
 const only = (...names) => page.waitFor(`бараа ${names}`, (want) => !document.querySelector('main [aria-busy="true"]') && JSON.stringify([...document.querySelectorAll("main li h2")].map((e) => e.innerText.trim())) === JSON.stringify(want), names);
 const pick = (name) => page.waitFor(`${name} сонгох`, (n) => { const e = document.querySelector(`main input[type="checkbox"][aria-label^="${n}, "]`); if (!e || e.disabled) return false; e.click(); return true; }, name);
 const inDialog = (name, times = 1) => page.waitFor(`цонх: «${name}»`, ([n, k]) => { const e = [...document.querySelectorAll("dialog[open] button")].find((b) => b.innerText.trim() === n && !b.disabled); for (let i = 0; e && i < k; i += 1) e.click(); return Boolean(e); }, [name, times]);
