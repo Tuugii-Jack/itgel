@@ -16,7 +16,7 @@ const ACTIONS: Record<string, string> = {
   STALE_ORDERS_REPORT: "удаан хүлээсэн захиалгын тайлан гаргасан",
 };
 const ENTITIES: Record<string, string> = {
-  Order: "Захиалга", OrderItem: "Захиалгын бараа", Product: "Бараа", ProductRound: "Гаргалт", Category: "Ангилал", Batch: "Багц", Setting: "Тохиргоо", Ad: "Зар", Delivery: "Хүргэлт", Payment: "Төлбөр", AdminUser: "Ажилтан", Customer: "Хэрэглэгч",
+  Order: "Захиалга", OrderItem: "Захиалгын бараа", Product: "Бараа", ProductRound: "Гаргалт", Category: "Ангилал", OptionType: "Барааны төрөл", Batch: "Багц", Setting: "Тохиргоо", Ad: "Зар", Delivery: "Хүргэлт", Payment: "Төлбөр", AdminUser: "Ажилтан", Customer: "Хэрэглэгч",
   Sms: "SMS", SmsDispatch: "SMS", RefundPayout: "Буцаалт", MoneyException: "Шалгах төлбөр", ItgelSettlementPayment: "Лизингийн тооцоо", ItgelSettlement: "Лизингийн тооцоо",
 };
 

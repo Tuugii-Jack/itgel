@@ -15,6 +15,9 @@ export interface SizeChartRow {
   chestCm: string;
 }
 
+/** Барааны төрлийн бэлэн жагсаалтын нэг нэр. `id` байхгүй нь үндсэн нэр: хасахгүй. */
+export interface OptionType { id: string | null; name: string }
+
 /** Барааны сонголтын бүлэг — ж: Хэмжээ [S,M,L], Багтаамж [128GB]. */
 export interface ProductOption {
   name: string;

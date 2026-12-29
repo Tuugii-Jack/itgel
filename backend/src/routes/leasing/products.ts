@@ -20,6 +20,7 @@ import { lockRounds } from '../../lib/orderLock.js';
 import { keepSoldStock, replaceRoundSkuStocks, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
 import type { ProductOption } from '../../lib/options.js';
 import { linkedVariantRows, MAX_PRODUCT_IMAGES, saveOptionsAndImages, TOO_MANY_IMAGES } from '../../modules/catalog/optionImages.js';
+import { listOptionTypes } from '../../modules/catalog/optionTypes.js';
 import { roundStats } from '../../services/roundStats.js';
 import { adminProduct, adminRound } from '../../services/serialize.js';
 import { presignProductImage, uploadProductImage } from '../../services/storage.js';
@@ -125,6 +126,9 @@ async function ownedRound(id: string, auth: LeasingAuth) {
   if (!round) throw notFound('Тойрог олдсонгүй.');
   return round;
 }
+
+/** Барааны төрлийн бэлэн жагсаалт. Өөрчлөхийг зөвхөн үндсэн ADMIN: `/admin/option-types`. */
+leasingProductsRouter.get('/option-types', asyncHandler(async (_req, res) => { res.json({ data: await listOptionTypes() }); }));
 
 leasingProductsRouter.get(
   '/categories',

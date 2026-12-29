@@ -206,9 +206,11 @@ export function priceLabel(price: number, priceMax?: number): string {
   return hasPriceRange(price, priceMax) ? `${money(price)}-с` : money(price);
 }
 
+/** Үндсэн төрлүүд. backend/src/modules/catalog/optionTypes.ts-тэй ижил: админы нэмсэн нь тэндээс ирнэ. */
 export const OPTION_PRESETS = [
   "Хэмжээ",
   "Өнгө",
+  "Код",
   "Багтаамж",
   "Материал",
   "Загвар",

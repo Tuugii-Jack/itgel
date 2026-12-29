@@ -4,18 +4,18 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Plus } from "lucide-react";
 import { Section } from "@/components/admin/Section";
 import { Button, Input, LinkButton } from "@/components/ui";
-import { OPTION_PRESETS } from "@/lib/options";
-import type { ProductOption } from "@/types";
+import type { OptionType, ProductOption } from "@/types";
 import type { useProductImages } from "../hooks/useProductImages";
 import { linkImage, valueImage, withRename, type Renaming } from "../optionImages";
 import { ChipEditor } from "./ChipEditor";
+import { OptionTypePicker } from "./OptionTypePicker";
 import { ValueImagePicker } from "./ValueImagePicker";
 
 /**
  * Барааны сонголт: өнгө, хэмжээ, урт, утга бүрийн зураг. Дэлгүүр, лизинг хоёр хамт хэрэглэнэ. `onTyped(i, text)` — нэмээгүй бичвэр.
  * `renamed` — нэрийг нь зассаны дараа гарах анхааруулга: үнэ, үлдэгдэл хуучин нэрээрээ хадгалагддаг.
  */
-export function ProductOptionsEditor({ options, onChange, onTyped, onRenaming, gallery, renamed }: {
+export function ProductOptionsEditor({ options, onChange, onTyped, onRenaming, gallery, renamed, fetchTypes, manageTypes = false }: {
   options: ProductOption[];
   onChange: (options: ProductOption[]) => void;
   onTyped?: (index: number, text: string) => void;
@@ -23,6 +23,10 @@ export function ProductOptionsEditor({ options, onChange, onTyped, onRenaming, g
   onRenaming: (renaming: Renaming | null) => void;
   gallery: ReturnType<typeof useProductImages>;
   renamed?: ReactNode;
+  /** Төрлийн бэлэн жагсаалт. Тогтмол функц. */
+  fetchTypes: () => Promise<OptionType[]>;
+  /** Жагсаалтад нэмэх, хасах: зөвхөн ADMIN. */
+  manageTypes?: boolean;
 }) {
   const [picking, setPicking] = useState<{ index: number; value: string } | null>(null);
   const [changedName, setChangedName] = useState(false);
@@ -42,12 +46,13 @@ export function ProductOptionsEditor({ options, onChange, onTyped, onRenaming, g
   const [adding, setAdding] = useState(false);
   /** Нэрийг нь бичиж байгаа төрөл. */
   const [naming, setNaming] = useState<number | null>(null);
-  const left = OPTION_PRESETS.filter((preset) => !options.some((option) => option.name === preset));
   const add = (name: string) => {
-    onChange([...options, { name, values: [] }]);
-    setKeys([...keys, nextKey.current++]);
+    // Шинэ төрөл хадгалагдаж дуустал утга, төрөл өөрчлөгдсөн байж болно: сүүлийн байдал дээр нь нэмнэ.
+    const now = latest.current, key = nextKey.current++;
+    onChange([...now, { name, values: [] }]);
+    setKeys([...latestKeys.current, key]);
     setAdding(false);
-    setNaming(name ? null : options.length);
+    setNaming(name ? null : now.length);
   };
   const patch = (index: number, next: Partial<ProductOption>) => onChange(options.map((option, i) => (i === index ? { ...option, ...next } : option)));
   const remove = (index: number) => {
@@ -68,10 +73,7 @@ export function ProductOptionsEditor({ options, onChange, onTyped, onRenaming, g
   return (
     <Section title="Өнгө, хэмжээ" hint="Сонголтгүй бараа бол хоосон үлдээнэ." aside={<Button size="sm" variant="soft" aria-expanded={adding} onClick={() => setAdding(!adding)}><Plus className="size-5" aria-hidden />Төрөл нэмэх</Button>}>
       {adding && (
-        <div className="mb-3.5 flex flex-wrap gap-2 rounded-[12px] bg-surface p-3">
-          {left.map((preset) => <Button key={preset} size="sm" variant="outline" onClick={() => add(preset)}>{preset}</Button>)}
-          <Button size="sm" variant="outline" onClick={() => add("")}>Өөр төрөл</Button>
-        </div>
+        <OptionTypePicker options={options} fetchTypes={fetchTypes} manage={manageTypes} onAdd={add} onBlank={() => add("")} />
       )}
       {options.map((option, index) => (
         <div key={keys[index]} className="border-t border-line py-3.5 last:pb-0">

@@ -7,6 +7,7 @@ import type {
   AdminProduct,
   AdminRound,
   AdminCategory,
+  OptionType,
   LeasingSettings,
   OrderTotals,
   Payment,
@@ -389,6 +390,8 @@ export const leasingApi = {
 
   categories: () =>
     request<AdminCategory[]>("/leasing/products/categories", adminAuth).then((r) => r.data),
+
+  optionTypes: () => request<OptionType[]>("/leasing/products/option-types", adminAuth).then((r) => r.data),
 
   uploadImage: (id: string, file: Blob) =>
     uploadBinary<{ publicUrl: string; key: string }>(
