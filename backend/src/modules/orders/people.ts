@@ -31,6 +31,10 @@ const ON_WAY = Prisma.sql`(o."batchOmittedAt" IS NULL AND r."closeAt" IS NOT NUL
   SELECT 1 FROM "OrderItem" x JOIN "ProductRound" rx ON rx.id = x."roundId" WHERE x."orderId" = o.id AND x."cancelledAt" IS NULL AND rx."batchId" IS NOT NULL))))`;
 
 const likeOf = (text: string) => `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+type Owing = Parameters<typeof isOrdered>[0] & { dueAmount: number; debtClosedAt: Date | null };
+/** «Үлдэгдэл»: зөвхөн захиалсан бараанд дутуу мөнгө. Жагсаалт, хүний хуудас хоёр үүнийг л ашиглана. Төлөөгүй сагс орохгүй. */
+const owedOf = (order: Owing): number => (order.debtClosedAt || !isOrdered(order) ? 0 : Math.max(0, order.dueAmount));
+
 /** Утсыг зай, зураастай бичсэн ч олно. */
 const digitsOf = (text: string) => (/^[\d\s+()-]+$/.test(text) ? text.replace(/\D/g, '') : '');
 
@@ -60,7 +64,7 @@ function piecesOf(q: string | undefined): Prisma.Sql {
 }
 
 type PageRow = {
-  customerId: string; pieces: number; amount: bigint; first_at: Date; last_at: Date; names: number; top: string[]; orders: string[]; total: number;
+  customerId: string; pieces: number; amount: bigint; first_at: Date; last_at: Date; names: number; top: string[]; total: number;
   waiting: number | null; transit: number | null; none: number | null; pickup: number | null; delivery: number | null;
 };
 
@@ -76,28 +80,33 @@ export async function listPeople(input: { tab: PeopleTab; sub?: PeopleSub; q?: s
     prisma.$queryRaw<PageRow[]>`
       ${pieces}, page AS (
         SELECT p."customerId", SUM(p.pieces)::int AS pieces, SUM(p.pieces::bigint * p.price) AS amount, MIN(p.at) AS first_at, MAX(p.at) AS last_at, COUNT(DISTINCT p.name)::int AS names,
-               (ARRAY_AGG(p.id ORDER BY p.hit DESC, p.at DESC, p.id))[1:12] AS top, ARRAY_AGG(DISTINCT p."orderId") AS orders, COUNT(*) OVER ()::int AS total,
+               (ARRAY_AGG(p.id ORDER BY p.hit DESC, p.at DESC, p.id))[1:12] AS top, COUNT(*) OVER ()::int AS total,
                ${piecesIn('waiting')} AS waiting, ${piecesIn('transit')} AS transit, ${piecesIn('none')} AS "none", ${piecesIn('pickup')} AS pickup, ${piecesIn('delivery')} AS delivery
         FROM p WHERE ${only} GROUP BY p."customerId" HAVING bool_or(p.hit OR p.person_hit)
         ORDER BY ${order} LIMIT ${pageSize} OFFSET ${(page - 1) * pageSize}
       )
-      SELECT page."customerId", page.pieces, page.amount, page.first_at, page.last_at, page.names, page.top, page.orders, page.total, page.waiting, page.transit, page."none", page.pickup, page.delivery
+      SELECT page."customerId", page.pieces, page.amount, page.first_at, page.last_at, page.names, page.top, page.total, page.waiting, page.transit, page."none", page.pickup, page.delivery
       FROM page ORDER BY ${order}`,
   ]);
   const [customers, items, owing] = rows.length === 0 ? [[], [], []] : await Promise.all([
     prisma.customer.findMany({ where: { id: { in: rows.map((row) => row.customerId) } }, select: { id: true, name: true, phone: true } }),
     prisma.orderItem.findMany({ where: { id: { in: rows.flatMap((row) => row.top) } }, include: { product: LINE_PRODUCT } }),
-    prisma.order.findMany({ where: { id: { in: rows.flatMap((row) => row.orders) }, dueAmount: { gt: 0 }, debtClosedAt: null } }),
+    prisma.order.findMany({ where: { customerId: { in: rows.map((row) => row.customerId) }, deletedAt: null, dueAmount: { gt: 0 }, debtClosedAt: null, ...SHOP_STAFF_ORDER_WHERE } }),
   ]);
-  /** Дэлгүүрт ба лизингийн дансанд төлөх нь тусдаа: лизингийнхийг дэлгүүрийн кассанд авахгүй. */
-  const dues = new Map(owing.map((order) => { const { feeDue, principalDue } = leasingView(order); return [order.id, { due: order.dueAmount, shop: shopDueAmount(order), leasing: feeDue + principalDue }]; }));
+  /** Хүний нийт үлдэгдэл, аль ч цэсэнд ижил. Дэлгүүрт ба лизингийн дансанд төлөх нь тусдаа: лизингийнхийг дэлгүүрийн кассанд авахгүй. */
+  const dues = new Map<string, { due: number; shop: number; leasing: number }>();
+  for (const order of owing) {
+    if (leasingFeeHold(order) || owedOf(order) === 0) continue;
+    const { feeDue, principalDue } = leasingView(order), sum = dues.get(order.customerId) ?? { due: 0, shop: 0, leasing: 0 };
+    dues.set(order.customerId, { due: sum.due + owedOf(order), shop: sum.shop + shopDueAmount(order), leasing: sum.leasing + feeDue + principalDue });
+  }
   const people = new Map(customers.map((row) => [row.id, row])), goods = new Map(items.map((row) => [row.id, row]));
   const countOf = (key: PeopleTab, part: string | null) => counted.find((row) => row.tab === key && row.sub === part)?.people ?? 0;
   return {
     data: rows.map((row) => {
       const { name, phone } = people.get(row.customerId)!, first = row.top.map((id) => goods.get(id)!);
+      const owed = dues.get(row.customerId);
       // Өөр өөр барааны зураг: ижил барааг гурав давтахгүй.
-      const owed = (key: 'due' | 'shop' | 'leasing') => row.orders.reduce((sum, id) => sum + (dues.get(id)?.[key] ?? 0), 0);
       const shown = [...new Map(first.map((item) => [item.nameSnapshot, item])).values()].slice(0, 3);
       return {
         customer: { id: row.customerId, name: name?.trim() || null, phone },
@@ -108,7 +117,7 @@ export async function listPeople(input: { tab: PeopleTab; sub?: PeopleSub; q?: s
         parts: SUBS_OF[tab].flatMap((key) => (row[key] ? [{ key, qty: row[key]! }] : [])),
         /** Захиалсан, Олгосон: сүүлийнх. Ирсэн: хамгийн удаан хүлээсэн барааных. */
         at: (tab === 'arrived' ? row.first_at : row.last_at).toISOString(),
-        amount: Number(row.amount), due: owed('due'), shopDue: owed('shop'), leasingDue: owed('leasing'),
+        amount: Number(row.amount), due: owed?.due ?? 0, shopDue: owed?.shop ?? 0, leasingDue: owed?.leasing ?? 0,
       };
     }),
     meta: {
@@ -164,7 +173,9 @@ export async function personOrders(customerId: string, role: string | undefined)
       subtotal: order.subtotal, due: order.status === 'CANCELLED' || order.debtClosedAt ? 0 : Math.max(0, order.dueAmount), shopDue: order.status === 'CANCELLED' || order.debtClosedAt ? 0 : shopDueAmount(order),
       claimed: order.paymentClaimedAt !== null && order.dueAmount > 0,
     })),
-    due: live.filter((order) => !order.debtClosedAt).reduce((sum, order) => sum + Math.max(0, order.dueAmount), 0),
+    due: visible.reduce((sum, order) => sum + owedOf(order), 0),
+    /** Сагсанд байгаа, төлөөгүй захиалгуудын дүн. Үлдэгдэлд орохгүй. */
+    cartDue: live.reduce((sum, order) => sum + (order.debtClosedAt || isOrdered(order) ? 0 : Math.max(0, order.dueAmount)), 0),
     /** Дэлгүүрт бэлэн ширхэг: «Бараа олгох» товч. */
     ready: live.reduce((sum, order) => sum + (isOrdered(order) ? order.items.reduce((pieces, item) => pieces + pickableQtyOf(item), 0) : 0), 0),
     history: role === 'ADMIN' || role === 'OWNER' ? await orderHistory(visible) : null,

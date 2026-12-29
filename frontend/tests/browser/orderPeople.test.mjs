@@ -34,6 +34,20 @@ const tab = (label, start) => page.waitFor(`таб «${start}»`, ([name, text])
 const only = (...want) => page.waitFor(`хүмүүс ${want}`, (list) => { const seen = [...document.querySelectorAll('tbody tr a[href*="person="], main li a[href*="?person="]:not([href*="handover"])')].filter((e) => !e.getAttribute("href").includes("handover")).map((e) => (e.querySelector("strong") ?? e).innerText.trim()); return !document.querySelector('main [aria-busy="true"]') && JSON.stringify(seen) === JSON.stringify(list); }, want);
 const press = (label) => page.waitFor(label, (name) => { const e = [...document.querySelectorAll("main button, main a, dialog button")].find((x) => x.getClientRects().length && !x.disabled && (x.getAttribute("aria-label") ?? x.innerText.trim()) === name); e?.click(); return Boolean(e); }, label);
 const search = () => page.eval(() => decodeURIComponent(location.search));
+/** Утсанд гурван тэнцүү нүд нэг мөрөнд; идэвхтэй нь хар хөх, цагаан бичигтэй; бичиг нь нүднээсээ халихгүй. */
+const tiles = async () => {
+  const seen = await page.eval(() => [...document.querySelectorAll('nav[aria-label="Захиалгын цэс"] button')].map((e) => { const box = e.getBoundingClientRect(), style = getComputedStyle(e); return { top: box.top, width: Math.round(box.width), right: box.right, on: e.getAttribute("aria-pressed") === "true", look: [style.backgroundColor, style.color].join(), fits: e.scrollWidth <= e.clientWidth }; }));
+  assert.equal(seen.length, 3);
+  assert.deepEqual([new Set(seen.map((e) => e.top)).size, new Set(seen.map((e) => e.width)).size, seen.every((e) => e.fits)], [1, 1, true], JSON.stringify(seen));
+  assert.deepEqual(seen.map((e) => e.look === "rgb(42, 42, 101),rgb(255, 255, 255)"), seen.map((e) => e.on));
+};
+/** «Төлөөгүй», «Цуцлагдсан»: гарчиг, буцах, хайлт, жагсаалт, Хэвлэх, Excel л. */
+const plain = async () => {
+  await page.settled();
+  assert.deepEqual([await tabs("Хэсэг"), await tabs("Төлөв")], [[], []]);
+  await hasNot("Устсан", "Бүх багц", "Шүүлт цэвэрлэх", "Сонгох");
+  assert.deepEqual(await page.eval(() => [document.querySelectorAll('main input[type="checkbox"], main select').length, [...document.querySelectorAll("main button")].map((e) => e.innerText.trim()).filter((text) => ["Хэвлэх", "Excel"].includes(text)), Boolean(document.querySelector('main input[placeholder="Нэр, утас, и-мэйл"]'))]), [0, ["Хэвлэх", "Excel"], true]);
+};
 const wrote = (path) => page.requests.filter((r) => r.method !== "GET" && (!path || r.path === path));
 const asked = (path) => page.requests.filter((r) => r.method === "GET" && r.path === path);
 const lineOf = (name) => page.eval((n) => [...document.querySelectorAll("tbody tr, main li")].find((e) => e.innerText.includes(n))?.innerText.replace(/\s+/g, " ").trim(), name);
@@ -61,7 +75,7 @@ for (const size of SCREENS) {
     assert.deepEqual(await tabs("Захиалгын цэс"), ["Захиалсан 2", "Ирсэн 3", "Олгосон 1"]);
     assert.deepEqual(await tabs("Дэд шүүлт"), ["Бүгд", "Замд гараагүй 2", "Замд 1"]);
     const mine = await lineOf("Б. Болор");
-    for (const words of ["9910-0000", "Модон ор ба 2 бараа", "3 замд гараагүй, 4 замд", "630,000₮", "Бүрэн төлсөн", "Захиалсан"]) assert.ok(mine.includes(words), `${words}: ${mine}`);
+    for (const words of ["9910-0000", "Модон ор ба 2 бараа", "3 замд гараагүй, 4 замд", "630,000₮", "Үлдэгдэл 18,000₮", "Захиалсан"]) assert.ok(mine.includes(words), `${words}: ${mine}`);
     assert.match(await lineOf("Ч. Мишээл"), /Үлдэгдэл 20,000₮/);
     // Зураг 3-аас олонгүй.
     assert.equal(await page.eval(() => [...document.querySelectorAll("tbody tr, main li")].find((e) => e.innerText.includes("Б. Болор")).querySelectorAll("img").length), 3);
@@ -69,6 +83,7 @@ for (const size of SCREENS) {
     await hasNot("Б. Саруул", "Х. Энэрэл", "Тавиур 003ABC");
     assert.equal(await page.eval(() => [...document.querySelectorAll("main a")].filter((e) => e.innerText.trim() === "Олгох").length), 0);
     await flat();
+    if (size === PHONE) await tiles();
     await shot(`people-ordered-${size.width}`);
 
     await tab("Дэд шүүлт", "Замд");
@@ -80,6 +95,7 @@ for (const size of SCREENS) {
     // Удаан хүлээсэн нь дээрээ.
     await only("Б. Болор", "О. Сувд", "Н. Билгүүн");
     assert.deepEqual(await tabs("Дэд шүүлт"), ["Бүгд", "Аргаа сонгоогүй 1", "Дэлгүүрээс авна 1", "Хүргэлтэд 1"]);
+    assert.match(await lineOf("Н. Билгүүн"), /Бүрэн төлсөн/);
     const arrived = await lineOf("Б. Болор");
     for (const words of ["Ус буцалгагч", "1 аргаа сонгоогүй", "6 хоног хүлээсэн", "89,000₮", "Үлдэгдэл 18,000₮", "Олгох"]) assert.ok(arrived.includes(words), `${words}: ${arrived}`);
     assert.ok(!(await lineOf("О. Сувд")).includes("Олгох"), "хүргэлтийн барааг дэлгүүрээс олгохгүй");
@@ -106,6 +122,10 @@ for (const size of SCREENS) {
     const heads = await page.eval(() => [...document.querySelectorAll("main h2")].map((e) => e.innerText));
     assert.deepEqual(heads.filter((text) => text !== "Түүх"), ["Захиалсан", "Ирсэн", "Олгосон", "Төлөөгүй"]);
     await has("9910-0000", "7 ширхэг, 630,000₮", "захиалсан", "аргаа сонгоогүй", "олгосон", "Үлдэгдэл", "Түүх", "Т. Админ", "Захиалга шивэх", "Бараа олгох, 1 ш", "Залгах");
+    // Үлдэгдэл нь жагсаалтынхтай ижил 18,000₮; төлөөгүй сагс тусдаа.
+    const owed = await page.eval(() => document.querySelector('section[aria-label="Төлбөр"]').innerText.replace(/\s+/g, " "));
+    assert.match(owed, /^Үлдэгдэл 18,000₮ Сагсанд, төлөөгүй 266,000₮ /);
+    assert.ok(!owed.includes("284,000"), owed);
     const links = await page.eval(() => [...document.querySelectorAll('main a[href*="orders/new"], main a[href*="handover"]')].map((e) => e.getAttribute("href")));
     assert.deepEqual(links.sort(), ["/workspace/shop/handover?person=c0", "/workspace/shop/orders/new?customer=c0"]);
     await flat();
@@ -134,6 +154,7 @@ for (const size of SCREENS) {
     await page.text("Хөвөн даавуу");
     await page.eval(() => [...document.querySelectorAll('section[aria-label="Төлбөр"] button')].find((e) => e.innerText === "Төлбөр бүртгэх").click());
     await page.text("Аль бараанд төлбөр бүртгэх вэ?");
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('[aria-label="Аль бараанд төлбөр бүртгэх вэ?"] button')].filter((e) => /₮/.test(e.innerText)).map((e) => [/[\d,]+₮/.exec(e.innerText)[0], e.innerText.includes("Сагсанд")])), [["18,000₮", false], ["266,000₮", true]]);
     await flat();
     await shot(`person-choose-${size.width}`);
     await page.eval(() => [...document.querySelectorAll('[aria-label="Аль бараанд төлбөр бүртгэх вэ?"] button')].find((e) => e.innerText.includes("18,000₮")).click());
@@ -167,6 +188,7 @@ for (const size of SCREENS) {
     await page.text("Төлөөгүй захиалга");
     await page.text("Тавиур 007ABC");
     await flat();
+    await plain();
     await shot(`unpaid-${size.width}`);
     const place = await page.eval(() => [...document.querySelectorAll("button[aria-label]")].find((e) => e.getAttribute("aria-label").includes("Тавиур 003ABC") && e.innerText === "Захиалсан болгох").getAttribute("aria-label"));
     await press(place);
@@ -182,10 +204,41 @@ for (const size of SCREENS) {
     await page.goto("/workspace/shop?stage=cancelled");
     await page.text("Цуцлагдсан захиалга");
     await page.text("Х. Энэрэл");
+    await flat();
+    await plain();
+    await shot(`cancelled-${size.width}`);
+    await page.eval(() => document.querySelector('input[placeholder="Нэр, утас, и-мэйл"]').focus());
+    await page.type("байхгүй хүн");
+    await page.text("Захиалга олдсонгүй.");
+    await plain();
     await page.goto("/workspace/shop?deleted=1");
     await page.text("Устсан захиалга");
   });
 }
+
+test("хуучин холбоос ижил утгатай цэсэндээ очно; тохирох цэсгүй нь жагсаалтдаа", async () => {
+  const server = shop();
+  for (const [from, to, ...names] of [
+    ["?status=CONFIRMED", "?sub=waiting", "Б. Болор", "Ч. Мишээл"], ["?status=IN_BATCH", "?sub=waiting", "Б. Болор", "Ч. Мишээл"], ["?status=IN_TRANSIT", "?sub=transit", "Б. Болор"],
+    ["?status=ARRIVED&q=сувд", "?q=сувд&tab=arrived", "О. Сувд"], ["?status=HANDED_OVER", "?tab=taken", "Б. Болор"], ["?stage=done", "?tab=taken", "Б. Болор"],
+  ]) {
+    await open(server, encodeURI(from));
+    await only(...names);
+    assert.deepEqual([await search(), await page.eval(() => document.querySelector("h1").innerText), await tabs("Хэсэг")], [to, "Захиалга", []], from);
+    assert.equal(asked("/admin/orders").length, 0, `${from}: хуучин жагсаалт татахгүй`);
+    await page.close();
+  }
+  for (const [path, title] of [["?status=NEW", "Төлөөгүй захиалга"], ["?status=NEW&stage=active", "Төлөөгүй захиалга"], ["?status=CANCELLED", "Цуцлагдсан захиалга"]]) {
+    await open(server, path);
+    await page.text(title);
+    await plain();
+    await page.close();
+  }
+  await open(server, "?claimed=1");
+  await page.text("Шилжүүлсэн гэсэн");
+  await page.goto("/workspace/shop?stage=active&status=HANDED_OVER");
+  await page.waitFor("жагсаалт", () => document.querySelector('nav[aria-label="Төлөв"] [aria-pressed="true"]')?.innerText.startsWith("Олгосон, төлбөр дутуу"));
+});
 
 test("хайлт: нэр, утас, бараа, дотоод код; хоосон бол бусад цэс, төлөөгүйгээс хайх зам", async () => {
   await open(shop());
@@ -280,6 +333,7 @@ test("320px, хэт урт нэр: жагсаалт, хүний хуудас ө�
     await open(server, path, { width: 320, height: 700 });
     await page.text(path.includes("person") ? "Захиалга шивэх" : LONG.name);
     await flat();
+    if (!path || path.includes("tab")) { await tiles(); await shot(`people-320${path.includes("tab") ? "-arrived" : ""}`); }
     await page.close();
   }
   page = undefined;
