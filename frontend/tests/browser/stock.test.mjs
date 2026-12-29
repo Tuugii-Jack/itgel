@@ -709,13 +709,13 @@ test("бараагаар: шүүлт солигдож байхад хуучин 
   await page.text("Хувцасны өлгүүр тавиур");
   assert.equal(await button("Excel"), "on");
   server.delay = 900;
-  await tab("Гаргалтын шүүлт", "Хаагдаагүй");
+  await tab("Гаргалтын шүүлт", "Захиалга авч байгаа");
   await page.waitFor("Excel түгжигдсэн", () => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Excel").disabled);
   assert.ok((await body()).includes("Хувцасны өлгүүр тавиур"), "хуучин жагсаалт харагдсаар");
   assert.equal(await button("Хэвлэх"), "off");
   await page.text("Охидын ягаан куртик");
   await page.waitFor("шинэ", () => !document.body.innerText.includes("Хувцасны өлгүүр тавиур"));
-  assert.match(await page.eval(() => location.search), /closed=open/);
+  assert.match(await page.eval(() => location.search), /state=open/);
   assert.equal(await button("Excel"), "on");
   await page.press("Excel");
   await page.text("Худалдан авагчид");

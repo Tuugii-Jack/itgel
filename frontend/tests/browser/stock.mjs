@@ -83,7 +83,7 @@ const roundOf = (i) => {
   const closed = i % 4 < 2, closeAt = noon(ubDay(closed ? -3 - (i % 40) : 5 + (i % 9)));
   const byVariant = i % 4 === 1 ? [{ selections: {}, size: null, color: null, qty: 18 }] : [["160 см", 21], ["200 см", 12], ["120 см", 13]].map(([size, qty]) => ({ selections: { Хэмжээ: size, Өнгө: "хар" }, size, color: "хар", qty }));
   const qty = sum(byVariant, (entry) => entry.qty);
-  return { roundId: `k${i}`, roundNo: 1 + (i % 7), productId: `k${i}`, name: i < 4 ? PRODUCTS[i] : `${PRODUCTS[i % 4]} ${i}`, image: picture, status: closed ? "CLOSED" : "ACTIVE", closed, closeAt, createdAt: noon(ubDay(-20)), daysOpen: 12, daysSinceClose: closed ? 3 : null, sellPrice: 285000, customerCount: 38, orderCount: 39, qty, revenue: qty * 285000, byKind: [{ kind: "Хэмжээ", rows: [{ value: "160 см", qty: 21 }] }], byVariant };
+  return { roundId: `k${i}`, roundNo: 1 + (i % 7), productId: `k${i}`, name: i < 4 ? PRODUCTS[i] : `${PRODUCTS[i % 4]} ${i}`, image: picture, status: closed ? "CLOSED" : "ACTIVE", closed, batch: null, arrivedQty: 0, leadMinDays: 10, leadMaxDays: 15, closeAt, createdAt: noon(ubDay(-20)), daysOpen: 12, daysSinceClose: closed ? 3 : null, sellPrice: 285000, customerCount: 38, orderCount: 39, qty, revenue: qty * 285000, byKind: [{ kind: "Хэмжээ", rows: [{ value: "160 см", qty: 21 }] }], byVariant };
 };
 const buyersOf = (round) => Array.from({ length: round.customerCount }, (_, i) => {
   const { customer, code, status, statusLabel, paymentState, dueAmount, paymentClaimedAt, createdAt, id } = row(i, round.closed ? "CONFIRMED" : "NEW", ["paid", "claimed", "unpaid"][i % 3]);
@@ -102,7 +102,7 @@ function stretch(server) {
 
 export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, deliveries = 6, payouts = 4, batches = 0, riders = 12, rounds = 9, orders = arrived(arrivedCount) } = {}) {
   return adminServer({ role, orders, more: (server, { full, refuse, write }) => {
-    Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), trips: [], busy: false, refuseTrip: {}, couriers: couriersOf(), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), sms: new Set(), smsExtra: 0, smsDraft: null, smsReply: null, slow: {} });
+    Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), trips: [], busy: false, refuseTrip: {}, couriers: couriersOf(), payouts: payoutsOf(payouts), batches: batchesOf(batches), riders: new Map(), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), shipKeys: new Map(), shipments: new Map(), sms: new Set(), smsExtra: 0, smsDraft: null, smsReply: null, slow: {} });
     if (long) stretch(server);
     const reply = (data, meta) => ({ delay: server.delay, body: { data, ...(meta && { meta }) } });
     Object.assign(server, { cash: [], counterDone: new Map(), qpayPaid: false });
@@ -295,12 +295,39 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         return { body: { data: returnsFor(body.days) } };
       });
       /* Бараагаар */
-      if (path === "/admin/orders/by-product/dates") return reply(server.rounds.map((round) => { const [year, month, date] = round.closeAt.slice(0, 10).split("-").map(Number); return { date: round.closeAt.slice(0, 10), year, month, day: date, count: 1 }; }));
+      const stateOf = (round) => round.state ?? (round.batch ? "transit" : round.closed ? "waiting" : "open"), viewOf = (round) => ({ ...round, state: stateOf(round) });
+      if (path === "/admin/orders/by-product/dates") return reply(server.rounds.filter((round) => !query.get("state") || stateOf(round) === query.get("state")).map((round) => { const [year, month, date] = round.closeAt.slice(0, 10).split("-").map(Number); return { date: round.closeAt.slice(0, 10), year, month, day: date, count: 1 }; }).filter((row, i, all) => all.findIndex((other) => other.date === row.date) === i));
       if (path === "/admin/orders/by-product") {
-        const closed = query.get("closed"), text = (query.get("q") ?? "").toLowerCase(), size = Number(query.get("pageSize")), page = Number(query.get("page"));
-        const list = server.rounds.filter((round) => (closed === "all" || round.closed === (closed === "closed")) && round.name.toLowerCase().includes(text) && (!query.get("month") || Number(round.closeAt.slice(5, 7)) === Number(query.get("month"))));
-        return reply(list.slice((page - 1) * size, page * size), { total: list.length, page, pages: Math.ceil(list.length / size) });
+        const text = (query.get("q") ?? "").toLowerCase(), size = Number(query.get("pageSize")), page = Number(query.get("page")), days = (query.get("days") ?? "").split(",").filter(Boolean).map(Number);
+        const found = server.rounds.filter((round) => round.name.toLowerCase().includes(text) && (!query.get("month") || Number(round.closeAt.slice(5, 7)) === Number(query.get("month"))) && (days.length === 0 || days.includes(Number(round.closeAt.slice(8, 10))))).map(viewOf);
+        const list = found.filter((round) => !query.get("state") || round.state === query.get("state")), counts = Object.fromEntries(["open", "waiting", "transit"].map((state) => [state, found.filter((round) => round.state === state).length]));
+        return reply(list.slice((page - 1) * size, page * size), { total: list.length, page, pageSize: size, pages: Math.max(1, Math.ceil(list.length / size)), counts });
       }
+      /* Замд болгох. Дүрэм нь backend/src/modules/batches/ship.ts-тэй ижил: тоо зөрвөл юу ч өөрчлөхгүй, ижил түлхүүрт анхны хариу. */
+      if (path === "/admin/batches/ship") return write(() => {
+        if (!full) return denied;
+        if (server.shipKeys.has(key)) return { status: 201, body: { data: server.shipKeys.get(key) } };
+        const own = body.rounds.map((row) => ({ seen: row, round: server.rounds.find((round) => round.roundId === row.roundId) }));
+        const busy = own.filter(({ round }) => stateOf(round) !== "waiting");
+        if (busy.length > 0) return refuse(409, `Замд болгоогүй. ${busy.map(({ round }) => `«${round.name}»: аль хэдийн «${round.batch?.name}»-нд орсон`).join(". ")}.`, { code: "NOT_SHIPPABLE", rounds: [] });
+        const label = (selections) => Object.values(selections).filter(Boolean).join(", ");
+        const changes = own.flatMap(({ seen, round }) => round.byVariant.flatMap((variant) => { const was = seen.variants.find((entry) => label(entry.selections) === label(variant.selections))?.qty ?? 0; return was === variant.qty ? [] : [{ roundId: round.roundId, name: round.name, label: label(variant.selections), seen: was, now: variant.qty }]; }));
+        if (changes.length > 0) return refuse(409, "Хэвлэснээс хойш тоо өөрчлөгдсөн. Замд болгоогүй.", { code: "COUNT_CHANGED", changes });
+        const old = body.batchId && server.batches.find((batch) => batch.id === body.batchId), batch = old || batchOf(`s${server.shipKeys.size + 1}`, body.name, "IN_TRANSIT", [], { etaFrom: body.etaFrom && noon(body.etaFrom), etaTo: body.etaTo && noon(body.etaTo) });
+        if (!old) server.batches.unshift(batch);
+        for (const { round } of own) round.batch = { id: batch.id, name: batch.name, etaFrom: batch.etaFrom, etaTo: batch.etaTo };
+        const result = { shipmentId: `sh${server.shipKeys.size + 1}`, batch: { id: batch.id, name: batch.name, etaFrom: batch.etaFrom, etaTo: batch.etaTo }, rounds: own.length, pieces: sum(own, ({ round }) => round.qty), orders: own.length };
+        server.shipKeys.set(key, result);
+        server.shipments.set(result.shipmentId, own.map(({ round }) => round.roundId));
+        return { status: 201, body: { data: result } };
+      });
+      const undone = /^\/admin\/batches\/shipments\/(\w+)\/undo$/.exec(path);
+      if (undone) return write(() => {
+        const own = server.rounds.filter((round) => server.shipments.get(undone[1]).includes(round.roundId)), here = own.filter((round) => round.arrivedQty > 0);
+        if (here.length > 0) return refuse(409, `«${here[0].name}» ирсэн гэж бүртгэгдсэн тул буцаахгүй.`, { code: "ALREADY_ARRIVED" });
+        for (const round of own) round.batch = null;
+        return { body: { data: { rounds: own.length, batchRemoved: true, already: false } } };
+      });
       const round = /^\/admin\/rounds\/(k\w+)\/orders$/.exec(path);
       if (round) {
         const own = server.rounds.find((entry) => entry.roundId === round[1]), list = buyersOf(own);
@@ -309,7 +336,7 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
       /* Багц */
       if (path === "/admin/batches" && method === "GET") {
         const text = (query.get("q") ?? "").toLowerCase(), size = Number(query.get("pageSize") ?? 20), page = Number(query.get("page") ?? 1);
-        const all = server.batches.filter((batch) => batch.name.toLowerCase().includes(text)).map((batch) => ({ ...batchView(batch), orderCount: ridersOf(batch).length }));
+        const all = server.batches.filter((batch) => batch.name.toLowerCase().includes(text) && (!query.get("stage") || batch.stage === query.get("stage"))).map((batch) => ({ ...batchView(batch), orderCount: ridersOf(batch).length }));
         const list = all.filter((batch) => !query.get("progress") || batch.progress === query.get("progress"));
         const summary = Object.fromEntries(Object.keys(PROGRESS).map((key) => [key, all.filter((batch) => batch.progress === key).length]));
         return reply(list.slice((page - 1) * size, page * size), { total: list.length, page, pageSize: size, pages: Math.max(1, Math.ceil(list.length / size)), summary });
