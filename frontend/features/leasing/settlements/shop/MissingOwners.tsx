@@ -36,7 +36,7 @@ export function MissingOwners({ missing, operators, onOpen, onAssigned }: { miss
         <ul className="tnum m-0 flex max-h-[300px] min-w-0 flex-1 list-none flex-col gap-1 overflow-y-auto p-0">{missing.orders.map((order) => (
           <li key={order.id} className="flex items-start gap-3 py-1">
             <input type="checkbox" aria-label={`${customerNameLabel(order.customerName)}, ${order.title} сонгох`} checked={picked.has(order.id)} onChange={() => toggle(order.id)} className="mt-1 size-5 shrink-0 cursor-pointer accent-secondary" />
-            <span className="min-w-0"><LinkButton className="max-sm:-my-2.5 text-[17px]! font-bold! text-ink! no-underline! hover:underline!" onClick={() => onOpen(order.id)}>{customerNameLabel(order.customerName)}</LinkButton><span className="block text-[15px] wrap-anywhere text-ink-2">{order.title}</span><span className="block text-[16px] text-ink-2">Итгэлд авах {money(order.amount)}</span></span>
+            <span className="min-w-0"><LinkButton className="text-left wrap-anywhere max-sm:-my-2.5 text-[17px]! font-bold! text-ink! no-underline! hover:underline!" onClick={() => onOpen(order.id)}>{customerNameLabel(order.customerName)}</LinkButton><span className="block text-[15px] wrap-anywhere text-ink-2">{order.title}</span><span className="block text-[16px] text-ink-2">Итгэлд авах {money(order.amount)}</span></span>
           </li>
         ))}</ul>
         {!asking && (

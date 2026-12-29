@@ -52,7 +52,7 @@ export function UnpaidList({ page, lines, onOpen }: { page: ListPicks; lines: Se
   const { selected, canSelect } = page;
   const about = (group: SettlementGroup) => (
     <>
-      <LinkButton className="tnum max-sm:-my-2.5 text-[17px]! font-bold! text-ink! no-underline! hover:underline!" onClick={() => onOpen(group.orderId)}>{customerNameLabel(group.customerName)}</LinkButton>
+      <LinkButton className="max-sm:-my-2.5 text-left text-[17px]! font-bold! wrap-anywhere text-ink! no-underline! hover:underline!" onClick={() => onOpen(group.orderId)}>{customerNameLabel(group.customerName)}</LinkButton>
       <span className="block text-[15px] leading-[1.4] wrap-anywhere text-ink-2">{group.items.length === 1 ? goodsOf(group.items[0]!) : `${group.items.length} бараа`}{!page.owner && group.items[0]!.ownerName && <span className="block text-[14px]">Хариуцагч {group.items[0]!.ownerName}</span>}</span>
       {group.items.length === 1 && <Notes line={group.items[0]!} />}
       {group.items.length > 1 && <LinkButton className="mt-1 text-[15px] max-sm:-mb-2.5" aria-expanded={!folded.has(group.orderId)} onClick={() => fold(group.orderId)}>{folded.has(group.orderId) ? `${group.items.length} барааг харах` : "Барааг хураах"}</LinkButton>}

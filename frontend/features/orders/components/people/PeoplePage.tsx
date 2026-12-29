@@ -70,7 +70,7 @@ export function PeoplePage({ filters, search, people, onOpen }: { filters: Peopl
       )}
       {exporting && (
         <>
-          <p className="mt-0 mb-2 text-[15px] text-ink-2">«{TAB_LABEL[tab]}{sub ? `, ${SUB_LABEL[sub].toLowerCase()}` : ""}» бараатай захиалгууд{q ? `, «${q}» хайлтаар` : ""}.</p>
+          <p className="mt-0 mb-2 text-[15px] text-ink-2">«{TAB_LABEL[tab]}{sub ? `, ${SUB_LABEL[sub].toLowerCase()}` : ""}» бараатай захиалгууд{q && ", хайлтын дагуу"}.</p>
           <OrderExportPanel excel={exporting === "excel"} confirmLabel={exporting === "excel" ? "Excel татах" : "Хэвлэх"} onConfirm={runExport} />
           {exportError && <div className="mb-4"><ErrorNote>{exportError}</ErrorNote></div>}
         </>
@@ -86,7 +86,7 @@ export function PeoplePage({ filters, search, people, onOpen }: { filters: Peopl
             : rows.length > 0 ? <PeopleList rows={rows} tab={tab} onOpen={onOpen} />
             : (
               <Empty>
-                {q ? `«${q}» «${TAB_LABEL[tab]}»-д олдсонгүй.` : EMPTY_TEXT[tab]}
+                {q ? `Хайсан хүн, бараа «${TAB_LABEL[tab]}» цэсэнд алга.` : EMPTY_TEXT[tab]}
                 {q && <span className="mt-1 flex flex-wrap justify-center gap-2">
                   {elsewhere.map((id) => <Button key={id} size="sm" variant="outline" onClick={() => updateWorkspaceQuery({ tab: id === "ordered" ? null : id, sub: null })}>{TAB_LABEL[id]}, {counts![id]}</Button>)}
                   {other("list=1", "Төлөөгүй, цуцлагдсанаас хайх")}

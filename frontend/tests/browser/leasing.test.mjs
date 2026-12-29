@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { ADMIN } from "./admin.mjs";
+import { ADMIN, LONG } from "./admin.mjs";
 import { cash, dueMany, lease, leasingServer, resale, saleMany, ubDay } from "./leasing.mjs";
 
 let build, web, chrome, page;
@@ -631,7 +631,7 @@ test("борлуулалт: нийлбэр, төлбөрийн байдал, ө�
   assert.match(await row("Тавиур S10WKN"), /Лизингээс шилжсэн, өмнөх төлбөр 90,000₮ 250,000₮ 250,000₮ дутуу$/);
   assert.match(await row("Тавиур S11WKN"), /578,000₮ 278,000₮ дутуу Орсон 300,000₮$/i);
   assert.match(await row("Тавиур S12WKN"), /35,000₮ Буцаасан$/);
-  await openRow("Тавиур S09WKN");
+  await page.eval(() => [...document.querySelectorAll("tbody tr")].find((e) => e.innerText.includes("Тавиур S09WKN")).querySelector("a").click());
   await page.text("289,000₮-өөс 289,000₮ төлсөн");
   assert.equal(await query("order"), "l9");
 });

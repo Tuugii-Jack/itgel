@@ -23,7 +23,7 @@ export function PaymentList({ payments, onOpen, actions, footer }: { payments: S
       {payment.rejectedReason && <div className="mt-1 text-[15px] wrap-anywhere text-warn">Буцаасан шалтгаан: {payment.rejectedReason}</div>}
       <ul className="tnum m-0 mt-3 flex list-none flex-col gap-2.5 rounded-[12px] bg-surface p-3 text-[15px] leading-[1.45]">{payment.lines.map((line) => (
         <li key={line.settlement.id} className="flex flex-wrap items-baseline justify-between gap-x-4">
-          <span className="min-w-0 flex-1 basis-56 wrap-anywhere"><LinkButton className="max-sm:-my-2.5" onClick={() => onOpen(line.settlement.orderId)}>{customerNameLabel(line.settlement.customerName)}</LinkButton>, {line.settlement.productName}</span>
+          <span className="min-w-0 flex-1 basis-56 wrap-anywhere"><LinkButton className="text-left wrap-anywhere max-sm:-my-2.5" onClick={() => onOpen(line.settlement.orderId)}>{customerNameLabel(line.settlement.customerName)}</LinkButton>, {line.settlement.productName}</span>
           <span><strong className="font-semibold">{money(line.amount)}</strong>{line.settlement.remainingAmount > 0 && <span className="text-ink-2">, одоо үлдэгдэл {money(line.settlement.remainingAmount)}</span>}</span>
         </li>
       ))}</ul>

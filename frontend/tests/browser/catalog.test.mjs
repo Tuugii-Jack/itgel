@@ -671,7 +671,7 @@ test("захиалгууд: худалдан авагч, захиалга руу
   await page.text("Хугацаа дуусахад захиалга өөрөө хаагдана.");
   assert.equal(page.requests.filter((r) => r.path === "/admin/products").length, 1);
   await click("Ус буцалгагч, 6-р гаргалт: захиалгууд");
-  await click("Тавиур 002ABC");
+  await click("Д. Номин");
   await page.waitFor("захиалга", () => location.search.includes("order=o2"));
   await click("Худалдан авагчид");
   await page.text("Нийлүүлэгч рүү захиалах тоо");

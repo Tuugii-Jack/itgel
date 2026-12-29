@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { ADMIN } from "./admin.mjs";
+import { ADMIN, LONG } from "./admin.mjs";
 import { COLOR } from "./catalog.mjs";
 import { leasingServer, leasingSettings, lineOf, manyReady, people } from "./leasingMoney.mjs";
 

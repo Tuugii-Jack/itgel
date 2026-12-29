@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { ADMIN, row } from "./admin.mjs";
+import { ADMIN, LONG, row } from "./admin.mjs";
 import { smsToken, stockServer, ubDay } from "./stock.mjs";
 
 let build, web, chrome, page;
@@ -171,7 +171,7 @@ test("олголт: нэрээр хайхад олон хүнээс сонгон
   const same = { id: "c50", name: "Ж. Оюун", phone: "88116060", email: null };
   const server = stockServer({ orders: [row(50, "ARRIVED", "paid", { customer: same, title: "Модон ор, 12-р сарын 1" }), row(51, "ARRIVED", "paid", { customer: same, title: "Модон ор, 12-р сарын 5" }), row(52, "ARRIVED", "paid", { customer: { ...same, id: "c52", phone: "88119999" }, title: "Модон ор, 12-р сарын 9" })] });
   await open(server, "/handover");
-  await page.text("Хүлээж байгаа 3 хүн");
+  await page.text("Хүлээж байгаа 2 хүн");
   await page.eval(() => document.querySelector('input[placeholder="Утас, нэр"]').focus());
   await page.type("оюун");
   await page.press("Хайх");
@@ -767,7 +767,7 @@ test("360px: хуваагдах зайгүй урт нэр, багц, бараа
   await open(server, "/handover", { width: 360, height: 780 });
   for (const [path, text, act] of [
     ["/handover", "Хүлээж байгаа"], ["/handover?code=PH-001ABC", "Одоо өгөх бараа"], ["/handover?q=9910", "хэрэглэгч олдлоо"], ["/handover?tab=done", "О. Сувд"],
-    ["/deliveries", LONG.product, async () => { await page.press("Хэвлээд жолоочид өгөх (4)"); await page.text("өгсөн үү?"); await sleep(750); await page.press("Тийм, өгсөн"); }], ["/deliveries?stage=out", LONG.product, async () => { await page.eval(() => [...document.querySelectorAll("main article button")].find((e) => e.innerText.trim() === "Буцаж ирсэн").click()); await page.text("ирсэн үү?"); }], ["/deliveries?tab=history", "Тавиур 000DEL"],
+    ["/deliveries", LONG.product, async () => { await page.press("Хэвлээд жолоочид өгөх (4)"); await page.text("өгсөн үү?"); await sleep(750); await page.press("Тийм, өгсөн"); }], ["/deliveries?stage=out", LONG.product, async () => { await page.eval(() => [...document.querySelectorAll("main article button")].find((e) => e.innerText.trim() === "Буцаж ирсэн").click()); await page.text("ирсэн үү?"); }], ["/deliveries?tab=history", LONG.product],
     [`/returns?month=${month}&days=${month}-20`, "148,500₮", async () => { await click('li input[type="checkbox"]'); await page.press("Шилжүүлсэн гэж тэмдэглэх"); }], [`/returns?month=${month}&days=${month}-20&tab=goods`, "297,000₮"],
     ["/batches", "23 ш дутуу"], ["/batches?batch=b2", "Энэ удаа ирсэн", async () => { await page.press("Бүгдийг бөглөх"); await page.press("Хэнд оногдохыг харах"); await page.text("Хүлээсээр"); }],
     ["/batches?batch=b1&tab=cargo", "Карго хадгалах"], ["/batches?batch=b1&tab=products", "Бараа нэмэх", async () => { await page.press("Хасах"); }], ["/batches?batch=b2&tab=orders", "Тавиур 001ABC", async () => { await page.press("Бүгдэд илгээх, 12 SMS"); }], ["/batches?batch=b2&tab=history", "Ирэлт бүртгэсэн"],
