@@ -3,6 +3,8 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
+import { qtyWithCourier } from '../../modules/deliveries/withCourier.js';
+import { canRechoose } from '../../modules/orders/collect.js';
 import { chooseFulfilment, howToGetBody, type HowToGet } from '../../modules/orders/chooseFulfilment.js';
 import { consumeCartLines } from '../../modules/orders/cartLines.js';
 import { createOrderWithUniqueCode } from '../../modules/orders/createWithCode.js';
@@ -31,7 +33,7 @@ import { CUSTOMER_STATE_LABEL, goodsParts, isOnTheWay, isOrdered, partsText } fr
 import { customerTimeline } from '../../modules/orders/timeline.js';
 import { batchSummary, CUSTOMER_REFUNDS, LINE_PRODUCT, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
 import { paidRefundIds } from '../../services/returns.js';
-import { computeTotals, paymentState, recalcOrderTotals } from '../../services/money.js';
+import { computeTotals, paymentState, recalcOrderTotals, shopShareOf } from '../../services/money.js';
 import { syncOrderCargoFee, lineCargoFee } from '../../services/cargoFee.js';
 import { getSettingsCached, leasingFeeFromSettings, leasingTiersOf, leasingPayGapsOf } from '../../services/settings.js';
 import { snapshotLeasingOperatorAdminId } from '../../services/itgelSettlement.js';
@@ -343,6 +345,7 @@ publicOrdersRouter.get(
     const dates = refundPayoutDatesFor(order.payments);
     const paidIds = await paidRefundIds(order.customerId, dates);
     const refund = refundPayoutStatus(dates, paidDaysOf(order.payments, paidIds));
+    const out = order.items.some((item) => item.fulfilment) ? await qtyWithCourier(prisma, { orderId: order.id }) : new Map<string, number>();
 
     res.json({
       data: {
@@ -393,6 +396,10 @@ publicOrdersRouter.get(
         deliveries: order.delivery ? await customerTrips(order.id) : [],
         timeline: customerTimeline(order),
         canChooseFulfilment: orderCanChooseFulfilment(order),
+        /** Авах аргаа сонгосон, жолоочид өгөөгүй бараатай: сонголтоо сольж болно. */
+        canRechoose: order.status === 'ARRIVED' && order.items.some((item) => canRechoose(item, out)),
+        /** Дэлгүүрийн дансанд QPay-ээр төлөх дүн. Лизингийн захиалгад карго, хураамж нь. */
+        shopDue: shopShareOf({ ...order, storageFee, cargoFee, dueAmount })?.amount ?? 0,
         nextAction: customerNextActionOf({
           code: order.code,
           status: order.status,

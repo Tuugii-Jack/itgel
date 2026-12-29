@@ -14,6 +14,7 @@ import {
 } from '../cron/index.js';
 import { runJobs, type Job, type JobsReport } from '../cron/jobs.js';
 import { purgePhoneVerifications } from '../services/phoneVerification.js';
+import { reconcileCombined } from '../integrations/qpay/combined.js';
 import { releaseFinishedSettlementLocks } from '../services/itgelSettlementPay.js';
 
 export const cronRouter = Router();
@@ -68,6 +69,7 @@ const unpaidCancel = asyncHandler((req, res) => respond(req, res, [
   { name: 'unpaid-cancel', run: () => cancelUnpaidOrders() },
   { name: 'confirm-paid', run: () => confirmPaidOrders() },
   { name: 'close-invoices', run: () => closeCancelledOrderInvoices() },
+  { name: 'combined-qr', run: () => reconcileCombined() },
   { name: 'release-settlements', run: () => releaseFinishedSettlementLocks() },
 ], (report) => ({
   cancelled: resultOf(report, 'unpaid-cancel'),

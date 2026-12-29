@@ -2,12 +2,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import "./helpers/tsImports.mjs";
 
-const { balanceText, canPick, deliveryLine, GOODS_STEPS, GOODS_TABS, goodsLine, goodsTabOf, movedGoods } = await import("../features/orders/lib/goods.ts");
+const { balanceText, deliveryLine, GOODS_STEPS, GOODS_TABS, goodsLine, goodsTabOf } = await import("../features/orders/lib/goods.ts");
 const { stepOf } = await import("../features/orders/lib/states.ts");
 
 const row = (state, stateLabel, extra = {}) => ({ state, stateLabel, states: [{ state, qty: 1 }], at: "2026-12-27T04:00:00.000Z", eta: null, refundPayoutOn: null, refundPaid: false, ...extra });
-const item = (id, extra = {}) => ({ id, name: id, qty: 1, selections: {}, cancelled: false, itemStatus: "arrived", arrivedQty: 1, handedOverQty: 0, pickableQty: 1, waitingQty: 0, fulfilment: null, ...extra });
-const order = (items, extra = {}) => ({ code: "A", status: "ARRIVED", canChooseFulfilment: true, dueAmount: 0, items, ...extra });
 
 test("дөрвөн нүд: танихгүй утга «Бүгд»", () => {
   assert.deepEqual(GOODS_TABS.map((tab) => tab.label), ["Бүгд", "Захиалсан", "Ирсэн", "Авсан"]);
@@ -34,24 +32,11 @@ test("үлдэгдэл: барааны зөрүү, лизингийн төлөл
   const due = (extra) => balanceText({ orderCode: "A", name: "Ширээ", kind: "GOODS", amount: 6000, late: false, dueDay: null, ...extra });
   assert.deepEqual(due(), { title: "Төлөх үлдэгдэл", amount: "6,000₮" });
   assert.equal(due({ kind: "CARGO" }).title, "Карго, хураамж");
+  assert.equal(due({ kind: "CARGO", atStore: true }).title, "Карго, дэлгүүрт төлнө");
   assert.equal(due({ kind: "LEASING", dueDay: "2027-01-05" }).title, "Лизингийн төлөлт, 1-р сарын 5");
   assert.equal(due({ kind: "LEASING", late: true }).title, "Лизингийн төлөлт, хугацаа хэтэрсэн");
 });
 
 test("явцын зурвас хамгийн хоцорсон ширхгээр", () => {
   assert.deepEqual([[], [["UNPAID", 1]], [["ARRIVED", 2], ["ON_THE_WAY", 1]], [["TAKEN", 1]], [["CANCELLED", 1]]].map((states) => stepOf(states.map(([state, qty]) => ({ state, qty })))), [0, 0, 2, 4, -1]);
-});
-
-test("авах аргаа сонгож болох мөр: ирсэн, арга сонгоогүй, лизингийн үлдэгдэлгүй", () => {
-  assert.equal(canPick(order([]), item("x")), true);
-  assert.equal(canPick(order([]), item("x", { fulfilment: "PICKUP" })), false);
-  assert.equal(canPick(order([], { canChooseFulfilment: false }), item("x")), false);
-  assert.equal(canPick(order([], { isLeasing: true, leasingFeePaid: true, leasingPrincipalDue: 60_000 }), item("x")), false);
-});
-
-test("шинэ хаяг бичвэл гараагүй бараа л хамт очно; ижил хаяг, хүргэлтгүй бол хоосон", () => {
-  const delivery = { district: "Хан-Уул", khoroo: "5", addressText: "Байр 1" }, place = { district: "Хан-Уул", khoroo: "5", address: "Байр 2" };
-  const ship = (extra) => order([item("бэлдэж", { fulfilment: "DELIVERY" }), item("гарсан", { fulfilment: "DELIVERY" }), item("очиж", { fulfilment: "PICKUP" })], { delivery, withCourier: { гарсан: 1 }, ...extra });
-  assert.deepEqual(movedGoods(ship(), place), ["бэлдэж"]);
-  assert.deepEqual([movedGoods(ship(), { ...place, address: " Байр 1 " }), movedGoods(ship({ delivery: null }), place)], [[], []]);
 });

@@ -10,6 +10,7 @@ import { asyncHandler, param, query, validate } from "../../middleware/validate.
 import { readCheckoutIdempotencyKey } from "../../lib/checkoutIdempotency.js";
 import { cartPieces, customerCart, changeCartOrder, removeFromCart } from "../../modules/orders/cart.js";
 import { MAX_LINE_QTY, setCartLine } from "../../modules/orders/cartLines.js";
+import { issueCombinedQr, MAX_COMBINED, verifyCombinedQr } from "../../modules/orders/combinedQr.js";
 import { customerGoods, GOODS_TABS, type GoodsTab } from "../../modules/orders/goods.js";
 import { qtyWithCourier } from "../../modules/deliveries/withCourier.js";
 import { computeTotals, paymentState } from "../../services/money.js";
@@ -20,6 +21,7 @@ import {
   serializeOrderContact,
 } from "../../lib/leasingContact.js";
 import { customerNextActionOf, isReadyStockOrder } from "../../modules/orders/customerNextAction.js";
+import { arrivedGoods } from "../../modules/orders/collect.js";
 import { chooseFulfilment, howToGetBody, type HowToGet } from "../../modules/orders/chooseFulfilment.js";
 import { CUSTOMER_STATE_LABEL, goodsParts, isOnTheWay, isOrdered, partsText } from "../../modules/orders/state.js";
 import { customerTimeline } from "../../modules/orders/timeline.js";
@@ -413,6 +415,28 @@ publicMeRouter.delete(
   }),
 );
 
+/** POST /api/me/qpay/invoice — хэд хэдэн захиалгын дэлгүүрийн дансны төлбөрт нэг QR. Дүнг сервер бодно. */
+publicMeRouter.post(
+  "/qpay/invoice",
+  requireCustomer,
+  customerRateLimit(40, 10 * 60 * 1000),
+  validate({ body: z.object({ codes: z.array(z.string().min(3).max(20)).min(1).max(MAX_COMBINED) }).strict() }),
+  asyncHandler(async (req, res) => {
+    res.status(201).json({ data: await issueCombinedQr(req.auth!.sub, (req.body as { codes: string[] }).codes) });
+  }),
+);
+
+/** POST /api/me/qpay/:invoiceId/verify — нийтийн QR төлөгдсөн эсэхийг нэг удаа шалгана. */
+publicMeRouter.post(
+  "/qpay/:invoiceId/verify",
+  requireCustomer,
+  customerRateLimit(30, 10 * 60 * 1000),
+  validate({ params: z.object({ invoiceId: z.string().min(3).max(120) }) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await verifyCombinedQr(req.auth!.sub, param(req, "invoiceId")) });
+  }),
+);
+
 /** GET /api/me/goods — «Миний захиалга»: бараа бүр нэг мөр, тоо, хуудаслалт сервер дээр. */
 publicMeRouter.get(
   "/goods",
@@ -420,6 +444,16 @@ publicMeRouter.get(
   validate({ query: ordersQuery.extend({ state: z.enum(GOODS_TABS).default("all") }) }),
   asyncHandler(async (req, res) => {
     res.json(await customerGoods(req.auth!.sub, query<{ state: GoodsTab; page: number; pageSize: number }>(req), await currentLeasingPayGaps()));
+  }),
+);
+
+/** GET /api/me/goods/arrived — «Бүгдийг нэг дор авах»: ирсэн бараа, карго, хураамж, хаяг. `code` — нэг захиалгынх. */
+publicMeRouter.get(
+  "/goods/arrived",
+  requireCustomer,
+  validate({ query: z.object({ code: z.string().trim().min(3).max(20).transform((value) => value.toUpperCase()).optional() }) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await arrivedGoods(req.auth!.sub, query<{ code?: string }>(req).code) });
   }),
 );
 

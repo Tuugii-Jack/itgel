@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
+import { runAfterCommit } from './afterCommit.js';
 
 const isDeadlock = (error: unknown): boolean =>
   error instanceof Prisma.PrismaClientKnownRequestError
@@ -26,9 +27,16 @@ export async function retryDeadlock<T>(run: () => Promise<T>, attempts = 3): Pro
   }
 }
 
-/** Захиалга, гаргалт, үлдэгдэл түгждэг transaction бүр үүгээр явна. `run` давтагдаж болно: гаднах хувьсагчид нэмж бичихгүй. */
-export const lockedTransaction = <T>(run: (tx: Prisma.TransactionClient) => Promise<T>, options?: { timeout?: number; isolationLevel?: Prisma.TransactionIsolationLevel }): Promise<T> =>
-  retryDeadlock(() => prisma.$transaction(run, options));
+/**
+ * Захиалга, гаргалт, үлдэгдэл түгждэг transaction бүр үүгээр явна. `run` давтагдаж болно: гаднах хувьсагчид нэмж бичихгүй.
+ * Хаагдсаны дараах ажлыг (`afterCommit`) дуустал хүлээнэ.
+ */
+export async function lockedTransaction<T>(run: (tx: Prisma.TransactionClient) => Promise<T>, options?: { timeout?: number; isolationLevel?: Prisma.TransactionIsolationLevel }): Promise<T> {
+  let committed: Prisma.TransactionClient | null = null;
+  const result = await retryDeadlock(() => prisma.$transaction((tx) => { committed = tx; return run(tx); }, options));
+  if (committed) await runAfterCommit(committed);
+  return result;
+}
 
 /** Гадагш дуудлага бүр үүнийг асууна. Тестэд алдаа шиднэ; production-д хэрэглэгчийн төлбөрийг зогсоохгүй, логт үлдээнэ. */
 export function assertOutsideRetry(service: string): void {

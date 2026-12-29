@@ -60,7 +60,7 @@ export async function recordManualRefund(
 ): Promise<{ payment: Payment; totals: OrderTotals }> {
   // Түгжээ хүлээж байх хооронд анхааруулга шийдэгдэж болзошгүй тул хүсэлт ИРСЭН мөчид ч шалгана.
   await assertNoOpenLatePayment(prisma, input.orderId, role);
-  return prisma.$transaction(async (tx) => {
+  return lockedTransaction(async (tx) => {
     await lockOrder(tx, input.orderId);
     const payloadHash = hashActorPayload([input.orderId, input.amount, input.method ?? null, input.reference ?? null, input.note ?? null]);
     const attempt = once && (await beginActorIdempotency(tx, { kind: REFUND_KIND, ...once, payloadHash }));

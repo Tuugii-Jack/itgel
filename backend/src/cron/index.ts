@@ -16,6 +16,7 @@ import { confirmPaidOrders } from '../modules/orders/autoConfirm.js';
 import { closeCancelledOrderInvoices } from '../modules/orders/cancel.js';
 import { getSettings } from '../services/settings.js';
 import { releaseFinishedSettlementLocks } from '../services/itgelSettlementPay.js';
+import { reconcileCombined } from '../integrations/qpay/combined.js';
 import { syncAllStorageFees } from '../services/storageFee.js';
 import { DELETED_RETENTION_MS, MONEY_TRAIL_WHERE } from '../lib/orderRetention.js';
 import { unpaidAutoDeleteWhere } from '../lib/unpaidCancel.js';
@@ -316,7 +317,7 @@ export function startCron(): void {
   tasks.push(
     cron.schedule(
       '15 * * * *',
-      () => void cancelUnpaidOrders().then(() => confirmPaidOrders()).then(() => closeCancelledOrderInvoices()).then(() => releaseFinishedSettlementLocks()).catch(console.error),
+      () => void cancelUnpaidOrders().then(() => confirmPaidOrders()).then(() => closeCancelledOrderInvoices()).then(() => reconcileCombined()).then(() => releaseFinishedSettlementLocks()).catch(console.error),
       options,
     ),
   );

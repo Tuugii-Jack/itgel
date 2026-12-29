@@ -37,6 +37,12 @@ async function lockedReadyItems(tx: Tx, where: Prisma.OrderItemWhereInput) {
   return tx.orderItem.findMany({ where: ready, include: WITH_ROUND });
 }
 
+/** Хэд хэдэн захиалгын бэлэн барааны гаргалтыг нэг дор түгжинэ. Захиалгууд аль хэдийн түгжигдсэн үед. */
+export async function lockReadyRounds(tx: Tx, orderIds: string[]): Promise<void> {
+  const rows = await tx.orderItem.findMany({ where: { orderId: { in: orderIds }, cancelledAt: null, round: { closeAt: null } }, select: { roundId: true } });
+  await lockRounds(tx, rows.map((row) => row.roundId));
+}
+
 /**
  * Хугацаа дууссан төлөөгүй нөөцийг худалдан авах боломжтой болгоно.
  * Түгжээ: эхлээд тэр захиалгууд, дараа нь гаргалтууд. Дуудагч нь гаргалт түгжихээс ӨМНӨ дуудна.

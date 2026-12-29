@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
@@ -78,8 +79,8 @@ adminQpayRouter.post(
       data: {
         ...check,
         recorded,
-        orderId: order?.id ?? null,
-        orderCode: order?.code ?? null,
+        orderId: order?.id || null,
+        orderCode: order?.code || null,
       },
     });
   }),
@@ -147,25 +148,23 @@ adminQpayRouter.delete(
     if (order?.isLeasing === true) {
       throw forbidden('Лизинг захиалгын төлбөрийг зөвхөн лизингийн админ бүртгэнэ.');
     }
-    if (order) await rememberQpayInvoice(order.id, invoiceId, order.qpayAccount);
+    if (order?.id) await rememberQpayInvoice(order.id, invoiceId, order.qpayAccount);
     await cancelQpayInvoice(invoiceId);
 
     if (order) {
       await markQpayInvoicesCancelled(order.id, [invoiceId]);
-      await audit({
-        actor: actorOf(req),
-        action: 'QPAY_INVOICE_CANCELLED',
-        entity: 'Order',
-        entityId: order.id,
-        after: { code: order.code, invoiceId },
-      });
+      // Нийтийн QR бол хамарсан захиалга бүрийн түүхэнд.
+      const shared = await prisma.qpayInvoiceShare.findMany({ where: { invoiceId }, select: { order: { select: { id: true, code: true } } } });
+      for (const row of shared.length > 0 ? shared.map((share) => share.order) : [order]) {
+        await audit({ actor: actorOf(req), action: 'QPAY_INVOICE_CANCELLED', entity: 'Order', entityId: row.id, after: { code: row.code, invoiceId } });
+      }
     }
 
     res.json({
       data: {
         invoiceId,
-        orderId: order?.id ?? null,
-        orderCode: order?.code ?? null,
+        orderId: order?.id || null,
+        orderCode: order?.code || null,
       },
     });
   }),

@@ -22,6 +22,8 @@ export function ShopHeader({ store }: { store: StoreContact | null }) {
   const count = useCartCount();
   const path = trimTrailingSlash(usePathname());
   const phone = store?.phone;
+  /** «Миний захиалга», ирсэн барааны төлбөр. Тэр үед «Сагс» онцлогдохгүй. */
+  const inOrders = path === "/t" || path.startsWith("/t/");
 
   return (
     <header className={`bg-bg md:border-b md:border-line ${ownMobileBar(path) ? "hidden md:block" : ""}`}>
@@ -47,7 +49,7 @@ export function ShopHeader({ store }: { store: StoreContact | null }) {
               <span className="tnum">{phoneLabel(phone)}</span>
             </a>
           )}
-          <HeaderLink href="/t" prefetch={false} current={path === "/t" || path.startsWith("/t/")} className="hidden xl:flex">
+          <HeaderLink href="/t" prefetch={false} current={inOrders} className="hidden xl:flex">
             <TruckIcon />
             Миний захиалга
           </HeaderLink>
@@ -55,7 +57,7 @@ export function ShopHeader({ store }: { store: StoreContact | null }) {
             <UserIcon />
             <span className="max-w-[84px] truncate lg:max-w-[140px]">{me?.name?.trim() || "Профайл"}</span>
           </HeaderLink>
-          <HeaderLink href="/cart" prefetch={count > 0 ? undefined : false} className="hidden bg-primary-soft md:flex">
+          <HeaderLink href="/cart" prefetch={count > 0 ? undefined : false} current={path === "/cart"} className={`hidden md:flex ${inOrders ? "" : "bg-primary-soft"}`}>
             <BagIcon />
             Сагс
             {count > 0 && (

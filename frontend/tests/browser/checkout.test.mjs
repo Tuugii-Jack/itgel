@@ -170,7 +170,7 @@ const payServer = (order) => {
     }
     if (at.includes("verify")) {
       server.checks += 1;
-      return { body: { data: { paid: server.order.dueAmount === 0, paidAmount: server.order.paidAmount } } };
+      return { body: { data: { paid: server.order.dueAmount === 0, paidAmount: server.order.paidAmount, invoiceId: "INV" } } };
     }
     if (server.gone) return { status: 404, body: { error: { code: "NOT_FOUND", message: "Захиалга олдсонгүй." } } };
     return { body: { data: server.order } };
@@ -340,7 +340,7 @@ test("авах аргаа 5 удаа баталгаажуулахад нэг х�
     if (broken) return { drop: true };
     order.canChooseFulfilment = false;
     order.items = order.items.map((row) => ({ ...row, fulfilment: "DELIVERY" }));
-    return { delay: 300, body: { data: { orders: [{ code: order.code, dueAmount: 0, canChooseFulfilment: false }] } } };
+    return { delay: 300, body: { data: { orders: [{ code: order.code, toPay: 0, account: "SHOP", canChooseFulfilment: false }] } } };
   } };
   await open(server, { path: "/t/PH-ARR111?choose=1" });
   await page.text("2 бараа тань ирлээ");
@@ -355,15 +355,17 @@ test("авах аргаа 5 удаа баталгаажуулахад нэг х�
     set(document.querySelector("main input:not([type=checkbox])"), "5-р хороо");
     set(document.querySelector("textarea"), "12-р байр, 40 тоот");
   });
-  await page.press("Баталгаажуулах");
+  const submit = (times = 1) => page.eval((n) => { const e = [...document.querySelectorAll(".page-bar button")].find((b) => b.innerText.trim() === "Хүргүүлнэ"); for (let i = 0; i < n; i += 1) e.click(); }, times);
+  await submit();
   await page.waitFor("алдаа", () => document.querySelector("[role=alert]")?.innerText.trim());
   assert.equal(await page.eval(() => document.querySelector("textarea").value), "12-р байр, 40 тоот");
   broken = false;
-  await page.press("Баталгаажуулах", 5);
+  await page.waitFor("товч дахин идэвхтэй", () => [...document.querySelectorAll(".page-bar button")].some((b) => b.innerText.trim() === "Хүргүүлнэ" && !b.disabled && !b.getAttribute("aria-busy")));
+  await submit(5);
   await page.text("Хүргэлтээр очно");
   const sent = page.requests.filter((r) => r.path === "/me/goods/fulfilment");
   assert.equal(sent.length, 2, "тасарсан нэг, амжилттай нэг");
-  assert.deepEqual(sent[1].body, { type: "DELIVERY", itemIds: ["a", "b"], district: "Хан-Уул", khoroo: "5-р хороо", address: "12-р байр, 40 тоот" });
+  assert.deepEqual(sent[1].body, { type: "DELIVERY", itemIds: ["a", "b"], payMethod: "QPAY", district: "Хан-Уул", khoroo: "5-р хороо", address: "12-р байр, 40 тоот" });
 });
 
 const TERMS = "Каргогоо төлсний дараа 24–72 цагт хүргэнэ. Яг хэдэн цагт очихыг урьдчилж хэлэх боломжгүй. Ачаалал ихтэй үед 72 цагаас удаж болно.";
@@ -417,7 +419,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) 
   test(`өөр хаяг бичвэл бэлдэж байгаа бараа ч тийш очихыг баталгаажуулахаас өмнө хэлнэ: ${size.width}`, async () => {
     const item = (id, name, fulfilment) => ({ id, productId: id, roundId: id, name, qty: 1, total: 1000, selections: {}, cancelled: false, itemStatus: "arrived", arrivedQty: 1, handedOverQty: 0, pickableQty: 1, waitingQty: 0, cargoFee: 0, fulfilment });
     const place = { district: "Хан-Уул", khoroo: "5-р хороо", addressText: "12-р байр, 40 тоот" }, at = "2026-12-26T04:00:00.000Z";
-    const order = { ...myOrder("PH-MOV111", 3), status: "ARRIVED", statusLabel: "Ирсэн", canChooseFulfilment: true, fulfilment: "DELIVERY", items: [item("a", "Ширээ", "DELIVERY"), item("b", "Аяга", "DELIVERY"), item("c", "Сандал", null)],
+    const order = { ...myOrder("PH-MOV111", 3), status: "ARRIVED", statusLabel: "Ирсэн", canChooseFulfilment: true, fulfilment: "DELIVERY", items: [item("a", "Ширээ", "DELIVERY"), item("b", "Аяга", "DELIVERY"), item("c", "Сандал", null)], withCourier: { a: 1 },
       delivery: { ...place, status: "ASSIGNED", scheduledDay: at, courierName: "Б. Болд" }, deliveries: [
         { id: "t1", stage: "given", chosenAt: at, givenAt: at, deliveredAt: null, courierName: "Б. Болд", ...place, items: [{ name: "Ширээ", qty: 1 }] },
         { id: "d1", stage: "chosen", chosenAt: at, givenAt: null, deliveredAt: null, courierName: null, ...place, items: [{ name: "Аяга", qty: 1 }] },
@@ -427,14 +429,16 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) 
     const WARN = "Бэлдэж байгаа бараа ч энэ хаягаар очно", text = () => page.eval(() => document.body.innerText);
     await open(server, { path: "/t/PH-MOV111?choose=1", ...size });
     await page.waitFor("хүргүүлэх", () => { const e = [...document.querySelectorAll("button")].find((b) => b.innerText.startsWith("Хүргүүлнэ")); e?.click(); return Boolean(e); });
-    await page.waitFor("хаяг", () => document.querySelector("textarea")?.value === "12-р байр, 40 тоот");
+    await page.text("Хан-Уул, 5-р хороо, 12-р байр, 40 тоот");
     assert.ok(!(await text()).includes(WARN), "ижил хаяг");
+    await page.press("Солих");
+    await page.waitFor("хаяг", () => document.querySelector("textarea")?.value === "12-р байр, 40 тоот");
     await page.eval(() => { const e = document.querySelector("textarea"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); });
     await page.type(", 2 орц");
     await page.text(WARN);
     const warned = await page.eval((title) => [...document.querySelectorAll("div")].findLast((e) => e.innerText?.startsWith(title) && e.innerText !== title).innerText.split("\n").at(-1), WARN);
     assert.equal(warned, "Аяга", "жолоочид гарсан бараа хуучин хаягаараа явна");
-    await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Баталгаажуулах").scrollIntoView({ block: "center" }));
+    await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Солих" || e.innerText.trim() === "Хүргүүлнэ").scrollIntoView({ block: "center" }));
     await shot(`moved-${size.width}`);
     assert.equal(page.requests.filter((r) => r.method === "POST").length, 0);
   });
@@ -500,7 +504,15 @@ test("шинэ бараа, төлөөгүй захиалга хоёр хамт: 
   await arrive("PH-NEW2");
   assert.equal(await page.eval(() => location.search), "?also=PH-NEW1");
   assert.deepEqual([server.orders.length, server.orders[1].items.map((row) => row.qty), await lines()], [2, [2], []]);
-  await page.text("2 тусдаа төлбөр байна.");
+  // Хоёул дэлгүүрийн данстай: нэг QR, нийт дүнгээр.
+  await page.text("2 захиалга, нэг QR-аар");
+  await page.text("Банкны апп-аараа уншуулна уу");
+  assert.deepEqual(server.qrs.map((qr) => [qr.codes, qr.amount]), [[["PH-NEW2", "PH-NEW1"], 360000]]);
+  assert.ok(!(await page.eval(() => document.body.innerText)).includes("тусдаа төлбөр"));
+  server.payQr(server.qrs[0]);
+  await page.eval(() => window.dispatchEvent(new Event("focus")));
+  await page.text("Төлбөр орлоо, баярлалаа");
+  assert.deepEqual(server.orders.map((row) => row.dueAmount), [0, 0]);
 });
 
 test("цуцлагдсан, хугацаа нь дуусч устсан захиалга сагснаас алга болно; шинэ бараа хэвээр", async () => {
@@ -819,7 +831,7 @@ test("захиалгын бүх хуудас, жагсаалтад бараан�
     return at.startsWith("/orders/") ? { body: { data: { invoiceId: "I", qrText: "qr", qrImage: null, shortUrl: null, urls: [], amount: 1000, createdAt: null } } } : null;
   } };
   await open(server, { routes: { "GET /me/orders": () => ({ body: { data: all, meta: { totalSpent: 0, activeCount: 3 } } }) } });
-  for (const [at, wanted] of [["/success/PH-PAY111", 1], ["/success/PH-PAID11", 1], ["/t/PH-PAID11", 1], ["/t/PH-ARR111?choose=1", 1], ["/t", 2]]) {
+  for (const [at, wanted] of [["/success/PH-PAY111", 1], ["/success/PH-PAID11", 1], ["/t/PH-PAID11", 1], ["/t/PH-ARR111?choose=1", 1], ["/t", 3]]) {
     await page.goto(at);
     await page.waitFor(`${at}: ${wanted} зураг`, (src, n) => [...document.querySelectorAll("main img")].filter((e) => e.getAttribute("src") === src && e.getClientRects().length).length === n, image, wanted);
   }
@@ -843,9 +855,9 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) 
     const item = { id: "a", productId: "a", roundId: "a", name: "Ширээ", qty: 1, total: 100000, selections: {}, cancelled: false, itemStatus: "arrived", arrivedQty: 1, pickableQty: 1, waitingQty: 0, cargoFee: 10000, fulfilment: null };
     const order = { ...myOrder("PH-CRG111", 3), status: "ARRIVED", subtotal: 100000, paidAmount: 100000, dueAmount: 0, cargoFee: 10000, canChooseFulfilment: true, items: [item] };
     await open({ dynamic: ({ path: at }) => (at === "/orders/PH-CRG111" ? { body: { data: order } } : null) }, { path: "/t/PH-CRG111?choose=1", ...size });
-    const COUNTER = "эсвэл дэлгүүрт карт, бэлнээр төлж болно";
+    const COUNTER = "Бараагаа авахдаа карт, бэлнээр төлнө.";
     await page.text(COUNTER);
-    await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Баталгаажуулах").scrollIntoView({ block: "center" }));
+    await page.eval(() => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "10,000₮ төлөх").scrollIntoView({ block: "center" }));
     if (process.env.SHOTS) (await import("node:fs")).writeFileSync(`${process.env.SHOTS}/pickup-text-${size.width}.png`, await page.screenshot());
     await page.waitFor("хүргүүлэх", () => { const e = [...document.querySelectorAll("button")].find((b) => b.innerText.startsWith("Хүргүүлнэ")); e?.click(); return Boolean(e); });
     await page.waitFor("хүргэлтэд хэлэхгүй", (text) => !document.body.innerText.includes(text), COUNTER);
@@ -853,7 +865,7 @@ for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) 
     // Очиж авахаар сонгосны дараах захиалгын хуудас.
     Object.assign(order, { canChooseFulfilment: false, fulfilment: "PICKUP", dueAmount: 10000, unpaidCargoFee: 10000, paymentState: "PARTIAL", items: [{ ...item, fulfilment: "PICKUP" }] });
     await page.goto("/t/PH-CRG111");
-    await page.text(COUNTER);
+    await page.text("эсвэл дэлгүүрт карт, бэлнээр төлж болно");
     if (process.env.SHOTS) (await import("node:fs")).writeFileSync(`${process.env.SHOTS}/pickup-due-${size.width}.png`, await page.screenshot());
   });
 }

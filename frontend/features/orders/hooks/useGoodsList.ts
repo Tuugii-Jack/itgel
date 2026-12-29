@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
-import type { CustomerGoodsPage, MyOrder } from "@/types";
+import type { CustomerGoodsPage } from "@/types";
 import type { GoodsTab } from "../lib/goods";
 
 const messageOf = (e: unknown) => (e instanceof ApiError ? e.message : "Захиалга ачаалж чадсангүй.");
@@ -42,15 +42,4 @@ export function useGoodsList(tab: GoodsTab) {
     }
   };
   return { list, fresh, error, load, more: list && fresh && list.meta.page < list.meta.pages ? more : null };
-}
-
-const live = (order: MyOrder) => order.status !== "HANDED_OVER" && order.status !== "CANCELLED";
-/** Авах аргаа сонгох алхамд хэрэгтэй захиалгууд. Дуусаагүй нь бүгд иртэл уншина: хуудаслалтын ард бараа нуугдахгүй. */
-export async function loadOpenOrders(): Promise<MyOrder[]> {
-  const orders: MyOrder[] = [];
-  for (let page = 1; ; page += 1) {
-    const { data, meta } = await api.myOrders(page);
-    orders.push(...data.filter((order) => !orders.some((old) => old.code === order.code)));
-    if (page >= meta.pages || orders.filter(live).length >= meta.activeCount) return orders.filter(live);
-  }
 }

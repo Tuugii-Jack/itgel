@@ -136,10 +136,11 @@ export async function startFakeQpay() {
       invoices.set(id, { account, amount, status: 'OPEN', paidAmount: 0, paymentId: null });
       return id;
     },
-    pay(invoiceId: string) {
+    /** `amount` — банкнаас орсон нийт дүн: дутуу, илүү төлөлтийг дуурайна. */
+    pay(invoiceId: string, amount?: number) {
       const invoice = invoices.get(invoiceId);
       if (!invoice) throw new Error(`Нэхэмжлэл алга: ${invoiceId}`);
-      invoice.paidAmount = invoice.amount;
+      invoice.paidAmount = amount ?? invoice.amount;
       invoice.paymentId = `pay-${invoiceId}`;
     },
     status: (invoiceId: string) => invoices.get(invoiceId)?.status,

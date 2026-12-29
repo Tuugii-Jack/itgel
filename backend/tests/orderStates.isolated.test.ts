@@ -392,10 +392,11 @@ describe('«Миний захиалга»', () => {
     await cash(order, 20_000);
     const batch = await batchWith(item);
     expect((await send(who.ADMIN, 'POST', `/admin/batches/${batch.id}/cargo-fees`, { items: [{ roundId: item.id, cargoFee: 3_000 }] })).message).toBe('');
-    expect((await one.goods()).arrived).toEqual({ count: 0, cargo: 0 });
+    expect((await one.goods()).arrived).toEqual({ count: 0, cargo: 0, images: [] });
     await batch.arrive(1);
     const [line] = (await order.row()).items, due = 3_000;
-    expect((await one.goods()).arrived).toEqual({ count: 1, cargo: due });
+    const { arrived, data: [own] } = await one.goods();
+    expect(arrived).toEqual({ count: 1, cargo: due, images: [own.image] });
     await prisma.orderItem.update({ where: { id: line!.id }, data: { fulfilment: 'DELIVERY' } });
     const now = await one.goods();
     expect([now.arrived.count, now.data[0].delivery, now.balances]).toEqual([0, { qty: 1, out: 0 }, [expect.objectContaining({ kind: 'CARGO', amount: due, orderCode: order.code })]]);

@@ -1,8 +1,6 @@
 import type { Tone } from "@/components/ui";
 import { dayLabel, money, rangeLabel, refundPayoutLabel } from "@/lib/format";
-import { itemNeedsFulfilment } from "@/lib/fulfilment";
-import { leasingHoldsGoods } from "@/lib/leasing";
-import type { CustomerGoods, GoodsBalance, GoodsState, MyOrder, OrderItem } from "@/types";
+import type { CustomerGoods, GoodsBalance, GoodsState } from "@/types";
 
 /** «Миний захиалга»-ын 4 нүд. «Захиалсан» дотор Замд яваа бараа орно. Цуцлагдсан зөвхөн «Бүгд»-д. Тоог сервер бодно. */
 export const GOODS_TABS = [
@@ -37,16 +35,6 @@ export function deliveryLine({ delivery }: Pick<CustomerGoods, "delivery">): str
 
 /** «Төлөх үлдэгдэл», карго, лизингийн ойрын төлөлт. */
 export const balanceText = (row: GoodsBalance): { title: string; amount: string } => ({
-  title: row.kind === "GOODS" ? "Төлөх үлдэгдэл" : row.kind === "CARGO" ? "Карго, хураамж" : row.late ? "Лизингийн төлөлт, хугацаа хэтэрсэн" : `Лизингийн төлөлт${row.dueDay ? `, ${dayLabel(row.dueDay)}` : ""}`,
+  title: row.kind === "GOODS" ? "Төлөх үлдэгдэл" : row.kind === "CARGO" ? (row.atStore ? "Карго, дэлгүүрт төлнө" : "Карго, хураамж") : row.late ? "Лизингийн төлөлт, хугацаа хэтэрсэн" : `Лизингийн төлөлт${row.dueDay ? `, ${dayLabel(row.dueDay)}` : ""}`,
   amount: money(row.amount),
 });
-
-/** Авах аргыг нь одоо сонгож болох мөр. Лизингийн үлдэгдэлтэй бараа сонгогдохгүй. */
-export const canPick = (order: MyOrder, item: OrderItem): boolean => order.canChooseFulfilment && itemNeedsFulfilment(item) && !leasingHoldsGoods(order);
-
-/** Энэ захиалгын бэлдэж байгаа, гараагүй бараа: шинэ хаяг бичвэл тийш хамт очно. Ижил хаяг бол хоосон. */
-export function movedGoods(order: MyOrder, place: { district: string | null; khoroo: string; address: string }): string[] {
-  const now = order.delivery;
-  if (!now || (now.district === place.district && (now.khoroo ?? "") === place.khoroo.trim() && (now.addressText ?? "") === place.address.trim())) return [];
-  return order.items.filter((item) => !item.cancelled && item.fulfilment === "DELIVERY" && (item.pickableQty ?? 0) > (order.withCourier?.[item.id] ?? 0)).map((item) => item.name);
-}

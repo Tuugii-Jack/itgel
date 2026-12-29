@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { ProgressStrip } from "@/components/ui";
+import { LinkButton, ProgressStrip } from "@/components/ui";
 import { DELIVERY_BUSY, DELIVERY_STEPS, DELIVERY_TERMS } from "@/lib/delivery";
 import { money } from "@/lib/format";
 import { orderAccruesStorage, orderHasPickup } from "@/lib/fulfilment";
@@ -15,8 +15,10 @@ const Box = ({ title, right, children }: { title: string; right?: ReactNode; chi
   </section>
 );
 
+const Change = ({ onClick }: { onClick: () => void }) => <LinkButton onClick={onClick} className="-my-2.5 min-h-11 text-[16px]">Авах аргаа солих</LinkButton>;
+
 /** Хүргэлтийн явц: жолоочид өгснөөс хойш сонгосон бараа тусдаа гарна. Өдөр, цаг амлахгүй. */
-export function DeliveryInfo({ order, busy }: { order: PublicOrder; busy?: boolean }) {
+export function DeliveryInfo({ order, busy, onChange }: { order: PublicOrder; busy?: boolean; onChange?: () => void }) {
   const delivery = order.delivery!;
   // Өмнө хүргэгдсэн захиалгад алхмын бүртгэл байхгүй.
   const rows: Pick<OrderDelivery, "id" | "stage" | "courierName" | "district" | "khoroo" | "addressText" | "items">[] = order.deliveries?.length ? order.deliveries : [{
@@ -25,7 +27,7 @@ export function DeliveryInfo({ order, busy }: { order: PublicOrder; busy?: boole
   }];
   const open = rows.some((row) => row.stage !== "received"), cargo = order.unpaidCargoFee ?? 0;
   return (
-    <Box title={orderHasPickup(order) ? "Зарим бараа хүргэлтээр очно" : "Хүргэлт"}>
+    <Box title={orderHasPickup(order) ? "Зарим бараа хүргэлтээр очно" : "Хүргэлт"} right={onChange && <Change onClick={onChange} />}>
       {rows.map((row, i) => (
         <div key={row.id} className={`flex flex-col gap-1 ${i > 0 ? "mt-3 border-t border-line pt-4" : ""}`}>
           <div className="mb-1.5"><ProgressStrip label="Хүргэлтийн явц" steps={DELIVERY_STEPS} current={["chosen", "given", "received"].indexOf(row.stage)} /></div>
@@ -42,10 +44,10 @@ export function DeliveryInfo({ order, busy }: { order: PublicOrder; busy?: boole
   );
 }
 
-export function PickupInfo({ order, store }: { order: PublicOrder; store: Store | null }) {
+export function PickupInfo({ order, store, onChange }: { order: PublicOrder; store: Store | null; onChange?: () => void }) {
   if (!orderHasPickup(order) || order.status === "HANDED_OVER" || order.status === "CANCELLED") return null;
   return (
-    <Box title={order.delivery ? "Зарим бараагаа өөрөө авна" : "Дэлгүүрээс өөрөө авна"}>
+    <Box title={order.delivery ? "Зарим бараагаа өөрөө авна" : "Дэлгүүрээс өөрөө авна"} right={onChange && <Change onClick={onChange} />}>
       <div className="font-semibold text-ink">Утасны дугаар, нэрээ хэлнэ.</div>
       {store && <div>{store.address}</div>}
       {store && <div>{store.workHours}</div>}

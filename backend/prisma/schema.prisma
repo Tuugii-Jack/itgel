@@ -590,6 +590,7 @@ model Order {
   trips    DeliveryTrip[]
   payments Payment[]
   qpayInvoices QpayInvoice[]
+  qpayShares   QpayInvoiceShare[]
   readyTransfers ReadyStockTransfer[]
   itgelSettlements ItgelSettlement[]
   moneyExceptions  MoneyException[]
@@ -613,7 +614,7 @@ model QpayInvoice {
   /// Захиалгын нэхэмжлэл. Итгэлд төлөх тооцооны invoice дээр null.
   orderId   String?
   account   String
-  /// ORDER | CARGO | ITGEL_SETTLEMENT
+  /// ORDER | CARGO | COMBINED | ITGEL_SETTLEMENT
   purpose   String   @default("ORDER")
   amount    Int      @default(0)
   settlementPaymentId String?
@@ -624,11 +625,30 @@ model QpayInvoice {
   /// Restrict: төлөгдөх боломжтой нэхэмжлэлтэй захиалга устахгүй.
   order    Order?    @relation(fields: [orderId], references: [id], onDelete: Restrict)
   payments Payment[]
+  /// Нийтийн QR (COMBINED): аль захиалгын хэдийг хамарсан бэ. `orderId` нь null.
+  shares   QpayInvoiceShare[]
   settlementPayment ItgelSettlementPayment? @relation(fields: [settlementPaymentId], references: [id], onDelete: SetNull)
 
   @@index([orderId])
   @@index([purpose, createdAt])
   @@index([settlementPaymentId])
+}
+
+/// Олон захиалгыг нэг QR-аар төлөхөд захиалга бүрийн хэсэг, QR гаргах үеийн дүнгээр. Нийлбэр нь `QpayInvoice.amount`.
+model QpayInvoiceShare {
+  invoiceId String
+  orderId   String
+  amount    Int
+  /// ORDER — энгийн захиалгын бүтэн үлдэгдэл. CARGO — лизингийн захиалгын карго, хураамж.
+  purpose   String   @default("ORDER")
+  createdAt DateTime @default(now())
+
+  /// Restrict: төлөгдөх боломжтой нэхэмжлэлтэй захиалга, хуваарь устахгүй.
+  invoice QpayInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  order   Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@id([invoiceId, orderId])
+  @@index([orderId])
 }
 
 /// Орлого, буцаалт бүрийн бичилт. Устгагдахгүй — залруулга нь эсрэг мөр.

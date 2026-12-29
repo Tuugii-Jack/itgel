@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { payHref } from "@/features/orders/lib/collect";
 import { api, ApiError } from "@/lib/api";
 import { useCart, type CartLine } from "@/lib/cart";
 import { patchCheckoutDraft, readCheckoutDraft } from "@/lib/checkoutDraft";
@@ -75,8 +76,7 @@ export function useCheckout(refreshCart: () => void) {
       setNote({ tone: "warn", text: now.length === 0 ? "Энэ барааны төлбөр орсон, эсвэл захиалга цуцлагдсан байна. «Миний захиалга»-аас харна уу." : CHANGED });
       return false;
     }
-    const [first, ...also] = list.map((order) => order.code);
-    await navigate(also.length ? `/success/${first}?also=${also.join(",")}` : `/success/${first}`);
+    await navigate(payHref(list.map((order) => order.code)));
     return true;
   };
 

@@ -11,6 +11,7 @@ export const MONEY_TRAIL_WHERE = {
   OR: [
     { payments: { some: {} } },
     { qpayInvoices: { some: {} } },
+    { qpayShares: { some: {} } },
     { moneyExceptions: { some: {} } },
     { itgelSettlements: { some: {} } },
     { readyTransfers: { some: {} } },
@@ -21,7 +22,7 @@ export const MONEY_TRAIL_WHERE = {
 
 export const moneyTrailCount = {
   _count: {
-    select: { payments: true, qpayInvoices: true, moneyExceptions: true, itgelSettlements: true, readyTransfers: true },
+    select: { payments: true, qpayInvoices: true, qpayShares: true, moneyExceptions: true, itgelSettlements: true, readyTransfers: true },
   },
 } satisfies Prisma.OrderInclude;
 

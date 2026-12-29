@@ -12,6 +12,7 @@ import { money, phoneLabel, rangeLabel } from "@/lib/format";
 import { leasingChoiceHint, leasingFeeOf } from "@/lib/leasing";
 import { isNamed, useSession } from "@/lib/session";
 import { LEAD_TIME } from "@/lib/shopFacts";
+import { useBarHeight } from "@/lib/useBarHeight";
 import type { Me, Store } from "@/types";
 import { useCartRefresh } from "../useCartRefresh";
 import { useCheckout } from "../useCheckout";
@@ -55,7 +56,7 @@ const Title = ({ children }: { children: ReactNode }) => <h2 className="m-0 mb-3
 
 function CartFrame({ children }: { children: ReactNode }) {
   return (
-    <div className={`${WRAP} pb-[calc(var(--cart-bar,11rem)+1.5rem)] lg:pt-11 lg:pb-20`}>
+    <div className={`${WRAP} pb-[calc(var(--page-bar,11rem)+1.5rem)] lg:pt-11 lg:pb-20`}>
       <h1 className="m-0 px-4 pt-[18px] pb-1.5 text-[32px] leading-[1.1] font-extrabold tracking-[-0.03em] text-secondary lg:px-0 lg:pt-0 lg:pb-5 lg:text-[44px]">Сагс</h1>
       {children}
     </div>
@@ -192,15 +193,7 @@ function Payment({ me, checkout }: { me: Me; checkout: Checkout }) {
 
   // Самбарын өндөр мэдэгдэл, хоёр товчтой үед өсдөг: доорх сонголт түүний ард үлдэхгүй.
   const bar = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const root = document.documentElement;
-    const observer = new ResizeObserver(() => root.style.setProperty("--cart-bar", `${bar.current?.offsetHeight ?? 0}px`));
-    if (bar.current) observer.observe(bar.current);
-    return () => {
-      observer.disconnect();
-      root.style.removeProperty("--cart-bar");
-    };
-  }, []);
+  useBarHeight(bar);
 
   const open = payable(checkout.orders), switchable = open.filter((order) => order.canSwitch);
   const byDefault = (lines.length > 0 && wasLeasing) || (lines.length === 0 && switchable.length > 0 && switchable.every((order) => order.isLeasing));

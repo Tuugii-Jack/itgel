@@ -82,7 +82,8 @@ export function OrderQpayCard({
   const name = qpay.account === "leasing" ? "Лизингийн QPay" : "QPay";
   const failed = (key: string) => failure?.key.startsWith(key) && failure.message;
 
-  if (!qpay.ready || !qpay.invoiceId) {
+  const { combined } = qpay;
+  if (!qpay.ready || (!qpay.invoiceId && !combined)) {
     return (
       <p className="m-0 text-[15px] leading-[1.45] text-ink-2">
         {!qpay.ready ? (qpay.enabled ? `${name} тохиргоо дутуу, нэхэмжлэл шалгаж чадахгүй.` : `${name} идэвхгүй.`) : `${name} нэхэмжлэл алга. Хэрэглэгч QR авсны дараа энд шалгана.`}
@@ -105,7 +106,13 @@ export function OrderQpayCard({
         </Button>
       )}
       {problem && <ErrorNote>{problem}</ErrorNote>}
-      <details className="text-[15px] text-ink-2">
+      {combined && (
+        <div className="tnum rounded-[14px] bg-surface p-4 text-[15px] leading-[1.45]">
+          <strong className="block text-[16px]">Нийтийн QR нээлттэй, {recentInline(combined.invoiceAt)}</strong>
+          {combined.orderCodes.length} захиалга, нийт {money(combined.amount)}. Энэ захиалгад {money(combined.share)}.
+        </div>
+      )}
+      {qpay.invoiceId && <details className="text-[15px] text-ink-2">
         <summary className="flex min-h-11 cursor-pointer items-center">{name} нэхэмжлэл{qpay.invoiceAt ? `, ${recentInline(qpay.invoiceAt)}` : ""}</summary>
         <div className="tnum mb-3 wrap-anywhere">{qpay.invoiceId}</div>
         {!readOnly && (
@@ -123,7 +130,7 @@ export function OrderQpayCard({
             Нэхэмжлэл цуцлах
           </AskButton>
         )}
-      </details>
+      </details>}
       {/* Хожуу ирдэг тул хамгийн доор: дарах гэж байсан товч хөдлөхгүй. */}
       {rows.map((row) => (
         <PaymentRow

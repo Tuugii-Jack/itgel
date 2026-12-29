@@ -7,6 +7,7 @@ import type {
   PaymentState,
   ProductStatus,
 } from "./common";
+import type { QpayInvoice } from "./payments";
 import type { BatchSummary } from "./batches";
 import type { LeasingPayKind, LeasingPayPlan } from "./leasing";
 
@@ -143,6 +144,10 @@ export interface PublicOrder {
   paymentClaimedAt: string | null;
   fulfilment: Fulfilment | null;
   canChooseFulfilment: boolean;
+  /** Авах аргаа сонгосон, жолоочид өгөөгүй бараатай. */
+  canRechoose?: boolean;
+  /** Дэлгүүрийн дансанд төлөх дүн. Лизингийн захиалгад карго, хураамж нь. */
+  shopDue?: number;
   createdAt: string;
   customer: { name: string | null; phone: string | null; email?: string };
   items: OrderItem[];
@@ -187,19 +192,51 @@ export interface CustomerGoods {
   at: string | null;
   eta: { from: string; to: string | null } | null;
   delivery: { qty: number; out: number } | null;
+  /** Сонгосон авах арга. `canRechoose` — жолоочид өгөөгүй тул сольж болно. */
+  method: Fulfilment | null;
+  canRechoose: boolean;
   refundPayoutOn: string | null;
   refundPaid: boolean;
   orderedAt: string;
 }
 /** Захиалсны дараа төлөх үлдсэн мөнгө. `CARGO` нь авах аргаа сонгосон ирсэн бараанд. */
-export interface GoodsBalance { orderCode: string; name: string; kind: "GOODS" | "LEASING" | "CARGO"; amount: number; late: boolean; dueDay: string | null }
+export interface GoodsBalance { orderCode: string; name: string; kind: "GOODS" | "LEASING" | "CARGO"; amount: number; late: boolean; dueDay: string | null; /** Каргогоо дэлгүүрт төлнө гэж сонгосон. */ atStore?: boolean }
 export interface CustomerGoodsPage {
   data: CustomerGoods[];
   meta: { total: number; page: number; pageSize: number; pages: number; counts: Record<"all" | "ordered" | "arrived" | "taken", number> };
   /** Ирсэн, авах аргаа сонгоогүй бараа, тэдгээрийн төлөх карго. */
-  arrived: { count: number; cargo: number };
+  arrived: { count: number; cargo: number; /** Эхний 3 барааных. */ images: (string | null)[] };
+  /** Авах аргаа сонгоод төлөөгүй: бүгд нэг QR-аар. */
+  toPay: { amount: number; codes: string[] } | null;
   balances: GoodsBalance[];
 }
+
+export interface ArrivedLine extends Pick<OrderItem, "id" | "name" | "selections" | "size" | "color" | "qty"> {
+  image: string | null;
+  arrivedQty: number;
+  pickableQty: number;
+  cargo: number;
+  /** Өөрөө авбал энэ мөрийн агуулахын хураамж. */
+  storage: number;
+  method: Fulfilment | null;
+}
+export interface ArrivedOrder {
+  code: string;
+  createdAt: string;
+  account: "SHOP" | "LEASING";
+  /** Бүх мөрийг тэр аргаар авбал QPay-ээр төлөх дүн. */
+  due: Record<Fulfilment, number>;
+  goodsDue: number;
+  payAtStore: boolean;
+  place: { district: string; khoroo: string | null; addressText: string | null } | null;
+  /** Хүргэлтэд бэлдэж байгаа, гараагүй: шинэ хаяг бичвэл хамт очно. */
+  preparing: { id: string; name: string }[];
+  lines: ArrivedLine[];
+}
+/** Ирсэн, аваагүй бараа: `GET /me/goods/arrived`. */
+export interface ArrivedGoods { orders: ArrivedOrder[]; place: ArrivedOrder["place"]; freeDaysLeft: number | null }
+/** Олон захиалгын нэг QR. */
+export interface CombinedQpay extends QpayInvoice { shares: { code: string; name: string; amount: number }[] }
 
 /** Сагсан дахь төлөөгүй захиалга: `GET /me/cart`. */
 export interface CartOrder {

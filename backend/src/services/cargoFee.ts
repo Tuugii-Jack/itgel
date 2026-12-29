@@ -4,6 +4,7 @@ import { itemSelections } from '../lib/options.js';
 import { skuKeyOf } from '../lib/skuStock.js';
 import { recalcOrderTotals } from './money.js';
 import { lockOrder } from '../lib/orderLock.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
 
 type Db = Prisma.TransactionClient | typeof prisma;
 
@@ -41,7 +42,7 @@ export function lineCargoFee(
  */
 export async function syncOrderCargoFee(tx: Db, orderId: string): Promise<number> {
   if (tx === prisma) {
-    return prisma.$transaction((lockedTx) => syncOrderCargoFee(lockedTx, orderId));
+    return lockedTransaction((lockedTx) => syncOrderCargoFee(lockedTx, orderId));
   }
   await lockOrder(tx, orderId);
   const order = await tx.order.findUnique({
