@@ -241,6 +241,8 @@ adminRoundsRouter.patch(
     const after = await lockedTransaction(async (tx) => {
       // Багц солигдвол захиалгууд нь дагана: тэднийг гаргалтаас өмнө түгжинэ.
       if (batchId !== undefined) await lockRoundsWithOrders(tx, [before.id]);
+      // Түгжсэний дараа уншина: энэ хооронд өөр админ багцыг нь сольсон байж болно.
+      const { batchId: oldBatchId } = await tx.productRound.findUniqueOrThrow({ where: { id: before.id }, select: { batchId: true } });
       let { stock, skuStocks } = body;
       if (body.seen) {
         await lockRounds(tx, [before.id]);
@@ -271,11 +273,9 @@ adminRoundsRouter.patch(
       }
 
       if (batchId !== undefined) {
-        if (batchId) {
-          await attachOrdersForRound(tx, updated.id, batchId);
-        } else if (before.batchId) {
-          await detachOrdersForRound(tx, updated.id, before.batchId);
-        }
+        // Эхлээд хуучин багцаас нь: эс бөгөөс захиалга нь тэндээ үлдэж, барааг нь хассан ч «Замд» хэвээр харагдана.
+        if (oldBatchId && oldBatchId !== batchId) await detachOrdersForRound(tx, updated.id, oldBatchId);
+        if (batchId) await attachOrdersForRound(tx, updated.id, batchId);
         await syncTransitOfRounds(tx, [updated.id], { actor: actorOf(req), reason: batchId ? 'Бараа ачааны багцад орсон' : 'Бараа ачааны багцаас гарсан' });
       }
 
