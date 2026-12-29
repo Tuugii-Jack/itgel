@@ -76,8 +76,8 @@ export function WorkspaceSearch({ portal, links, open, onClose }: {
     <div className="flex items-center gap-3 border-b border-line px-5 py-3">
       <Search className="h-5 w-5 text-muted" aria-hidden="true" />
       <input ref={input} value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" maxLength={60}
-        aria-label="Хэсэг, захиалгын код, хэрэглэгчийн нэр эсвэл утас хайх"
-        placeholder="Хэсэг, захиалгын код, нэр, утас…" className="h-11 min-w-0 flex-1 border-0 bg-transparent text-[16px] outline-none"
+        aria-label="Хэсэг, хэрэглэгчийн нэр эсвэл утас хайх"
+        placeholder="Хэсэг, нэр, утас…" className="h-11 min-w-0 flex-1 border-0 bg-transparent text-[16px] outline-none"
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") { event.preventDefault(); results.current?.querySelector<HTMLAnchorElement>("a")?.focus(); }
           if (event.key === "Enter") { event.preventDefault(); results.current?.querySelector<HTMLAnchorElement>("a")?.click(); }

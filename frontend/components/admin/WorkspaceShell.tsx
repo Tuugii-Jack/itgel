@@ -65,7 +65,7 @@ function Frame({ portal, children }: { portal: WorkspacePortal; children: ReactN
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-20 hidden min-h-[75px] items-center gap-3 border-b border-line bg-bg px-8 py-3.5 lg:flex">
           <Pressable onClick={() => setSearchOpen(true)} aria-label="Хурдан хайлт" className="flex h-12 w-full max-w-[560px] items-center gap-3 rounded-[12px] border border-[#d6d3d1] px-4 text-left text-[16px] text-ink-2 hover:border-secondary">
-            <Search className="size-5" aria-hidden /><span className="flex-1">Захиалгын код, нэр эсвэл утас</span><kbd className="font-sans text-[14px]">⌘ K</kbd>
+            <Search className="size-5" aria-hidden /><span className="flex-1">Нэр эсвэл утсаар хайх</span><kbd className="font-sans text-[14px]">⌘ K</kbd>
           </Pressable>
           <a href="/" target="_blank" rel="noopener noreferrer" className="ml-auto flex min-h-11 items-center gap-2 px-3 text-[15px] font-semibold whitespace-nowrap text-ink no-underline"><ArrowUpRight className="size-5" aria-hidden />Дэлгүүр нээх</a>
           <Link href={action.href} prefetch={false} className="press relative flex min-h-12 items-center gap-2 rounded-[12px] bg-secondary px-[18px] text-[15px] font-semibold whitespace-nowrap text-white no-underline hover:bg-[#35356f]">{action.icon}{action.label}<LinkPending /></Link>

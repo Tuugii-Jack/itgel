@@ -35,10 +35,10 @@ test("хадгалж байхад дахин бичсэн талбар үлдэ�
   assert.deepEqual(withoutSaved({ phone: "3", address: "x" }, { phone: "2", address: "x" }), { phone: "3" });
 });
 
-test("түүх: ажилтны нэр, захиалгын код. Танихгүй үйлдлийн кодыг харуулахгүй", () => {
+test("түүх: ажилтны нэр, захиалгын код харагдахгүй. Танихгүй үйлдлийн кодыг харуулахгүй", () => {
   const log = (extra) => ({ id: "1", actor: "admin:s1", action: "HANDOVER", entity: "Order", entityId: "o1", before: null, after: { code: "PH-1" }, createdAt: "", ...extra });
   const staff = [{ id: "s1", name: "С. Туслах" }];
-  assert.deepEqual(historyLine(log(), staff), { who: "С. Туслах", what: "Захиалга PH-1: хүлээлгэн өгсөн" });
+  assert.deepEqual(historyLine(log(), staff), { who: "С. Туслах", what: "Захиалга: хүлээлгэн өгсөн" });
   assert.deepEqual(historyLine(log({ actor: "system:qpay", action: "NEW_THING", entity: "Unknown", after: null }), staff), { who: "Систем", what: "Бичлэг: өөрчилсөн" });
   assert.equal(historyLine(log({ actor: "admin:gone" }), staff).who, "Админ");
 });

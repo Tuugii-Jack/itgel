@@ -41,7 +41,7 @@ const TableRow = memo(function TableRow({ row, tab, onOpen }: RowProps) {
       </td>
       <td className={cell}><span className="flex items-center gap-3"><Images images={row.images} /><span className="min-w-0"><span className="block text-[16px] font-semibold wrap-anywhere">{row.goods}</span><span className="tnum block text-[15px] text-ink-2">{partsText(row)}</span></span></span></td>
       <td className={`${cell} tnum text-[15px] text-ink-2`}>{whenText(tab, row.at)}</td>
-      <td className={`${cell} text-right`}><span className="tnum block text-[17px] font-bold">{money(row.amount)}</span><Pay row={row} /></td>
+      <td className={`${cell} text-right ${tab === "arrived" ? "" : "pr-5"}`}><span className="tnum block text-[17px] font-bold">{money(row.amount)}</span><Pay row={row} /></td>
       {tab === "arrived" && <td className={`${cell} pr-5 text-right`}>{toHand(row) && <Give row={row} />}</td>}
     </tr>
   );
@@ -76,7 +76,7 @@ export function PeopleList({ rows, tab, onOpen }: { rows: PersonRow[]; tab: Peop
   const head = "border-b border-line bg-surface p-3 text-left text-[14px] font-semibold text-ink-2";
   return (
     <table className="w-full border-separate border-spacing-0 leading-[1.4]">
-      <thead><tr><th className={`${head} w-[23%] pl-5`}>Хэрэглэгч</th><th className={head}>Бараа</th><th className={`${head} w-[17%]`}>Хэзээ</th><th className={`${head} w-[19%] text-right!`}>Дүн</th>{tab === "arrived" && <th className={`${head} w-[104px] pr-5`}><span className="sr-only">Үйлдэл</span></th>}</tr></thead>
+      <thead><tr><th className={`${head} w-[23%] pl-5`}>Хэрэглэгч</th><th className={head}>Бараа</th><th className={`${head} w-[17%]`}>Хэзээ</th><th className={`${head} w-[19%] text-right! ${tab === "arrived" ? "" : "pr-5"}`}>Дүн</th>{tab === "arrived" && <th className={`${head} w-[104px] pr-5`}><span className="sr-only">Үйлдэл</span></th>}</tr></thead>
       <tbody>{rows.map((row) => <TableRow key={row.customer.id} row={row} tab={tab} onOpen={onOpen} />)}</tbody>
     </table>
   );

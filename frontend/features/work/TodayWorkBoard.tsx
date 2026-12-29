@@ -163,7 +163,7 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
           actions={!leasing && <div className="max-lg:hidden">{money0("text-[34px]")}</div>}
         />
         <div className="mb-4 flex gap-2 lg:hidden">
-          <Pressable onClick={() => showSearch(true)} aria-label="Хурдан хайлт" className="flex h-[52px] flex-1 items-center gap-3 rounded-[12px] border border-muted bg-bg px-4 text-left text-[16px] text-ink-2"><Search className="size-5" aria-hidden />Код, нэр, утас</Pressable>
+          <Pressable onClick={() => showSearch(true)} aria-label="Хурдан хайлт" className="flex h-[52px] flex-1 items-center gap-3 rounded-[12px] border border-muted bg-bg px-4 text-left text-[16px] text-ink-2"><Search className="size-5" aria-hidden />Нэр, утас</Pressable>
           {portal === "shop" && <Link href="/workspace/shop/handover" prefetch={false} aria-label="QR уншуулж олгох" className="press relative grid size-[52px] shrink-0 place-items-center rounded-[12px] bg-primary text-secondary active:bg-primary-muted"><QrCode className="size-6" aria-hidden /><LinkPending /></Link>}
         </div>
         {isOwner(user?.role) && (

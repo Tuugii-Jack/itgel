@@ -83,7 +83,7 @@ function List({ goods, search, page, sms, onOpen }: { goods: Goods; search: stri
         hint={<><span className="max-lg:hidden">{todayLabel()}</span><span className="tnum lg:hidden">{total ? total.sentence(total.people, total.sum) : todayLabel()}</span></>}
         actions={total && <div className="tnum text-right max-lg:hidden"><div className="text-[15px] text-ink-2">{total.label}, {total.people} хүн</div><div className="text-[32px] leading-[1.15] font-extrabold tracking-[-0.03em] text-secondary">{total.sum}</div></div>}
       />
-      <SearchField value={search} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Код, нэр, утас" className="mb-3.5 lg:max-w-[420px]" />
+      <SearchField value={search} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Нэр, утас" className="mb-3.5 lg:max-w-[420px]" />
       <div className="lg:mb-5 lg:overflow-clip lg:rounded-[14px] lg:border lg:border-line lg:bg-bg">
         <Tabs label="Төлөлт" className="max-lg:-mx-4 max-lg:mb-3.5 max-lg:px-4 md:max-lg:-mx-6 md:max-lg:px-6 lg:border-b-0! lg:px-2.5" items={tabs} value={goods} onChange={(next) => updateWorkspaceQuery({ goods: next === DEFAULT_GOODS ? null : next })} />
       </div>

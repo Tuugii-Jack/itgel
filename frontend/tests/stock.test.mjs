@@ -79,7 +79,9 @@ test("хэвлэлт: хүргэгч бүр тусдаа хуудас, нэр, �
   assert.match(html, /\.courier \{ break-before: page;/);
   assert.match(pages[0], /<div class="sub">12-р сарын 27 · 4 хүргэлт · /);
   assert.match(pages[1], /12-р сарын 27 · 1 хүргэлт · /);
-  assert.deepEqual([...pages[0].matchAll(/<span class="code">(.*?)<\/span>/g)].map((m) => m[1]), ["PH-B2", "PH-B10", "PH-BS", "PH-BA"]);
+  // Байр сууриар нь: 2-р, 10-р хороо, Сүхбаатар дүүрэг, аймаг. Дотоод код цаасанд гарахгүй.
+  assert.deepEqual([...pages[0].matchAll(/<article class="card">[^]*?<div class="addr">(.*?)<\/div>/g)].map((m) => /\d+/.exec(m[1])[0]), ["2", "10", "3", "1"]);
+  assert.ok(!html.includes("PH-"));
   assert.deepEqual([...pages[0].matchAll(/<span class="idx">(.*?)<\/span>/g)].map((m) => m[1]), ["1", "2", "3", "4"]);
   assert.ok(!html.includes("Дахин хэвлэсэн"));
   assert.match(pages[0], /Сүхбаатар аймаг, 1-р сум/);
@@ -168,8 +170,8 @@ test("олголт: серверийн зөвшөөрсөн мөр л өгөгд
   assert.deepEqual(lines(), [["a", true, true, 0], ["b", false, false, 0], ["c", false, false, 3], ["d", false, false, 0]]);
   assert.equal(orderTarget(order({ dueAmount: 18, cargoFee: 18, canHandOver: false })).lines[0].give, false, "үлдэгдэлтэй");
   assert.equal(orderTarget(order({ canHandOver: false, isLeasing: true, leasingFeePaid: true, leasingPrincipalDue: 60 })).leasingDue, 60);
-  const person = customerTarget({ id: "c", name: "Болд", phone: null, email: null, totals: { items: 2, waiting: 0, arrived: 2, handedOver: 0, dueAmount: 18 }, orders: [], items: [{ ...item("a"), orderCode: "PH-1", canPick: true }, { ...item("b"), orderCode: "PH-2", canPick: false }] });
-  assert.deepEqual(person.lines.map((line) => [line.orderCode, line.ready, line.give]), [["PH-1", true, true], ["PH-2", true, false]]);
+  const person = customerTarget({ id: "c", name: "Болд", phone: null, email: null, totals: { items: 2, waiting: 0, arrived: 2, handedOver: 0, dueAmount: 18 }, orders: [], items: [{ ...item("a"), orderCode: "PH-1", orderTitle: "Ор, 12-р сарын 1", canPick: true }, { ...item("b"), orderCode: "PH-2", orderTitle: "Ор, 12-р сарын 5", canPick: false }] });
+  assert.deepEqual(person.lines.map((line) => [line.orderCode, line.ordered, line.ready, line.give]), [["PH-1", "12-р сарын 1-ны захиалга", true, true], ["PH-2", "12-р сарын 5-ны захиалга", true, false]]);
 });
 
 test("дэлгүүрт авах төлбөр: эрхээрээ, бүтэн үлдэгдэл, хүргэлт ба лизингийн үлдэгдэлтэйд үгүй", () => {

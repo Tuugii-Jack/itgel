@@ -75,7 +75,7 @@ adminHandoverRouter.get(
         delivery: true,
       },
     });
-    if (!order) throw notFound('Ийм кодтой захиалга олдсонгүй.');
+    if (!order) throw notFound('Ийм захиалга олдсонгүй.');
     if (leasingFeeHold(order)) {
       throw conflict('Лизингийн шимтгэл төлөгдөөгүй. Захиалга хараахан үүсээгүй.');
     }

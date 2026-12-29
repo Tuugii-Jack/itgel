@@ -62,7 +62,7 @@ function people(server, query) {
 function personOf(server, id, role) {
   const orders = server.orders.filter((order) => order.customer.id === id && !order.deletedAt);
   if (orders.length === 0) return { status: 404, body: { error: { code: "NOT_FOUND", message: "Хэрэглэгч олдсонгүй." } } };
-  const goods = orders.flatMap(goodsRows).map(({ order, sub, ...entry }) => ({ ...entry, orderId: order.id, selections: { Хэмжээ: "160 см" }, size: null, color: null, swap: role === "ADMIN" && entry.tab !== "taken", orderedAt: order.createdAt }));
+  const goods = orders.flatMap(goodsRows).map(({ order, ...entry }) => ({ ...entry, orderId: order.id, selections: { Хэмжээ: "160 см" }, size: null, color: null, swap: role === "ADMIN" && entry.tab !== "taken", orderedAt: order.createdAt }));
   const due = (order) => (order.status === "CANCELLED" ? 0 : Math.max(0, order.dueAmount));
   return { body: { data: { customer: orders[0].customer, goods, due: total(orders, due), ready: total(goods.filter((entry) => entry.tab === "arrived"), (entry) => entry.qty),
     orders: orders.map((order) => ({ id: order.id, title: order.title, goods: goodsName(order.code), createdAt: order.createdAt, status: order.status, ordered: !["NEW", "CANCELLED"].includes(order.status), isLeasing: false, subtotal: order.subtotal, due: due(order), shopDue: due(order), claimed: Boolean(order.paymentClaimedAt) && order.dueAmount > 0 })),

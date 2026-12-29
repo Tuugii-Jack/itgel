@@ -30,8 +30,7 @@ const has = async (...words) => { const text = await body(); for (const word of 
 const hasNot = async (...words) => { const text = await body(); for (const word of words) assert.ok(!text.includes(word), `«${word}» байна`); };
 const tabs = (label) => page.eval((name) => [...document.querySelectorAll(`nav[aria-label="${name}"] button`)].map((e) => e.innerText.replace(/\s+/g, " ").trim()), label);
 const tab = (label, start) => page.waitFor(`таб «${start}»`, ([name, text]) => { const e = [...document.querySelectorAll(`nav[aria-label="${name}"] button`)].find((b) => b.innerText.trim().startsWith(text)); e?.click(); return Boolean(e); }, [label, start]);
-/** Мөрүүдийн нэрс, дээрээсээ. */
-const names = () => page.eval(() => [...document.querySelectorAll('tbody tr a[href*="person="], main li a[href*="?person="]:not([href*="handover"])')].map((e) => (e.querySelector("strong") ?? e).innerText.trim()));
+/** Мөрүүдийн нэрс дээрээсээ яг энэ дарааллаар. */
 const only = (...want) => page.waitFor(`хүмүүс ${want}`, (list) => { const seen = [...document.querySelectorAll('tbody tr a[href*="person="], main li a[href*="?person="]:not([href*="handover"])')].filter((e) => !e.getAttribute("href").includes("handover")).map((e) => (e.querySelector("strong") ?? e).innerText.trim()); return !document.querySelector('main [aria-busy="true"]') && JSON.stringify(seen) === JSON.stringify(list); }, want);
 const press = (label) => page.waitFor(label, (name) => { const e = [...document.querySelectorAll("main button, main a, dialog button")].find((x) => x.getClientRects().length && !x.disabled && (x.getAttribute("aria-label") ?? x.innerText.trim()) === name); e?.click(); return Boolean(e); }, label);
 const search = () => page.eval(() => decodeURIComponent(location.search));
