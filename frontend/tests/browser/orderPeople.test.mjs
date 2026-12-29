@@ -34,13 +34,6 @@ const tab = (label, start) => page.waitFor(`таб «${start}»`, ([name, text])
 const only = (...want) => page.waitFor(`хүмүүс ${want}`, (list) => { const seen = [...document.querySelectorAll('tbody tr a[href*="person="], main li a[href*="?person="]:not([href*="handover"])')].filter((e) => !e.getAttribute("href").includes("handover")).map((e) => (e.querySelector("strong") ?? e).innerText.trim()); return !document.querySelector('main [aria-busy="true"]') && JSON.stringify(seen) === JSON.stringify(list); }, want);
 const press = (label) => page.waitFor(label, (name) => { const e = [...document.querySelectorAll("main button, main a, dialog button")].find((x) => x.getClientRects().length && !x.disabled && (x.getAttribute("aria-label") ?? x.innerText.trim()) === name); e?.click(); return Boolean(e); }, label);
 const search = () => page.eval(() => decodeURIComponent(location.search));
-/** Утсанд гурван тэнцүү нүд нэг мөрөнд; идэвхтэй нь хар хөх, цагаан бичигтэй; бичиг нь нүднээсээ халихгүй. */
-const tiles = async () => {
-  const seen = await page.eval(() => [...document.querySelectorAll('nav[aria-label="Захиалгын цэс"] button')].map((e) => { const box = e.getBoundingClientRect(), style = getComputedStyle(e); return { top: box.top, width: Math.round(box.width), right: box.right, on: e.getAttribute("aria-pressed") === "true", look: [style.backgroundColor, style.color].join(), fits: e.scrollWidth <= e.clientWidth }; }));
-  assert.equal(seen.length, 3);
-  assert.deepEqual([new Set(seen.map((e) => e.top)).size, new Set(seen.map((e) => e.width)).size, seen.every((e) => e.fits)], [1, 1, true], JSON.stringify(seen));
-  assert.deepEqual(seen.map((e) => e.look === "rgb(42, 42, 101),rgb(255, 255, 255)"), seen.map((e) => e.on));
-};
 /** «Төлөөгүй», «Цуцлагдсан»: гарчиг, буцах, хайлт, жагсаалт, Хэвлэх, Excel л. */
 const plain = async () => {
   await page.settled();
@@ -66,6 +59,13 @@ const shop = (extra = {}) => {
     row(7, "NEW", "claimed", { createdAt: day(0) }), row(8, "CANCELLED", "paid", { createdAt: day(4) }),
   ];
   return adminServer({ orders, ...extra });
+};
+/** Утсанд гурван тэнцүү нүд нэг мөрөнд; идэвхтэй нь хар хөх, цагаан бичигтэй; бичиг нь нүднээсээ халихгүй. */
+const tiles = async () => {
+  const seen = await page.eval(() => [...document.querySelectorAll('nav[aria-label="Захиалгын цэс"] button')].map((e) => { const box = e.getBoundingClientRect(), style = getComputedStyle(e); return { top: box.top, width: Math.round(box.width), right: box.right, on: e.getAttribute("aria-pressed") === "true", look: [style.backgroundColor, style.color].join(), fits: e.scrollWidth <= e.clientWidth }; }));
+  assert.equal(seen.length, 3);
+  assert.deepEqual([new Set(seen.map((e) => e.top)).size, new Set(seen.map((e) => e.width)).size, seen.every((e) => e.fits)], [1, 1, true], JSON.stringify(seen));
+  assert.deepEqual(seen.map((e) => e.look === "rgb(42, 42, 101),rgb(255, 255, 255)"), seen.map((e) => e.on));
 };
 
 for (const size of SCREENS) {
