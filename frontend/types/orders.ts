@@ -384,7 +384,10 @@ export interface PersonOrders {
   customer: { id: string; name: string | null; phone: string; email: string | null };
   goods: PersonGoods[];
   orders: PersonPurchase[];
+  /** Захиалсан барааны үлдэгдэл: жагсаалтынхтай ижил тоо. */
   due: number;
+  /** Сагсанд байгаа, төлөөгүй дүн. */
+  cartDue: number;
   /** Дэлгүүрт олгоход бэлэн ширхэг. */
   ready: number;
   /** Зөвхөн ADMIN, OWNER-т. */

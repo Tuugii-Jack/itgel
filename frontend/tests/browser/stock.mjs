@@ -71,6 +71,12 @@ const batchView = (batch) => {
   const head = { ...batch, products: undefined, unlinked: undefined, notes: undefined };
   return { ...head, stageLabel: STAGE[batch.stage], nextStage: NEXT[batch.stage], previousStage: BACK[batch.stage], orderedQty: linkedQty + batch.unlinked, linkedQty, unlinkedQty: batch.unlinked, arrivedQty, remainingQty: linkedQty - arrivedQty, progress, progressLabel: PROGRESS[progress], totalValue: 0 };
 };
+/** backend/src/modules/batches/ship.ts `shipmentsOf`. */
+const shipmentsOf = (server, batch) => [...server.shipments].filter(([, row]) => row.batchId === batch.id).reverse().map(([id, row]) => {
+  const here = server.rounds.filter((round) => row.rounds.includes(round.roundId) && round.batch?.id === batch.id), arrived = here.filter((round) => round.arrivedQty > 0);
+  const reason = row.undoneAt ? null : here.length === 0 ? "Бараа нь энэ ачаанаас аль хэдийн гарсан." : arrived.length > 0 ? `${arrived.map((round) => `«${round.name}»`).join(", ")} ирсэн гэж бүртгэгдсэн тул буцаахгүй.` : null;
+  return { id, createdAt: row.createdAt, by: "Т. Админ", goods: row.rounds.length, pieces: row.pieces, left: here.length, undoneAt: row.undoneAt, reason };
+});
 const passenger = (i, stage) => ({
   ...row(i, stage === "IN_TRANSIT" ? "IN_TRANSIT" : "ARRIVED", i % 5 === 1 ? "unpaid" : "paid"), paymentStateLabel: "", batchOmittedAt: null, arrivedPieces: stage === "IN_TRANSIT" ? 0 : 1, handedOverPieces: 0, warehouseArrived: stage !== "IN_TRANSIT", notified: false, handedOver: false, handedOverPartial: false,
 });
@@ -319,15 +325,18 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         for (const { round } of own) round.batch = { id: batch.id, name: batch.name, etaFrom: batch.etaFrom, etaTo: batch.etaTo };
         const result = { shipmentId: `sh${server.shipKeys.size + 1}`, batch: { id: batch.id, name: batch.name, etaFrom: batch.etaFrom, etaTo: batch.etaTo }, rounds: own.length, pieces: sum(own, ({ round }) => round.qty), orders: own.length };
         server.shipKeys.set(key, result);
-        server.shipments.set(result.shipmentId, own.map(({ round }) => round.roundId));
+        server.shipments.set(result.shipmentId, { batchId: batch.id, createdBatch: !old, rounds: own.map(({ round }) => round.roundId), pieces: result.pieces, createdAt: new Date().toISOString(), undoneAt: null });
         return { status: 201, body: { data: result } };
       });
       const undone = /^\/admin\/batches\/shipments\/(\w+)\/undo$/.exec(path);
       if (undone) return write(() => {
-        const own = server.rounds.filter((round) => server.shipments.get(undone[1]).includes(round.roundId)), here = own.filter((round) => round.arrivedQty > 0);
+        const shipment = server.shipments.get(undone[1]), own = server.rounds.filter((round) => shipment.rounds.includes(round.roundId) && round.batch?.id === shipment.batchId), here = own.filter((round) => round.arrivedQty > 0);
         if (here.length > 0) return refuse(409, `«${here[0].name}» ирсэн гэж бүртгэгдсэн тул буцаахгүй.`, { code: "ALREADY_ARRIVED" });
         for (const round of own) round.batch = null;
-        return { body: { data: { rounds: own.length, batchRemoved: true, already: false } } };
+        shipment.undoneAt = new Date().toISOString();
+        const batchRemoved = shipment.createdBatch && !server.rounds.some((round) => round.batch?.id === shipment.batchId);
+        if (batchRemoved) server.batches = server.batches.filter((batch) => batch.id !== shipment.batchId);
+        return { body: { data: { rounds: own.length, batchRemoved, already: false } } };
       });
       const round = /^\/admin\/rounds\/(k\w+)\/orders$/.exec(path);
       if (round) {
@@ -350,7 +359,7 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
       const rest = at[2] ?? "", spot = (line) => batch.products.find((product) => product.roundId === line.roundId)?.variants.find((v) => JSON.stringify(v.selections) === JSON.stringify(line.selections));
       if (rest === "" && method === "GET") {
         const own = query.get("slim") ? [] : ridersOf(batch);
-        return reply({ ...batchView(batch), products: batch.products, arrivalNotes: batch.notes, orders: own.filter((order) => !order.batchOmittedAt), omittedOrders: own.filter((order) => order.batchOmittedAt), totalCargo: 0, totalDue: 0 });
+        return reply({ ...batchView(batch), products: batch.products, arrivalNotes: batch.notes, shipments: shipmentsOf(server, batch), orders: own.filter((order) => !order.batchOmittedAt), omittedOrders: own.filter((order) => order.batchOmittedAt), totalCargo: 0, totalDue: 0 });
       }
       if (rest === "") return write(() => { Object.assign(batch, body); const view = batchView(batch); return { body: { data: { id: view.id, name: view.name, stage: view.stage, stageLabel: view.stageLabel, deadline: view.deadline, closedAt: null, weightKg: view.weightKg, etaFrom: view.etaFrom, etaTo: view.etaTo, cargoRef: view.cargoRef } } }; });
       if (rest === "/audit") return reply([{ id: "l1", actor: "admin:Т. Админ", action: "BATCH_ARRIVAL", entity: "Batch", entityId: batch.id, before: null, after: { allocated: 3, lines: [{ selections: { Өнгө: "хар" }, addQty: 3, arrivedQty: 8 }], allocations: [{ orderCode: "PH-001ABC", add: 3 }] }, title: null, createdAt: noon(ubDay(-1)) }]);

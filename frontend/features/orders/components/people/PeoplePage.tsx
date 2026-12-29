@@ -13,10 +13,11 @@ import { adminApi } from "@/lib/api";
 import { downloadOrdersExcel, printOrders, type OrderExportSelection } from "@/lib/printing/orderExport";
 import { useToast } from "@/lib/toast";
 import { updateWorkspaceQuery } from "@/lib/useWorkspaceQuery";
-import type { PeopleSub, PeopleTab } from "@/types";
+import type { PeopleSub } from "@/types";
 import type { People, PeopleFilters } from "../../hooks/usePeople";
 import { EMPTY_TEXT, PEOPLE_TABS, SUB_LABEL, SUBS_OF, TAB_LABEL } from "../../lib/people";
 import { PeopleList } from "./PeopleList";
+import { PeopleTiles } from "./PeopleTiles";
 
 type ExportMode = "print" | "excel";
 const LIMIT = 500;
@@ -78,7 +79,7 @@ export function PeoplePage({ filters, search, people, onOpen }: { filters: Peopl
       <SearchField value={search} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Нэр, утас, бараа" className="mb-3.5 lg:max-w-[420px]" />
 
       <div className="lg:overflow-clip lg:rounded-[14px] lg:border lg:border-line lg:bg-bg">
-        <Tabs<PeopleTab> fit label="Захиалгын цэс" className="max-lg:mb-3 lg:px-3" value={tab} onChange={(next) => updateWorkspaceQuery({ tab: next === "ordered" ? null : next, sub: null })} items={PEOPLE_TABS.map((id) => ({ id, label: TAB_LABEL[id], count: counts?.[id] }))} />
+        <PeopleTiles tab={tab} counts={counts} onPick={(next) => updateWorkspaceQuery({ tab: next === "ordered" ? null : next, sub: null })} />
         {SUBS_OF[tab].length > 0 && <Tabs<PeopleSub | ""> chips label="Дэд шүүлт" className="max-lg:-mx-4 max-lg:mb-3.5 max-lg:px-4 lg:border-b lg:border-line lg:px-5 lg:py-3" value={sub ?? ""} onChange={(next) => updateWorkspaceQuery({ sub: next || null })} items={[{ id: "", label: "Бүгд" }, ...SUBS_OF[tab].map((id) => ({ id, label: SUB_LABEL[id], count: subs?.[id] }))]} />}
         {error && <div className="mb-3 lg:m-4"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
         <Stale busy={list !== null && (loading || !fresh) && !error}>

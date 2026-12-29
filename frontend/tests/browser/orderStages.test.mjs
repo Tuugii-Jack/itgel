@@ -94,8 +94,8 @@ for (const size of [PHONE, WIDE]) {
   });
 }
 
-test("өмнөх холбоосууд ажиллана: төлөв, хайлт, багцаар дууссан захиалга ч олдоно", async () => {
-  await open(adminServer({ orders: orders() }), "?status=HANDED_OVER");
+test("захиалгаар нь харах жагсаалт: төлөв, хайлт, багцаар дууссан захиалга ч олдоно", async () => {
+  await open(adminServer({ orders: orders() }), "?list=1&status=HANDED_OVER");
   await only("Тавиур 002ABC", "Тавиур 003ABC", "Тавиур 004ABC");
   assert.deepEqual([await on("Хэсэг"), (await on("Төлөв")).replace(/ \d+$/, ""), asked().get("stage"), asked().get("status")], ["Бүх захиалга", "Олгосон", null, "HANDED_OVER"]);
   // Кодоор хайсан хуучин холбоос хүнээ олно: олгосон нь «Олгосон» цэсэнд, төлөөгүйг бүх захиалгаас.
@@ -105,10 +105,10 @@ test("өмнөх холбоосууд ажиллана: төлөв, хайлт, 
   await page.goto("/workspace/shop?list=1&q=PH-003ABC");
   await only("Тавиур 003ABC");
   assert.equal(await on("Хэсэг"), "Бүх захиалга 1");
-  await page.goto("/workspace/shop?status=CANCELLED");
+  await page.goto("/workspace/shop?list=1&status=CANCELLED");
   await only("Тавиур 005ABC");
   assert.equal(await on("Хэсэг"), "Цуцлагдсан 1");
-  await page.goto("/workspace/shop?status=ARRIVED");
+  await page.goto("/workspace/shop?list=1&status=ARRIVED");
   await only("Тавиур 001ABC");
   assert.match(await on("Хэсэг"), /^Идэвхтэй/);
   await page.goto("/workspace/shop?claimed=1");
@@ -123,19 +123,19 @@ test("Идэвхтэй доторх «Олгосон, төлбөр дутуу» 
   await tab("Төлөв", "Бүгд");
   await only("Тавиур 000ABC", "Тавиур 001ABC", "Тавиур 002ABC");
   assert.equal(await page.eval(() => location.search), "?list=1");
-  await page.goto("/workspace/shop?stage=done&q=PH-002ABC");
+  await page.goto("/workspace/shop?list=1&stage=done&q=PH-002ABC");
   await page.text("Захиалга олдсонгүй.");
   assert.equal(asked().get("stage"), "done");
   // Дууссан захиалга хараахан алга: яагаад хоосныг хэлнэ.
   await page.close();
-  await open(adminServer({ orders: orders().slice(0, 2) }), "?stage=done");
+  await open(adminServer({ orders: orders().slice(0, 2) }), "?list=1&stage=done");
   await page.text("Дууссан захиалга алга.");
 });
 
 test("Excel, хэвлэлт нээлттэй хэсгээрээ", async () => {
   const server = adminServer({ orders: orders() }), api = server.api, exports = [];
   server.api = (request) => { if (request.path === "/admin/orders/export") { exports.push(new URLSearchParams(request.query).get("stage")); return { body: { data: [] } }; } return api(request); };
-  await open(server, "?stage=done");
+  await open(server, "?list=1&stage=done");
   await only("Тавиур 003ABC", "Тавиур 004ABC");
   await page.press("Excel");
   await page.press("Excel татах");

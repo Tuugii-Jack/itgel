@@ -15,7 +15,7 @@ import { batchSummary } from '../../services/serialize.js';
 import { orderParts, partsText, TRANSIT_ROUND } from '../orders/state.js';
 import { EMPTY_BATCH_QTY, qtyByBatchIds } from './list.js';
 import { batchProgressLabel, batchProgressOf } from './progress.js';
-import { addedAfterShipping } from './ship.js';
+import { addedAfterShipping, shipmentsOf } from './ship.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export async function loadBatchDetail(id: string, opts: { includeOrders?: boolean } = {}) {
@@ -86,7 +86,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
     }),
   ]);
 
-  const [arrivalSmsByOrder, added] = await Promise.all([arrivalStatusByOrder(orderRows), addedAfterShipping(batch.id, arrivals)]);
+  const [arrivalSmsByOrder, added, shipments] = await Promise.all([arrivalStatusByOrder(orderRows), addedAfterShipping(batch.id, arrivals), shipmentsOf(batch)]);
   const noteActors = await adminNames(arrivalNotes.map((note) => note.actor));
 
   const serializeOrder = (order: (typeof orderRows)[number]) => {
@@ -189,6 +189,8 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
     remainingQty,
     progress,
     progressLabel: batchProgressLabel(progress, qty.unlinkedQty),
+    /** «Замд болгох» үйлдлүүд: буцаах товч, эсвэл яагаад болохгүй нь. */
+    shipments,
     arrivalNotes: arrivalNotes.map((note) => ({
       id: note.id,
       roundId: note.roundId,
