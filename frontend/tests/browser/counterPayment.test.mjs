@@ -171,7 +171,7 @@ test("нэг хүний хэд хэдэн захиалга: зөвхөн сон�
   await page.text("25,000₮");
   await way("Карт");
   await page.text("25,000₮ авч, 8 ш өгөх");
-  for (const id of ["Цэнхэр", "Цагаан"]) await page.eval((color) => document.querySelector(`input[type="checkbox"][aria-label*="${color}"][aria-label$=", 12-р сарын 1-ны захиалга"]`).click(), id);
+  for (const id of ["Цэнхэр", "Цагаан"]) await page.eval((color) => document.querySelector(`input[type="checkbox"][aria-label*="${color}"][aria-label$=", 12-р сарын 1-ний захиалга"]`).click(), id);
   await page.press("18,000₮ авч, 4 ш өгөх");
   await yes();
   await page.text("18,000₮ картаар авч, 4 ширхэг өгсөн.");
