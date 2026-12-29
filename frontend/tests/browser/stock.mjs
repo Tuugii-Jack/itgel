@@ -151,10 +151,10 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
       return server.riders.get(batch.id);
     };
     const smsRows = (batch, text) => [...ridersOf(batch).filter((order) => !order.batchOmittedAt), ...Array.from({ length: server.smsExtra }, (_, i) => passenger(500 + i, batch.stage))].filter((order) => !server.sms.has(order.id))
-      .map((order) => ({ orderId: order.id, code: order.code, customerId: order.customer.id, name: order.customer.name, phone: order.customer.phone, text: (text || "itgel {code} бараа ирлээ.").replaceAll("{code}", order.code), chars: 30, segments: 1 }));
+      .map((order) => ({ orderId: order.id, customerId: order.customer.id, name: order.customer.name, phone: order.customer.phone, orders: [{ id: order.id, goods: `Бараа ${order.id}`, orderedAt: order.createdAt }], text: (text || "itgel {utas} бараа ирлээ.").replaceAll("{utas}", order.customer.phone), chars: 30, segments: 1 }));
     const smsPreview = (batch, text) => {
       const recipients = smsRows(batch, text);
-      const draft = { sender: "144773", channel: "shop", template: false, priceEach: 55, lowBalance: false, recipients, skipped: [...server.sms].map((id) => ({ orderId: id, code: id, reason: "Аль хэдийн илгээсэн", status: "sent" })), previewToken: smsToken(recipients) };
+      const draft = { sender: "144773", channel: "shop", template: false, priceEach: 55, lowBalance: false, recipients, skipped: [...server.sms].map((id) => ({ orderId: id, customerId: `c-${id}`, name: `Илгээсэн ${id}`, phone: "99001122", orders: [{ id, goods: `Бараа ${id}`, orderedAt: noon(ubDay()) }], kind: "already_sent", reason: "Аль хэдийн илгээсэн", status: "sent" })), previewToken: smsToken(recipients) };
       return server.smsDraft?.(draft) ?? draft;
     };
 
@@ -166,8 +166,8 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         return order ? { delay: wait || server.delay, body: { data: found(order) } } : { delay: server.delay, ...refuse(404, "Ийм кодтой захиалга олдсонгүй.") };
       }
       if (path === "/admin/handover/customer") {
-        const q = query.get("q").toLowerCase(), own = new Map();
-        for (const order of server.orders) if (`${order.customer.name} ${order.customer.phone}`.toLowerCase().includes(q)) own.set(order.customer.id, [...(own.get(order.customer.id) ?? []), order]);
+        const q = query.get("q")?.toLowerCase(), scanned = server.orders.find((order) => order.code === query.get("code"))?.customer.id, own = new Map();
+        for (const order of server.orders) if (q ? `${order.customer.name} ${order.customer.phone}`.toLowerCase().includes(q) : order.customer.id === scanned) own.set(order.customer.id, [...(own.get(order.customer.id) ?? []), order]);
         return own.size ? reply([...own.values()].slice(0, 10).map(person)) : { delay: server.delay, ...refuse(404, "Хэрэглэгч олдсонгүй.") };
       }
       if (path === "/admin/handover/partial") return write(() => {

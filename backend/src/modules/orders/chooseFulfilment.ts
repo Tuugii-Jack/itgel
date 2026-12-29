@@ -7,6 +7,7 @@ import { itemNeedsFulfilment, orderCanChooseFulfilment, syncOrderFulfilment } fr
 import { leasingHoldsGoods } from '../../lib/leasing.js';
 import { areaOf, normalizeDeliveryPlace } from '../../lib/locations.js';
 import { itemSelections } from '../../lib/options.js';
+import { goodsLabel } from '../../lib/orderWords.js';
 import { lockOrders } from '../../lib/orderLock.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { prisma } from '../../prisma.js';
@@ -44,7 +45,7 @@ export const howToGetBody = z
   });
 export type HowToGet = z.infer<typeof howToGetBody>;
 
-const ORDER = { delivery: true, items: { include: { round: { include: { cargoFees: true } } } } } satisfies Prisma.OrderInclude;
+const ORDER = { delivery: true, items: { orderBy: { id: 'asc' }, include: { round: { include: { cargoFees: true } } } } } satisfies Prisma.OrderInclude;
 type OrderRow = Prisma.OrderGetPayload<{ include: typeof ORDER }>;
 type Place = { district: string; khoroo: string | null; addressText: string | null };
 
@@ -115,7 +116,7 @@ export async function chooseFulfilment(customerId: string, body: HowToGet, code?
 
 /** Сонгож болохгүй бол шалтгааныг нь хэлж зогсоно. Буцаах нь: дутуу карго. */
 function check(order: OrderRow, itemIds: ReadonlySet<string>, type: HowToGet['type']): number {
-  const stop = (message: string, code: string): AppError => conflict(`${order.code}: ${message}`, { code, orderCode: order.code });
+  const stop = (message: string, code: string): AppError => conflict(`«${goodsLabel(order.items)}»: ${message}`, { code, orderCode: order.code });
   if (order.status !== 'ARRIVED') throw stop('Бараа агуулахад ирсний дараа авах хэлбэрээ сонгоно.', 'NOT_ARRIVED');
   if (leasingHoldsGoods(order)) throw stop('Лизингийн үлдэгдэл төлбөрөө эхлээд төлнө үү. Төлсний дараа бараагаа авна.', 'LEASING_BALANCE_DUE');
   const wrong = order.items.find((item) => itemIds.has(item.id) && !itemNeedsFulfilment(item));

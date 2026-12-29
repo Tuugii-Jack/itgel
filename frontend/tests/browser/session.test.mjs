@@ -99,7 +99,7 @@ for (const [path, storage, ready] of [
   ["/profile", SHOPPER, "Сайн уу, Болор"],
   ["/cart", { ...SHOPPER, ...cartOf(products[0]) }, "Баталгаажсан"],
   ["/t/PH-AAA111", SHOPPER, "Захиалсан бараа"],
-  ["/success/PH-AAA111", SHOPPER, "PH-AAA111"],
+  ["/success/PH-AAA111", SHOPPER, "Захиалга баталгаажлаа"],
 ]) {
   test(`${path}: /me унахад нэвтрэх маягт биш тайлбар гарч, сэргэхэд өөрөө ачаална; 401 үед л маягт гарна`, async () => {
     const server = authServer();

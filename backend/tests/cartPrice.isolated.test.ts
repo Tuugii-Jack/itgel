@@ -227,7 +227,9 @@ describe('өмнөх, төлөөгүй захиалгатай хүн', () => {
       const refused = await s.order([{ productId: s.id, qty: second }], randomUUID());
       expect(refused.status).toBe(409);
       expect(refused.error?.details).toEqual({ code: 'HELD_BY_OWN_ORDER', orderCode: held.data!.code });
-      expect(refused.error?.message).toContain(held.data!.code);
+      // Аль захиалга болохыг бараагаар нь хэлнэ: дотоод код бичвэрт гарахгүй, холбоосонд л хэрэгтэй.
+      expect(refused.error?.message).toMatch(/таны төлөөгүй «[^»]+» захиалгад нөөцлөгдсөн байна/);
+      expect(refused.error?.message).not.toContain(held.data!.code);
       expect(await s.orders()).toBe(1);
       expect(await prisma.productRound.findUniqueOrThrow({ where: { id: s.id } })).toMatchObject({ reserved: 1, available: second - 1 });
     });

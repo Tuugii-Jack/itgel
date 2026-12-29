@@ -81,7 +81,9 @@ export const adminBatchesApi = {
   sendBatchArrivalSms: (
     batchId: string,
     body?: {
+      /** Нэг хүнд: түүний аль нэг захиалга. */
       orderId?: string;
+      /** `recipients[].orderId`: нэг мөр нэг хүн. */
       orderIds?: string[];
       resend?: boolean;
       previewToken?: string;
@@ -101,7 +103,7 @@ export const adminBatchesApi = {
       spent?: number | null;
       /** Үйлчилгээ зогссон шалтгаан. Үлдсэнийг илгээхгүй. */
       stopped?: string | null;
-      failed: { orderId: string; code: string; error: string }[];
+      failed: { orderId: string; name: string | null; phone: string | null; error: string }[];
     }>(`/admin/batches/${batchId}/arrival-sms`, {
       ...adminAuth,
       method: "POST",

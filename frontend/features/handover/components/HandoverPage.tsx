@@ -82,16 +82,16 @@ export function HandoverPage() {
       onGiven={(pieces, paid) => {
         setGiven(paid ? `${paid} авч, ${pieces} ширхэг өгсөн.` : `${pieces} ширхэг өгсөн.`);
         // Хариу иртэл дараагийн хүнээ нээсэн байж болно: түүнийг хаахгүй.
-        if (atWorkspaceQuery({ code: page.code, q: page.q, customer: page.customerId })) openTarget({}, true);
+        if (atWorkspaceQuery({ scan: page.scan, code: page.code, q: page.q, customer: page.customerId })) openTarget({}, true);
         return page.reloadPending();
       }}
     />
   ) : null;
   // Утсанд хүний бараа бүтэн дэлгэцээр. Кодоор нээж байхад ч жагсаалт анивчихгүй.
-  if (!wide && !history && !cash && (target || (page.code && looking))) {
+  if (!wide && !history && !cash && (target || ((page.code || page.scan) && looking))) {
     return (
       <>
-        <PageHead title={target ? customerNameLabel(target.name) : orderCodeOf(page.code)} hint={target && <TargetFacts target={target} />} back={{ label: "Хүлээлгэн өгөх", onClick: () => openTarget({}) }} actions={target && <CallButton name={target.name} phone={target.phone} className="size-[52px]" />} />
+        <PageHead title={target ? customerNameLabel(target.name) : page.scan ? "Уншиж байна" : orderCodeOf(page.code)} hint={target && <TargetFacts target={target} />} back={{ label: "Хүлээлгэн өгөх", onClick: () => openTarget({}) }} actions={target && <CallButton name={target.name} phone={target.phone} className="size-[52px]" />} />
         {detail ?? <HandoverDetailSkeleton />}
       </>
     );
@@ -108,13 +108,13 @@ export function HandoverPage() {
             <Panel className="overflow-clip">
               <form className="flex flex-col gap-2.5 p-3.5 lg:p-5" onSubmit={(event) => { event.preventDefault(); void search(); }}>
                 <div className="flex gap-2">
-                  <SearchField value={text} onChange={(value) => { setText(value); if (!value && page.q) openTarget({}); }} maxLength={80} placeholder="Утас, нэр, код" className="flex-1" />
+                  <SearchField value={text} onChange={(value) => { setText(value); if (!value && (page.q || page.scan)) openTarget({}); }} maxLength={80} placeholder="Утас, нэр, код" className="flex-1" />
                   {text.trim().length > 1 && text !== (page.q || page.code) && <Button type="submit" variant="outline" className="min-h-[52px]!">Хайх</Button>}
                 </div>
                 {scanning ? (
                   <div>
-                    <QrScanner onResult={(value) => { if (value.trim()) open({ code: orderCodeOf(value) }); }} />
-                    <p className="mt-2 mb-2.5 text-center text-[15px] text-ink-2">Камер ажиллахгүй бол кодыг дээр бичнэ.</p>
+                    <QrScanner onResult={(value) => { if (value.trim()) open({ scan: orderCodeOf(value) }); }} />
+                    <p className="mt-2 mb-2.5 text-center text-[15px] text-ink-2">Уншихад энэ хүний бэлэн бүх бараа нээгдэнэ. Камер ажиллахгүй бол нэр, утсаар нь хайна.</p>
                     <Button full variant="outline" onClick={() => setScanning(false)}>Скан хаах</Button>
                   </div>
                 ) : <Button full className="min-h-[50px]!" onClick={() => setScanning(true)}><QrCode className="size-5" aria-hidden />QR уншуулах</Button>}

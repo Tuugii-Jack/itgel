@@ -160,10 +160,14 @@ export interface ArrivalPreview {
 /** `waiting` — өмнөх SMS нь явсан эсэх тодорхойгүй. */
 export type ArrivalSkipKind = "no_phone" | "already_sent" | "waiting" | "not_arrived" | "handed_over" | "closed";
 
+/** Хэлэх захиалга, бараагаар нь. */
+export type ArrivalSmsOrder = { id: string; goods: string; orderedAt: string };
+
+/** Нэг хүн нэг мөр, нэг SMS. `orderId` — мөрийг сонгох дугаар: хэлэх захиалгуудын эхнийх. */
 export interface ArrivalSmsPreviewRecipient {
   orderId: string;
-  code: string;
-  customerId?: string;
+  customerId: string;
+  orders: ArrivalSmsOrder[];
   name: string | null;
   phone: string;
   text: string;
@@ -182,7 +186,7 @@ export interface ArrivalSmsPreview {
   lowBalance?: boolean;
   recipients: ArrivalSmsPreviewRecipient[];
   /** status — сүүлийн мессежийн төлөв, самбар нээгдэхэд шинэчлэгдсэн. */
-  skipped: { orderId: string; code: string; customerId?: string; name?: string | null; kind?: ArrivalSkipKind; reason: string; status?: string | null; error?: string | null }[];
+  skipped: { orderId: string; customerId: string; name: string | null; phone: string | null; orders: ArrivalSmsOrder[]; kind: ArrivalSkipKind; reason: string; status?: string | null; error?: string | null }[];
   previewToken?: string;
 }
 

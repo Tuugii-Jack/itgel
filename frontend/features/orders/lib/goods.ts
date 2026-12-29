@@ -1,5 +1,6 @@
 import type { Tone } from "@/components/ui";
 import { dayLabel, money, refundPayoutLabel } from "@/lib/format";
+import { goodsLabel } from "@/lib/orderName";
 import { itemNeedsFulfilment } from "@/lib/fulfilment";
 import { leasingFeeHold, leasingHoldsGoods } from "@/lib/leasing";
 import type { MyOrder, OrderItem } from "@/types";
@@ -68,6 +69,14 @@ export function goodsState(key: GoodsKey, { order, item, delivery }: GoodsRow): 
   const eta = etaOf(order);
   if (key === "coming") return { tone: "info", text: eta ? `${eta}-нд ирнэ` : "Замд явж байна" };
   return { tone: "info", text: "Захиалга баталгаажсан" };
+}
+
+/** Юуны төлбөр вэ: «Модон ор, карго». Төлбөр худалдан авалт бүрээрээ тусдаа. */
+export function billLabel(order: MyOrder): string {
+  const what = order.isLeasing
+    ? leasingFeeHold(order) ? "лизингийн шимтгэл" : (order.leasingPrincipalDue ?? 0) > 0 ? "лизингийн төлөлт" : "карго"
+    : order.paidAmount - order.refundedAmount < order.subtotal ? "барааны төлбөр" : [(order.cargoFee ?? 0) > 0 && "карго", (order.storageFee ?? 0) > 0 && "агуулахын хураамж"].filter(Boolean).join(", ") || "үлдэгдэл";
+  return `${goodsLabel(order)}, ${what}`;
 }
 
 /** Захиалгын одоо төлөх дүн. Төлбөр захиалгаараа: мөр бүрд хуваахгүй. */

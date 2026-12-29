@@ -206,7 +206,7 @@ test("төлсний дараа зөвхөн захиалсан бараа ха�
   server.pay("PH-NEW1");
   for (const page of [a, b]) {
     await page.goto("/success/PH-NEW1");
-    await page.text("Төлбөр орлоо, баярлалаа");
+    await page.text("Захиалга баталгаажлаа");
     await sleep(200);
   }
   assert.equal(await saved(a), "өлгүүр 1, аяга 3");

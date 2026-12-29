@@ -73,7 +73,7 @@ export function orderServer() {
       if (saved) return send({ status: 201, body: { data: saved.order } });
       const order = {
         ...myOrder(`PH-NEW${server.orders.length + 1}`, 0), status: "NEW", statusLabel: "Төлбөр хүлээж байна", paymentState: "UNPAID", paidAmount: 0,
-        isLeasing: Boolean(body.leasing), items: body.items.map((item, i) => ({ id: `i${i}`, productId: item.productId, roundId: item.productId, qty: item.qty, selections: item.selections ?? {}, name: "Бараа", total: item.expectedPrice * item.qty, cancelled: false, itemStatus: "waiting" })),
+        isLeasing: Boolean(body.leasing), items: body.items.map((item, i) => ({ id: `i${i}`, productId: item.productId, roundId: item.productId, qty: item.qty, selections: item.selections ?? {}, name: products.find((product) => product.id === item.productId)?.name ?? "Бараа", total: item.expectedPrice * item.qty, cancelled: false, itemStatus: "waiting" })),
       };
       order.subtotal = order.dueAmount = order.items.reduce((sum, item) => sum + item.total, 0);
       server.orders.push(order);

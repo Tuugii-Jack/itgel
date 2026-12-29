@@ -15,7 +15,7 @@ export function ShopNav() {
     <BottomNav
       items={[
         { href: "/", label: "Нүүр", icon: <HomeIcon />, current: path === "/" || path === "/order" },
-        { href: "/t", label: "Захиалга", icon: <TruckIcon />, current: path === "/t" || path.startsWith("/t/") },
+        { href: "/t", label: "Миний захиалга", icon: <TruckIcon />, current: path === "/t" || path.startsWith("/t/") },
         { href: "/cart", label: "Сагс", icon: <BagIcon />, current: path === "/cart", count, prefetch: count > 0 },
         { href: "/profile", label: "Профайл", icon: <UserIcon />, current: path === "/profile" },
       ]}

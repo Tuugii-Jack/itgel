@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 
-/** Захиалгын кодыг агуулсан QR — цагаан дэвсгэр дээр. */
-export function Qr({ value, size = 160, bare, label = "Захиалгын QR код" }: { value: string; label?: string; size?: number; /** Цагаан дэвсгэр, хүрээ нь эцэг дээрээ бий. */ bare?: boolean }) {
+/** Бичвэрийг агуулсан QR — цагаан дэвсгэр дээр. */
+export function Qr({ value, size = 160, bare, label = "Бараа авах QR" }: { value: string; label?: string; size?: number; /** Цагаан дэвсгэр, хүрээ нь эцэг дээрээ бий. */ bare?: boolean }) {
   const [svg, setSvg] = useState<string | null>(null);
 
   useEffect(() => {

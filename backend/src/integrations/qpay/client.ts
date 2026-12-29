@@ -394,7 +394,8 @@ export async function createQpayInvoice(
   input: {
     orderCode: string;
     amount: number;
-    description?: string;
+    /** Банкны хуулгад гарах утга. Дотоод дугаар оруулахгүй. */
+    description: string;
     /** Тогтвортой дугаар — timeout-оор давхар invoice үүсгэхгүй. */
     senderInvoiceNo?: string;
     timeoutMs?: number;
@@ -427,7 +428,7 @@ export async function createQpayInvoice(
         invoice_code: creds.invoiceCode,
         sender_invoice_no: senderInvoiceNo,
         invoice_receiver_code: 'terminal',
-        invoice_description: input.description ?? `Захиалга ${input.orderCode}`,
+        invoice_description: input.description,
         amount: input.amount,
         callback_url: creds.callbackUrl,
       }),

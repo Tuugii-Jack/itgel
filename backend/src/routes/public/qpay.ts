@@ -7,6 +7,7 @@ import { conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { closeOrderInvoices } from '../../modules/orders/cancel.js';
 import { ORDER_EDIT } from '../../modules/orders/edit.js';
+import { qpayDescription } from '../../lib/orderWords.js';
 import { customerRateLimit } from '../../lib/rateLimit.js';
 import { requireCustomer } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
@@ -154,6 +155,8 @@ publicQpayRouter.post(
         qpayInvoiceId: true,
         qpayInvoiceAt: true,
         qpayCargoInvoiceId: true,
+        customer: { select: { name: true, phone: true } },
+        items: { orderBy: { id: 'asc' }, select: { nameSnapshot: true, cancelledAt: true } },
       },
     });
     if (!order) throw notFound('Захиалга олдсонгүй.');
@@ -226,20 +229,21 @@ publicQpayRouter.post(
     if (replacedId) await rememberQpayInvoice(order.id, replacedId, kind, prisma, { purpose: invoicePurpose });
     await closeReplacedInvoices(order.id, invoicePurpose, { deadlineMs: REPLACED_CANCEL_MS });
 
-    const description =
+    // Лизингийн мөнгө лизингийн дансанд ордог тул нэрээр нь ялгана.
+    const title =
       invoicePurpose === 'CARGO'
-        ? `Карго — Итгэл ${order.code}`
+        ? 'Итгэл карго'
         : resolvedKind === 'FEE'
-          ? `Лизинг шимтгэл ${order.code}`
+          ? 'Лизинг шимтгэл'
           : resolvedKind === 'PRINCIPAL'
-            ? `Лизинг үндсэн ${order.code}`
-            : `Захиалга ${order.code}`;
+            ? 'Лизинг үндсэн'
+            : 'Итгэл';
 
     const invoice = await createQpayInvoice(
       {
         orderCode: order.code,
         amount,
-        description,
+        description: qpayDescription(title, order.customer, order.items),
       },
       kind,
     );

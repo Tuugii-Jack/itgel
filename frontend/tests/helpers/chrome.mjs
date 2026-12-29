@@ -69,6 +69,24 @@ export async function launchChrome() {
   };
 }
 
+/**
+ * Дотоод захиалгын код (PH-…) хэрэглэгчийн ямар ч дэлгэцэд гарах ёсгүй: бичвэр, aria-label, зургийн нэр, цонхны гарчиг. Тест бүрийн
+ * дэлгэц өөрчлөгдөх бүрд шалгаж, `page.close` дээр унагана. Холбоос, QR доторх нь дотоод дугаар тул зөвшөөрөгдөнө.
+ */
+const WATCH_CODES = `(() => {
+  const attributes = ["aria-label", "aria-description", "title", "alt", "placeholder"], off = () => /^\\/(workspace|admin)(\\/|$)/.test(location.pathname);
+  const report = (where, text) => { const at = String(text ?? "").indexOf("PH-"); if (at >= 0 && !off()) window.__codeSeen(location.pathname + " " + where + ": " + String(text).slice(Math.max(0, at - 40), at + 30)); };
+  const look = (node) => {
+    if (node.nodeType === 3) { if (!node.parentElement?.closest("script, style, noscript, template")) report("бичвэр", node.data); return; }
+    if (node.nodeType !== 1 || /^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(node.tagName)) return;
+    for (const name of attributes) if (node.hasAttribute(name)) report(name, node.getAttribute(name));
+    for (const child of node.childNodes) look(child);
+  };
+  new MutationObserver((records) => {
+    for (const record of records) record.type === "childList" ? record.addedNodes.forEach(look) : record.type === "attributes" ? report(record.attributeName, record.target.getAttribute(record.attributeName)) : look(record.target);
+  }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: attributes });
+})()`;
+
 /** JSON биш бие (зураг) — null. */
 const readBody = ({ postData }) => {
   try {
@@ -89,7 +107,7 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
   const { targetId } = await send("Target.createTarget", { url: "about:blank", browserContextId });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   const call = (method, params) => send(method, params, sessionId);
-  const page = { context: browserContextId, requests: [], errors: [], slowPages: 0, slowScripts: 0 };
+  const page = { context: browserContextId, requests: [], errors: [], /** Дэлгэцэд гарсан дотоод код. */ codes: [], slowPages: 0, slowScripts: 0 };
   /** Хариу нь ирээгүй хүсэлтийн тоо, сүүлд хүсэлт эсвэл хариу гарсан цаг: `page.settled`. */
   let open = 0;
   let quietSince = Date.now();
@@ -131,6 +149,7 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
       quietSince = Date.now();
       answer(params).catch(() => undefined).finally(() => { open -= 1; quietSince = Date.now(); });
     }
+    if (method === "Runtime.bindingCalled" && params.name === "__codeSeen") page.codes.push(params.payload);
     if (method === "Runtime.exceptionThrown") page.errors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text);
   });
   await Promise.all([
@@ -143,6 +162,8 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
     }),
   ]);
 
+  await call("Runtime.addBinding", { name: "__codeSeen" });
+  await call("Page.addScriptToEvaluateOnNewDocument", { source: WATCH_CODES });
   for (const [name, value] of Object.entries(cookies)) await call("Network.setCookie", { name, value, url: origin });
 
   page.eval = async (fn, ...args) => {
@@ -214,6 +235,10 @@ async function openPage(send, listeners, { origin, width = 390, height = 844, to
   page.type = (text) => call("Input.insertText", { text });
   page.key = async (key) => { for (const type of ["keyDown", "keyUp"]) await call("Input.dispatchKeyEvent", { type, key, code: key }); };
   page.screenshot = async () => Buffer.from((await call("Page.captureScreenshot")).data, "base64");
-  page.close = () => { listeners.delete(sessionId); return send("Target.disposeBrowserContext", { browserContextId }); };
+  page.close = async () => {
+    listeners.delete(sessionId);
+    await send("Target.disposeBrowserContext", { browserContextId });
+    assert.deepEqual([...new Set(page.codes.splice(0))], [], "дотоод код дэлгэцэд гарлаа");
+  };
   return page;
 }

@@ -15,7 +15,7 @@ const MAX_QTY = 50;
 export function CartRow({ line, note, held, mine, onQty, onRemove }: {
   line: CartLine;
   note?: string;
-  /** Энэ бараа нь өөрийнх нь энэ кодтой төлөөгүй захиалгад нөөцлөгдсөн. */
+  /** Энэ бараа нь өөрийнх нь энэ төлөөгүй захиалгад нөөцлөгдсөн: захиалгын нэр. */
   held?: string | null;
   /** Сагс нь тэр захиалгатайгаа яг ижил: үлдэгдэл саад болохгүй. */
   mine?: boolean;
@@ -63,7 +63,7 @@ function LineNotice({ line, tooMany, held, onQty }: { line: CartLine; tooMany: b
     return <div role="status" className={`${box} bg-danger-bg text-danger`}>Энэ хослол байхгүй болсон. Сагснаас хасаад өөр сонголт авна уу.</div>;
   }
   if (line.unavailable && held) {
-    return <div role="status" className={`${box} bg-warn-bg text-warn`}>{held} захиалгад тань нөөцлөгдсөн. Тэр захиалгаа төлөхөд сагснаас өөрөө хасагдана.</div>;
+    return <div role="status" className={`${box} bg-warn-bg text-warn`}>«{held}» захиалгад тань нөөцлөгдсөн. Тэр захиалгаа төлөхөд сагснаас өөрөө хасагдана.</div>;
   }
   if (line.unavailable) {
     return (
@@ -75,7 +75,7 @@ function LineNotice({ line, tooMany, held, onQty }: { line: CartLine; tooMany: b
   if (tooMany) {
     return (
       <div role="status" className={`${box} bg-warn-bg text-warn`}>
-        <span className="min-w-0">{line.stock} ширхэг үлдсэн{held && `. Бусад нь ${held} захиалгад тань нөөцлөгдсөн`}</span>
+        <span className="min-w-0">{line.stock} ширхэг үлдсэн{held && `. Бусад нь «${held}» захиалгад тань нөөцлөгдсөн`}</span>
         <Button size="sm" variant="outline" onClick={() => onQty(line.stock)}>{line.stock} болгох</Button>
       </div>
     );

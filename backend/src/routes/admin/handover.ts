@@ -27,9 +27,18 @@ export const adminHandoverRouter = Router();
 
 const lookupQuery = z.object({ code: z.string().trim().min(3).max(80) });
 
-const customerQuery = z.object({
-  q: z.string().trim().min(2).max(120),
-});
+/** `q` — нэр, утас, и-мэйл. `code` — уншуулсан QR: тэр захиалгын эзний бүх бараа. `id` — сонгосон хүн. */
+const customerQuery = z
+  .object({ q: z.string().trim().min(2).max(120).optional(), code: z.string().trim().min(3).max(200).optional(), id: z.string().trim().min(1).max(60).optional() })
+  .refine((v) => [v.q, v.code, v.id].filter(Boolean).length === 1, 'Нэр, утас эсвэл QR-ийн нэгийг өгнө үү.');
+
+/** Уншуулсан QR-ийн эзэн. Хуучин QR, баримт, холбоос дахь код ч мөн адил. */
+async function ownerOfCode(raw: string): Promise<string> {
+  const order = await prisma.order.findFirst({ where: { code: parsePickupLookup(raw) ?? raw.toUpperCase(), deletedAt: null } });
+  if (!order) throw notFound('Энэ QR-аар бараа олдсонгүй. Нэр, утсаар нь хайна уу.');
+  if (leasingFeeHold(order)) throw conflict('Лизингийн шимтгэл төлөгдөөгүй. Захиалга хараахан үүсээгүй.');
+  return order.customerId;
+}
 
 const payMethod = z.enum(['CASH', 'CARD', 'BANK_TRANSFER']);
 
@@ -124,22 +133,21 @@ adminHandoverRouter.get(
 );
 
 /**
- * GET /handover/customer?q= — утас / нэр / и-мэйлээр хэрэглэгч + бүх мөр.
+ * GET /handover/customer?q= | code= | id= — хэрэглэгч + бүх мөр.
  */
 adminHandoverRouter.get(
   '/customer',
   validate({ query: customerQuery }),
   asyncHandler(async (req, res) => {
-    const { q } = query<z.infer<typeof customerQuery>>(req);
-    const needle = q.trim();
-    const emailNeedle = needle.toLowerCase();
+    const { q = '', code, id } = query<z.infer<typeof customerQuery>>(req);
+    const personId = code ? await ownerOfCode(code) : id;
 
     const customers = await prisma.customer.findMany({
-      where: {
+      where: personId ? { id: personId } : {
         OR: [
-          { phone: { contains: needle } },
-          { name: { contains: needle, mode: 'insensitive' } },
-          { email: { contains: emailNeedle, mode: 'insensitive' } },
+          { phone: { contains: q } },
+          { name: { contains: q, mode: 'insensitive' } },
+          { email: { contains: q, mode: 'insensitive' } },
         ],
       },
       take: 10,

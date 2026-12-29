@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { myOrder, shopApi, SHOPPER, store } from "./shop.mjs";
+import { authServer, myOrder, shopApi, SHOPPER, store } from "./shop.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -38,7 +38,7 @@ function goodsServer(orders) {
         if (server.fail) return { delay: server.delay, ...server.fail };
         const own = orders.filter((row) => row.items.some((it) => body.itemIds.includes(it.id))), same = own.every((row) => row.items.every((it) => !body.itemIds.includes(it.id) || it.fulfilment === body.type));
         const taken = own.find((row) => row.items.some((it) => body.itemIds.includes(it.id) && it.fulfilment));
-        if (taken && !same) return { status: 409, body: { error: { code: "CONFLICT", message: `${taken.code}: "${taken.items[0].name}" аль хэдийн авах аргатай эсвэл ирээгүй байна. Хуудсаа шинэчлээд дахин сонгоно уу.`, details: { code: "ORDER_CHANGED", orderCode: taken.code } } } };
+        if (taken && !same) return { status: 409, body: { error: { code: "CONFLICT", message: `«${taken.items[0].name}»: "${taken.items[0].name}" аль хэдийн авах аргатай эсвэл ирээгүй байна. Хуудсаа шинэчлээд дахин сонгоно уу.`, details: { code: "ORDER_CHANGED", orderCode: taken.code } } } };
         for (const row of own) {
           row.items = row.items.map((it) => (body.itemIds.includes(it.id) ? { ...it, fulfilment: body.type } : it));
           row.dueAmount = row.cargoFee = row.items.reduce((sum, it) => sum + it.cargoFee, 0);
@@ -79,12 +79,12 @@ const chosen = () => page.requests.filter((r) => r.path === "/me/goods/fulfilmen
 const address = () => page.eval(() => {
   const set = (element, value) => { Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), "value").set.call(element, value); element.dispatchEvent(new Event(element.tagName === "SELECT" ? "change" : "input", { bubbles: true })); };
   set(document.querySelector("main select"), "Хан-Уул");
-  set(document.querySelector("main input:not([type=checkbox]):not(#order-code)"), "5-р хороо");
+  set(document.querySelector("main input:not([type=checkbox])"), "5-р хороо");
   set(document.querySelector("main textarea"), "12-р байр, 40 тоот");
 });
 
 for (const size of SCREENS) {
-  test(`${size.width}: бараа бүр байдлаараа хэсэгт, хуваагдсан ширхэг тоотойгоо; хоосон хэсэг гарахгүй; код хайх хэсэг доор нь`, async () => {
+  test(`${size.width}: бараа бүр байдлаараа хэсэгт, хуваагдсан ширхэг тоотойгоо; хоосон хэсэг гарахгүй; код, код хайх хэсэг байхгүй`, async () => {
     await open(everything(), size);
     await page.text("Миний захиалга");
     await page.text("Хувцасны өлгүүр");
@@ -98,12 +98,13 @@ for (const size of SCREENS) {
       "Цуцлагдсан ба буцаалт": ["Таваг | 1 ширхэг"],
     });
     const text = await body();
-    for (const words of ["12-р сарын 20-нд захиалсан", "Лизингийн үлдэгдэл 60,000₮ дутуу. Төлсний дараа авна.", "PH-PAY111 захиалгад", "285,000₮", "12-р сарын 21-нд авсан"]) assert.ok(text.includes(words), words);
+    for (const words of ["12-р сарын 20-нд захиалсан", "Лизингийн үлдэгдэл 60,000₮ дутуу. Төлсний дараа авна.", "Модон ор, барааны төлбөр", "285,000₮", "12-р сарын 21-нд авсан"]) assert.ok(text.includes(words), words);
     // Лизингийн үлдэгдэлтэй бараа сонгогдохгүй.
     assert.deepEqual(await picks(), [["Ус буцалгагч, Цагаан", true], ["Сандал", true], ["Гутлын шүүгээ", true]]);
     await flat();
     await shot(`goods-${size.width}`);
-    assert.equal(await page.eval(() => { const code = document.querySelector("#order-code").getBoundingClientRect(), last = [...document.querySelectorAll("main section[aria-label]")].at(-1).getBoundingClientRect(); return code.top > last.bottom; }), true);
+    assert.equal(await page.eval(() => document.querySelectorAll("main input:not([type=checkbox])").length), 0);
+    assert.equal(await page.eval(() => [...document.querySelectorAll("nav[aria-label=\"Үндсэн цэс\"] a")].map((e) => e.innerText.trim()).join()), "Нүүр,Миний захиалга,Сагс,Профайл");
     await page.eval(() => [...document.querySelectorAll('section[aria-label="Замд яваа"] a')][0].click());
     await page.waitFor("захиалгын дэлгэрэнгүй", () => location.pathname === "/t/PH-ARR111");
     assert.deepEqual(page.errors, []);
@@ -116,11 +117,10 @@ for (const size of SCREENS) {
     await press("Авах аргаа сонгох (2)");
     await page.text("2 бараа тань ирлээ");
     await page.text("2 захиалгаас");
-    assert.ok(!(await body()).includes("Кодоор хайх"));
     await press("Хүргүүлнэ");
-    await page.text("Карго, PH-ARR111");
+    await page.text("Карго, Ус буцалгагч ба 1 бараа, 12-р сарын 20");
     const text = await body();
-    for (const words of ["PH-ARR111, 12-р сарын 20-нд захиалсан", "Карго, PH-ARR222", "5,000₮", "3,000₮", "8,000₮"]) assert.ok(text.includes(words), words);
+    for (const words of ["Ус буцалгагч ба 1 бараа, 12-р сарын 20-нд захиалсан", "Карго, Гутлын шүүгээ, 12-р сарын 20", "5,000₮", "3,000₮", "8,000₮"]) assert.ok(text.includes(words), words);
     await address();
     await flat();
     await shot(`together-${size.width}`);
@@ -129,7 +129,7 @@ for (const size of SCREENS) {
     await page.text("Хүргэлт сонгогдлоо");
     server.delay = 0;
     assert.deepEqual(chosen().map((r) => r.body), [{ type: "DELIVERY", itemIds: ["c", "d"], payMethod: "QPAY", district: "Хан-Уул", khoroo: "5-р хороо", address: "12-р байр, 40 тоот" }]);
-    assert.deepEqual(await page.eval(() => [...document.querySelectorAll("main li")].map((e) => e.innerText.replace(/\s+/g, " ").trim())), ["PH-ARR111 5,000₮ Төлөх", "PH-ARR222 3,000₮ Төлөх"]);
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll("main li")].map((e) => e.innerText.replace(/\s+/g, " ").trim())), ["Ус буцалгагч ба 1 бараа, 12-р сарын 20, карго 5,000₮ Төлөх", "Гутлын шүүгээ, 12-р сарын 20, карго 3,000₮ Төлөх"]);
     await flat();
     await shot(`cargo-${size.width}`);
     await page.press("Дараа төлөх");
@@ -164,7 +164,7 @@ for (const size of SCREENS) {
     await page.eval(() => { const e = document.querySelector("main textarea"); e.focus(); e.setSelectionRange(e.value.length, e.value.length); });
     await page.type(", 2 орц");
     await page.text("Бэлдэж байгаа бараа ч энэ хаягаар очно");
-    await page.text("Сандал (PH-MIX111)");
+    await page.text("Сандал (12-р сарын 20)");
     assert.deepEqual(chosen(), []);
     await flat();
     assert.deepEqual(page.errors, []);
@@ -182,8 +182,8 @@ test("өөрөө очиж авна: хоёр захиалга хамт; төлө
   assert.deepEqual(chosen().map((r) => r.body), [{ type: "PICKUP", itemIds: ["b", "c", "d"] }]);
   assert.deepEqual(await picks(), []);
   const ready = await page.eval(() => document.querySelector('section[aria-label="Авахад бэлэн"]').innerText.replace(/\s+/g, " "));
-  assert.match(ready, /PH-ARR111 захиалгад 5,000₮/);
-  assert.match(ready, /PH-ARR222 захиалгад 3,000₮/);
+  assert.match(ready, /Ус буцалгагч ба 1 бараа, карго 5,000₮/);
+  assert.match(ready, /Гутлын шүүгээ, карго 3,000₮/);
 });
 
 test("өөр төхөөрөмж түрүүлсэн бол шалтгааныг нь хэлж, сонголт, хаяг хэвээр; буцахад шинэ байдал", async () => {
@@ -197,7 +197,7 @@ test("өөр төхөөрөмж түрүүлсэн бол шалтгааныг �
   taken.items = [{ ...taken.items[0], fulfilment: "PICKUP" }];
   taken.canChooseFulfilment = false;
   await page.press("Карго төлөөд баталгаажуулах");
-  await page.waitFor("алдаа", () => document.querySelector('main [role="alert"]')?.innerText.includes('PH-ARR222: "Гутлын шүүгээ" аль хэдийн авах аргатай'));
+  await page.waitFor("алдаа", () => document.querySelector('main [role="alert"]')?.innerText.includes('«Гутлын шүүгээ»: "Гутлын шүүгээ" аль хэдийн авах аргатай'));
   assert.equal(await page.eval(() => document.querySelector("main textarea").value), "12-р байр, 40 тоот");
   assert.deepEqual(server.orders.find((row) => row.code === "PH-ARR111").items.map((it) => it.fulfilment), [null, null], "нөгөө захиалга нь ч хадгалагдаагүй");
   await press("Жагсаалт руу буцах").catch(() => page.eval(() => document.querySelector('button[aria-label="Буцах"]').click()));
@@ -231,19 +231,51 @@ test("авахад бэлэн бараа хуудаслалтын ард нуу�
   assert.deepEqual(page.requests.filter((r) => r.path === "/me/orders").map((r) => new URLSearchParams(r.query).get("page")), ["1", "2", "3"]);
 });
 
-test("нэвтрээгүй хүнд хэвээр: код бичих хэсэг, нэвтрээд буцаж ирэх холбоос; профайлд жагсаалт давхардахгүй", async () => {
-  page = await chrome.newPage({ origin: web.origin, api: goodsServer([]).api, ...PHONE });
-  await page.goto("/t");
-  await page.text("Захиалга хянах");
-  await sleep(200);
-  assert.equal(await page.eval(() => [...document.querySelectorAll("a")].find((e) => e.innerText.trim() === "Утсаараа нэвтрэх").getAttribute("href")), "/profile?next=%2Ft");
-  assert.deepEqual(page.requests.filter((r) => r.path.startsWith("/me")), []);
-  await page.close();
+for (const size of SCREENS) {
+  test(`${size.width}: нэвтрээгүй хүн шууд утсаараа нэвтэрч, өөрийнхөө барааг харна; код бичих хэсэг байхгүй`, async () => {
+    const auth = authServer(), goods = everything();
+    const routes = { ...auth.routes, dynamic: ({ path, method, query, body }) => (path === "/me/orders" || path === "/store" ? goods.api({ path, method, query, body }) : null) };
+    page = await chrome.newPage({ origin: web.origin, api: shopApi(routes), external: auth.external, ...size });
+    await page.goto("/t");
+    await page.text("Утсаараа нэвтрэх");
+    await page.settled();
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll("main input")].map((e) => e.type)), ["tel"]);
+    assert.deepEqual(page.requests.filter((r) => r.path === "/me/orders"), []);
+    await flat();
+    await shot(`guest-${size.width}`);
+    await page.eval(() => document.querySelector("input[type=tel]").focus());
+    await page.type("99112233");
+    await page.press("Үргэлжлүүлэх");
+    await page.text("Мессежээ илгээнэ үү");
+    auth.receive();
+    await page.text("Модон ор");
+    assert.equal(await page.eval(() => location.pathname), "/t");
+    await page.text("Авахад бэлэн");
+    assert.deepEqual(page.errors, []);
+  });
+}
+
+test("ижил бараатай, ижил өдрийн хоёр захиалга цагаараа, өөр өдрийнх нь өдрөөрөө ялгагдана; төлбөр тус тусдаа", async () => {
+  const cargo = { ...ARRIVED, paidAmount: 1000, subtotal: 1000, cargoFee: 45000, dueAmount: 45000, unpaidCargoFee: 45000, paymentState: "PARTIAL" };
+  const server = goodsServer([
+    order("PH-ONE111", [here("a", "Модон ор", { cargoFee: 45000 })], { ...cargo, createdAt: "2026-12-20T02:05:00.000Z" }),
+    order("PH-TWO111", [here("b", "Модон ор", { cargoFee: 45000 })], { ...cargo, createdAt: "2026-12-20T06:30:00.000Z" }),
+    order("PH-TRE111", [here("c", "Модон ор", { cargoFee: 45000 })], { ...cargo, createdAt: "2026-12-22T06:30:00.000Z" }),
+  ]);
+  await open(server);
+  await page.waitFor("гурван төлбөр", () => document.body.innerText.split("Модон ор, карго").length === 4 && [...document.querySelectorAll("main a")].filter((e) => e.innerText.trim() === "Төлөх").length === 3);
+  assert.deepEqual(await page.eval(() => [...document.querySelectorAll("main a")].filter((e) => e.innerText.trim() === "Төлөх").map((e) => [e.getAttribute("href"), e.getAttribute("aria-label")])), ["PH-ONE111", "PH-TWO111", "PH-TRE111"].map((code) => [`/t/${code}`, "Модон ор, карго: төлөх"]));
+  await press("Авах аргаа сонгох (3)");
+  await page.text("3 захиалгаас");
+  assert.deepEqual(await page.eval(() => [...document.querySelectorAll("main h3")].map((e) => e.innerText)), ["Модон ор, 12-р сарын 20, 10:05-нд захиалсан", "Модон ор, 12-р сарын 20, 14:30-нд захиалсан", "Модон ор, 12-р сарын 22-нд захиалсан"]);
+});
+
+test("профайлаас «Миний захиалга» нээгдэнэ, жагсаалт давхардахгүй", async () => {
   await open(everything(), PHONE, "/profile");
   await page.text("Төлбөр, ирсэн бараа, хүргэлтээ эндээс харна.");
   await page.settled();
   const text = await body();
-  assert.ok(!text.includes("Модон ор") && !text.includes("PH-ARR111"));
+  assert.ok(!text.includes("Модон ор") && !text.includes("Ус буцалгагч"));
   assert.deepEqual(page.requests.filter((r) => r.path === "/me/orders"), []);
   await page.eval(() => [...document.querySelectorAll("main a")].find((e) => e.innerText.includes("Миний захиалга")).click());
   await page.waitFor("жагсаалт", () => location.pathname === "/t" && document.body.innerText.includes("Модон ор"));
@@ -252,6 +284,14 @@ test("нэвтрээгүй хүнд хэвээр: код бичих хэсэг, 
 test("захиалгагүй хүнд хоосон хуудас биш", async () => {
   await open(goodsServer([]), WIDE);
   await page.text("Одоогоор захиалга алга.");
-  await page.text("Кодоор хайх");
   assert.deepEqual(await sections(), {});
+});
+
+test("дэлгэцэд код гарвал тест унана: хамгаалалт өөрөө ажиллаж байна", async () => {
+  await open(goodsServer([]));
+  await page.text("Одоогоор захиалга алга.");
+  assert.deepEqual(page.codes, []);
+  await page.eval(() => { const e = document.createElement("p"); e.innerText = "Код PH-ABC123"; e.setAttribute("aria-label", "PH-LABEL1"); document.body.append(e); document.title = "PH-TITLE1"; });
+  await sleep(100);
+  assert.deepEqual(page.codes.splice(0).map((row) => row.split(": ").slice(1).join(": ")).sort(), ["PH-LABEL1", "PH-TITLE1", "Код PH-ABC123"]);
 });

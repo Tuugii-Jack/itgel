@@ -36,8 +36,10 @@ describe('mailTemplates', () => {
     expect(mail.html).toMatch(/cid:itgel-logo@itgelshop\.mn|itgelshop\.mn\/logo\.png/);
   });
 
-  it('захиалгын нэрийг escape хийнэ', () => {
-    const mail = mailTemplates.orderConfirmed('IT-1', 'Бат <script>');
+  it('захиалгын нэр, барааг escape хийнэ; гарчигт бараа нь гарна', () => {
+    const mail = mailTemplates.orderConfirmed('Модон ор & ширээ', 'Бат <script>');
+    expect(mail.subject).toBe('Итгэл — Захиалга баталгаажлаа: Модон ор & ширээ');
+    expect(mail.html).toContain('Модон ор &amp; ширээ');
     expect(mail.html).toContain('Бат &lt;script&gt;');
     expect(mail.html).not.toContain('<script>');
   });

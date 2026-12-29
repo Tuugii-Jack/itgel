@@ -9,9 +9,10 @@ import { PaymentPanel } from "@/features/payments/components/PaymentPanel";
 import { api, ApiError } from "@/lib/api";
 import { MovedAlong } from "@/features/orders/components/MovedAlong";
 import { DELIVERY_BUSY, DELIVERY_TERMS } from "@/lib/delivery";
-import { money } from "@/lib/format";
+import { dayLabel, money } from "@/lib/format";
 import { itemNeedsFulfilment, ITEM_FULFILMENT_LABEL } from "@/lib/fulfilment";
 import { UB_DISTRICTS } from "@/lib/locations";
+import { orderName, orderNames } from "@/lib/orderName";
 import { selectionValues } from "@/lib/options";
 import { pruneSelectedIds } from "@/lib/selectedIds";
 import { useSession } from "@/lib/session";
@@ -39,6 +40,7 @@ export function FulfilmentChooser({ order, orders: listed, only, store, onBack, 
   onDone: (more?: boolean) => unknown;
 } & ({ order: PublicOrder; orders?: undefined; only?: undefined } | { order?: undefined; orders: MyOrder[]; only: ReadonlySet<string> })) {
   const orders: AnyOrder[] = listed ?? [order];
+  const names = orderNames(orders);
   const session = useSession();
   const toast = useToast();
   const [type, setType] = useState<"PICKUP" | "DELIVERY">("PICKUP");
@@ -109,7 +111,7 @@ export function FulfilmentChooser({ order, orders: listed, only, store, onBack, 
     return { code: row.code, all, due: unpaidTowardCargo(row, all, type === "DELIVERY") };
   });
   /** Жагсаалтаас сонгоход аль захиалгын бэлдэж байгаа бараа шинэ хаяг руу хамт очихыг хэлнэ. */
-  const moved = (listed ?? []).filter((row) => touched.includes(row)).flatMap((row) => movedGoods(row, { district, khoroo, address }).map((name) => `${name} (${row.code})`));
+  const moved = (listed ?? []).filter((row) => touched.includes(row)).flatMap((row) => movedGoods(row, { district, khoroo, address }).map((name) => `${name} (${dayLabel(row.createdAt)})`));
   const allCargo = cargo.reduce((sum, row) => sum + row.all, 0);
   const cargoDue = cargo.reduce((sum, row) => sum + row.due, 0);
   const needsCargoPay = type === "DELIVERY" && cargoDue > 0;
@@ -212,7 +214,7 @@ export function FulfilmentChooser({ order, orders: listed, only, store, onBack, 
     return (
       <>
         <StepBar title="Карго төлөх" onBack={() => onDone(false)} />
-        <div className={`${WRAP} pt-1 pb-12 lg:pt-11 lg:pb-20`}><CargoByOrder orders={awaitingCargo} onDone={() => onDone(false)} /></div>
+        <div className={`${WRAP} pt-1 pb-12 lg:pt-11 lg:pb-20`}><CargoByOrder orders={awaitingCargo} names={names} onDone={() => onDone(false)} /></div>
       </>
     );
   }
@@ -228,7 +230,7 @@ export function FulfilmentChooser({ order, orders: listed, only, store, onBack, 
       <div className={`${WRAP} pt-1 pb-10 lg:pt-11 lg:pb-20`}>
         <LinkButton onClick={onBack} className="mb-4 hidden text-[16px] md:inline-block">{order ? "Захиалга руу буцах" : "Жагсаалт руу буцах"}</LinkButton>
         <h1 className="m-0 text-[30px] leading-[1.12] font-extrabold tracking-[-0.035em] text-secondary lg:text-[44px]">{pendingItems.length > 1 ? `${pendingItems.length} бараа тань ирлээ` : "Бараа тань ирлээ"}</h1>
-        <p className="tnum mt-2 mb-0 text-[17px] leading-[1.5] text-ink-2">{orders.length === 1 ? `Захиалгын код ${orders[0]!.code}` : `${orders.length} захиалгаас`}</p>
+        <p className="tnum mt-2 mb-0 text-[17px] leading-[1.5] text-ink-2">{orders.length === 1 ? `${orderName(orders[0]!)}-нд захиалсан` : `${orders.length} захиалгаас`}</p>
 
         <div className="mt-7 lg:grid lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)] lg:items-start lg:gap-14">
           <div className="flex flex-col gap-8">
@@ -243,7 +245,7 @@ export function FulfilmentChooser({ order, orders: listed, only, store, onBack, 
               </div>
               {orders.map((row) => (
                 <Fragment key={row.code}>
-                  {orders.length > 1 && <OrderHeading order={row} />}
+                  {orders.length > 1 && <OrderHeading name={names.get(row.code)} />}
                   {pendingOf(row).map((item) => (
                     <label key={item.id} className="press grid min-h-16 grid-cols-[28px_auto_minmax(0,1fr)] sm:grid-cols-[28px_auto_minmax(0,1fr)_auto] items-center gap-3.5 border-t border-line py-3.5">
                       <input type="checkbox" className="m-0 size-7 accent-secondary" checked={selected.has(item.id)} onChange={() => toggle(item.id)} />
@@ -301,7 +303,7 @@ export function FulfilmentChooser({ order, orders: listed, only, store, onBack, 
             <dl className="tnum m-0 flex flex-col gap-2.5 text-[16px]">
               <Sum label="Одоо авах" value={`${selectedCount} бараа`} />
               <Sum label="Барааны төлбөр" value={goodsDue > 0 ? money(goodsDue) : "Төлсөн"} ok={goodsDue <= 0} />
-              {allCargo > 0 && cargo.filter((row) => row.all > 0).map((row) => <Sum key={row.code} label={orders.length > 1 ? `Карго, ${row.code}` : "Карго"} value={row.due > 0 ? money(row.due) : "Төлсөн"} ok={row.due <= 0} />)}
+              {allCargo > 0 && cargo.filter((row) => row.all > 0).map((row) => <Sum key={row.code} label={orders.length > 1 ? `Карго, ${names.get(row.code)}` : "Карго"} value={row.due > 0 ? money(row.due) : "Төлсөн"} ok={row.due <= 0} />)}
               {type === "PICKUP" && storageFee > 0 && <Sum label="Агуулахын хураамж" value={money(storageFee)} />}
               {type === "PICKUP" && storage && storage.feePerDay > 0 && storage.fee <= 0 && storage.freeDaysLeft != null && <Sum label="Хадгалалт" value={`${storage.freeDaysLeft} хоног үнэгүй`} />}
               <div className="mt-2 flex items-baseline justify-between gap-3 border-t border-line pt-4">

@@ -410,7 +410,7 @@ describe('phone OTP', () => {
 
 describe('SMS copy', () => {
   it('бараа ирсэн мессеж кирилл сегментэд багтана', () => {
-    const text = smsTemplates.arrived('PH-ABC123');
+    const text = smsTemplates.arrived('99112233');
     expect(text).toContain('бараа ирлээ');
     expect(text).not.toContain('http');
     expect([...text].length).toBeLessThanOrEqual(70);
