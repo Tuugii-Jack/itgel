@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import type { BatchStage, Prisma } from '@prisma/client';
 import { loadActorIdempotency, beginActorIdempotency, hashActorPayload } from '../../lib/actorIdempotency.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -9,6 +9,7 @@ import { lockBatchArrival } from '../../lib/orderLock.js';
 import { canEditBatchComposition } from '../../lib/orderStatus.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { prisma } from '../../prisma.js';
+import { adminNames } from '../../services/adminNames.js';
 import { detachOrdersForRound, findOrderIdsForBatch, lockRoundsWithOrders, promoteOrdersForBatchStage, resyncArrivalsForBatch } from '../../services/batches.js';
 import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { isOrdered } from '../orders/state.js';
@@ -164,6 +165,37 @@ async function shipOnce(input: ShipInput, actor: string, once: { actorId: string
   }, TX);
 }
 
+type RoundHere = { id: string; name: string; arrived: boolean };
+/** Ачаанд одоо байгаа гаргалтууд. Нэг ширхэг ч ирсэн, эсвэл ирэлтийн тэмдэглэлтэй бол `arrived`. */
+async function roundsHere(db: Tx, batchId: string): Promise<RoundHere[]> {
+  const rounds = await db.productRound.findMany({ where: { batchId }, select: { id: true, product: { select: { name: true } } }, orderBy: { createdAt: 'asc' } }), ids = rounds.map((round) => round.id);
+  const items = await db.orderItem.findMany({ where: { roundId: { in: ids } }, select: { roundId: true, qty: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, cancelledAt: true } });
+  const noted = await db.batchArrivalNote.findMany({ where: { batchId, roundId: { in: ids } }, select: { roundId: true } });
+  const arrived = new Set([...noted, ...items.filter((item) => arrivedQtyOf(item) > 0 || item.arrivedQty > 0)].map((row) => row.roundId));
+  return rounds.map((round) => ({ id: round.id, name: round.product.name, arrived: arrived.has(round.id) }));
+}
+/** Яагаад буцаахгүй вэ. Багцын хуудас, буцаах үйлдэл хоёр ижил шалтгаан хэлнэ. */
+function undoRefusal(batch: { name: string; stage: BatchStage }, rounds: RoundHere[]): { message: string; details: Record<string, unknown> } | null {
+  const arrived = rounds.filter((round) => round.arrived);
+  if (arrived.length > 0) return { message: `${arrived.map((round) => `«${round.name}»`).join(', ')} ирсэн гэж бүртгэгдсэн тул буцаахгүй.`, details: { code: 'ALREADY_ARRIVED', rounds: arrived.map((round) => ({ roundId: round.id, name: round.name })) } };
+  if (!canEditBatchComposition(batch.stage)) return { message: `«${batch.name}» агуулахад орсон тул буцаахгүй. Эхлээд багцын шатыг буцаана уу.`, details: { code: 'BATCH_CLOSED' } };
+  return null;
+}
+
+/** Энэ ачаанд «Замд болгох»-оор орсон үйлдэл бүр, шинэ нь эхэндээ. `goods`, `pieces` нь гарах үеийнх, `left` нь одоо ч энд байгаа, буцаахад хөдлөх бараа. */
+export async function shipmentsOf(batch: { id: string; name: string; stage: BatchStage }) {
+  const shipments = await prisma.batchShipment.findMany({ where: { batchId: batch.id }, orderBy: { createdAt: 'desc' } });
+  if (shipments.length === 0) return [];
+  const [here, names] = await Promise.all([roundsHere(prisma, batch.id), adminNames(shipments.map((row) => row.actor))]);
+  return shipments.map((shipment) => {
+    const lines = shipment.lines as unknown as Line[], ids = new Set(lines.map((line) => line.roundId)), rounds = here.filter((round) => ids.has(round.id));
+    return {
+      id: shipment.id, createdAt: shipment.createdAt.toISOString(), by: names.get(shipment.actor) ?? null, goods: lines.length, pieces: lines.reduce((sum, line) => sum + line.qty, 0), left: rounds.length,
+      undoneAt: iso(shipment.undoneAt), reason: shipment.undoneAt ? null : rounds.length === 0 ? 'Бараа нь энэ ачаанаас аль хэдийн гарсан.' : undoRefusal(batch, rounds)?.message ?? null,
+    };
+  });
+}
+
 export type UndoResult = { rounds: number; batchRemoved: boolean; already: boolean };
 
 /** Бараанууд «Замд гараагүй» руу буцна. Аль нэг нь ирсэн гэж бүртгэгдсэн бол юу ч буцаахгүй. */
@@ -180,12 +212,8 @@ export async function undoShipment(id: string, actor: string): Promise<UndoResul
     const ids = lines.map((line) => line.roundId);
     await lockRoundsWithOrders(tx, ids);
     // Энэ хооронд гараар хассан, өөр ачаанд орсон барааг хөндөхгүй.
-    const rounds = await tx.productRound.findMany({ where: { id: { in: ids }, batchId: batch.id }, include: { product: { select: { name: true } } } }), own = rounds.map((round) => round.id);
-    const items = await tx.orderItem.findMany({ where: { roundId: { in: own } }, select: { roundId: true, qty: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, cancelledAt: true } });
-    const noted = new Set((await tx.batchArrivalNote.findMany({ where: { batchId: batch.id, roundId: { in: own } }, select: { roundId: true } })).map((row) => row.roundId));
-    const arrived = rounds.filter((round) => noted.has(round.id) || items.some((item) => item.roundId === round.id && (arrivedQtyOf(item) > 0 || item.arrivedQty > 0)));
-    if (arrived.length > 0) throw conflict(`${arrived.map((round) => `«${round.product.name}»`).join(', ')} ирсэн гэж бүртгэгдсэн тул буцаахгүй.`, { code: 'ALREADY_ARRIVED', rounds: arrived.map((round) => ({ roundId: round.id, name: round.product.name })) });
-    if (!canEditBatchComposition(batch.stage)) throw conflict(`«${batch.name}» агуулахад орсон тул буцаахгүй. Эхлээд багцын шатыг буцаана уу.`, { code: 'BATCH_CLOSED' });
+    const rounds = (await roundsHere(tx, batch.id)).filter((round) => ids.includes(round.id)), own = rounds.map((round) => round.id), refused = undoRefusal(batch, rounds);
+    if (refused) throw conflict(refused.message, refused.details);
 
     // Эхлээд гаргалтууд: нэг захиалгын хоёр бараа хоёулаа гарч байвал захиалга нь багцад үлдэхгүй.
     await tx.productRound.updateMany({ where: { id: { in: own } }, data: { batchId: null } });
@@ -198,7 +226,7 @@ export async function undoShipment(id: string, actor: string): Promise<UndoResul
     const batchRemoved = shipment.createdBatch && left === 0;
     if (batchRemoved) await tx.batch.update({ where: { id: batch.id }, data: { deletedAt: new Date() } });
     await tx.batchShipment.update({ where: { id }, data: { undoneAt: new Date(), undoneBy: actor } });
-    await audit({ actor, action: 'BATCH_SHIP_UNDO', entity: 'Batch', entityId: batch.id, before: { name: batch.name }, after: { goods: rounds.map((round) => ({ name: round.product.name })), batchRemoved } }, tx);
+    await audit({ actor, action: 'BATCH_SHIP_UNDO', entity: 'Batch', entityId: batch.id, before: { name: batch.name }, after: { goods: rounds.map((round) => ({ name: round.name })), batchRemoved } }, tx);
     return { rounds: own.length, batchRemoved, already: false };
   }, TX);
 }

@@ -137,7 +137,11 @@ export interface AdminBatchDetail extends BatchSummary {
   progressLabel?: string;
   createdAt: string;
   arrivalNotes?: BatchArrivalNote[];
+  shipments?: BatchShipment[];
 }
+
+/** «Замд болгох» нэг үйлдэл. `goods`, `pieces` нь гарах үеийн тоо, `left` нь буцаахад хөдлөх бараа. `reason` байвал буцаахгүй. */
+export interface BatchShipment { id: string; createdAt: string; by: string | null; goods: number; pieces: number; left: number; undoneAt: string | null; reason: string | null }
 
 export interface ArrivalPreviewOrder {
   orderId: string;
