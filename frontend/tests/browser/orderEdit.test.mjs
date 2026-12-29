@@ -219,7 +219,9 @@ test("ирсэн, олгосон барааг засахгүй, шалтгаан
   await page.text("Бараа ирсэн тул засахгүй.");
   assert.equal(await page.eval(() => document.querySelectorAll("select").length), 0);
   assert.equal(await page.eval(() => document.querySelectorAll('[role="group"][aria-label$="тоо"]').length), 1);
-  // Засахгүй барааг дэмий уншихгүй.
+  // Засахгүй барааг дэмий уншихгүй. Хүсэлт бичиг гарсны дараа явдаг: бүгд дуустал хүлээнэ.
+  await page.sends("GET", "/admin/products/bag");
+  await page.settled();
   assert.deepEqual(page.requests.filter((r) => r.path.startsWith("/admin/products/")).map((r) => r.path), ["/admin/products/bag"]);
 });
 
