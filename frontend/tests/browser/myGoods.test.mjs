@@ -66,6 +66,8 @@ const open = async (server, size = PHONE, path = "/t") => {
 };
 const shot = async (name) => { if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/${name}.png`, await page.screenshot()); };
 const body = () => page.eval(() => document.body.innerText);
+/** Арилтал нь хүлээнэ: хадгалсны дараа шинэ жагсаалт иртэл хуучин мөр, карт хэвээр байдаг. */
+const gone = (text) => page.waitFor(`«${text}» арилах`, (t) => !document.body.innerText.includes(t), text);
 /** Урт хуудасны доод хэсэг: дүн, товч. */
 const shotEnd = async (name) => { if (!process.env.SHOTS) return; await page.eval(() => window.scrollTo(0, document.body.scrollHeight)); await sleep(150); await shot(name); };
 const flat = async () => assert.equal(await page.eval(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
@@ -315,7 +317,7 @@ test("жолоочид өгөөгүй бол сонголтоо солино: д
   await page.text("Авах арга хадгалагдлаа.");
   await settledRows(10);
   assert.deepEqual(chosen()[1].body, { type: "PICKUP", itemIds: ["b", "c", "d"], changing: ["b", "c", "d"], payMethod: "STORE" });
-  assert.ok(!(await body()).includes("Сонголт хадгалагдсан"));
+  await gone("Сонголт хадгалагдсан");
 
   await page.eval(() => [...document.querySelectorAll('main li > a[href*="?item="]')].find((e) => e.innerText.includes("Гутлын")).click());
   await page.text("Дэлгүүрээс өөрөө авна");

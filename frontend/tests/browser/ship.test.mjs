@@ -200,7 +200,8 @@ test("ирсэн гэж бүртгэгдсэн бол буцаахгүй, шал
   assert.ok(!(await body()).includes(ASK));
   await page.goto(`${PATH}?closed=open`);
   await page.waitFor("нээлттэй", () => document.querySelector('nav[aria-label="Гаргалтын шүүлт"] [aria-pressed="true"]')?.innerText.startsWith("Захиалга авч байгаа"));
-  assert.ok((await cards()).includes(BED));
+  // Таб дарагдсан нь жагсаалт ирсэн гэсэн үг биш.
+  await page.waitFor(BED, (name) => !document.querySelector('main [aria-busy="true"]') && [...document.querySelectorAll("main li h2")].some((e) => e.innerText.trim() === name), BED);
 });
 
 for (const size of SCREENS) {
