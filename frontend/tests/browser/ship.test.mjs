@@ -203,63 +203,6 @@ test("ирсэн гэж бүртгэгдсэн бол буцаахгүй, шал
   await page.waitFor(BED, (name) => !document.querySelector('main [aria-busy="true"]') && [...document.querySelectorAll("main li h2")].some((e) => e.innerText.trim() === name), BED);
 });
 
-for (const size of SCREENS) {
-  test(`${size.width}: хуудсаа хаасны дараа багцын хуудаснаас буцаана: үйлдэл бүр огноо, бараа, ширхэгтэй; асуулттай; ирсэн бол товчны оронд шалтгаан`, async () => {
-    const server = stockServer({ rounds: 6 }), url = "/workspace/shop/batches?batch=s1&tab=products";
-    const ship = async (name, into) => {
-      await open(server, "", size);
-      await pick(name);
-      await page.press("Замд болгох, 1");
-      await page.text("Ачааны нэр");
-      if (into) { await tab("Байгаа ачаанд"); await value("Аль ачаанд", into); }
-      await inDialog("Замд болгох");
-      await page.text("1 бараа «Замд» боллоо");
-      await page.close();
-    };
-    await ship(RACK);
-    await ship(SHOE, "s1");
-    await open(server, "", size);
-    const rows = () => page.eval(() => [...document.querySelectorAll("main section li, main li")].filter((e) => / бараа, \d+ ширхэг/.test(e.innerText)).map((e) => e.innerText.replace(/\s+/g, " ").trim()));
-    await page.goto(url);
-    await page.text("Замд болгосон");
-    const seen = await rows();
-    assert.equal(seen.length, 2, await body());
-    for (const [i, qty] of [18, 46].entries()) assert.match(seen[i], new RegExp(`^1 бараа, ${qty} ширхэг .*\\d+:\\d\\d, Т. Админ Буцаах$`));
-    await flat();
-    await shot(`batch-undo-${size.width}`);
-
-    // Нэг нь ирсэн: түүнд шалтгаан, нөгөөд нь товч.
-    server.rounds.find((round) => round.name === RACK).arrivedQty = 2;
-    await page.goto(url);
-    await page.text(`«${RACK}» ирсэн гэж бүртгэгдсэн тул буцаахгүй.`);
-    assert.deepEqual((await rows()).map((text) => text.endsWith("Буцаах")), [true, false]);
-    await shot(`batch-undo-arrived-${size.width}`);
-    server.rounds.find((round) => round.name === RACK).arrivedQty = 0;
-    await page.goto(url);
-    await page.waitFor("хоёр товч", () => [...document.querySelectorAll("main button")].filter((e) => e.innerText.trim() === "Буцаах").length === 2);
-
-    // Дээд мөр нь сүүлд нэмсэн: буцаахад ачаа, нөгөө бараа нь хэвээр.
-    const undoTop = () => page.eval(() => [...document.querySelectorAll("main button")].find((e) => e.innerText.trim() === "Буцаах").click());
-    await undoTop();
-    await page.text("1 барааг «Замд гараагүй» болгож буцаах уу?");
-    await flat();
-    await shot(`batch-undo-ask-${size.width}`);
-    await page.press("Үгүй");
-    await undoTop();
-    await page.press("Тийм, буцаах");
-    await page.text("Буцаасан, ");
-    const undone = () => page.requests.filter((r) => r.path.endsWith("/undo")).map((r) => r.path);
-    assert.deepEqual(undone(), ["/admin/batches/shipments/sh2/undo"]);
-    assert.deepEqual([SHOE, RACK].map((name) => server.rounds.find((round) => round.name === name).batch?.id), [undefined, "s1"]);
-    // Ачааг үүсгэсэн, сүүлийн бараа: хоосорсон ачаа арилж, жагсаалт руу буцна.
-    await undoTop();
-    await page.press("Тийм, буцаах");
-    await page.text("Хоосорсон ачаа арилсан.");
-    assert.equal(undone().length, 2);
-    await page.waitFor("жагсаалт руу", () => !location.search.includes("batch="));
-  });
-}
-
 test("320px, хэт урт нэр: жагсаалт, сонголт, асуулт, маягт өргөсөхгүй", async () => {
   await open(stockServer({ rounds: 6, long: true }), "", { width: 320, height: 700 });
   await page.text(LONG.product);

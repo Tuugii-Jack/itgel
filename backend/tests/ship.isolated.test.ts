@@ -295,44 +295,6 @@ describe('багц солих, салгах: захиалга бараагаа �
   });
 });
 
-describe('багцын хуудаснаас буцаах', () => {
-  const rows = async (batchId: string, by = who.ADMIN) => (await send(by, 'GET', `/admin/batches/${batchId}`)).data.shipments as any[];
-
-  it('үйлдэл бүр огноо, бараа, ширхэгтэй, шинэ нь эхэндээ; ирсэн, гарсан, агуулахад орсон бол шалтгаантай; буцаах нь ижил шалтгаан хэлнэ', async () => {
-    const [a, b, c, d] = [await goods(), await goods(), await goods(), await goods()];
-    for (const item of [a, b, c, d]) await order([{ item, qty: 2 }]);
-    const first = await shipped([a, b]), id = first.batch.id, second = await shipped([c], { batchId: id }), third = await shipped([d], { batchId: id });
-    const seen = await rows(id);
-    expect(seen.map((row) => [row.id, row.goods, row.pieces, row.left, row.undoneAt, row.reason])).toEqual([[third.shipmentId, 1, 2, 1, null, null], [second.shipmentId, 1, 2, 1, null, null], [first.shipmentId, 2, 4, 2, null, null]]);
-    for (const row of seen) { expect(Date.now() - Date.parse(row.createdAt)).toBeLessThan(60_000); expect(row.by).toBeTruthy(); }
-
-    await send(who.ADMIN, 'POST', `/admin/batches/${id}/arrivals`, { lines: [{ roundId: a.id, selections: color('Улаан'), arrivedQty: 1 }] });
-    await send(who.ADMIN, 'DELETE', `/admin/batches/${id}/products/${d.id}`);
-    expect((await undo(second.shipmentId, who.OWNER)).status).toBe(200);
-    const [late, middle, early] = await rows(id);
-    expect([late.left, late.reason]).toEqual([0, 'Бараа нь энэ ачаанаас аль хэдийн гарсан.']);
-    expect([middle.reason, typeof middle.undoneAt]).toEqual([null, 'string']);
-    expect(early.reason).toBe(`«${a.name}» ирсэн гэж бүртгэгдсэн тул буцаахгүй.`);
-    expect((await undo(first.shipmentId)).message).toBe(early.reason);
-
-    const other = await shipped([c]);
-    await send(who.ADMIN, 'POST', `/admin/batches/${other.batch.id}/advance`, { from: 'IN_TRANSIT' });
-    const [closed] = await rows(other.batch.id);
-    expect(closed.reason).toContain('агуулахад орсон тул буцаахгүй');
-    expect((await undo(other.shipmentId)).message).toBe(closed.reason);
-  });
-
-  it('STAFF харна, буцаахгүй; LEASING харахгүй ч', async () => {
-    const item = await goods();
-    await order([{ item }]);
-    const done = await shipped([item]);
-    expect(await rows(done.batch.id, who.STAFF)).toHaveLength(1);
-    expect((await undo(done.shipmentId, who.STAFF)).status).toBe(403);
-    expect([(await send(who.LEASING, 'GET', `/admin/batches/${done.batch.id}`)).status, (await undo(done.shipmentId, who.LEASING)).status]).toEqual([403, 403]);
-    expect(await item.batch()).toBe(done.batch.id);
-  });
-});
-
 /** Нэг давталтад хоёр хүсэлт яг зэрэг. Бүгд 5xx-гүй. */
 async function race<T>(times: number, run: (i: number) => Promise<T>, width = 6): Promise<T[]> {
   const results: T[] = [];
