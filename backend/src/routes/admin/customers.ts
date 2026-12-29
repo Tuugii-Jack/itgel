@@ -1,3 +1,4 @@
+import { orderTitle } from '../../lib/orderWords.js';
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -210,7 +211,7 @@ adminCustomersRouter.get(
         orders: {
           where: { deletedAt: null, ...SHOP_STAFF_ORDER_WHERE },
           orderBy: { createdAt: 'desc' },
-          include: { items: { include: { round: TRANSIT_ROUND } }, delivery: true },
+          include: { items: { include: { round: TRANSIT_ROUND }, orderBy: { id: 'asc' } }, delivery: true },
         },
       },
     });
@@ -231,6 +232,7 @@ adminCustomersRouter.get(
         orders: customer.orders.map((order) => ({
           id: order.id,
           code: order.code,
+          title: orderTitle(order),
           status: order.status,
           statusLabel: partsText(orderParts(order)),
           isLeasing: order.isLeasing,

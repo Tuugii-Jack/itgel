@@ -45,7 +45,7 @@ export function WorkspaceSearch({ portal, links, open, onClose }: {
       const root = `/workspace/${portal}`;
       const [orderResult, customerResult] = values;
       if (orderResult.status === "fulfilled") setOrders(orderResult.value.data.map((order) => ({
-        id: order.id, label: order.code, detail: `${customerNameLabel(order.customer.name)} · ${money(order.dueAmount)} үлдэгдэл`,
+        id: order.id, label: `${customerNameLabel(order.customer.name)}, ${order.title}`, detail: `${phoneLabel(order.customer.phone)}, ${order.dueAmount > 0 ? `${money(order.dueAmount)} үлдэгдэл` : "үлдэгдэлгүй"}`,
         href: workspaceHref(root, { order: order.id }),
       })));
       if (customerResult.status === "fulfilled") setCustomers(customerResult.value.data.map((customer) => ({
@@ -76,8 +76,8 @@ export function WorkspaceSearch({ portal, links, open, onClose }: {
     <div className="flex items-center gap-3 border-b border-line px-5 py-3">
       <Search className="h-5 w-5 text-muted" aria-hidden="true" />
       <input ref={input} value={query} onChange={(event) => setQuery(event.target.value)} autoComplete="off" maxLength={60}
-        aria-label="Хэсэг, захиалгын код, хэрэглэгчийн нэр эсвэл утас хайх"
-        placeholder="Хэсэг, захиалгын код, нэр, утас…" className="h-11 min-w-0 flex-1 border-0 bg-transparent text-[16px] outline-none"
+        aria-label="Хэсэг, хэрэглэгчийн нэр эсвэл утас хайх"
+        placeholder="Хэсэг, нэр, утас…" className="h-11 min-w-0 flex-1 border-0 bg-transparent text-[16px] outline-none"
         onKeyDown={(event) => {
           if (event.key === "ArrowDown") { event.preventDefault(); results.current?.querySelector<HTMLAnchorElement>("a")?.focus(); }
           if (event.key === "Enter") { event.preventDefault(); results.current?.querySelector<HTMLAnchorElement>("a")?.click(); }

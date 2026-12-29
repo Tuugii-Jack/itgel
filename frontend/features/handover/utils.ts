@@ -21,6 +21,7 @@ export function isReceiptItem(item: {
 
 export type DueOrderLine = {
   code: string;
+  title: string;
   dueAmount: number;
   shopDueAmount?: number;
   leasingDueAmount?: number;
@@ -37,8 +38,7 @@ export function printHistoryRow(row: HandoverHistoryDay["rows"][number], store?:
   printHandoverReceipt({
     customerName: row.name,
     customerPhone: row.phone,
-    orderCodes: row.orderCodes,
-    items: row.items.map((item) => ({ orderCode: row.orderCodes[0] ?? "", name: item.name, selections: item.selections, size: item.size, color: item.color, qty: item.qty })),
+    items: row.items.map((item) => ({ name: item.name, selections: item.selections, size: item.size, color: item.color, qty: item.qty })),
     cashTaken: row.cash,
     cardTaken: row.card,
     bankTaken: row.bank,
@@ -47,7 +47,7 @@ export function printHistoryRow(row: HandoverHistoryDay["rows"][number], store?:
   });
 }
 
-type ReceiptItem = Pick<HandoverCustomerItem, "name" | "selections" | "size" | "color" | "qty" | "unitPrice"> & { orderCode: string };
+type ReceiptItem = Pick<HandoverCustomerItem, "name" | "selections" | "size" | "color" | "qty" | "unitPrice">;
 
 /** `due` — дэлгүүрт авах дүн. Мөнгийг QPay-ээр авдаг тул төлөхөөс өмнө хэвлэсэн баримтад л гарна. */
 export function printReceipt(customer: Pick<HandoverCustomer, "name" | "phone">, items: ReceiptItem[], due: number, store?: HandoverReceiptStore) {
@@ -55,7 +55,7 @@ export function printReceipt(customer: Pick<HandoverCustomer, "name" | "phone">,
   printHandoverReceipt({
     customerName: customer.name,
     customerPhone: customer.phone,
-    items: items.map(({ orderCode, name, selections, size, color, qty, unitPrice }) => ({ orderCode, name, selections, size, color, qty, unitPrice })),
+    items: items.map(({ name, selections, size, color, qty, unitPrice }) => ({ name, selections, size, color, qty, unitPrice })),
     collectedAmount: Math.max(0, due),
     store,
   });

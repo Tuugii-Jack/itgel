@@ -19,7 +19,7 @@ import { normalizeWorkHref } from "@/lib/workspaceNavigation";
 
 export type TodayCard = { key: string; label: string; count: number; amount: number | null;
   paidAmount?: number | null; remainingAmount?: number | null; href: string };
-type TodayRow = { id: string; code?: string; amount?: number; paidAmount?: number; remainingAmount?: number; label?: string; href?: string;
+type TodayRow = { id: string; title?: string; amount?: number; paidAmount?: number; remainingAmount?: number; label?: string; href?: string;
   at?: string | null; purpose?: string; status?: string; error?: string; createdAt?: string; relatedId?: string | null; relatedType?: string | null };
 
 /** `urgent` — улаан мөр. `clear` — ажилгүй үед доод мөрөнд нэг дор хэлэх нэр. */
@@ -52,7 +52,7 @@ function leasingHref(key: string, href: string | undefined, owner: boolean): str
 const leasingRow = (row: TodayRow, key: string, owner: boolean): TodayRow => ({
   ...row,
   amount: row.remainingAmount ?? row.amount,
-  label: row.paidAmount ? (row.remainingAmount ? `${money(row.paidAmount)} төлсөн` : "Өнөөдрийнхөө төлөлтийг төлсөн") : row.label,
+  label: [row.label, row.paidAmount && (row.remainingAmount ? `${money(row.paidAmount)} төлсөн` : "өнөөдрийнхөө төлөлтийг төлсөн")].filter(Boolean).join(", "),
   href: row.relatedType === "order" && row.relatedId ? `/workspace/leasing?order=${encodeURIComponent(row.relatedId)}` : leasingHref(key, row.href, owner),
 });
 
@@ -163,7 +163,7 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
           actions={!leasing && <div className="max-lg:hidden">{money0("text-[34px]")}</div>}
         />
         <div className="mb-4 flex gap-2 lg:hidden">
-          <Pressable onClick={() => showSearch(true)} aria-label="Хурдан хайлт" className="flex h-[52px] flex-1 items-center gap-3 rounded-[12px] border border-muted bg-bg px-4 text-left text-[16px] text-ink-2"><Search className="size-5" aria-hidden />Код, нэр, утас</Pressable>
+          <Pressable onClick={() => showSearch(true)} aria-label="Хурдан хайлт" className="flex h-[52px] flex-1 items-center gap-3 rounded-[12px] border border-muted bg-bg px-4 text-left text-[16px] text-ink-2"><Search className="size-5" aria-hidden />Нэр, утас</Pressable>
           {portal === "shop" && <Link href="/workspace/shop/handover" prefetch={false} aria-label="QR уншуулж олгох" className="press relative grid size-[52px] shrink-0 place-items-center rounded-[12px] bg-primary text-secondary active:bg-primary-muted"><QrCode className="size-6" aria-hidden /><LinkPending /></Link>}
         </div>
         {isOwner(user?.role) && (
@@ -232,8 +232,8 @@ export function TodayWorkBoard({ portal }: { portal: "shop" | "leasing" }) {
 
 function WorkRow({ row, pieces, soft }: { row: TodayRow; pieces: boolean; soft: boolean }) {
   const at = row.at ?? row.createdAt;
-  const title = row.code ?? row.label ?? purposeLabel(row.purpose);
-  const detail = [row.code || row.purpose ? row.label : null, row.status ? smsStatusLabel(row.status) : null, at ? recentLabel(at) : null].filter(Boolean).join(", ");
+  const title = row.title ?? row.label ?? purposeLabel(row.purpose);
+  const detail = [row.title || row.purpose ? row.label : null, row.status ? smsStatusLabel(row.status) : null, at ? recentLabel(at) : null].filter(Boolean).join(", ");
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 lg:px-6">
       <div className="min-w-0 flex-1 basis-28">

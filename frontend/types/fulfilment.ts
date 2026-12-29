@@ -9,6 +9,8 @@ export interface HandoverCustomerItem extends OrderItem {
   cancelReason: string | null;
   orderId: string;
   orderCode: string;
+  /** «Модон ор ба 1 бараа, 12-р сарын 28»: аль захиалгынх болохыг ялгана. */
+  orderTitle: string;
   orderStatus: OrderStatus;
   orderStatusLabel: string;
   dueAmount: number;
@@ -25,6 +27,7 @@ export interface HandoverCustomerItem extends OrderItem {
 export interface HandoverOrderDue {
   orderId: string;
   code: string;
+  title: string;
   status: OrderStatus;
   statusLabel: string;
   subtotal: number;
@@ -69,7 +72,7 @@ export interface Cashbox {
   own: boolean;
   methods: CashboxSum[];
   people: { name: string; methods: CashboxSum[] }[];
-  rows: { id: string; at: string; kind: "PAYMENT" | "REFUND"; method: CashboxSum["method"]; amount: number; /** Буруу бүртгэсэн гэж залруулсан: дүнд ороогүй. */ corrected?: boolean; by: string; orderId: string; orderCode: string }[];
+  rows: { id: string; at: string; kind: "PAYMENT" | "REFUND"; method: CashboxSum["method"]; amount: number; /** Буруу бүртгэсэн гэж залруулсан: дүнд ороогүй. */ corrected?: boolean; by: string; orderId: string; title: string; name: string | null }[];
 }
 
 export interface HandoverHistoryItem {
@@ -85,7 +88,6 @@ export interface HandoverHistoryRow {
   name: string | null;
   phone: string | null;
   at: string;
-  orderCodes: string[];
   items: HandoverHistoryItem[];
   cash: number;
   card: number;
@@ -101,7 +103,7 @@ export interface HandoverHistoryDay {
   bank: number;
   rows: HandoverHistoryRow[];
   unknownRecords?: {
-    orderCode: string;
+    title: string;
     customerId: string;
     name: string | null;
     phone: string | null;
@@ -180,7 +182,7 @@ export interface StageDelivery {
   order: Omit<AdminDelivery["order"], "items"> & { shopDueAmount: number; items: (AdminDeliveryItem & { itemId: string })[] };
 }
 export interface StageMeta { counts: Record<DeliveryStage, number>; pages: number; busy: boolean }
-export interface StageResult { done: string[]; failed: { id: string; code: string | null; message: string }[] }
+export interface StageResult { done: string[]; failed: { id: string; name: string | null; message: string }[] }
 
 export interface DeliveryHistoryDistrict {
   name: string;

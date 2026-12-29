@@ -678,7 +678,7 @@ export async function promoteOrdersToArrived(
     for (const step of steps) {
       if (!canTransition(current, step)) {
         throw conflict(
-          `${order.code} захиалгыг "${step}" руу шилжүүлэх боломжгүй.`,
+          `Захиалгыг «${ORDER_STATUS_LABEL[step]}» руу шилжүүлэх боломжгүй.`,
           { orderCode: order.code, from: current, to: step },
         );
       }

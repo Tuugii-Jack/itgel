@@ -106,7 +106,7 @@ describe('шатууд', () => {
     await send(admin, 'PATCH', `/admin/deliveries/${rows[2].id}`, { courierId: dorj });
     const { data } = await give(rows);
     expect(data.done).toEqual([rows[0].id]);
-    expect(data.failed).toEqual([{ id: rows[1].id, code: far.code, message: expect.stringContaining('оноогоогүй') }, { id: rows[2].id, code: moved.code, message: expect.stringContaining('Дорж болж солигдсон') }]);
+    expect(data.failed).toEqual([{ id: rows[1].id, code: far.code, name: expect.stringMatching(/^Cust /), message: expect.stringContaining('оноогоогүй') }, { id: rows[2].id, code: moved.code, name: expect.stringMatching(/^Cust /), message: expect.stringContaining('Дорж болж солигдсон') }]);
   });
 
   it('хамгийн удсан нь дээрээ, нэг хүний нэг хаяг зэрэгцэнэ; цаг нь сонгосон мөчөөс', async () => {
@@ -143,7 +143,7 @@ describe('шатууд', () => {
     await prisma.order.update({ where: { id: b.id }, data: { storageFee: 3_000, dueAmount: 3_000 } });
     const { data } = await deliver([a.trip.id, b.trip.id, c.trip.id]);
     expect(data.done).toEqual([a.trip.id, c.trip.id]);
-    expect(data.failed).toEqual([{ id: b.trip.id, code: b.code, message: expect.stringContaining('QPay') }]);
+    expect(data.failed).toEqual([{ id: b.trip.id, code: b.code, name: expect.stringMatching(/^Cust /), message: expect.stringContaining('QPay') }]);
     expect([await a.handed(), await b.handed(), await rowsOf('out', b)]).toEqual([[1], [0], [expect.anything()]]);
   });
 
@@ -192,7 +192,7 @@ describe('хэвлэсэн хаяг', () => {
     await district.choose([district.items[1]!.id], { district: 'Хан-Уул' });
     const { data } = await give(printed);
     expect(data.done).toEqual([printed[0].id]);
-    expect(data.failed).toEqual([street, khoroo, district].map((one, i) => ({ id: printed[i + 1].id, code: one.code, message: MOVED })));
+    expect(data.failed).toEqual([street, khoroo, district].map((one, i) => ({ id: printed[i + 1].id, code: one.code, name: expect.stringMatching(/^Cust /), message: MOVED })));
     const [again] = await rowsOf('prepare', street);
     expect([again.addressText, goods([again])]).toEqual(['Шинэ байр 9, 5 тоот', [[['Бараа 1', 1], ['Бараа 2', 1]]]]);
     expect((await give([again])).data.failed).toEqual([]);
@@ -264,7 +264,7 @@ describe('төлбөр дутуу', () => {
     const rows = await mine();
     expect(rows.map((row) => [row.order.code, row.order.shopDueAmount])).toEqual([[paid.code, 0], [unpaid.code, 5_000]]);
     const { data } = await give(rows);
-    expect(data).toEqual({ done: [rows[0].id], failed: [{ id: rows[1].id, code: unpaid.code, message: 'Төлбөр 5,000₮ дутуу байна. Бүрэн төлсний дараа жолоочид өгнө.' }] });
+    expect(data).toEqual({ done: [rows[0].id], failed: [{ id: rows[1].id, code: unpaid.code, name: expect.stringMatching(/^Cust /), message: 'Төлбөр 5,000₮ дутуу байна. Бүрэн төлсний дараа жолоочид өгнө.' }] });
     expect(await rowsOf('out', unpaid)).toEqual([]);
     await pay(unpaid);
     const [ready] = await mine();

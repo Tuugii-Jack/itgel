@@ -1,3 +1,4 @@
+import { goodsLabel } from "@/lib/orderName";
 import { useMemo, useState } from "react";
 import { LinkButton } from "@/components/ui";
 import { customerNameLabel, dayLabel, money } from "@/lib/format";
@@ -14,6 +15,8 @@ const box = "shrink-0 cursor-pointer accent-secondary disabled:cursor-default di
 
 export const goodsOf = (line: SettlementLine) => `${line.productName}${line.qty > 1 ? `, ${line.qty} ш × ${money(line.unitPrice)}` : ""}${line.sku ? `, ${line.sku}` : ""}`;
 
+export const groupName = (group: SettlementGroup) => `${customerNameLabel(group.customerName)}, ${goodsLabel({ items: group.items.map((line) => ({ name: line.productName })) })}`;
+
 export function Notes({ line }: { line: SettlementLine }) {
   const mismatch = mismatchNote(line);
   return <>{line.lockedReason && <span className="block text-[14px] font-semibold wrap-anywhere text-warn">{line.lockedReason}</span>}{mismatch && <span className="block text-[14px] wrap-anywhere text-warn">{mismatch}</span>}</>;
@@ -26,13 +29,13 @@ export function GroupBox({ page, group, size, id }: { page: ListPicks; group: Se
   const rows = group.items.filter((row) => row.selectable);
   if (!canSelect || rows.length === 0) return null;
   const on = rows.every((row) => selected.has(row.id));
-  return <input id={id} type="checkbox" aria-label={`${group.orderCode} сонгох`} checked={on} disabled={!canPick || (!on && selected.size >= MAX_SETTLEMENT_SELECTION)} onChange={() => toggle(group)} className={`${box} ${size}`} />;
+  return <input id={id} type="checkbox" aria-label={`${groupName(group)} сонгох`} checked={on} disabled={!canPick || (!on && selected.size >= MAX_SETTLEMENT_SELECTION)} onChange={() => toggle(group)} className={`${box} ${size}`} />;
 }
 /** Олон бараатай захиалгын нэг бараа. */
 export function LineBox({ page, group, line, id }: { page: ListPicks; group: SettlementGroup; line: SettlementLine; id?: string }) {
   const { selected, canSelect, canPick, toggle } = page;
   if (!canSelect || !line.selectable) return null;
-  return <input id={id} type="checkbox" aria-label={`${group.orderCode}, ${line.productName} сонгох`} checked={selected.has(line.id)} disabled={!canPick || (!selected.has(line.id) && selected.size >= MAX_SETTLEMENT_SELECTION)} onChange={() => toggle(group, line)} className={`${box} size-5`} />;
+  return <input id={id} type="checkbox" aria-label={`${customerNameLabel(group.customerName)}, ${line.productName} сонгох`} checked={selected.has(line.id)} disabled={!canPick || (!selected.has(line.id) && selected.size >= MAX_SETTLEMENT_SELECTION)} onChange={() => toggle(group, line)} className={`${box} size-5`} />;
 }
 
 export function useFolded() {
@@ -49,8 +52,8 @@ export function UnpaidList({ page, lines, onOpen }: { page: ListPicks; lines: Se
   const { selected, canSelect } = page;
   const about = (group: SettlementGroup) => (
     <>
-      <LinkButton className="tnum max-sm:-my-2.5 text-[17px]! font-bold! text-ink! no-underline! hover:underline!" onClick={() => onOpen(group.orderId)}>{group.orderCode}</LinkButton>
-      <span className="block text-[15px] leading-[1.4] wrap-anywhere text-ink-2">{customerNameLabel(group.customerName)}{group.items.length === 1 && `, ${goodsOf(group.items[0]!)}`}{!page.owner && group.items[0]!.ownerName && <span className="block text-[14px]">Хариуцагч {group.items[0]!.ownerName}</span>}</span>
+      <LinkButton className="max-sm:-my-2.5 text-left text-[17px]! font-bold! wrap-anywhere text-ink! no-underline! hover:underline!" onClick={() => onOpen(group.orderId)}>{customerNameLabel(group.customerName)}</LinkButton>
+      <span className="block text-[15px] leading-[1.4] wrap-anywhere text-ink-2">{group.items.length === 1 ? goodsOf(group.items[0]!) : `${group.items.length} бараа`}{!page.owner && group.items[0]!.ownerName && <span className="block text-[14px]">Хариуцагч {group.items[0]!.ownerName}</span>}</span>
       {group.items.length === 1 && <Notes line={group.items[0]!} />}
       {group.items.length > 1 && <LinkButton className="mt-1 text-[15px] max-sm:-mb-2.5" aria-expanded={!folded.has(group.orderId)} onClick={() => fold(group.orderId)}>{folded.has(group.orderId) ? `${group.items.length} барааг харах` : "Барааг хураах"}</LinkButton>}
     </>

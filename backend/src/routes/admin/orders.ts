@@ -3,6 +3,7 @@ import { OrderStatus, type Prisma } from '@prisma/client';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { normalizePhone, PHONE_RE } from '../../lib/code.js';
+import { orderTitle, TITLE_ITEMS } from '../../lib/orderWords.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
 import { hashActorPayload, readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
 import { canonicalCheckoutPayload, isUniqueConstraintError, readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
@@ -13,6 +14,7 @@ import { asyncHandler, param, query, validate } from '../../middleware/validate.
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
 import { completionOf, LAST_PAYMENT, missingOf, ORDER_STAGES, stageWhere } from '../../modules/orders/completion.js';
 import { orderEditInfo, previewOrderEdit, saveOrderEdit, swapInfo } from '../../modules/orders/edit.js';
+import { listPeople, PEOPLE_SUBS, PEOPLE_TABS, peopleOrderIds, personOrders } from '../../modules/orders/people.js';
 import { COUNTER_METHODS } from '../../modules/orders/counterPayment.js';
 import { assertMayRecord, referenceOf } from '../../modules/orders/manualPayment.js';
 import { MAX_INT } from '../../lib/inputs.js';
@@ -107,7 +109,8 @@ adminOrdersRouter.get(
         include: {
           customer: { select: { id: true, name: true, phone: true, email: true } },
           items: {
-            select: { qty: true, unitPrice: true, costPriceSnapshot: true, cancelledAt: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, fulfilment: true, round: TRANSIT_ROUND },
+            orderBy: { id: 'asc' },
+            select: { nameSnapshot: true, qty: true, unitPrice: true, costPriceSnapshot: true, cancelledAt: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, fulfilment: true, round: TRANSIT_ROUND },
           },
           batch: true,
           delivery: { select: { courierName: true } },
@@ -137,6 +140,7 @@ adminOrdersRouter.get(
         return {
           id: order.id,
           code: order.code,
+          title: orderTitle(order),
           status: order.status,
           statusLabel: partsText(states),
           states,
@@ -174,6 +178,33 @@ adminOrdersRouter.get(
   }),
 );
 
+const peopleQuery = z.object({
+  tab: z.enum(PEOPLE_TABS).default('ordered'),
+  sub: z.enum(PEOPLE_SUBS).optional(),
+  /** Нэр, утас, бараа. Дотоод код бичвэл бас олно. */
+  q: z.string().trim().min(1).max(60).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(30),
+});
+
+/** GET /orders/people — «Захиалга»: нэг хүн нэг мөр, Захиалсан / Ирсэн / Олгосон. `/:id`-ээс өмнө. */
+adminOrdersRouter.get(
+  '/people',
+  validate({ query: peopleQuery }),
+  asyncHandler(async (req, res) => {
+    res.json(await listPeople(query<z.infer<typeof peopleQuery>>(req)));
+  }),
+);
+
+/** GET /orders/people/:id — хүний бүх бараа, үлдэгдэл. Түүх зөвхөн ADMIN, OWNER-т. */
+adminOrdersRouter.get(
+  '/people/:id',
+  validate({ params: z.object({ id: z.string().min(1).max(60) }) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await personOrders(param(req, 'id'), req.auth?.role) });
+  }),
+);
+
 const exportQuery = z.object({
   status: orderStatus.optional(),
   q: z.string().trim().min(1).max(60).optional(),
@@ -183,6 +214,9 @@ const exportQuery = z.object({
   stage: z.enum(ORDER_STAGES).optional(),
   claimed: z.coerce.boolean().optional(),
   deleted: z.coerce.boolean().optional(),
+  /** «Захиалга» хуудасны цэс, дэд шүүлт: дэлгэц дээрх хүмүүсийн тэр төлөвийн захиалгууд. */
+  tab: z.enum(PEOPLE_TABS).optional(),
+  sub: z.enum(PEOPLE_SUBS).optional(),
   /** Сонгосон захиалгын id — таслалаар (шүүлтээс илүү чухал). */
   ids: z.string().trim().min(1).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(500),
@@ -200,7 +234,7 @@ adminOrdersRouter.get(
     const q = query<z.infer<typeof exportQuery>>(req);
     const ids = q.ids
       ? [...new Set(q.ids.split(',').map((s) => s.trim()).filter(Boolean))].slice(0, 500)
-      : null;
+      : q.tab ? await peopleOrderIds({ tab: q.tab, sub: q.sub, q: q.q }, q.limit) : null;
 
     const where: Prisma.OrderWhereInput = ids
       ? { id: { in: ids }, ...SHOP_STAFF_ORDER_WHERE }
@@ -702,12 +736,15 @@ adminOrdersRouter.post(
         refundedAmount: true,
         leasingFee: true,
         shopPaidAmount: true,
+        createdAt: true,
+        items: TITLE_ITEMS,
+        customer: { select: { name: true } },
       },
     });
     const byId = new Map(orders.map((o) => [o.id, o]));
 
     const succeeded: string[] = [];
-    const failed: { id: string; code?: string; message: string }[] = [];
+    const failed: { id: string; code?: string; name?: string | null; title?: string; message: string }[] = [];
 
     const cancelRun = startCancelRun();
     // Цуцлалт бүр QPay-гээс асуудаг тул 4-өөр зэрэг явуулж, вэбийн хүлээх хугацаанд багтаана.
@@ -730,6 +767,8 @@ adminOrdersRouter.post(
         failed.push({
           id,
           code: order.code,
+          name: order.customer.name,
+          title: orderTitle(order),
           message: error instanceof AppError ? error.message : 'Тодорхойгүй алдаа.',
         });
       }

@@ -3,7 +3,7 @@ import type { AdminCustomer, LeasingPayPlan, OrderItem, OrderStatus } from "@/ty
 export type CustomerOrder = {
   statusLabel?: string;
   id: string;
-  code: string;
+  title: string;
   status: OrderStatus;
   isLeasing?: boolean;
   subtotal: number;

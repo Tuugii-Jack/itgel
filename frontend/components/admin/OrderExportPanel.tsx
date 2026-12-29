@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deferEffect } from "@/lib/deferEffect";
 import { Button, Card } from "@/components/ui";
 import {
@@ -17,10 +17,13 @@ import {
 export function OrderExportPanel({
   confirmLabel,
   busy,
+  excel,
   onConfirm,
 }: {
   confirmLabel: string;
   busy?: boolean;
+  /** «Дотоод дугаар» зөвхөн Excel-д сонгогдоно: хэвлэсэн цаасанд гарахгүй. */
+  excel: boolean;
   onConfirm: (columns: OrderExportSelection) => void;
 }) {
   const [sel, setSel] = useState<OrderExportSelection>(DEFAULT_ORDER_EXPORT_SELECTION);
@@ -33,6 +36,7 @@ export function OrderExportPanel({
     [],
   );
 
+  const columns = ORDER_EXPORT_COLUMNS.filter((c) => excel || c.key !== "orderCode");
   const update = (next: OrderExportSelection) => {
     setSel(next);
     saveOrderExportSelection(next);
@@ -44,16 +48,13 @@ export function OrderExportPanel({
 
   const setGroup = (group: OrderExportGroup, value: boolean) => {
     const next = { ...sel };
-    for (const col of ORDER_EXPORT_COLUMNS) {
+    for (const col of columns) {
       if (col.group === group) next[col.key] = value;
     }
     update(next);
   };
 
-  const selectedCount = useMemo(
-    () => ORDER_EXPORT_COLUMNS.filter((c) => sel[c.key]).length,
-    [sel],
-  );
+  const selectedCount = columns.filter((c) => sel[c.key]).length;
 
   return (
     <Card className="mb-4 flex flex-col gap-4 p-4">
@@ -61,7 +62,7 @@ export function OrderExportPanel({
         <div>
           <div className="text-[14px] font-medium">Хэвлэх талбар</div>
           <div className="mt-0.5 text-[13px] text-muted">
-            {selectedCount}/{ORDER_EXPORT_COLUMNS.length} талбар · сонгоогүйг алгасна
+            {selectedCount}/{columns.length} талбар · сонгоогүйг алгасна
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -90,7 +91,7 @@ export function OrderExportPanel({
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {ORDER_EXPORT_GROUPS.map((group) => {
-          const cols = ORDER_EXPORT_COLUMNS.filter((c) => c.group === group.id);
+          const cols = columns.filter((c) => c.group === group.id);
           const allOn = cols.every((c) => sel[c.key]);
           const someOn = cols.some((c) => sel[c.key]);
           return (

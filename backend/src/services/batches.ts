@@ -7,6 +7,7 @@ import {
   canEditBatchComposition,
   canTransition,
   nextBatchStage,
+  ORDER_STATUS_LABEL,
   orderStatusForBatchStage,
   previousBatchStage,
   stepsToStatus,
@@ -207,7 +208,7 @@ export async function promoteOrdersForBatchStage(
     for (const step of steps) {
       if (!canTransition(current, step)) {
         throw conflict(
-          `${sample.code} захиалгыг "${step}" руу шилжүүлэх боломжгүй.`,
+          `Захиалгыг «${ORDER_STATUS_LABEL[step]}» руу шилжүүлэх боломжгүй.`,
           { orderCode: sample.code, from: current, to: step },
         );
       }
@@ -424,7 +425,7 @@ export async function advanceBatch(batchId: string, actor: string, from?: BatchS
         for (const step of steps) {
           if (!canTransition(current, step)) {
             throw conflict(
-              `${sample.code} захиалгыг "${step}" руу шилжүүлэх боломжгүй.`,
+              `Захиалгыг «${ORDER_STATUS_LABEL[step]}» руу шилжүүлэх боломжгүй.`,
               { orderCode: sample.code, from: current, to: step },
             );
           }

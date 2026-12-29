@@ -42,6 +42,8 @@ export type ReturnPayout = {
   paidAmount: number;
   qty: number;
   orderCodes: string[];
+  /** Буцаасан бараанууд: дотоод кодын оронд дэлгэцэд гарна. */
+  goods: string[];
   /** Сонгосон өдрүүдийн буцаалт бүгд шилжүүлэгдсэн. Баталгаажуулсны дараа нэмсэн буцаалт байвал үгүй. */
   paid: boolean;
   paidAt: string | null;
@@ -118,8 +120,9 @@ function productsForRefund(note: string | null, items: ItemRow[]): ItemRow[] {
 }
 
 type ProductAgg = ReturnProduct & { orders: Set<string>; customers: Set<string> };
-type PayoutAgg = Omit<ReturnPayout, 'paid' | 'paidAt' | 'paidAmount' | 'orderCodes'> & {
+type PayoutAgg = Omit<ReturnPayout, 'paid' | 'paidAt' | 'paidAmount' | 'orderCodes' | 'goods'> & {
   codes: Set<string>;
+  goods: Set<string>;
   /** Өдөр тус бүрийн буцаалтын нийлбэр. */
   days: Map<string, number>;
 };
@@ -161,6 +164,7 @@ function addPayout(
   amount: number,
   qty: number,
   orderCode: string,
+  goods: string[],
   payoutDay: string,
 ): void {
   if (amount <= 0 && qty <= 0) return;
@@ -175,11 +179,13 @@ function addPayout(
     amount: 0,
     qty: 0,
     codes: new Set<string>(),
+    goods: new Set<string>(),
     days: new Map<string, number>(),
   };
   payout.amount += amount;
   payout.qty += qty;
   payout.codes.add(orderCode);
+  for (const name of goods) payout.goods.add(name);
   payout.days.set(payoutDay, (payout.days.get(payoutDay) ?? 0) + amount);
   payouts.set(customer.id, payout);
 }
@@ -194,10 +200,11 @@ function finalize(products: Map<string, ProductAgg>, payouts: Map<string, Payout
     .sort((a, b) => a.name.localeCompare(b.name, 'mn') || b.qty - a.qty);
 
   const payoutRows = [...payouts.values()]
-    .map(({ codes, days, ...row }) => ({
+    .map(({ codes, goods, days, ...row }) => ({
       ...row,
       days,
       orderCodes: [...codes].sort(),
+      goods: [...goods],
     }))
     .sort((a, b) => (a.name ?? a.email ?? '').localeCompare(b.name ?? b.email ?? '', 'mn'));
 
@@ -395,6 +402,7 @@ export async function listReturns(days: string[]): Promise<{
       refund.amount,
       qty,
       refund.order.code,
+      linked.map((item) => item.nameSnapshot),
       payoutDateForReturn(refund.createdAt),
     );
   }

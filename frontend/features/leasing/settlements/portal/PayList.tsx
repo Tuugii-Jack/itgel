@@ -6,7 +6,7 @@ import { goodsOf, GroupBox, LineBox, Notes, Status, useFolded } from "../UnpaidL
 import { groupByOrder, type SettlementGroup } from "../view";
 import { reasonOf, type ItgelPage } from "./useItgel";
 
-/** Төлөх тооцоо: чагт, бараа, дүн. Мөрийн аль ч хэсэгт дарахад чагтлагдана, захиалгын код нь захиалгаа нээнэ. */
+/** Төлөх тооцоо: чагт, бараа, дүн. Мөрийн аль ч хэсэгт дарахад чагтлагдана, хүний нэр нь захиалгаа нээнэ. */
 export function PayList({ page, lines, onOpen }: { page: ItgelPage; lines: SettlementLine[]; onOpen: (orderId: string) => void }) {
   const groups = useMemo(() => groupByOrder(lines), [lines]);
   const { folded, fold } = useFolded();
@@ -19,7 +19,7 @@ export function PayList({ page, lines, onOpen }: { page: ItgelPage; lines: Settl
           {page.canSelect && <span className="flex w-[26px] shrink-0"><GroupBox page={page} group={group} id={`pay-${group.orderId}`} size="size-[26px]" /></span>}
           <div className="min-w-0 flex-1 text-[15px] leading-[1.45] text-ink-2">
             <Title page={page} group={group}>{only ? goodsOf(only) : `${group.items.length} бараа`}</Title>
-            <span className="block wrap-anywhere"><LinkButton className="tnum z-1 font-semibold! max-sm:-my-2.5" onClick={() => onOpen(group.orderId)}>{group.orderCode}</LinkButton>, {customerNameLabel(group.customerName)}{!page.owner && group.items[0]!.ownerName && page.operators.data && <span className="block">Хариуцагч {group.items[0]!.ownerName}</span>}</span>
+            <span className="block wrap-anywhere"><LinkButton className="z-1 text-left font-semibold! wrap-anywhere max-sm:-my-2.5" onClick={() => onOpen(group.orderId)}>{customerNameLabel(group.customerName)}</LinkButton>{!page.owner && group.items[0]!.ownerName && page.operators.data && <span className="block">Хариуцагч {group.items[0]!.ownerName}</span>}</span>
             {only ? <Money line={only} page={page} /> : <LinkButton className="z-1 mt-1 max-sm:-mb-2.5" aria-expanded={open} onClick={() => fold(group.orderId)}>{open ? "Барааг хураах" : `${group.items.length} барааг харах`}</LinkButton>}
           </div>
           <strong className="tnum shrink-0 text-[17px] font-bold min-[390px]:text-[18px]">{money(group.remaining)}</strong>

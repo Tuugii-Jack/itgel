@@ -1,3 +1,5 @@
+import { orderTitle, TITLE_ITEMS } from '../../lib/orderWords.js';
+import { orderTitles } from '../../modules/orders/titles.js';
 import { Router } from 'express';
 import { OrderStatus, type Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -361,6 +363,7 @@ leasingOrdersRouter.get(
       ]);
     }
 
+    const titles = await orderTitles(orders.map((order) => order.id));
     res.json({
       data: orders.map((order) => {
         const scoped = overlayLeasingMoney(req.auth!, order);
@@ -374,6 +377,7 @@ leasingOrdersRouter.get(
         return {
         id: order.id,
         code: order.code,
+        title: titles.get(order.id) ?? 'Захиалга',
         status: order.status,
         statusLabel: partsText(orderParts(order)),
         customer: {
@@ -562,15 +566,18 @@ leasingOrdersRouter.post(
         shopPaidAmount: true,
         isLeasing: true,
         payeeKind: true,
+        createdAt: true,
+        customer: { select: { name: true } },
         items: {
-          select: { cancelledAt: true, round: { select: { ownerKind: true, ownerAdminId: true } } },
+          orderBy: { id: 'asc' },
+          select: { nameSnapshot: true, cancelledAt: true, round: { select: { ownerKind: true, ownerAdminId: true } } },
         },
       },
     });
     const byId = new Map(orders.map((o) => [o.id, o]));
 
     const succeeded: string[] = [];
-    const failed: { id: string; code?: string; message: string }[] = [];
+    const failed: { id: string; code?: string; name?: string | null; title?: string; message: string }[] = [];
 
     const cancelRun = startCancelRun();
     // Цуцлалт бүр QPay-гээс асуудаг тул 4-өөр зэрэг явуулж, вэбийн хүлээх хугацаанд багтаана.
@@ -594,6 +601,8 @@ leasingOrdersRouter.post(
         failed.push({
           id,
           code: order.code,
+          name: order.customer.name,
+          title: orderTitle(order),
           message: error instanceof AppError ? error.message : 'Тодорхойгүй алдаа.',
         });
       }
@@ -679,6 +688,7 @@ async function scheduleSmsDraft(
       refundedAmount: true,
       dueAmount: true,
       isLeasing: true,
+      items: TITLE_ITEMS,
       customer: { select: { name: true, phone: true } },
     },
   });
@@ -687,14 +697,16 @@ async function scheduleSmsDraft(
     orderId: string;
     code: string;
     name: string | null;
+    title: string;
     phone: string;
     text: string;
     chars: number;
     segments: number;
   }[] = [];
-  const skipped: { orderId: string; code: string; reason: string }[] = [];
-  const failed: { orderId: string; code: string; error: string }[] = [];
+  const skipped: { orderId: string; code: string; name: string | null; title: string; reason: string }[] = [];
+  const failed: { orderId: string; code: string; name: string | null; title: string; error: string }[] = [];
   for (const order of orders) {
+    const who = { orderId: order.id, code: order.code, name: order.customer.name, title: orderTitle(order) };
     const filled = filledScheduleSms({
       kind: body.kind,
       name: order.customer.name,
@@ -704,22 +716,20 @@ async function scheduleSmsDraft(
       override: overrideById.get(order.id),
     });
     if (filled.error) {
-      failed.push({ orderId: order.id, code: order.code, error: filled.error });
+      failed.push({ ...who, error: filled.error });
       continue;
     }
     if (!filled.text) {
-      skipped.push({ orderId: order.id, code: order.code, reason: 'Мессеж хоосон' });
+      skipped.push({ ...who, reason: 'Мессеж хоосон' });
       continue;
     }
     if (!order.customer.phone) {
-      skipped.push({ orderId: order.id, code: order.code, reason: 'Утас алга' });
+      skipped.push({ ...who, reason: 'Утас алга' });
       continue;
     }
     const seg = smsSegmentOf(filled.text);
     recipients.push({
-      orderId: order.id,
-      code: order.code,
-      name: order.customer.name,
+      ...who,
       phone: order.customer.phone,
       text: filled.text,
       chars: seg.chars,
@@ -792,12 +802,12 @@ leasingOrdersRouter.post(
     for (const [index, result] of results.entries()) {
       const row = draft.recipients[index]!;
       if (result.status === 'rejected') {
-        failed.push({ orderId: row.orderId, code: row.code, error: 'SMS-ийн хариуг баталгаажуулж чадсангүй. Илгээлтийн төлөвийг шалгана уу.' });
+        failed.push({ orderId: row.orderId, code: row.code, name: row.name, title: row.title, error: 'SMS-ийн хариуг баталгаажуулж чадсангүй. Илгээлтийн төлөвийг шалгана уу.' });
         continue;
       }
       const send = result.value;
       if (!send.accepted) {
-        failed.push({ orderId: row.orderId, code: row.code, error: send.error ?? 'SMS илгээгдсэнгүй.' });
+        failed.push({ orderId: row.orderId, code: row.code, name: row.name, title: row.title, error: send.error ?? 'SMS илгээгдсэнгүй.' });
         continue;
       }
       sent.push(row.orderId);

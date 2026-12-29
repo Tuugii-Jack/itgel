@@ -72,7 +72,7 @@ for (const size of SCREENS) {
   });
 
   test(`${size.width}: «Өнөөдрийн касс»: арга бүрийн тоо, дүн, буцаалт, хэн бүртгэсэн`, async () => {
-    const server = stockServer(), at = new Date().toISOString(), entry = (id, method, amount, by, extra = {}) => ({ id, at, kind: "PAYMENT", method, amount, by, orderId: "o1", orderCode: "PH-001ABC", ...extra });
+    const server = stockServer(), at = new Date().toISOString(), entry = (id, method, amount, by, extra = {}) => ({ id, at, kind: "PAYMENT", method, amount, by, orderId: "o1", title: "Тавиур 001ABC, 12-р сарын 20", name: "Б. Болор", ...extra });
     server.cash = [entry("1", "CARD", 18000, "Т. Админ"), entry("2", "CARD", 7000, "Б. Ажилтан"), entry("3", "CASH", 18000, "Б. Ажилтан"), entry("4", "CASH", 18000, "Т. Админ", { kind: "REFUND" }), entry("5", "BANK_TRANSFER", 5000, "Т. Админ"), entry("6", "QPAY", 39900, "Автоматаар")];
     await open(server, "", size);
     await page.press("Өнөөдрийн касс");
@@ -86,7 +86,7 @@ for (const size of SCREENS) {
     assert.equal(await page.eval(() => new URLSearchParams(location.search).get("tab")), "cash");
     // Мөр дарахад тэр захиалга нээгдэнэ.
     await page.eval(() => document.querySelector('main li a[href*="order=o1"]').click());
-    await page.waitFor("захиалга", () => location.pathname === "/workspace/shop" && [...document.querySelectorAll("h1, h2")].some((e) => e.innerText.includes("PH-001ABC")));
+    await page.waitFor("захиалга", () => location.pathname === "/workspace/shop" && [...document.querySelectorAll("h1, h2")].some((e) => e.innerText.includes("Хувцасны өлгүүр тавиур")));
   });
 }
 
@@ -163,14 +163,15 @@ test("хариу нь тасарвал асуулт хэвээр, дахин д�
 });
 
 test("нэг хүний хэд хэдэн захиалга: зөвхөн сонгосон барааных нь үлдэгдэл", async () => {
+  // Өөр өдөр захиалсан: бараа бүрийн доор аль өдрийнх нь бичээстэй.
   const orders = [row(0, "ARRIVED", "paid", { cargoFee: 18000, dueAmount: 18000, shopDueAmount: 18000, paymentState: "PARTIAL" }), row(1, "ARRIVED", "paid", { cargoFee: 7000, dueAmount: 7000, shopDueAmount: 7000, paymentState: "PARTIAL" })];
-  orders[1].customer = orders[0].customer;
+  Object.assign(orders[1], { customer: orders[0].customer, title: "Тавиур 001ABC, 12-р сарын 1" });
   const server = stockServer({ orders });
   await open(server, `?q=${orders[0].customer.phone}`);
   await page.text("25,000₮");
   await way("Карт");
   await page.text("25,000₮ авч, 8 ш өгөх");
-  for (const id of ["Цэнхэр", "Цагаан"]) await page.eval((color) => document.querySelector(`input[type="checkbox"][aria-label*="${color}"][aria-label$="PH-001ABC"]`).click(), id);
+  for (const id of ["Цэнхэр", "Цагаан"]) await page.eval((color) => document.querySelector(`input[type="checkbox"][aria-label*="${color}"][aria-label$=", 12-р сарын 1-ний захиалга"]`).click(), id);
   await page.press("18,000₮ авч, 4 ш өгөх");
   await yes();
   await page.text("18,000₮ картаар авч, 4 ширхэг өгсөн.");
@@ -202,7 +203,7 @@ for (const size of SCREENS) {
 
 test("STAFF: карт, бэлэн л; зөвхөн өөрийн касс. OWNER: QPay л, кассыг бүтнээр. Лизингийн үлдэгдэлтэй захиалгад QPay л", async () => {
   const staff = stockServer({ role: "STAFF" }), at = new Date().toISOString();
-  staff.cash = [{ id: "1", at, kind: "PAYMENT", method: "CARD", amount: 7000, by: "Т. Админ", orderId: "o1", orderCode: "PH-001ABC" }, { id: "2", at, kind: "PAYMENT", method: "CARD", amount: 90000, by: "Өөр ажилтан", orderId: "o2", orderCode: "PH-002ABC" }];
+  staff.cash = [{ id: "1", at, kind: "PAYMENT", method: "CARD", amount: 7000, by: "Т. Админ", orderId: "o1", title: "Тавиур 001ABC, 12-р сарын 20", name: "Б. Болор" }, { id: "2", at, kind: "PAYMENT", method: "CARD", amount: 90000, by: "Өөр ажилтан", orderId: "o2", title: "Тавиур 002ABC, 12-р сарын 20", name: "Б. Болор" }];
   await open(staff, DUE, PHONE);
   await page.waitFor("STAFF-ийн аргууд", () => document.querySelectorAll('nav[aria-label="Төлбөрийн арга"] button').length === 3);
   assert.deepEqual(await ways(), ["QPay", "Карт", "Бэлэн"]);

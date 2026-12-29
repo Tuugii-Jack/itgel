@@ -26,7 +26,7 @@ export function ProductOrderExport({ mode, options, onChange, onExport, disabled
         <div className="flex flex-wrap gap-x-6">
           {box("Худалдан авагчид", customers, (value) => ({ ...options, customers: value, phone: value && phone, code: value && code }))}
           {box("Утас", phone, (value) => ({ ...options, phone: value }), !customers)}
-          {box("Захиалгын код", code, (value) => ({ ...options, code: value }), !customers)}
+          {mode === "excel" && box("Дотоод дугаар", code, (value) => ({ ...options, code: value }), !customers)}
           {box("Нэгж үнэ", amounts, (value) => ({ ...options, amounts: value }))}
         </div>
         <p className="mt-1 mb-3 text-[15px] text-ink-2">{scopeLabel}</p>

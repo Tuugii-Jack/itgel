@@ -10,6 +10,7 @@ import { orderPayLine, PAY_TEXT } from "@/lib/orderPayLine";
 import { useWide } from "@/lib/useWide";
 import type { AdminOrderRow } from "@/types";
 import { doneAt, gotBy, owes } from "../lib/stage";
+import { UnpaidActions } from "./UnpaidActions";
 
 type Shared = {
   deleted: boolean;
@@ -19,8 +20,14 @@ type Shared = {
   locked: boolean;
   onToggle: (id: string) => void;
   onOpen: (id: string) => void;
+  /** ADMIN «Төлөөгүй» жагсаалтад: мөрөөс нь төлбөр бүртгэнэ, «Захиалсан»-д оруулна. */
+  onUnpaidChanged?: () => unknown;
 };
 type RowProps = Shared & { order: AdminOrderRow; selected: boolean };
+
+/** Өдөр нь мөрөндөө тусдаа бичээстэй: гарчгаас зөвхөн барааг нь. */
+const goodsOf = (order: AdminOrderRow) => order.title.replace(/, \d+-р сарын \d+$/, "");
+const labelOf = (order: AdminOrderRow) => `${customerNameLabel(order.customer.name)}, ${order.title}`;
 
 const box = "size-5 shrink-0 cursor-pointer accent-secondary disabled:cursor-default disabled:opacity-40";
 
@@ -48,21 +55,22 @@ function OpenLink({ order, onOpen, className, children, label }: { order: AdminO
   return <a href={`/workspace/shop?order=${order.id}`} aria-label={label} onClick={open} className={className}>{children}</a>;
 }
 
-function Action({ order, deleted, onOpen }: { order: AdminOrderRow; deleted: boolean; onOpen: (id: string) => void }) {
+function Action({ order, deleted, onOpen, onUnpaidChanged }: { order: AdminOrderRow; deleted: boolean } & Pick<Shared, "onOpen" | "onUnpaidChanged">) {
+  if (onUnpaidChanged && !deleted && order.status === "NEW" && order.dueAmount > 0) return <span className="flex flex-wrap justify-end gap-2"><UnpaidActions id={order.id} title={order.title} customer={order.customer.name} due={order.dueAmount} onChanged={onUnpaidChanged} /></span>;
   if (!deleted && order.status === "ARRIVED") {
-    return <Link href={`/workspace/shop/handover?code=${encodeURIComponent(order.code)}`} prefetch={false} className={buttonClass({ size: "sm" })}>Олгох<LinkPending /></Link>;
+    return <Link href={`/workspace/shop/handover?person=${order.customer.id}`} prefetch={false} className={buttonClass({ size: "sm" })}>Олгох<LinkPending /></Link>;
   }
-  return <OpenLink order={order} onOpen={onOpen} className={buttonClass({ size: "sm", variant: "outline" })} label={`${order.code} нээх`}>Нээх</OpenLink>;
+  return <OpenLink order={order} onOpen={onOpen} className={buttonClass({ size: "sm", variant: "outline" })} label={`${labelOf(order)} нээх`}>Нээх</OpenLink>;
 }
 
-const TableRow = memo(function TableRow({ order, selected, selectable, locked, deleted, onToggle, onOpen }: RowProps) {
+const TableRow = memo(function TableRow({ order, selected, selectable, locked, deleted, onToggle, onOpen, onUnpaidChanged }: RowProps) {
   const pay = orderPayLine(order);
   const cell = "border-b border-line p-3 align-middle";
   return (
     <tr className={selected ? "bg-primary-soft" : "hover:bg-surface"}>
-      {selectable && <td className={`${cell} w-12 pl-5`}><input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></td>}
+      {selectable && <td className={`${cell} w-12 pl-5`}><input type="checkbox" aria-label={`${labelOf(order)} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></td>}
       <td className={`${cell} ${selectable ? "" : "pl-5"}`}>
-        <OpenLink order={order} onOpen={onOpen} className="tnum inline-flex min-h-7 items-center text-[17px] font-bold text-secondary no-underline hover:underline">{order.code}</OpenLink>
+        <OpenLink order={order} onOpen={onOpen} className="tnum inline-flex min-h-7 items-center text-[16px] font-bold wrap-anywhere text-secondary no-underline hover:underline">{goodsOf(order)}</OpenLink>
         <div className="tnum flex flex-wrap items-center gap-2 text-[14px] text-ink-2">{when(order, deleted)}{order.isLeasing && <LeasingBadge />}</div>
       </td>
       <td className={cell}>
@@ -71,27 +79,27 @@ const TableRow = memo(function TableRow({ order, selected, selectable, locked, d
       </td>
       <td className={cell}><div className="tnum text-[16px] font-bold">{sumOf(order)}</div><div className={`tnum font-semibold ${PAY_TEXT[pay.tone]}`}>{pay.label}</div></td>
       <td className={cell}><StageBadge order={order} /><div className="mt-1 max-w-[230px] truncate text-[14px] text-ink-2">{progressNote(order, deleted)}</div></td>
-      <td className={`${cell} pr-5 text-right`}><Action order={order} deleted={deleted} onOpen={onOpen} /></td>
+      <td className={`${cell} pr-5 text-right`}><Action order={order} deleted={deleted} onOpen={onOpen} onUnpaidChanged={onUnpaidChanged} /></td>
     </tr>
   );
 });
 
-const OrderCard = memo(function OrderCard({ order, selected, selectable, locked, deleted, onToggle, onOpen }: RowProps) {
-  const pay = orderPayLine(order);
+const OrderCard = memo(function OrderCard({ order, selected, selectable, locked, deleted, onToggle, onOpen, onUnpaidChanged }: RowProps) {
+  const pay = orderPayLine(order), unpaid = onUnpaidChanged && order.status === "NEW" && order.dueAmount > 0;
   return (
     <li className={`flex flex-col rounded-[14px] border bg-bg ${selected ? "border-secondary" : "border-line"}`}>
       <div className="flex flex-1 items-center gap-3 pr-3.5 pl-3.5">
-        {selectable && <label className="-m-2 grid size-11 shrink-0 place-items-center"><input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></label>}
+        {selectable && <label className="-m-2 grid size-11 shrink-0 place-items-center"><input type="checkbox" aria-label={`${labelOf(order)} сонгох`} checked={selected} disabled={locked} onChange={() => onToggle(order.id)} className={box} /></label>}
         <OpenLink order={order} onOpen={onOpen} className="press min-w-0 flex-1 rounded-[10px] pt-3.5 pb-3 text-ink no-underline active:bg-primary-soft">
           <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><strong className="min-w-0 text-[17px] font-bold wrap-anywhere">{customerNameLabel(order.customer.name)}</strong><StageBadge order={order} />{order.isLeasing && <LeasingBadge />}</span>
-          <span className="tnum mt-1 block text-[14px] text-ink-2">{order.code}, {when(order, deleted)}</span>
+          <span className="tnum mt-1 block text-[14px] text-ink-2"><span className="wrap-anywhere text-ink">{goodsOf(order)}</span>, {when(order, deleted)}</span>
           <span className="block truncate text-[14px] text-ink-2 empty:hidden">{progressNote(order, deleted)}</span>
         </OpenLink>
         {order.customer.phone && <a href={`tel:${order.customer.phone}`} aria-label={`${customerNameLabel(order.customer.name)} руу залгах`} className="press grid size-12 shrink-0 place-items-center rounded-[12px] bg-primary-soft text-secondary active:bg-primary-muted"><PhoneIcon /></a>}
       </div>
-      <div className="flex min-h-14 items-center justify-between gap-2.5 border-t border-line px-3.5 py-1.5">
+      <div className="flex min-h-14 flex-wrap items-center justify-between gap-2.5 border-t border-line px-3.5 py-1.5">
         <span className="tnum min-w-0"><strong className="text-[17px] font-bold">{sumOf(order)}</strong> <span className={`text-[14px] font-semibold ${PAY_TEXT[pay.tone]}`}>{pay.label}</span></span>
-        {!deleted && order.status === "ARRIVED" && <Action order={order} deleted={deleted} onOpen={onOpen} />}
+        {!deleted && (unpaid || order.status === "ARRIVED") && <Action order={order} deleted={deleted} onOpen={onOpen} onUnpaidChanged={onUnpaidChanged} />}
       </div>
     </li>
   );

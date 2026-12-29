@@ -27,6 +27,8 @@ function OpenLink({ order, batchId, onOpen, className, children, label }: { orde
   return <a href={`/workspace/shop/batches?batch=${batchId}&tab=orders&order=${order.id}`} aria-label={label} onClick={open} className={className}>{children}</a>;
 }
 
+const labelOf = (order: BatchOrderRow) => `${customerNameLabel(order.customer.name)}, ${order.title}`;
+
 function useAct({ order, kind, onAct }: Pick<RowProps, "order" | "kind" | "onAct">) {
   const [asking, setAsking] = useState(false);
   const omit = kind === "omit";
@@ -34,7 +36,7 @@ function useAct({ order, kind, onAct }: Pick<RowProps, "order" | "kind" | "onAct
   const blocked = kind === "reinstate" && order.dueAmount > 0;
   const button = kind && !asking && <Button size="sm" variant={omit ? "danger" : "soft"} disabled={blocked} onClick={() => setAsking(true)}>{omit ? "Хасах" : "Дахин оруулах"}</Button>;
   const question = kind && asking && (
-    <Confirm question={omit ? `${order.code} захиалгыг багцаас хасах уу?` : `${order.code} захиалгыг багцад дахин оруулах уу?`} yes={omit ? "Тийм, хасах" : "Тийм, оруулах"} busyText={omit ? "Хасаж байна…" : "Оруулж байна…"} danger={omit} onNo={() => setAsking(false)} onYes={async () => { if (await onAct(order.id)) setAsking(false); }}>
+    <Confirm question={omit ? `${labelOf(order)}: багцаас хасах уу?` : `${labelOf(order)}: багцад дахин оруулах уу?`} yes={omit ? "Тийм, хасах" : "Тийм, оруулах"} busyText={omit ? "Хасаж байна…" : "Оруулж байна…"} danger={omit} onNo={() => setAsking(false)} onYes={async () => { if (await onAct(order.id)) setAsking(false); }}>
       {omit ? "Захиалга цуцлагдахгүй. Төлбөр нь орвол дахин оруулж болно." : "Төлбөр нь орсон тул хүлээж авахад бэлэн болно."}
     </Confirm>
   );
@@ -49,12 +51,12 @@ const TableRow = memo(function TableRow(props: RowProps) {
   return (
     <>
       <tr className="hover:bg-surface">
-        <td className={`${cell} pl-5`}><OpenLink order={order} batchId={batchId} onOpen={onOpen} className="tnum text-[16px] font-bold text-secondary no-underline hover:underline">{order.code}</OpenLink></td>
+        <td className={`${cell} pl-5`}><OpenLink order={order} batchId={batchId} onOpen={onOpen} className="tnum text-[16px] font-bold wrap-anywhere text-secondary no-underline hover:underline">{order.title}</OpenLink></td>
         <td className={cell}><span className="block text-[16px] font-semibold wrap-anywhere">{customerNameLabel(order.customer.name)}</span><a href={`tel:${order.customer.phone ?? ""}`} className="tnum text-ink-2 no-underline hover:underline">{phoneLabel(order.customer.phone)}</a></td>
         <td className={cell}><span className="tnum block text-[16px] font-bold">{money(order.subtotal)}</span><span className={`tnum font-semibold ${PAY_TEXT[line.tone]}`}>{line.text}</span></td>
         <td className={`${cell} tnum`}>{money(order.cargoFee ?? 0)}</td>
         <td className={cell}><OrderBadge status={order.status} label={order.statusLabel} /><span className="tnum mt-1 block text-[14px] text-ink-2">{goods(order)}{order.warehouseArrived && !order.handedOver ? (order.notified ? ", SMS явсан" : ", SMS яваагүй") : ""}</span></td>
-        <td className={`${cell} pr-5 text-right`}><span className="inline-flex gap-2">{button}<OpenLink order={order} batchId={batchId} onOpen={onOpen} label={`${order.code} нээх`} className={buttonClass({ size: "sm", variant: "outline" })}>Нээх</OpenLink></span></td>
+        <td className={`${cell} pr-5 text-right`}><span className="inline-flex gap-2">{button}<OpenLink order={order} batchId={batchId} onOpen={onOpen} label={`${labelOf(order)} нээх`} className={buttonClass({ size: "sm", variant: "outline" })}>Нээх</OpenLink></span></td>
       </tr>
       {(question || failure) && <tr><td colSpan={6} className="px-5 pb-4">{question}{failure && <div className="mt-3"><ErrorNote>{failure}</ErrorNote></div>}</td></tr>}
     </>
@@ -70,7 +72,7 @@ const Card = memo(function Card(props: RowProps) {
       <div className="flex flex-1 items-center gap-3 px-3.5">
         <OpenLink order={order} batchId={batchId} onOpen={onOpen} className="press min-w-0 flex-1 rounded-[10px] pt-3.5 pb-3 text-ink no-underline active:bg-primary-soft">
           <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1"><strong className="min-w-0 text-[17px] wrap-anywhere">{customerNameLabel(order.customer.name)}</strong><OrderBadge status={order.status} label={order.statusLabel} /></span>
-          <span className="tnum mt-1 block text-[15px] text-ink-2">{order.code}, {goods(order)}{order.warehouseArrived && !order.handedOver ? (order.notified ? ", SMS явсан" : ", SMS яваагүй") : ""}</span>
+          <span className="tnum mt-1 block text-[15px] text-ink-2">{order.title}, {goods(order)}{order.warehouseArrived && !order.handedOver ? (order.notified ? ", SMS явсан" : ", SMS яваагүй") : ""}</span>
           {(order.cargoFee ?? 0) > 0 && <span className="tnum block text-[15px] text-ink-2">Карго {money(order.cargoFee ?? 0)}</span>}
         </OpenLink>
         <CallButton name={order.customer.name} phone={order.customer.phone} />

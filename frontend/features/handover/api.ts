@@ -21,8 +21,8 @@ export const adminHandoverApi = {
       (r) => r.data,
     ),
 
-  /** `q` — нэр, утас, и-мэйл. `code` — уншуулсан QR: тэр захиалгын эзэн. */
-  handoverCustomer: (query: { q: string } | { code: string }) =>
+  /** `q` — нэр, утас, и-мэйл. `code` — уншуулсан QR: тэр захиалгын эзэн. `id` — жагсаалтаас сонгосон хүн. */
+  handoverCustomer: (query: { q: string } | { code: string } | { id: string }) =>
     request<HandoverCustomer[]>("/admin/handover/customer", {
       ...adminAuth,
       query,

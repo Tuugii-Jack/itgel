@@ -143,13 +143,13 @@ export function StagesPage() {
             </div>
             <div className={`flex-col gap-2.5 lg:flex ${filtering ? "flex" : "hidden"}`}>
             {(places.length > 1 || district) && <Tabs label="Дүүрэг" className="max-lg:-mx-4 max-lg:px-4" value={district} onChange={(next) => { setPicked(new Set()); updateWorkspaceQuery({ district: next || null }); }} items={[{ id: "", label: "Бүх дүүрэг", count: count(own.length) }, ...places.map((place) => ({ id: place.district, label: place.title, count: count(place.rows.length) })), ...(district && !places.some((place) => place.district === district) ? [{ id: district, label: district, count: count(0) }] : [])]} />}
-            <SearchField value={q} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Код, нэр, утас, хаяг, бараа" />
+            <SearchField value={q} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Нэр, утас, хаяг, бараа" />
             </div>
           </div>
         )}
         {error && <div className="mb-3 lg:m-4"><ErrorNote onRetry={() => page.load()}>{error}</ErrorNote></div>}
         {page.problems.length > 0 && (
-          <div className="mb-3.5 lg:mx-5"><Notice tone="danger" title={`${page.problems.length} хүргэлт болсонгүй`} action={<LinkButton onClick={() => page.setProblems([])}>Хаах</LinkButton>}><ul className="tnum m-0 list-none p-0">{page.problems.map((row) => <li key={row.id}>{[row.code, row.message].filter(Boolean).join(": ")}</li>)}</ul></Notice></div>
+          <div className="mb-3.5 lg:mx-5"><Notice tone="danger" title={`${page.problems.length} хүргэлт болсонгүй`} action={<LinkButton onClick={() => page.setProblems([])}>Хаах</LinkButton>}><ul className="tnum m-0 list-none p-0">{page.problems.map((row) => <li key={row.id}>{[row.name, row.message].filter(Boolean).join(": ")}</li>)}</ul></Notice></div>
         )}
         {asking && (
           <div className="mb-3.5 lg:mx-5">

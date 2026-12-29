@@ -163,9 +163,8 @@ export function Receive({ batch, onSaved }: { batch: AdminBatchDetail; onSaved: 
   );
 }
 
-/** Серверийн тооцсон хуваарилалт. Нэрийг зөвхөн захиалгын жагсаалт ирсэн бол мэднэ: үгүй бол код нь. */
+/** Серверийн тооцсон хуваарилалт, хүний нэрээр. */
 function Plan({ plan, batch }: { plan: ArrivalPreview; batch: AdminBatchDetail }) {
-  const nameOf = (id: string) => batch.orders.find((order) => order.id === id)?.customer.name;
   const goods = (roundId: string, label: string) => [batch.products.find((product) => product.roundId === roundId)?.name, label].filter(Boolean).join(", ");
   return (
     <div className="lg:max-h-[46dvh] lg:overflow-y-auto">
@@ -174,11 +173,11 @@ function Plan({ plan, batch }: { plan: ArrivalPreview; batch: AdminBatchDetail }
         <ul key={`${line.roundId}/${line.label}`} className="m-0 list-none p-0">
           {line.allocations.map((row) => (
             <li key={row.orderId} className="flex items-center justify-between gap-3 border-t border-line py-2.5 first:border-t-0">
-              <span className="min-w-0"><span className="tnum block text-[16px] font-semibold wrap-anywhere">{[nameOf(row.orderId), row.code].filter(Boolean).join(", ")}</span><span className="block text-[14px] wrap-anywhere text-ink-2">{goods(line.roundId, line.label)}</span></span>
+              <span className="min-w-0"><span className="tnum block text-[16px] font-semibold wrap-anywhere">{row.name}</span><span className="block text-[14px] wrap-anywhere text-ink-2">{goods(line.roundId, line.label)}</span></span>
               <span className="tnum shrink-0 text-right"><strong className="block text-[16px]">+{row.add} ш</strong><span className={`text-[14px] font-semibold ${row.fullyArrived ? "text-ok" : "text-warn"}`}>{row.fullyArrived ? "Бүрэн" : `${row.remainingAfter} ш дутуу`}</span></span>
             </li>
           ))}
-          {line.stillWaiting.length > 0 && <li className="pb-2.5 text-[14px] text-warn"><details open={line.stillWaiting.length <= 4}><summary className="flex min-h-8 cursor-pointer items-center font-semibold">Хүлээсээр {line.stillWaiting.length} захиалга</summary>{line.stillWaiting.map((row) => `${row.code} (${row.remaining} ш)`).join(", ")}</details></li>}
+          {line.stillWaiting.length > 0 && <li className="pb-2.5 text-[14px] text-warn"><details open={line.stillWaiting.length <= 4}><summary className="flex min-h-8 cursor-pointer items-center font-semibold">Хүлээсээр {line.stillWaiting.length} захиалга</summary>{line.stillWaiting.map((row) => `${row.name} (${row.remaining} ш)`).join(", ")}</details></li>}
         </ul>
       ))}
     </div>

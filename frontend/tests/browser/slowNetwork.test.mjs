@@ -164,9 +164,9 @@ test("олголт: жагсаалт ачаалж дуусахаас өмнө о
   await staff(late(server.api, "/admin/orders"), "/shop/handover?code=PH-000ABC");
   await page.press("Хүлээлгэн өгөх, 4 ш");
   await page.text("4 ширхэг өгсөн");
-  await page.waitFor("жагсаалт", () => Boolean(document.querySelector('a[href*="PH-002ABC"]')));
+  await page.waitFor("жагсаалт", () => Boolean(document.querySelector('a[href$="person=c2"]')));
   await page.settled();
-  assert.ok(!(await body()).includes("PH-000ABC"), "аль хэдийн олгосон");
+  assert.ok(!(await body()).includes("Тавиур 000ABC"), "аль хэдийн олгосон");
 });
 
 test("хүргэлт: жагсаалт удаан ч «Хүргэсэн» нэг удаа, дараа нь түүхэнд ч шинэ тоотой", async () => {
@@ -175,7 +175,7 @@ test("хүргэлт: жагсаалт удаан ч «Хүргэсэн» нэг
   const was = delivered();
   server.trips.push({ id: "t1", deliveryId: "d0", batchId: "b1", givenAt: new Date().toISOString(), deliveredAt: null, returnedAt: null, chosenAt: server.deliveries[0].chosenAt, courierId: "k1", courierName: "Б. Жолооч", itemIds: ["d0-1"] });
   await staff(late(server.api, "/admin/deliveries/board"), "/shop/deliveries?stage=out");
-  await page.waitFor("хүргэсэн", () => { const e = [...document.querySelectorAll('main article[aria-label$=", PH-000DEL"] button')].find((b) => b.innerText.trim() === "Хүргэсэн" && !b.disabled); e?.click(); return Boolean(e); });
+  await page.waitFor("хүргэсэн", () => { const e = [...document.querySelectorAll('main article[aria-label$=", Тавиур 000DEL"] button')].find((b) => b.innerText.trim() === "Хүргэсэн" && !b.disabled); e?.click(); return Boolean(e); });
   await sleep(750);
   await page.press("Тийм, хүргэсэн");
   await page.sends("POST", "/admin/deliveries/delivered", 1);
@@ -206,7 +206,7 @@ test("буцаалт: сарын хуанли хоцорсон ч шилжүүл
 test("багц: захиалга хассаны дараах шинэчлэлт явж байхад шат ахиулбал шинэ шат нь гарна", async () => {
   const server = stockServer(), BATCH = "/admin/batches/b1";
   await staff(late(server.api, BATCH, 2), "/shop/batches?batch=b1&tab=orders");
-  await row("PH-001ABC", "Хасах");
+  await row("Тавиур 001ABC", "Хасах");
   await page.press("Тийм, хасах");
   await page.sends("GET", BATCH, 2);
   await page.press("«Агуулахад» болгох");
@@ -227,7 +227,7 @@ test("багц: захиалгын жагсаалт ачаалж байхад ш
   await page.press("«Агуулахад» болгох");
   await page.press("Тийм, шилжүүлэх");
   await page.text("Шат буцаах");
-  await page.text("PH-001ABC");
+  await page.text("Тавиур 001ABC");
 });
 
 const PENDING = "/leasing/finance/itgel/pending";
@@ -237,7 +237,7 @@ for (const lost of [false, true]) {
     const server = leasingServer();
     server.lost = lost;
     await staff(late(server.api, PENDING), "/leasing/itgel", PHONE);
-    await click('input[aria-label="PH-001ABC сонгох"]');
+    await click('input[aria-label*="Тавиур 001ABC"][aria-label$="сонгох"]');
     const from = Date.now();
     await page.press("QPay-ээр төлөх");
     await qrInView();

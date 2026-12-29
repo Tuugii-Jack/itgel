@@ -20,10 +20,10 @@ const ENTITIES: Record<string, string> = {
   Sms: "SMS", SmsDispatch: "SMS", RefundPayout: "Буцаалт", MoneyException: "Шалгах төлбөр", ItgelSettlementPayment: "Лизингийн тооцоо", ItgelSettlement: "Лизингийн тооцоо",
 };
 
-/** Бичлэгт хадгалсан нэр: захиалгын код, барааны нэр. Дотоод дугаарыг харуулахгүй. */
+/** Бичлэгт хадгалсан барааны, ангиллын нэр. Захиалгын дотоод кодыг харуулахгүй. */
 function nameIn(value: unknown): string {
   const record = (value ?? {}) as Record<string, unknown>;
-  const name = [record.code, record.name, record.title].find((text) => typeof text === "string" && text.trim());
+  const name = [record.name, record.title].find((text) => typeof text === "string" && text.trim());
   return typeof name === "string" ? name.trim() : "";
 }
 

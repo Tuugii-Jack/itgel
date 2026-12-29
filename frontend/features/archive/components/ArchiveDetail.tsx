@@ -65,7 +65,7 @@ function Variants({ buyers }: { buyers: Buyer[] }) {
 function Buyers({ buyers }: { buyers: Buyer[] }) {
   const wide = useWide();
   const badge = (buyer: Buyer) => <span className="flex flex-wrap gap-1.5">{buyer.cancelled ? <Badge tone="danger">Бараа цуцлагдсан</Badge> : <OrderBadge status={buyer.status} />}{buyer.orderDeleted && <Badge tone="danger">Устгасан</Badge>}</span>;
-  const order = (buyer: Buyer) => `${buyer.code}, ${dayLabel(buyer.createdAt)}${buyer.roundNo !== null ? `, ${buyer.roundNo}-р гаргалт` : ""}`;
+  const order = (buyer: Buyer) => `${dayLabel(buyer.createdAt)}${buyer.roundNo !== null ? `, ${buyer.roundNo}-р гаргалт` : ""}`;
   const cell = "border-t border-line px-3 py-3 align-middle";
   const head = "bg-surface px-3 py-[11px] text-left text-[14px] font-semibold text-ink-2";
   const title = <h2 className="m-0 text-[19px] leading-tight font-bold text-secondary max-lg:mb-3 lg:px-6 lg:py-[18px] lg:text-[20px]">Хэн авсан <span className="tnum text-[15px] font-medium text-ink-2">{buyers.length}</span></h2>;
@@ -88,7 +88,7 @@ function Buyers({ buyers }: { buyers: Buyer[] }) {
         <tbody>{buyers.map((buyer) => (
           <tr key={buyer.id}>
             <td className={`${cell} pl-5`}><strong className="block text-[16px] font-bold wrap-anywhere">{customerNameLabel(buyer.customer.name)}</strong><span className="text-ink-2">{phoneLabel(buyer.customer.phone)}</span></td>
-            <td className={cell}><strong className="block font-semibold">{buyer.code}</strong><span className="text-ink-2">{dayLabel(buyer.createdAt)}{buyer.roundNo !== null && `, ${buyer.roundNo}-р гаргалт`}</span></td>
+            <td className={cell}><strong className="block font-semibold">{dayLabel(buyer.createdAt)}</strong>{buyer.roundNo !== null && <span className="text-ink-2">{buyer.roundNo}-р гаргалт</span>}</td>
             <td className={`${cell} wrap-anywhere`}>{optionsOf(buyer) || "Сонголтгүй"}</td><td className={cell}>{badge(buyer)}</td>
             <td className={`${cell} pr-5 text-right`}><strong className="block text-[16px] font-bold">{money(buyer.total)}</strong><span className="text-ink-2">{buyer.qty} ш</span></td>
           </tr>

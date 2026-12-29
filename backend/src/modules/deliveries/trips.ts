@@ -103,10 +103,10 @@ export async function deliveryBoard(stage: Stage, page = 1) {
 
 /** Хаяг нь хэвлэсэн цаасан дээрх хаяг: хооронд нь солигдсон хүргэлт хуучин хаяг руу гарахгүй. */
 export type GiveInput = { id: string; courierId: string | null; district: string; khoroo: string | null; addressText: string | null; items: { itemId: string; qty: number }[] };
-type Failure = { id: string; code: string | null; message: string };
+type Failure = { id: string; code: string | null; name: string | null; message: string };
 
 /** Нэг нь болохгүй бол бусад нь үргэлжилнэ: аль нь, яагаад гэдгийг буцаана. */
-async function each<T extends { id: string }>(rows: T[], codeOf: (id: string) => Promise<string | null>, run: (row: T) => Promise<void>): Promise<{ done: string[]; failed: Failure[] }> {
+async function each<T extends { id: string }>(rows: T[], whoOf: (id: string) => Promise<Who>, run: (row: T) => Promise<void>): Promise<{ done: string[]; failed: Failure[] }> {
   const done: string[] = [], failed: Failure[] = [];
   for (const row of rows) {
     try {
@@ -114,14 +114,18 @@ async function each<T extends { id: string }>(rows: T[], codeOf: (id: string) =>
       done.push(row.id);
     } catch (error) {
       if (!(error instanceof AppError)) console.error('[deliveries] хүргэлт хадгалагдсангүй:', error);
-      failed.push({ id: row.id, code: await codeOf(row.id), message: error instanceof AppError ? error.message : 'Хадгалж чадсангүй. Дахин оролдоно уу.' });
+      failed.push({ id: row.id, ...(await whoOf(row.id)), message: error instanceof AppError ? error.message : 'Хадгалж чадсангүй. Дахин оролдоно уу.' });
     }
   }
   return { done, failed };
 }
 
-const byDelivery = async (id: string) => (await prisma.delivery.findUnique({ where: { id }, select: { order: { select: { code: true } } } }))?.order.code ?? null;
-const byTrip = async (id: string) => (await prisma.deliveryTrip.findUnique({ where: { id }, select: { order: { select: { code: true } } } }))?.order.code ?? null;
+/** Болоогүй хүргэлтийг хүний нэрээр хэлнэ: дотоод код админд харагдахгүй. */
+type Who = { code: string | null; name: string | null };
+const WHO = { order: { select: { code: true, customer: { select: { name: true, phone: true } } } } } as const;
+const who = (row: { order: { code: string; customer: { name: string | null; phone: string | null } } } | null): Who => ({ code: row?.order.code ?? null, name: row ? row.order.customer.name?.trim() || row.order.customer.phone : null });
+const byDelivery = async (id: string) => who(await prisma.delivery.findUnique({ where: { id }, select: WHO }));
+const byTrip = async (id: string) => who(await prisma.deliveryTrip.findUnique({ where: { id }, select: WHO }));
 
 /**
  * Хэвлэсэн жагсаалтыг жолоочид өгсөн. Зөвхөн хэвлэгдсэн ширхэг гарна: хооронд нь сонгосон бараа Бэлдэх дотор үлдэнэ.

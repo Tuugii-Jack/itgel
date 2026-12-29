@@ -1,12 +1,13 @@
 "use client";
 
+import { orderName } from "@/lib/orderName";
 import { useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { PageHead, Panel } from "@/components/admin/shared";
 import { ProductImage } from "@/components/ProductImage";
 import { Badge, Button, ErrorNote, Field, IconButton, LinkButton, Notice, Skeleton, Textarea } from "@/components/ui";
 import { adminApi, ApiError } from "@/lib/api";
-import { money } from "@/lib/format";
+import { customerNameLabel, money } from "@/lib/format";
 import { selectionImage, selectionValues } from "@/lib/options";
 import { orderAttempts, orderReplyLost } from "@/lib/orderAttempt";
 import type { AdminOrderDetail, AdminProduct, OrderEditPreview, OrderEditRules } from "@/types";
@@ -94,7 +95,7 @@ export function EditOrder({ order, rules, notice, onClose, onSaved, onStale }: {
   if (preview) {
     return (
       <div ref={top} className="scroll-mt-24">
-        <PageHead title="Шалгаад хадгалах" back={{ label: "Засвар руу", onClick: () => { setError(null); setPreview(null); } }} hint={`${order.code}, ${order.customer.name ?? "нэргүй"}`} />
+        <PageHead title="Шалгаад хадгалах" back={{ label: "Засвар руу", onClick: () => { setError(null); setPreview(null); } }} hint={`${customerNameLabel(order.customer.name)}, ${orderName(order)}`} />
         <EditReview preview={preview}>
           <Field label="Шалтгаан (заавал биш)"><Textarea value={reason} onChange={(value) => setReason(value.slice(0, 300))} rows={2} placeholder="Жишээ: хэрэглэгч утсаар хүссэн" /></Field>
           {error && <div className="mt-4"><ErrorNote>{error}</ErrorNote></div>}
@@ -105,7 +106,7 @@ export function EditOrder({ order, rules, notice, onClose, onSaved, onStale }: {
   }
   return (
     <div ref={top} className="scroll-mt-24">
-      <PageHead title="Захиалга засах" back={{ label: order.code, onClick: onClose }} hint={`${order.code}, ${order.customer.name ?? "нэргүй"}`} />
+      <PageHead title="Захиалга засах" back={{ label: "Захиалга", onClick: onClose }} hint={`${customerNameLabel(order.customer.name)}, ${orderName(order)}`} />
       {notice && <div className="mb-4"><Notice tone="warn" title={notice}>Доорх нь захиалгын одоогийн байдал.</Notice></div>}
       {loadError && <div className="mb-4"><ErrorNote onRetry={() => setAttempt(attempt + 1)}>{loadError}</ErrorNote></div>}
       <div className="grid gap-4 lg:grid-cols-[minmax(0,659fr)_minmax(0,444fr)] lg:items-start lg:gap-5">

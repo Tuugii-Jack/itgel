@@ -52,7 +52,6 @@ function Day({ day, sums, store, today }: { day: HandoverHistoryDay; sums: reado
     <>
       <span className="block text-[16px] font-bold wrap-anywhere">{customerNameLabel(row.name)}</span>
       <span className="tnum block text-[15px] text-ink-2">{row.phone ? <a href={`tel:${row.phone}`} className="text-ink-2 no-underline hover:underline">{phoneLabel(row.phone)}</a> : "Утасгүй"}, {recentLabel(row.at).toLowerCase()}</span>
-      {row.orderCodes.length > 0 && <span className="tnum block text-[14px] text-ink-2">{row.orderCodes.join(", ")}</span>}
     </>
   );
   const cell = "border-t border-line p-3 align-top";
@@ -77,7 +76,7 @@ function Day({ day, sums, store, today }: { day: HandoverHistoryDay; sums: reado
           </li>
         ))}</ul>
       )}
-      {(day.unknownRecords ?? []).length > 0 && <Panel title="Хуучин бүртгэл" className="overflow-clip"><ul className="m-0 list-none divide-y divide-line p-0">{day.unknownRecords!.map((row) => <li key={`${row.orderCode}-${row.at}`} className="tnum px-4 py-3 text-[15px] lg:px-6"><strong className="font-semibold">{customerNameLabel(row.name)}</strong>, {row.orderCode}. <span className="text-ink-2">{row.label}</span></li>)}</ul></Panel>}
+      {(day.unknownRecords ?? []).length > 0 && <Panel title="Хуучин бүртгэл" className="overflow-clip"><ul className="m-0 list-none divide-y divide-line p-0">{day.unknownRecords!.map((row) => <li key={`${row.customerId}-${row.title}-${row.at}`} className="tnum px-4 py-3 text-[15px] lg:px-6"><strong className="font-semibold">{customerNameLabel(row.name)}</strong>, {row.title}. <span className="text-ink-2">{row.label}</span></li>)}</ul></Panel>}
     </>
   );
 }

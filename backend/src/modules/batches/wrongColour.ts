@@ -16,7 +16,7 @@ type Selections = Record<string, string>;
 export type WrongLine = { roundId: string; selections: Selections };
 export type WrongPick = { orderId: string; itemId: string; version: string; qty: number; price?: 'ORIGINAL' | 'NEW' };
 export type WrongSave = WrongPick & { expected: { total: number; dueAmount: number; waiting: number } };
-type Failure = { itemId: string; code: string | null; message: string; reason: string | null; prices: { original: number; current: number } | null };
+type Failure = { itemId: string; code: string | null; name: string | null; message: string; reason: string | null; prices: { original: number; current: number } | null };
 
 function assertAdmin(role: string | undefined): void {
   if (role !== 'ADMIN') throw forbidden('Барааг зөвхөн үндсэн ADMIN солино.');
@@ -53,8 +53,9 @@ const requestOf = (pick: WrongPick, line: WrongLine, to: Selections, role: strin
 async function failureOf(pick: WrongPick, error: unknown): Promise<Failure> {
   if (!(error instanceof AppError)) console.error('[wrong-colour] захиалга солигдсонгүй:', error);
   const details = error instanceof AppError ? (error.details as { code?: string; original?: number; current?: number } | undefined) : undefined;
+  const order = await prisma.order.findUnique({ where: { id: pick.orderId }, select: { code: true, customer: { select: { name: true, phone: true } } } });
   return {
-    itemId: pick.itemId, code: (await prisma.order.findUnique({ where: { id: pick.orderId }, select: { code: true } }))?.code ?? null,
+    itemId: pick.itemId, code: order?.code ?? null, name: order ? order.customer.name?.trim() || order.customer.phone : null,
     message: error instanceof AppError ? error.message : 'Хадгалж чадсангүй. Дахин оролдоно уу.', reason: details?.code ?? null,
     prices: details?.code === 'PRICE_CHOICE' ? { original: details.original!, current: details.current! } : null,
   };

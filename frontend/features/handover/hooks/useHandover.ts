@@ -7,19 +7,19 @@ import { useOnKeyChange } from "@/lib/syncKey";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { useWide } from "@/lib/useWide";
 import { rememberCounts } from "@/lib/workspaceCounts";
-import type { AdminOrderRow, HandoverCustomer } from "@/types";
+import type { PersonRow, HandoverCustomer } from "@/types";
 import { customerTarget, orderTarget, type GiveTarget } from "../target";
 
-type Pending = { rows: AdminOrderRow[]; page: number; pages: number; total: number };
+type Pending = { rows: PersonRow[]; page: number; pages: number; total: number };
 type Result = { order: GiveTarget; people?: undefined } | { people: HandoverCustomer[]; order?: undefined };
 
 /** «PH-ABC123», эсвэл QR-ийн холбоос дотор байгаа код. */
 export const orderCodeOf = (raw: string): string => /PH-[A-Z0-9]{6}/.exec(raw.toUpperCase())?.[0] ?? raw.trim().slice(0, 80);
 const message = (e: unknown, fallback: string) => (e instanceof ApiError ? e.message : fallback);
 
-/** Хэнд олгож байгаа нь URL-д: `scan` — уншуулсан QR: тэр хүний бүх бараа, `code` — захиалга, `q` — хайсан нэр утас, `customer` — олдсон хүмүүсээс сонгосон нь. */
-export const openTarget = (values: { scan?: string; code?: string; q?: string; customer?: string }, replace = false) =>
-  updateWorkspaceQuery({ scan: values.scan ?? null, code: values.code ?? null, q: values.q ?? null, customer: values.customer ?? null }, replace);
+/** Хэнд олгож байгаа нь URL-д: `scan` — уншуулсан QR: тэр хүний бүх бараа, `code` — захиалга, `q` — хайсан нэр утас, `customer` — олдсон хүмүүсээс сонгосон нь, `person` — жагсаалт, хүний хуудаснаас: тэр хүний бүх бараа. */
+export const openTarget = (values: { scan?: string; code?: string; q?: string; customer?: string; person?: string }, replace = false) =>
+  updateWorkspaceQuery({ scan: values.scan ?? null, code: values.code ?? null, q: values.q ?? null, customer: values.customer ?? null, person: values.person ?? null }, replace);
 
 export function useHandover(active: boolean) {
   const wide = useWide();
@@ -27,7 +27,8 @@ export function useHandover(active: boolean) {
   const [code] = useWorkspaceQuery("code");
   const [q] = useWorkspaceQuery("q");
   const [customerId] = useWorkspaceQuery("customer");
-  const wanted = scan ? `scan:${orderCodeOf(scan)}` : code ? `code:${orderCodeOf(code)}` : q.trim().length > 1 ? `q:${q.trim()}` : "";
+  const [person] = useWorkspaceQuery("person");
+  const wanted = person ? `person:${person}` : scan ? `scan:${orderCodeOf(scan)}` : code ? `code:${orderCodeOf(code)}` : q.trim().length > 1 ? `q:${q.trim()}` : "";
 
   const [pending, setPending] = useState<Pending | null>(null);
   const [listLoading, setListLoading] = useState(true);
@@ -50,10 +51,10 @@ export function useHandover(active: boolean) {
     setListLoading(true);
     setListError(null);
     try {
-      const { data, meta } = await adminApi.orders({ status: "ARRIVED", pageSize: 100 });
+      const { data, meta } = await adminApi.orderPeople({ tab: "arrived", pageSize: 100 });
       if (request !== listRequest.current) return;
-      const total = meta?.total ?? data.length;
-      setPending({ rows: data, page: 1, pages: meta?.pages ?? 1, total });
+      const { total } = meta;
+      setPending({ rows: data, page: 1, pages: meta.pages, total });
       rememberCounts({ handover: total });
     } catch (e) {
       if (request === listRequest.current) setListError(message(e, "Ачаалж чадсангүй."));
@@ -66,10 +67,10 @@ export function useHandover(active: boolean) {
     if (!pending) return;
     const request = listRequest.current;
     try {
-      const { data, meta } = await adminApi.orders({ status: "ARRIVED", pageSize: 100, page: pending.page + 1 });
+      const { data, meta } = await adminApi.orderPeople({ tab: "arrived", pageSize: 100, page: pending.page + 1 });
       if (request !== listRequest.current) return;
-      const seen = new Set(pending.rows.map((row) => row.id));
-      setPending({ rows: [...pending.rows, ...data.filter((row) => !seen.has(row.id))], page: pending.page + 1, pages: meta?.pages ?? pending.pages, total: meta?.total ?? pending.total });
+      const seen = new Set(pending.rows.map((row) => row.customer.id));
+      setPending({ rows: [...pending.rows, ...data.filter((row) => !seen.has(row.customer.id))], page: pending.page + 1, pages: meta.pages, total: meta.total });
     } catch (e) {
       if (request === listRequest.current) setListError(message(e, "Ачаалж чадсангүй."));
     }
@@ -83,7 +84,7 @@ export function useHandover(active: boolean) {
     setLookError(null);
     try {
       const value = wanted.slice(wanted.indexOf(":") + 1);
-      const next: Result = wanted.startsWith("code:") ? { order: orderTarget(await adminApi.handoverLookup(value)) } : { people: await adminApi.handoverCustomer(wanted.startsWith("scan:") ? { code: value } : { q: value }) };
+      const next: Result = wanted.startsWith("code:") ? { order: orderTarget(await adminApi.handoverLookup(value)) } : { people: await adminApi.handoverCustomer(wanted.startsWith("person:") ? { id: value } : wanted.startsWith("scan:") ? { code: value } : { q: value }) };
       if (request !== lookRequest.current) return false;
       setResult(next);
       return true;
@@ -102,11 +103,11 @@ export function useHandover(active: boolean) {
   }, [look]);
 
   // Сонгогдсон хүн: ганц олдсон бол шууд, олон бол URL дахь нь.
-  const person = result?.people && (result.people.length === 1 ? result.people[0] : result.people.find((entry) => entry.id === customerId));
-  const target = result?.order ?? (person ? customerTarget(person) : null);
-  const people = result?.people && !person ? result.people : null;
+  const found = result?.people && (result.people.length === 1 ? result.people[0] : result.people.find((entry) => entry.id === customerId));
+  const target = result?.order ?? (found ? customerTarget(found) : null);
+  const people = result?.people && !found ? result.people : null;
   /** Утсанд нэг хүний бараа бүтэн дэлгэцээр: жагсаалтыг тэр хооронд татахгүй. */
-  const listVisible = active && (wide || (!target && !code && !scan));
+  const listVisible = active && (wide || (!target && !code && !scan && !person));
   const listed = useRef(false);
   useEffect(() => {
     if (!listVisible || listed.current) return;
@@ -122,5 +123,5 @@ export function useHandover(active: boolean) {
     return loadPending();
   };
 
-  return { wide, scan, code, q, customerId, wanted, pending, listLoading, listError, loadPending, reloadPending, loadMore, target, people, looking, lookError, look, listVisible };
+  return { wide, scan, code, q, customerId, person, wanted, pending, listLoading, listError, loadPending, reloadPending, loadMore, target, people, looking, lookError, look, listVisible };
 }

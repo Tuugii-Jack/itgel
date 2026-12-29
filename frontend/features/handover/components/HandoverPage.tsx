@@ -45,11 +45,12 @@ export function HandoverPage() {
   const history = tab === "done", cash = tab === "cash";
   const page = useHandover(!history && !cash);
   const { target, people, wide, wanted, looking, lookError, pending } = page;
-  const [text, setText] = useState(page.q || page.code);
+  const [text, setText] = useState(page.q);
   const [scanning, setScanning] = useState(false);
   const [given, setGiven] = useState<string | null>(null);
   const store = useReceiptStore(history || target !== null);
-  useOnKeyChange(wanted, () => { setText(page.q || page.code); setScanning(false); });
+  // QR, холбоосоос ирсэн дотоод кодыг хайлтын талбарт бичихгүй.
+  useOnKeyChange(wanted, () => { setText(page.q); setScanning(false); });
 
   const print = (source: ReceiptSource, rows: { id: string; qty: number }[]) => {
     const qty = new Map(rows.map((row) => [row.id, row.qty]));
@@ -82,16 +83,16 @@ export function HandoverPage() {
       onGiven={(pieces, paid) => {
         setGiven(paid ? `${paid} авч, ${pieces} ширхэг өгсөн.` : `${pieces} ширхэг өгсөн.`);
         // Хариу иртэл дараагийн хүнээ нээсэн байж болно: түүнийг хаахгүй.
-        if (atWorkspaceQuery({ scan: page.scan, code: page.code, q: page.q, customer: page.customerId })) openTarget({}, true);
+        if (atWorkspaceQuery({ scan: page.scan, code: page.code, q: page.q, customer: page.customerId, person: page.person })) openTarget({}, true);
         return page.reloadPending();
       }}
     />
   ) : null;
   // Утсанд хүний бараа бүтэн дэлгэцээр. Кодоор нээж байхад ч жагсаалт анивчихгүй.
-  if (!wide && !history && !cash && (target || ((page.code || page.scan) && looking))) {
+  if (!wide && !history && !cash && (target || ((page.code || page.scan || page.person) && looking))) {
     return (
       <>
-        <PageHead title={target ? customerNameLabel(target.name) : page.scan ? "Уншиж байна" : orderCodeOf(page.code)} hint={target && <TargetFacts target={target} />} back={{ label: "Хүлээлгэн өгөх", onClick: () => openTarget({}) }} actions={target && <CallButton name={target.name} phone={target.phone} className="size-[52px]" />} />
+        <PageHead title={target ? customerNameLabel(target.name) : "Уншиж байна"} hint={target && <TargetFacts target={target} />} back={{ label: "Хүлээлгэн өгөх", onClick: () => openTarget({}) }} actions={target && <CallButton name={target.name} phone={target.phone} className="size-[52px]" />} />
         {detail ?? <HandoverDetailSkeleton />}
       </>
     );
@@ -108,7 +109,7 @@ export function HandoverPage() {
             <Panel className="overflow-clip">
               <form className="flex flex-col gap-2.5 p-3.5 lg:p-5" onSubmit={(event) => { event.preventDefault(); void search(); }}>
                 <div className="flex gap-2">
-                  <SearchField value={text} onChange={(value) => { setText(value); if (!value && (page.q || page.scan)) openTarget({}); }} maxLength={80} placeholder="Утас, нэр, код" className="flex-1" />
+                  <SearchField value={text} onChange={(value) => { setText(value); if (!value && (page.q || page.scan || page.person)) openTarget({}); }} maxLength={80} placeholder="Утас, нэр" className="flex-1" />
                   {text.trim().length > 1 && text !== (page.q || page.code) && <Button type="submit" variant="outline" className="min-h-[52px]!">Хайх</Button>}
                 </div>
                 {scanning ? (
@@ -125,8 +126,8 @@ export function HandoverPage() {
                   {page.listError && <div className="p-3.5 lg:px-5"><ErrorNote onRetry={page.loadPending}>{page.listError}</ErrorNote></div>}
                   <Stale busy={pending !== null && (page.listLoading || (looking && !target && !wide))}>
                     {pending === null ? !page.listError && <div aria-hidden className="flex flex-col gap-3 p-3.5 lg:px-5">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[60px]" />)}</div>
-                      : pending.rows.length === 0 ? <Empty>Олгохоор хүлээж байгаа захиалга алга.</Empty>
-                      : <PendingList rows={pending.rows} total={pending.total} currentCode={target?.code ?? null} onOpen={(code) => open({ code })} onMore={page.loadMore} />}
+                      : pending.rows.length === 0 ? <Empty>Олгохоор хүлээж байгаа хүн алга.</Empty>
+                      : <PendingList rows={pending.rows} total={pending.total} currentId={target?.customerId ?? null} onOpen={(person) => open({ person })} onMore={page.loadMore} />}
                   </Stale>
                 </>
               )}

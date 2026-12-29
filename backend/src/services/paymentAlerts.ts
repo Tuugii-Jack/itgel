@@ -2,6 +2,7 @@
  * «Шалгах төлбөр» — хүн шийдэх ёстой мөнгөний анхааруулга (`MoneyException`).
  * Мөнгийг хэзээ ч автоматаар буцаахгүй: буцаалт нь зөвхөн дэвтрийн бичилт.
  */
+import { orderTitle, withoutCode } from '../lib/orderWords.js';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { audit } from '../lib/audit.js';
@@ -44,7 +45,8 @@ const alertOrderSelect = {
   id: true, code: true, status: true, deletedAt: true, isLeasing: true, payeeKind: true,
   paidAmount: true, refundedAmount: true, subtotal: true, leasingFee: true, storageFee: true, cargoFee: true,
   shopPaidAmount: true, batchId: true, batchOmittedAt: true,
-  items: { select: { qty: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, cancelledAt: true, round: TRANSIT_ROUND } },
+  createdAt: true,
+  items: { orderBy: { id: 'asc' }, select: { nameSnapshot: true, qty: true, arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true, cancelledAt: true, round: TRANSIT_ROUND } },
   customer: { select: { name: true, phone: true } },
 } satisfies Prisma.OrderSelect;
 
@@ -66,7 +68,7 @@ export async function listPaymentAlerts(input: { page: number; pageSize: number;
       id: row.id,
       label: alertLabel(row.kind),
       amount: row.amount,
-      note: row.note,
+      note: withoutCode(row.note),
       reference: row.reference,
       createdAt: row.createdAt.toISOString(),
       settlement: row.kind.startsWith('SETTLEMENT_'),
@@ -74,6 +76,7 @@ export async function listPaymentAlerts(input: { page: number; pageSize: number;
       order: row.order && {
         id: row.order.id,
         code: row.order.code,
+        title: orderTitle(row.order),
         statusLabel: partsText(orderParts(row.order)),
         deleted: row.order.deletedAt != null,
         customerName: row.order.customer.name?.trim() || row.order.customer.phone || 'Нэргүй',

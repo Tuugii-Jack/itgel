@@ -34,12 +34,16 @@ function OpenLink({ id, onOpen, className, children }: { id: string; onOpen: (id
   return <a href={`/workspace/leasing?order=${encodeURIComponent(id)}`} onClick={open} className={className}>{children}</a>;
 }
 
+/** Огноо нь мөрөндөө тусдаа бичээстэй: энд зөвхөн бараа. */
+const goodsOf = (order: AdminOrderRow) => order.title.replace(/, \d+-р сарын \d+$/, "");
+const labelOf = (order: AdminOrderRow) => `${customerNameLabel(order.customer.name)}, ${order.title}`;
+
 function Check({ order, selected, locked, onToggle, className }: Pick<RowProps, "order" | "selected" | "locked" | "onToggle"> & { className: string }) {
-  return <input type="checkbox" aria-label={`${order.code} сонгох`} checked={selected} disabled={locked || !canRemind(order)} onChange={() => onToggle(order.id)} className={`${box} ${className}`} />;
+  return <input type="checkbox" aria-label={`${labelOf(order)} сонгох`} checked={selected} disabled={locked || !canRemind(order)} onChange={() => onToggle(order.id)} className={`${box} ${className}`} />;
 }
 
 const Message = ({ order, custom, onMessage }: Pick<RowProps, "order" | "custom" | "onMessage">) =>
-  canRemind(order) && <LinkButton aria-label={`${order.code} мессеж харах`} onClick={() => onMessage(order.id)} className="shrink-0 self-start text-[14px] max-sm:-my-2.5">{custom ? "Зассан мессеж" : "Мессеж"}</LinkButton>;
+  canRemind(order) && <LinkButton aria-label={`${labelOf(order)} мессеж харах`} onClick={() => onMessage(order.id)} className="shrink-0 self-start text-[14px] max-sm:-my-2.5">{custom ? "Зассан мессеж" : "Мессеж"}</LinkButton>;
 
 /** Захиалсан өдөр. Бэлэн борлуулалт, шимтгэл дутуу, мессеж илгээх боломжгүй бол хамт хэлнэ. */
 const noteOf = (order: AdminOrderRow, kind?: LeasingSmsKind): string => [
@@ -71,7 +75,7 @@ const TableRow = memo(function TableRow({ order, selected, custom, kind, locked,
       <td className={`${cell} ${kind ? "" : "pl-5"}`}>
         <OpenLink id={order.id} onOpen={onOpen} className="block text-[16px] font-bold wrap-anywhere text-ink no-underline hover:underline">{customerNameLabel(order.customer.name)}</OpenLink>
         <span className="tnum block text-[15px] whitespace-nowrap text-ink-2">{phoneLabel(order.customer.phone)}</span>
-        <OpenLink id={order.id} onOpen={onOpen} className="tnum whitespace-nowrap text-secondary">{order.code}</OpenLink>
+        <OpenLink id={order.id} onOpen={onOpen} className="tnum wrap-anywhere text-secondary">{goodsOf(order)}</OpenLink>
       </td>
       <td className={cell}><PaidBar paid={paidOf(order)} total={order.subtotal} /><span className="mt-[7px] block"><Paid order={order} /></span><span className="tnum block text-[14px] text-ink-2">{noteOf(order, kind)}</span></td>
       <td className={cell}><Due order={order} kind={kind} big="text-[17px]" /></td>
@@ -89,7 +93,7 @@ const OrderCard = memo(function OrderCard({ order, selected, custom, kind, locke
         <OpenLink id={order.id} onOpen={onOpen} className="press -m-1 min-w-0 flex-1 rounded-[10px] p-1 text-ink no-underline active:bg-primary-soft">
           <strong className="block text-[17px] leading-snug font-bold wrap-anywhere text-secondary">{customerNameLabel(order.customer.name)}</strong>
           <span className="tnum block text-[15px] text-ink-2">{phoneLabel(order.customer.phone)}</span>
-          <span className="tnum block text-[14px] text-ink-2">{order.code}</span>
+          <span className="tnum block text-[14px] wrap-anywhere text-ink-2">{goodsOf(order)}</span>
         </OpenLink>
         <div className="shrink-0"><Due order={order} kind={kind} big="text-[18px]" /></div>
       </div>

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { ADMIN } from "./admin.mjs";
+import { ADMIN, LONG } from "./admin.mjs";
 import { COLOR } from "./catalog.mjs";
 import { leasingServer, leasingSettings, lineOf, manyReady, people } from "./leasingMoney.mjs";
 
@@ -48,9 +48,9 @@ const type = (placeholder, value) => page.waitFor(placeholder, ([start, text]) =
   input.dispatchEvent(new Event("input", { bubbles: true }));
   return true;
 }, [placeholder, value]);
-const check = (label) => page.waitFor(`чагт «${label}»`, (name) => { const box = [...document.querySelectorAll('input[type="checkbox"]')].find((e) => e.getAttribute("aria-label") === name); if (!box || box.disabled) return false; box.click(); return true; }, label);
+const check = (label) => page.waitFor(`чагт «${label}»`, (name) => { const box = [...document.querySelectorAll('input[type="checkbox"]')].find((e) => { const code = /^Тавиур \w+/.exec(name)?.[0], label = e.getAttribute("aria-label") ?? ""; return code ? label.includes(code) && label.endsWith("сонгох") : label === name || label.endsWith(`, ${name}`); }); if (!box || box.disabled) return false; box.click(); return true; }, label);
 /** Чагтуудын байдал: нэр → [чагттай, идэвхгүй]. */
-const boxes = () => page.eval(() => Object.fromEntries([...document.querySelectorAll('main input[type="checkbox"]')].map((e) => [e.getAttribute("aria-label")?.replace(" сонгох", ""), [e.checked, e.disabled]])));
+const boxes = () => page.eval(() => Object.fromEntries([...document.querySelectorAll('main input[type="checkbox"]')].map((e) => [/Тавиур \w+/.exec(e.getAttribute("aria-label"))?.[0] ?? e.getAttribute("aria-label")?.replace(" сонгох", ""), [e.checked, e.disabled]])));
 const tab = (name) => page.waitFor(`таб «${name}»`, (start) => { const found = [...document.querySelectorAll("main nav button")].find((e) => e.innerText.replace(/\s+/g, " ").trim().startsWith(start)); found?.click(); return Boolean(found); }, name);
 /** Харагдаж байгаа товч: идэвхтэй эсэх, байхгүй бол null. */
 const enabled = (name) => page.eval((n) => { const found = [...document.querySelectorAll("button")].filter((e) => e.getClientRects().length && e.innerText.trim() === n).at(-1); return found ? !found.disabled : null; }, name);
@@ -90,7 +90,7 @@ const picked = (text) => page.waitFor(`сонгосон «${text}»`, ([at, t]) 
 
 test("итгэл: LEASING өмнөх 4 хүсэлтээрээ нээгдэж, загварын таб, самбартай; дэлгүүрийн хаяг руу хүсэлтгүй", async () => {
   await open(leasingServer(), "/itgel");
-  await page.text("PH-000ABC");
+  await page.text("Тавиур 000ABC");
   await page.waitFor("таб", () => [...document.querySelectorAll("main nav button")].map((e) => e.innerText.replace(/\s+/g, " ").trim()).join() === "Төлөх 4,Хүлээгдэж байгаа 0,Төлсөн");
   assert.deepEqual(page.requests.map((r) => r.path).filter((path) => path !== "/admin/auth/me").sort(), ["payment-options", "pending", "settlements", "summary"].map((at) => `${ITGEL}/${at}`));
   await picked("0 захиалга сонгосон");
@@ -105,8 +105,8 @@ test("итгэл: чагталж QPay-ээр төлнө; 5 даралт нэг �
   const server = leasingServer();
   server.delay = 250;
   await open(server, "/itgel", PHONE);
-  await check("PH-000ABC сонгох");
-  await check("PH-001ABC сонгох");
+  await check("Тавиур 000ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
   await picked("2 захиалга сонгосон");
   await picked("613,000₮");
   await page.press("QPay-ээр төлөх", 5);
@@ -114,7 +114,7 @@ test("итгэл: чагталж QPay-ээр төлнө; 5 даралт нэг �
   assert.deepEqual(writes().map((r) => [r.method, r.path, r.body]), [["POST", `${ITGEL}/pay`, { settlementIds: ["s0", "s1"], method: "QPAY" }]]);
   await page.text("QPay нэхэмжлэл хүлээгдэж байна.");
   await picked("0 захиалга сонгосон");
-  assert.deepEqual(Object.keys(await boxes()), ["PH-002ABC", "PH-003ABC"], "түгжигдсэн мөр чагтгүй");
+  assert.deepEqual(Object.keys(await boxes()), ["Тавиур 002ABC", "Тавиур 003ABC"], "түгжигдсэн мөр чагтгүй");
   const links = await page.eval(() => [...document.querySelectorAll("main a")].map((e) => e.getAttribute("href")));
   assert.ok(links.includes("khanbank://q") && links.includes("https://s.qpay.mn/abc"));
   assert.ok(!links.some((href) => /^javascript:/i.test(href)), "аюултай холбоос");
@@ -126,8 +126,8 @@ test("итгэл: чагталж QPay-ээр төлнө; 5 даралт нэг �
 test("итгэл: хэсэгчлэн төлөх — хуваарилалтаа харж байж төлнө; дүн солиход хуучин хуваарилалт хүчингүй", async () => {
   const server = leasingServer();
   await open(server, "/itgel");
-  await check("PH-002ABC сонгох");
-  await check("PH-001ABC сонгох");
+  await check("Тавиур 002ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
   await page.press("Хэсэгчлэн төлөх");
   assert.equal(await valueOf("Төлөх дүн"), "584000");
   await field("Төлөх дүн", "700000");
@@ -160,7 +160,7 @@ test("итгэл: хэсэгчлэн төлөх — хуваарилалтаа �
 test("итгэл: олон мөрд хэсэгчлэн төлсний дараа үлдсэнийг нь дахин сонгож төлнө", async () => {
   const server = leasingServer({ lines: [lineOf(1), lineOf(2), lineOf(3)] });
   await open(server, "/itgel");
-  for (const code of ["PH-001ABC", "PH-002ABC", "PH-003ABC"]) await check(`${code} сонгох`);
+  for (const code of ["Тавиур 001ABC", "Тавиур 002ABC", "Тавиур 003ABC"]) await check(`${code} сонгох`);
   await page.press("Хэсэгчлэн төлөх");
   await field("Төлөх дүн", "400000");
   await page.press("Хуваарилалт харах");
@@ -168,14 +168,14 @@ test("итгэл: олон мөрд хэсэгчлэн төлсний дараа
   await qr();
   // 266,000 (хамгийн эрт) бүтнээр, 299,000-аас 134,000. Гурав дахь нь нэхэмжлэлд ороогүй тул чөлөөтэй.
   await page.waitFor("жагсаалт шинэчлэгдсэн", () => document.querySelectorAll('main input[type="checkbox"]').length === 1);
-  assert.deepEqual(await boxes(), { "PH-001ABC": [false, false] });
+  assert.deepEqual(await boxes(), { "Тавиур 001ABC": [false, false] });
   server.receive("q1");
   await page.press("Төлбөр шалгах");
   await page.text("Итгэлд төлөгдлөө");
   await page.waitFor("хоёр мөр", () => document.querySelectorAll('main input[type="checkbox"]').length === 2);
   await page.text("төлсөн 134,000₮");
-  await check("PH-001ABC сонгох");
-  await check("PH-002ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
+  await check("Тавиур 002ABC сонгох");
   await picked("450,000₮");
   assert.equal(await page.eval(() => Boolean(document.querySelector("dialog[open]"))), false, "өмнөх цонх дахин нээгдэхгүй");
   await page.press("QPay-ээр төлөх");
@@ -193,7 +193,7 @@ test("итгэл: төлбөрийн хариу тасарвал жагсаал�
   const server = leasingServer();
   server.lost = true;
   await open(server, "/itgel");
-  await check("PH-001ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
   await page.press("QPay-ээр төлөх");
   await nearby("холбогдож чадсангүй");
   await qr();
@@ -202,7 +202,7 @@ test("итгэл: төлбөрийн хариу тасарвал жагсаал�
   assert.equal(await enabled("QPay-ээр төлөх"), false);
   assert.equal(writes().length, 1);
   // Хэсэгчилсэн төлөлт ч мөн адил: цонх хаагдаж, алдаа, үүссэн нэхэмжлэл нь хуудсан дээр.
-  await check("PH-002ABC сонгох");
+  await check("Тавиур 002ABC сонгох");
   await page.press("Хэсэгчлэн төлөх");
   await field("Төлөх дүн", "1000");
   await page.press("Хуваарилалт харах");
@@ -217,7 +217,7 @@ test("итгэл: QPay хариугүй нэхэмжлэлийг үргэлжл�
   const server = leasingServer();
   server.noInvoice = true;
   await open(server, "/itgel");
-  await check("PH-001ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
   await page.press("QPay-ээр төлөх");
   await page.text("QR код хараахан ирээгүй");
   server.noInvoice = false;
@@ -245,7 +245,7 @@ test("итгэл: нэхэмжлэл цуцлахаас өмнө асууна; �
   await noQr();
   await page.settled();
   assert.deepEqual(writes().map((r) => [r.path, r.body]), Array(2).fill([`${ITGEL}/payments/q7/cancel`, null]));
-  assert.deepEqual(await boxes(), { "PH-000ABC": [false, false], "PH-001ABC": [false, false], "PH-002ABC": [false, false], "PH-003ABC": [false, false] });
+  assert.deepEqual(await boxes(), { "Тавиур 000ABC": [false, false], "Тавиур 001ABC": [false, false], "Тавиур 002ABC": [false, false], "Тавиур 003ABC": [false, false] });
 
   await page.close();
   const paid = leasingServer();
@@ -256,7 +256,7 @@ test("итгэл: нэхэмжлэл цуцлахаас өмнө асууна; �
   await page.press("Тийм, цуцлах");
   await page.text("Төлбөр аль хэдийн орсон тул цуцлахгүй.");
   await noQr();
-  await gone("PH-001ABC");
+  await gone("Тавиур 001ABC");
 });
 
 test("итгэл: төлбөр шалгах — ороогүй бол товчны дэргэд хэлнэ, орсон бол өр хаагдана", async () => {
@@ -269,7 +269,7 @@ test("итгэл: төлбөр шалгах — ороогүй бол товчн
   await page.press("Төлбөр шалгах");
   await page.text("Итгэлд төлөгдлөө");
   await noQr();
-  await gone("PH-000ABC");
+  await gone("Тавиур 000ABC");
   await page.waitFor("таб", () => document.querySelector("main nav button").innerText.replace(/\s+/g, " ").trim() === "Төлөх 2");
   assert.deepEqual(writes().map((r) => r.path), Array(2).fill(`${ITGEL}/payments/q7/verify`));
 });
@@ -296,12 +296,12 @@ test("итгэл: OWNER эхлээд хариуцагчаа сонгоно; хү
   const server = leasingServer({ role: "OWNER", lines });
   server.lock("q7", "QPAY", ["s2"]);
   await open(server, "/itgel");
-  await page.text("PH-000ABC");
+  await page.text("Тавиур 000ABC");
   assert.deepEqual(await boxes(), {}, "хариуцагчгүйгээр чагталж болохгүй");
   assert.ok(!(await body()).includes("Төлбөр шалгах"), "хэнийх нь тодорхойгүй нэхэмжлэл гарахгүй");
   await field("Хариуцагч", "op1");
-  await check("PH-000ABC сонгох");
-  await check("PH-001ABC сонгох");
+  await check("Тавиур 000ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
   await page.press("Хэсэгчлэн төлөх");
   await field("Төлөх дүн", "328000");
   await page.press("Хуваарилалт харах");
@@ -312,7 +312,7 @@ test("итгэл: OWNER эхлээд хариуцагчаа сонгоно; хү
   await qr();
   await field("Хариуцагч", "op1");
   await noQr();
-  await check("PH-001ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
   await page.press("QPay-ээр төлөх");
   await qr();
   assert.deepEqual(writes().map((r) => [r.path, r.body]), [
@@ -325,22 +325,22 @@ test("итгэл: OWNER эхлээд хариуцагчаа сонгоно; хү
 test("итгэл: шүүлт URL-д; солигдож байхад хуучин мөрийг чагтлах, төлөх боломжгүй, хожуу хариу дарахгүй", async () => {
   const server = leasingServer();
   await open(server, "/itgel");
-  await check("PH-001ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
   server.slow = (at, query) => (query.get("q") === "001" ? 900 : 0);
   await type("Захиалга, хэрэглэгч", "001");
   await page.waitFor("түгжигдсэн", () => [...document.querySelectorAll('main input[type="checkbox"]')].every((e) => e.disabled));
   assert.equal(await enabled("QPay-ээр төлөх"), false);
   for (const end = Date.now() + 3_000; Date.now() < end && !page.requests.some((r) => r.query.includes("q=001")); await sleep(30));
   await type("Захиалга, хэрэглэгч", "002");
-  await page.waitFor("002", () => document.querySelectorAll('main input[type="checkbox"]').length === 1 && document.body.innerText.includes("PH-002ABC"));
+  await page.waitFor("002", () => document.querySelectorAll('main input[type="checkbox"]').length === 1 && document.body.innerText.includes("Тавиур 002ABC"));
   await sleep(900);
-  assert.deepEqual(await boxes(), { "PH-002ABC": [false, false] });
+  assert.deepEqual(await boxes(), { "Тавиур 002ABC": [false, false] });
   assert.ok(await page.eval(() => location.search.includes("q=002")));
   await page.press("Огноо, төлөв");
   await field("Төлөв", "PARTIAL");
   await page.text("Шүүлтэд тохирох тооцоо алга");
   await page.press("Шүүлт цэвэрлэх");
-  await page.text("PH-003ABC");
+  await page.text("Тавиур 003ABC");
   assert.ok(await page.eval(() => !location.search));
 });
 
@@ -349,7 +349,7 @@ test("итгэл: QPay идэвхгүй бол төлөх товч хаалтт�
   server.qpayReady = false;
   server.reads["/pending"] = { status: 500, body: { error: { code: "ERROR", message: "Түр алдаа." } } };
   await open(server, "/itgel");
-  await check("PH-001ABC сонгох");
+  await check("Тавиур 001ABC сонгох");
   await page.text("Итгэлийн QPay одоогоор идэвхгүй");
   assert.equal(await enabled("QPay-ээр төлөх"), false);
   await nearby("Түр алдаа.");
@@ -359,7 +359,7 @@ test("итгэл: олон бараатай захиалга мөр мөрөөр
   const lines = [lineOf(0), lineOf(0, { id: "s0b", productName: "Ус буцалгагч", sku: "Цэнхэр", qty: 2 }), ...Array.from({ length: 208 }, (_, i) => lineOf(i + 1))];
   const server = leasingServer({ lines });
   await open(server, "/itgel");
-  await check("PH-000ABC, Ус буцалгагч сонгох");
+  await check("Ус буцалгагч сонгох");
   await picked("1 захиалга сонгосон");
   await page.press("Бүгдийг сонгох");
   await picked("49 захиалга, 50 мөр сонгосон");
@@ -368,7 +368,7 @@ test("итгэл: олон бараатай захиалга мөр мөрөөр
     await page.press("Дараагийн мөрүүд");
     await page.waitFor("мөр", (n) => document.querySelectorAll('main input[type="checkbox"]').length >= n, Math.min(210, 50 * (i + 2)));
   }
-  assert.equal((await boxes())["PH-150ABC"][1], true, "50 дүүрсэн");
+  assert.equal((await boxes())["Тавиур 150ABC"][1], true, "50 дүүрсэн");
   await page.press("Цэвэрлэх");
   await picked("0 захиалга сонгосон");
   const ms = await page.eval(() => new Promise((resolve) => { const box = [...document.querySelectorAll('main input[type="checkbox"]')].at(-1), at = performance.now(); box.click(); requestAnimationFrame(() => setTimeout(() => resolve(performance.now() - at))); }));
@@ -378,8 +378,8 @@ test("итгэл: олон бараатай захиалга мөр мөрөөр
 
 test("итгэл: захиалга нээгээд буцахад сонголт хэвээр; дэлгүүрийн админ лизингийн хэсэгт орохгүй", async () => {
   await open(leasingServer(), "/itgel");
-  await check("PH-001ABC сонгох");
-  await page.press("PH-001ABC");
+  await check("Тавиур 001ABC сонгох");
+  await page.press("Э. Анужин");
   await page.waitFor("захиалга", () => location.search.includes("order=o1"));
   await page.eval(() => history.back());
   await picked("1 захиалга сонгосон");
@@ -395,7 +395,7 @@ test("итгэл: захиалга нээгээд буцахад сонголт 
 
 test("итгэл бүх өргөнд: урт нэртэй ч хуудас өргөсөхгүй", async () => {
   const lines = [lineOf(0), lineOf(0, { id: "s9", sku: "SKU-1", qty: 3 }), lineOf(1, { mismatch: { orderMissing: true, itemMissing: true, orderCode: false, qty: true, unitPrice: false, ledger: false } }), lineOf(2), lineOf(3)];
-  for (const [path, text, prepare] of [["/itgel", "PH-000ABC", () => check("PH-001ABC сонгох")], ["/itgel?tab=pending", "ХААН 240112"], ["/itgel?tab=history", "Цуцалсан"], ["/itgel?owner=op1", "PH-000ABC"]]) {
+  for (const [path, text, prepare] of [["/itgel", LONG.product, () => page.eval(() => document.querySelectorAll('main input[type="checkbox"]')[1].click())], ["/itgel?tab=pending", "ХААН 240112"], ["/itgel?tab=history", "Цуцалсан"], ["/itgel?owner=op1", LONG.product]]) {
     const server = leasingServer({ role: path.includes("owner") ? "OWNER" : "LEASING", long: true, lines });
     server.lock("pay1", "BANK_TRANSFER", ["s2"]);
     server.lock("q7", "QPAY", ["s3"]);

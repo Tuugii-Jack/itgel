@@ -1,3 +1,4 @@
+import { orderTitle, TITLE_ITEMS } from '../../lib/orderWords.js';
 import { previewWrongColour, saveWrongColour, wrongColourCandidates } from '../../modules/batches/wrongColour.js';
 import { readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
 import { Prisma } from '@prisma/client';
@@ -196,9 +197,15 @@ adminBatchesRouter.get(
       orderBy: { createdAt: 'desc' },
       take: limit,
     });
+    // Түүхэнд кодоор хадгалсан захиалгыг хүн, бараагаар нь нэрлэнэ: дотоод код дэлгэцэд гарахгүй.
+    const codeOf = (log: (typeof logs)[number]) => { const code = (log.after as { orderCode?: unknown } | null)?.orderCode; return typeof code === 'string' ? code : null; };
+    const codes = [...new Set(logs.map(codeOf).filter((code): code is string => code !== null))];
+    const orders = codes.length > 0 ? await prisma.order.findMany({ where: { code: { in: codes } }, select: { code: true, createdAt: true, items: TITLE_ITEMS, customer: { select: { name: true, phone: true } } } }) : [];
+    const titles = new Map(orders.map((order) => [order.code, [order.customer.name?.trim() || order.customer.phone, orderTitle(order)].filter(Boolean).join(', ')]));
     res.json({
       data: logs.map((log) => ({
         id: log.id,
+        title: titles.get(codeOf(log) ?? '') ?? null,
         actor: log.actor,
         action: log.action,
         entity: log.entity,

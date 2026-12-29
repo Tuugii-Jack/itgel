@@ -663,9 +663,9 @@ test("өөрчлөлтийн түүх: нээсэн үед л татна, хэн
   await sleep(200);
   assert.equal(asked("/admin/settings/audit"), 0);
   await section("Өөрчлөлтийн түүх");
-  await page.text("PH-8V3CRT");
+  await page.text("Захиалга: хүлээлгэн өгсөн");
   const text = await main();
-  assert.match(text, /С\. Туслах[^]*PH-8V3CRT[^]*Т\. Админ[^]*Тохиргоо[^]*Систем[^]*Хэрэглэгч[^]*PH-2T8GVN/);
+  assert.match(text, /С\. Туслах[^]*Захиалга: хүлээлгэн өгсөн[^]*Т\. Админ[^]*Тохиргоо[^]*Систем[^]*Хэрэглэгч[^]*Захиалга: үүсгэсэн/);
   assert.ok(!text.includes("HANDOVER") && !text.includes("AUTO_CLOSE"));
   await section("Дэлгүүр");
   await section("Өөрчлөлтийн түүх");

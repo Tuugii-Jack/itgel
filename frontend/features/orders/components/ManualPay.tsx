@@ -34,7 +34,7 @@ const Fact = ({ label, children }: { label: string; children: ReactNode }) => (
 );
 
 /** Бүртгэхийн өмнө: хэний, хэдэн төгрөг, яаж. */
-export function ManualPayReview({ draft, due, customer, orderCode, payee }: { draft: ManualDraft; due: number; customer: string; orderCode?: string; payee?: string }) {
+export function ManualPayReview({ draft, due, customer, orderTitle, payee }: { draft: ManualDraft; due: number; customer: string; orderTitle?: string; payee?: string }) {
   const amount = parsedAmount(draft, due) ?? 0;
   if (!draft.method) return null;
   return (
@@ -42,7 +42,7 @@ export function ManualPayReview({ draft, due, customer, orderCode, payee }: { dr
       <p className="m-0 text-[20px] leading-[1.35] font-bold text-secondary">{money(amount)} {METHOD_BY[draft.method]} авсан уу?</p>
       <dl className="m-0 flex flex-col gap-2 rounded-[14px] border border-primary-muted bg-primary-soft p-4 text-[16px]">
         <Fact label="Хэрэглэгч">{customer}</Fact>
-        {orderCode && <Fact label="Захиалга">{orderCode}</Fact>}
+        {orderTitle && <Fact label="Захиалга">{orderTitle}</Fact>}
         {payee && <Fact label="Хүлээн авагч">{payee}</Fact>}
         <Fact label="Арга">{METHOD_LABEL[draft.method]}</Fact>
         {draft.method !== "CASH" && draft.reference.trim() && <Fact label={draft.method === "CARD" ? "Баримт" : "Гүйлгээ"}>{draft.reference.trim()}</Fact>}

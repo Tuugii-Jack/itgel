@@ -56,7 +56,7 @@ export function WrongColour({ batch, product, variant, onClose, onSaved }: { bat
   const missing = !goods || !list ? "Ачаалж байна…" : same ? "Аль өнгө ирснийг сонгоно уу." : selectionProblem(goods, to) ?? (takes.length === 0 ? "Хэний барааг солихоо сонгоно уу." : differs && !price ? "Аль үнээр солихоо сонгоно уу." : null);
   const picks = takes.map(({ row, qty }) => ({ orderId: row.orderId, itemId: row.itemId, version: row.version, qty, ...(current !== null && row.unitPrice !== current && price && { price }) }));
   const change = (run: () => void) => { setError(null); setFailed([]); run(); };
-  const who = (itemId: string) => { const row = list?.find((one) => one.itemId === itemId); return row ? `${customerNameLabel(row.name)}, ${row.code}` : ""; };
+  const who = (itemId: string) => { const row = list?.find((one) => one.itemId === itemId); return row ? customerNameLabel(row.name) : ""; };
 
   const check = async () => {
     setError(null);
@@ -82,7 +82,7 @@ export function WrongColour({ batch, product, variant, onClose, onSaved }: { bat
     } catch (e) { setError(orderReplyLost(e) ? "Хариу ирсэнгүй, хадгалагдсан байж магадгүй. Дахин дарж болно: давхар солигдохгүй." : messageOf(e)); }
   };
   const problems = (rows: WrongColourResult["failed"]) => rows.length > 0 && (
-    <Notice tone="danger" title={`${rows.length} захиалга солигдсонгүй`}><ul className="tnum m-0 list-none p-0">{rows.map((row) => <li key={row.itemId}>{[row.code, row.message].filter(Boolean).join(": ")}</li>)}</ul></Notice>
+    <Notice tone="danger" title={`${rows.length} захиалга солигдсонгүй`}><ul className="tnum m-0 list-none p-0">{rows.map((row) => <li key={row.itemId}>{[row.name, row.message].filter(Boolean).join(": ")}</li>)}</ul></Notice>
   );
   const title = `${product.name}, ${variantName(variant)}`;
 
@@ -136,8 +136,8 @@ export function WrongColour({ batch, product, variant, onClose, onSaved }: { bat
                 return (
                   <li key={row.itemId}>
                     <label className="flex min-h-14 cursor-pointer items-center gap-3 px-4 py-3 lg:px-6">
-                      <input type="checkbox" className="m-0 size-6 shrink-0 accent-secondary" aria-label={`${customerNameLabel(row.name)}, ${row.code}`} checked={on} disabled={Boolean(row.blocked) || (!on && left === 0)} onChange={(event) => change(() => { setPrice(null); setPicked((now) => { const next = new Set(now); if (event.target.checked) next.add(row.itemId); else next.delete(row.itemId); return next; }); })} />
-                      <span className="tnum min-w-0 flex-1"><strong className="block text-[16px] wrap-anywhere">{customerNameLabel(row.name)}, {row.code}</strong><span className="block text-[15px] text-ink-2">{dayLabel(row.orderedAt)}-нд захиалсан, {row.qty} ширхэг дутуу</span>{row.blocked && <span className="block text-[15px] font-semibold text-ink-2">{row.blocked}</span>}</span>
+                      <input type="checkbox" className="m-0 size-6 shrink-0 accent-secondary" aria-label={`${customerNameLabel(row.name)}, ${dayLabel(row.orderedAt)}`} checked={on} disabled={Boolean(row.blocked) || (!on && left === 0)} onChange={(event) => change(() => { setPrice(null); setPicked((now) => { const next = new Set(now); if (event.target.checked) next.add(row.itemId); else next.delete(row.itemId); return next; }); })} />
+                      <span className="tnum min-w-0 flex-1"><strong className="block text-[16px] wrap-anywhere">{customerNameLabel(row.name)}</strong><span className="block text-[15px] text-ink-2">{dayLabel(row.orderedAt)}-нд захиалсан, {row.qty} ширхэг дутуу</span>{row.blocked && <span className="block text-[15px] font-semibold text-ink-2">{row.blocked}</span>}</span>
                       {take && <strong className="tnum shrink-0 text-[16px]">{take.qty} ш</strong>}
                     </label>
                   </li>

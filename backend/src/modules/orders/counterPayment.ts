@@ -42,8 +42,8 @@ async function assertCollectable(db: Client, itemIds: string[], { method, refere
   if ([...now].some(([orderId, due]) => due !== (dues[orderId] ?? 0)) || Object.keys(dues).some((orderId) => !now.has(orderId))) throw changed(now);
   const owing = [...now].filter(([, due]) => due > 0).map(([orderId]) => orderId);
   // Захиалга бүрээс дор хаяж нэг бараа олгогдож байгаа: тэр нь хүргэлтийнх биш бол хэрэглэгч дэлгүүрээс авч байна.
-  const delivering = await db.orderItem.findFirst({ where: { id: { in: itemIds }, fulfilment: 'DELIVERY' }, select: { nameSnapshot: true, order: { select: { code: true } } } });
-  if (delivering) throw conflict(`${delivering.order.code}: "${delivering.nameSnapshot}" хүргэлтээр очно, дэлгүүрээс олгохгүй. Хүргэлтийн төлбөрийг QPay-ээр авна.`, { code: 'QPAY_REQUIRED' });
+  const delivering = await db.orderItem.findFirst({ where: { id: { in: itemIds }, fulfilment: 'DELIVERY' }, select: { nameSnapshot: true } });
+  if (delivering) throw conflict(`"${delivering.nameSnapshot}" хүргэлтээр очно, дэлгүүрээс олгохгүй. Хүргэлтийн төлбөрийг QPay-ээр авна.`, { code: 'QPAY_REQUIRED' });
   if (method === 'BANK_TRANSFER') {
     if (owing.length > 1) throw conflict('Дансны нэг гүйлгээг нэг захиалгад бүртгэнэ. Захиалга бүрийг тусад нь олгоно уу.', { code: 'ONE_ORDER_PER_RECEIPT' });
     if (await bankReceipt(db, reference!)) throw conflict('Энэ гүйлгээний дугаар аль хэдийн бүртгэгдсэн байна. Давхар бүртгэхгүй.', { code: 'BANK_REFERENCE_USED' });

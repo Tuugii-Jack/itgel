@@ -16,7 +16,7 @@ export function mismatchNote(line: SettlementLine): string | null {
   const parts: string[] = [];
   if (line.mismatch.orderMissing) parts.push("эх захиалга олдсонгүй");
   if (line.mismatch.itemMissing) parts.push("барааны мөр олдсонгүй");
-  if (line.mismatch.orderCode) parts.push("захиалгын код зөрсөн");
+  if (line.mismatch.orderCode) parts.push("захиалгын дугаар зөрсөн");
   if (line.mismatch.qty) parts.push("тоо зөрсөн");
   if (line.mismatch.unitPrice) parts.push("анхны үнэ зөрсөн");
   if (line.mismatch.ledger) parts.push("төлсөн/үлдэгдэл нийлбэр зөрсөн");
@@ -34,7 +34,6 @@ export function groupByOrder(lines: SettlementLine[]) {
   }
   return [...map.entries()].map(([orderId, items]) => ({
     orderId,
-    orderCode: items[0]!.orderCode,
     customerName: items[0]!.customerName,
     items,
     remaining: items.reduce((sum, row) => sum + row.remainingAmount, 0),

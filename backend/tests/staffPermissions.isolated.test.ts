@@ -104,6 +104,8 @@ const STAFF_REQUESTS: Record<string, () => string[]> = {
   '/rounds/:id': () => [`/rounds/${fx.round.id}`],
   '/rounds/:id/orders': () => [`/rounds/${fx.round.id}/orders`],
   '/orders': () => ['/orders?pageSize=100', `/orders?q=${tag}`, '/orders?claimed=1'],
+  '/orders/people': () => ['ordered', 'arrived', 'taken'].map((tab) => `/orders/people?tab=${tab}&q=${tag}`),
+  '/orders/people/:id': () => [`/orders/people/${fx.customerId}`],
   '/orders/export': () => [`/orders/export?ids=${fx.open.id},${fx.done.id}`],
   '/orders/by-product': () => ['/orders/by-product?closed=all', `/orders/by-product?closed=all&q=${fx.product.name}`],
   '/orders/by-product/dates': () => ['/orders/by-product/dates'],
