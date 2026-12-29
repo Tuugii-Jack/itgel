@@ -97,6 +97,23 @@ describe('жагсаалт', () => {
     expect(await all()).toEqual({ ordered: 0, arrived: 0, taken: 0 });
   });
 
+  it('үлдэгдэл: аль ч цэсэнд хүний хуудастай яг ижил; сагс, цуцлагдсан, өр хаасан нь орохгүй', async () => {
+    const one = await person(), [bed, table, chair] = [await goods('Ор', 50_000), await goods('Ширээ'), await goods('Сандал', 5_000)];
+    // Ирсэн, каргоны 18,000 дутуу; дутуу ч ADMIN оруулсан 20,000; төлөөгүй сагс 5,000; цуцлагдсан 5,000.
+    const arrived = await order(one, [bed]);
+    await (await ship(bed)).arrive(1);
+    await prisma.order.update({ where: { id: arrived.id }, data: { cargoFee: 18_000, dueAmount: 18_000 } });
+    const partial = await order(one, [table], { paid: false });
+    expect((await send('ADMIN', 'PATCH', `/orders/${partial.id}/status`, { status: 'CONFIRMED', force: true, reason: 'Дараа төлнө' })).message).toBe('');
+    await order(one, [chair], { paid: false });
+    const cancelled = await order(one, [chair], { paid: false });
+    await prisma.order.update({ where: { id: cancelled.id }, data: { status: 'CANCELLED' } });
+    const seen = async () => { const { data } = await one.page(); return [(await one.row('&tab=ordered')).due, (await one.row('&tab=arrived')).due, (await one.row('&tab=arrived')).shopDue, data.due, data.cartDue]; };
+    expect(await seen()).toEqual([38_000, 38_000, 38_000, 38_000, 5_000]);
+    await prisma.order.update({ where: { id: partial.id }, data: { debtClosedAt: new Date() } });
+    expect(await seen()).toEqual([18_000, 18_000, 18_000, 18_000, 5_000]);
+  });
+
   it('эрэмбэ: Захиалсан шинэ нь дээрээ, Ирсэн удаан хүлээсэн нь дээрээ; хуудаслахад давхардахгүй', async () => {
     const tag = randomUUID().slice(0, 8), item = await goods('Хөшиг');
     const people = await Promise.all([1, 2, 3].map(() => person(tag))), made: string[] = [];
@@ -151,7 +168,8 @@ describe('хүний хуудас', () => {
     const { data } = await one.page();
     expect(data.goods).toEqual([expect.objectContaining({ orderId: first.id, name: bed.name, tab: 'arrived', stateLabel: 'Ирсэн', qty: 1, amount: 50_000, method: null, orderedAt: expect.any(String), at: expect.any(String) })]);
     expect(data.orders.map((row: any) => [row.id, row.ordered, row.due])).toEqual([[second.id, false, 20_000], [first.id, true, 0]]);
-    expect([data.due, data.ready]).toEqual([20_000, 1]);
+    // Төлөөгүй сагс үлдэгдэлд орохгүй, тусдаа дүн.
+    expect([data.due, data.cartDue, data.ready]).toEqual([0, 20_000, 1]);
     for (const text of [first.code, second.code]) expect(JSON.stringify(data)).not.toContain(text);
   });
 

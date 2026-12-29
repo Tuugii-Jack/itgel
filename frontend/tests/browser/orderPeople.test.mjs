@@ -68,7 +68,7 @@ for (const size of SCREENS) {
     assert.deepEqual(await tabs("Захиалгын цэс"), ["Захиалсан 2", "Ирсэн 3", "Олгосон 1"]);
     assert.deepEqual(await tabs("Дэд шүүлт"), ["Бүгд", "Замд гараагүй 2", "Замд 1"]);
     const mine = await lineOf("Б. Болор");
-    for (const words of ["9910-0000", "Модон ор ба 2 бараа", "3 замд гараагүй, 4 замд", "630,000₮", "Бүрэн төлсөн", "Захиалсан"]) assert.ok(mine.includes(words), `${words}: ${mine}`);
+    for (const words of ["9910-0000", "Модон ор ба 2 бараа", "3 замд гараагүй, 4 замд", "630,000₮", "Үлдэгдэл 18,000₮", "Захиалсан"]) assert.ok(mine.includes(words), `${words}: ${mine}`);
     assert.match(await lineOf("Ч. Мишээл"), /Үлдэгдэл 20,000₮/);
     // Зураг 3-аас олонгүй.
     assert.equal(await page.eval(() => [...document.querySelectorAll("tbody tr, main li")].find((e) => e.innerText.includes("Б. Болор")).querySelectorAll("img").length), 3);
@@ -87,6 +87,7 @@ for (const size of SCREENS) {
     // Удаан хүлээсэн нь дээрээ.
     await only("Б. Болор", "О. Сувд", "Н. Билгүүн");
     assert.deepEqual(await tabs("Дэд шүүлт"), ["Бүгд", "Аргаа сонгоогүй 1", "Дэлгүүрээс авна 1", "Хүргэлтэд 1"]);
+    assert.match(await lineOf("Н. Билгүүн"), /Бүрэн төлсөн/);
     const arrived = await lineOf("Б. Болор");
     for (const words of ["Ус буцалгагч", "1 аргаа сонгоогүй", "6 хоног хүлээсэн", "89,000₮", "Үлдэгдэл 18,000₮", "Олгох"]) assert.ok(arrived.includes(words), `${words}: ${arrived}`);
     assert.ok(!(await lineOf("О. Сувд")).includes("Олгох"), "хүргэлтийн барааг дэлгүүрээс олгохгүй");
@@ -113,6 +114,10 @@ for (const size of SCREENS) {
     const heads = await page.eval(() => [...document.querySelectorAll("main h2")].map((e) => e.innerText));
     assert.deepEqual(heads.filter((text) => text !== "Түүх"), ["Захиалсан", "Ирсэн", "Олгосон", "Төлөөгүй"]);
     await has("9910-0000", "7 ширхэг, 630,000₮", "захиалсан", "аргаа сонгоогүй", "олгосон", "Үлдэгдэл", "Түүх", "Т. Админ", "Захиалга шивэх", "Бараа олгох, 1 ш", "Залгах");
+    // Үлдэгдэл нь жагсаалтынхтай ижил 18,000₮; төлөөгүй сагс тусдаа.
+    const owed = await page.eval(() => document.querySelector('section[aria-label="Төлбөр"]').innerText.replace(/\s+/g, " "));
+    assert.match(owed, /^Үлдэгдэл 18,000₮ Сагсанд, төлөөгүй 266,000₮ /);
+    assert.ok(!owed.includes("284,000"), owed);
     const links = await page.eval(() => [...document.querySelectorAll('main a[href*="orders/new"], main a[href*="handover"]')].map((e) => e.getAttribute("href")));
     assert.deepEqual(links.sort(), ["/workspace/shop/handover?person=c0", "/workspace/shop/orders/new?customer=c0"]);
     await flat();
@@ -141,6 +146,7 @@ for (const size of SCREENS) {
     await page.text("Хөвөн даавуу");
     await page.eval(() => [...document.querySelectorAll('section[aria-label="Төлбөр"] button')].find((e) => e.innerText === "Төлбөр бүртгэх").click());
     await page.text("Аль бараанд төлбөр бүртгэх вэ?");
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('[aria-label="Аль бараанд төлбөр бүртгэх вэ?"] button')].filter((e) => /₮/.test(e.innerText)).map((e) => [/[\d,]+₮/.exec(e.innerText)[0], e.innerText.includes("Сагсанд")])), [["18,000₮", false], ["266,000₮", true]]);
     await flat();
     await shot(`person-choose-${size.width}`);
     await page.eval(() => [...document.querySelectorAll('[aria-label="Аль бараанд төлбөр бүртгэх вэ?"] button')].find((e) => e.innerText.includes("18,000₮")).click());

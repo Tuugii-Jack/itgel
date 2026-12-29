@@ -39,6 +39,7 @@ export const longRow = (i, status, pay) => { const base = row(i, status, pay); r
 
 /** Захиалга → цэсний мөр. Дүрэм нь backend/src/modules/orders/people.ts-тэй ижил. `order.goods` өгвөл бараа бүр нь тусдаа мөр. */
 const TAB = { CONFIRMED: ["ordered", "waiting"], IN_BATCH: ["ordered", "waiting"], IN_TRANSIT: ["ordered", "transit"], ARRIVED: ["arrived"], HANDED_OVER: ["taken", null] };
+const isOrdered = (order) => !order.deletedAt && !["NEW", "CANCELLED"].includes(order.status);
 export const goodsRows = (order) => (order.deletedAt ? [] : order.goods ?? [{ name: goodsName(order.code), qty: order.itemCount, status: order.status }]).flatMap((line, i) => {
   const status = line.status ?? order.status, [tab, sub] = TAB[status] ?? [];
   if (!tab || order.status === "NEW" || order.status === "CANCELLED") return [];
@@ -53,7 +54,7 @@ function people(server, query) {
   const by = (list) => { const map = new Map(); for (const entry of list) map.set(entry.order.customer.id, [...(map.get(entry.order.customer.id) ?? []), entry]); return map; };
   const SUBS = { ordered: ["waiting", "transit"], arrived: ["none", "pickup", "delivery"], taken: [] }[tab];
   const found = [...by(rows.filter((entry) => entry.tab === tab && (!sub || entry.sub === sub))).values()].map((own) => {
-    const orders = [...new Set(own.map((entry) => entry.order))], times = own.map((entry) => entry.at).sort(), due = total(orders, (order) => Math.max(0, order.dueAmount)), leasingDue = total(orders, (order) => order.leasingDueAmount ?? 0);
+    const orders = [...new Set(own.map((entry) => entry.order))], times = own.map((entry) => entry.at).sort(), owing = server.orders.filter((order) => order.customer.id === own[0].order.customer.id && isOrdered(order)), due = total(owing, (order) => Math.max(0, order.dueAmount)), leasingDue = total(owing, (order) => order.leasingDueAmount ?? 0);
     return { customer: { id: own[0].order.customer.id, name: own[0].order.customer.name, phone: own[0].order.customer.phone }, images: [...new Set(own.map((entry) => entry.name))].slice(0, 3).map(() => picture), goods: label(own), pieces: total(own, (entry) => entry.qty), parts: SUBS.flatMap((key) => { const qty = total(own.filter((entry) => entry.sub === key), (entry) => entry.qty); return qty ? [{ key, qty }] : []; }), at: tab === "arrived" ? times[0] : times.at(-1), amount: total(own, (entry) => entry.amount), due, leasingDue, shopDue: due - leasingDue };
   }).sort((a, b) => (tab === "arrived" ? a.at.localeCompare(b.at) : b.at.localeCompare(a.at)));
   const count = (key, part) => by(rows.filter((entry) => entry.tab === key && (!part || entry.sub === part))).size;
@@ -64,7 +65,7 @@ function personOf(server, id, role) {
   if (orders.length === 0) return { status: 404, body: { error: { code: "NOT_FOUND", message: "Хэрэглэгч олдсонгүй." } } };
   const goods = orders.flatMap(goodsRows).map(({ order, ...entry }) => ({ ...entry, orderId: order.id, selections: { Хэмжээ: "160 см" }, size: null, color: null, swap: role === "ADMIN" && entry.tab !== "taken", orderedAt: order.createdAt }));
   const due = (order) => (order.status === "CANCELLED" ? 0 : Math.max(0, order.dueAmount));
-  return { body: { data: { customer: orders[0].customer, goods, due: total(orders, due), ready: total(goods.filter((entry) => entry.tab === "arrived"), (entry) => entry.qty),
+  return { body: { data: { customer: orders[0].customer, goods, due: total(orders.filter(isOrdered), due), cartDue: total(orders.filter((order) => !isOrdered(order)), due), ready: total(goods.filter((entry) => entry.tab === "arrived"), (entry) => entry.qty),
     orders: orders.map((order) => ({ id: order.id, title: order.title, goods: goodsName(order.code), createdAt: order.createdAt, status: order.status, ordered: !["NEW", "CANCELLED"].includes(order.status), isLeasing: false, subtotal: order.subtotal, due: due(order), shopDue: due(order), claimed: Boolean(order.paymentClaimedAt) && order.dueAmount > 0 })),
     history: role === "ADMIN" || role === "OWNER" ? orders.map((order) => ({ id: `h-${order.id}`, at: order.createdAt, by: "Т. Админ", orderId: order.id, order: order.title, title: "Захиалга шивсэн", detail: null })) : null } } };
 }
