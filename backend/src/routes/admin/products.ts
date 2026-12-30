@@ -11,7 +11,7 @@ import { badRequest, conflict, gone, notFound } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 import { replaceRoundOptionPrices, type OptionPriceRow } from '../../lib/optionPrices.js';
-import { replaceRoundSkuStocks, skuStockSum, type SkuStockRow } from '../../lib/skuStock.js';
+import { replaceRoundSkuStocks, SKU_STOCKS, skuStockSum, type SkuStockRow } from '../../lib/skuStock.js';
 import { selectionsOf, type ProductOption } from '../../lib/options.js';
 import { linkedVariantRows, MAX_PRODUCT_IMAGES, saveOptionsAndImages, TOO_MANY_IMAGES } from '../../modules/catalog/optionImages.js';
 import { roundStats } from '../../services/roundStats.js';
@@ -56,7 +56,7 @@ const roundInclude = {
   rounds: {
     where: { deletedAt: null },
     orderBy: { roundNo: 'desc' },
-    include: { batch: { select: { id: true, name: true, stage: true } }, optionPrices: true, skuStocks: true },
+    include: { batch: { select: { id: true, name: true, stage: true } }, optionPrices: true, skuStocks: SKU_STOCKS },
   },
 } satisfies Prisma.ProductInclude;
 
@@ -301,7 +301,7 @@ adminProductsRouter.post(
           where: { deletedAt: null },
           orderBy: { roundNo: 'desc' },
           take: 1,
-          include: { optionPrices: true, skuStocks: true },
+          include: { optionPrices: true, skuStocks: SKU_STOCKS },
         },
       },
     });
