@@ -98,7 +98,7 @@ for (const size of SCREENS) {
     assert.deepEqual(await tiles(), ["Бүгд 10 *", "Захиалсан 3", "Ирсэн 5", "Авсан 2"]);
     assert.deepEqual((await rows()).map((row) => row.split(" | ").slice(0, 3).join(" | ")), [
       "Ус буцалгагч | Цагаан, 1 ширхэг | Ирсэн, 12-р сарын 20", "Сандал | 10 ширхэг | 2 нь авсан, 4 нь ирсэн, 4 нь замд", "Гутлын шүүгээ | 1 ширхэг | Ирсэн, 12-р сарын 20", "Хөргөгч | 1 ширхэг | Ирсэн, 12-р сарын 20",
-      "Хувцасны өлгүүр | 1 ширхэг | Ирсэн, 12-р сарын 20", "Аяга | 1 ширхэг | Захиалсан, 12-р сарын 20", "Таваг | 1 ширхэг | Цуцлагдсан, 1-р сарын 10-нд буцаалт тань орно", "Дэнлүү | 1 ширхэг | Авсан, 12-р сарын 20", "Зуух | 1 ширхэг | Замд, 1-р сарын 5-8-нд ирнэ", "Цүнх | 1 ширхэг | Цуцлагдсан, 12-р сарын 20",
+      "Хувцасны өлгүүр | 1 ширхэг | Ирсэн, 12-р сарын 20", "Аяга | 1 ширхэг | Захиалсан, 12-р сарын 20", "Таваг | 1 ширхэг | Цуцлагдсан, 1-р сарын 10-нд буцаалт тань орно", "Дэнлүү | 1 ширхэг | Авсан, 12-р сарын 20", "Зуух | 1 ширхэг | Замд. Ирэхэд SMS очно", "Цүнх | 1 ширхэг | Цуцлагдсан, 12-р сарын 20",
     ].map((row) => row));
     assert.ok((await rows())[4].endsWith("Хүргэлтэд бэлдэж байна"));
     const text = await body();
@@ -109,7 +109,7 @@ for (const size of SCREENS) {
     await flat();
     await shot(`goods-${size.width}`);
     assert.equal(await page.eval(() => document.querySelectorAll("main input").length), 0);
-    assert.equal(await page.eval(() => [...document.querySelectorAll("nav[aria-label=\"Үндсэн цэс\"] a")].map((e) => e.innerText.trim()).join()), "Нүүр,Миний захиалга,Сагс,Профайл");
+    assert.equal(await page.eval(() => [...document.querySelectorAll("nav[aria-label=\"Үндсэн цэс\"] a")].map((e) => e.innerText.trim().replace(/\s*(\d+)$/, " $1")).join()), "Нүүр,Миний захиалга 5,Сагс,Профайл", "ирсэн тоо «Ирсэн» нүдтэй ижил");
     assert.deepEqual(page.errors, []);
   });
 
@@ -187,7 +187,7 @@ for (const size of SCREENS) {
     assert.deepEqual(chosen().map((r) => r.body), [{ type: "DELIVERY", itemIds: ["c", "d"], payMethod: "QPAY", district: "Хан-Уул", khoroo: "5-р хороо", address: "12-р байр, 40 тоот" }]);
     assert.equal(await page.eval(() => location.pathname + location.search), "/t/pay/PH-ARR111?also=PH-ARR222");
     // Цэсэнд «Миний захиалга» идэвхтэй, «Сагс» биш.
-    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('header [aria-current="page"], nav[aria-label="Үндсэн цэс"] [aria-current="page"]')].filter((e) => e.getClientRects().length).map((e) => e.innerText.trim())), ["Миний захиалга"]);
+    assert.deepEqual(await page.eval(() => [...document.querySelectorAll('header [aria-current="page"], nav[aria-label="Үндсэн цэс"] [aria-current="page"]')].filter((e) => e.getClientRects().length).map((e) => e.innerText.trim().replace(/\s*(\d+)$/, " $1"))), ["Миний захиалга 5"]);
     // Хоёр захиалга, нэг QR, нийлбэр дүн.
     assert.deepEqual(server.qrs.map((qr) => [qr.codes, qr.amount]), [[["PH-ARR111", "PH-ARR222"], 8000]]);
     assert.equal(await page.eval(() => document.querySelectorAll('[role="img"][aria-label="QPay QR код"], img[alt="QPay QR код"]').length), 1);

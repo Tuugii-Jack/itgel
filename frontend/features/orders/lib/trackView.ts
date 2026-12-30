@@ -1,8 +1,9 @@
-import { dayLabel, dayTimeLabel, rangeLabel, refundPayoutLabel } from "@/lib/format";
+import { dayLabel, dayTimeLabel, refundPayoutLabel } from "@/lib/format";
 import { ITEM_FULFILMENT_LABEL } from "@/lib/fulfilment";
 import { leasingFeeHold, leasingHoldsGoods } from "@/lib/leasing";
 import type { Tone } from "@/components/ui";
 import type { GoodsState, MyOrder, OrderItem, OrderStatus, PublicOrder, TimelineStep } from "@/types";
+import { ON_ARRIVAL } from "./goods";
 
 type AnyOrder = PublicOrder | MyOrder;
 
@@ -16,14 +17,8 @@ export const STATUS_TONE: Record<OrderStatus, Tone> = {
   CANCELLED: "danger",
 };
 
-/** Багцын бодит ирэх огноо. Байхгүй бол таахгүй, `null`. */
-export function etaOf(order: AnyOrder): string | null {
-  const from = order.nextAction?.etaFrom ?? null;
-  const to = order.nextAction?.etaTo ?? null;
-  const first = from ?? to;
-  if (!first) return null;
-  return from && to ? rangeLabel(from, to) : dayLabel(first);
-}
+/** Захиалсан, замд яваа бараанд ирэх өдөр хэлэхгүй: ирмэгц мэдэгдэнэ. */
+const WAITS = `${ON_ARRIVAL}.`;
 
 /** Бэлэн бараа замд гардаггүй: серверийн шатуудад «Замд» байхгүй. */
 const isReadyStock = (order: AnyOrder) => !order.nextAction?.progress?.some((stage) => stage.key === "transit");
@@ -41,10 +36,8 @@ const restOnTheWay = (order: AnyOrder) => {
 
 /** Хуудасны гарчиг: захиалга одоо ямар байна, дараа нь юу болох вэ. */
 export function headlineOf(order: AnyOrder): { title: string; detail: string } {
-  const eta = etaOf(order);
   const detail = order.nextAction?.detail ?? "";
   const unpaid = order.paymentState === "UNPAID" && order.dueAmount > 0;
-  const waits = eta ? `${eta}-нд ирнэ. Ирмэгц утсанд тань мэдэгдэнэ.` : "Ирэх огноо тодорхой болмогц энд гарна. Ирмэгц утсанд тань мэдэгдэнэ.";
   if (order.status === "CANCELLED") {
     return { title: "Захиалга цуцлагдсан", detail: order.refundPayoutOn ? refundPayoutLabel(order.refundPayoutOn, order.refundPaid) : "Асуулт байвал бидэнтэй холбогдоно уу." };
   }
@@ -53,27 +46,25 @@ export function headlineOf(order: AnyOrder): { title: string; detail: string } {
   if (order.status === "NEW" && unpaid) return { title: "Төлбөр төлөгдөөгүй байна", detail };
   if (order.status === "ARRIVED") {
     if (leasingHoldsGoods(order)) return { title: "Бараа тань ирлээ", detail };
-    if (restOnTheWay(order)) return { title: "Үлдсэн бараа замд явж байна", detail: waits };
+    if (restOnTheWay(order)) return { title: "Үлдсэн бараа замд явж байна", detail: WAITS };
     if (deliveringOnly(order)) return { title: "Хүргэлтээр очно", detail: "Хүргэлтийн компани тантай холбогдоно." };
     return { title: "Бараа тань ирлээ", detail };
   }
-  if (order.items.some((item) => !item.cancelled && item.onTheWay)) return { title: "Замд явж байна", detail: waits };
-  // Бэлэн бараанд ирэх огноо гэж байхгүй.
-  return { title: "Захиалсан", detail: isReadyStock(order) && !eta ? detail : waits };
+  if (order.items.some((item) => !item.cancelled && item.onTheWay)) return { title: "Замд явж байна", detail: WAITS };
+  return { title: "Захиалсан", detail: isReadyStock(order) ? detail : WAITS };
 }
 
 /** «Миний захиалга»-аас нэг бараагаар нь орсон: гарчиг нь тэр барааных. */
 export function itemHeadline(order: AnyOrder, item: OrderItem): { title: string; detail: string } {
   const states = item.states ?? [], state = states.at(-1)?.state;
   if (item.cancelled || state === "CANCELLED") return { title: "Цуцлагдсан", detail: item.refundPayoutOn ? refundPayoutLabel(item.refundPayoutOn, item.refundPaid) : "Асуулт байвал бидэнтэй холбогдоно уу." };
-  const whole = headlineOf(order), eta = etaOf(order);
+  const whole = headlineOf(order);
   // Бүх бараа нь нэг төлөвтэй бол захиалгын гарчиг хангалттай.
   if (states.length === 0 || order.items.filter((row) => !row.cancelled).every((row) => row.stateLabel === item.stateLabel)) return whole;
-  const waits = eta && state === "ON_THE_WAY" ? `${eta}-нд ирнэ. Ирмэгц утсанд тань мэдэгдэнэ.` : "Ирмэгц утсанд тань мэдэгдэнэ.";
-  if (states.length > 1) return { title: `${item.stateLabel}`, detail: waits };
+  if (states.length > 1) return { title: `${item.stateLabel}`, detail: WAITS };
   if (state === "TAKEN") return { title: "Бараагаа авсан", detail: "Танд баярлалаа." };
   if (state === "ARRIVED") return leasingHoldsGoods(order) ? { title: "Бараа тань ирлээ", detail: "Төлбөрөө бүрэн төлсний дараа авна." } : { title: "Бараа тань ирлээ", detail: item.fulfilment ? `${item.fulfilment === "DELIVERY" ? "Хүргүүлэхээр" : "Дэлгүүрээс очиж авахаар"} сонгосон.` : "Авах аргаа сонгоно уу." };
-  return { title: state === "ON_THE_WAY" ? "Замд явж байна" : "Захиалсан", detail: waits };
+  return { title: state === "ON_THE_WAY" ? "Замд явж байна" : "Захиалсан", detail: WAITS };
 }
 
 /** Серверийн бодсон төлөв, авах аргатай нь. `hold` — лизингийн үлдэгдэл дутуу тул ирсэн ч авч болохгүй. */
@@ -97,11 +88,10 @@ const STEP_LABEL: Partial<Record<TimelineStep["key"], [past: string, future: str
 export type TrackStep = { key: string; label: string; when: string; state: TimelineStep["status"] };
 
 /**
- * Явцын мөрүүд. Болоогүй алхамд серверийн таамаг огноог харуулахгүй: зөвхөн багцын бодит ирэх огноо.
+ * Явцын мөрүүд. Болоогүй алхамд огноо харуулахгүй.
  * Бэлэн бараа замд гардаггүй: захиалга шууд «ирсэн» болоход тэр шатууд огноотой тэмдэглэгддэг ч харуулахгүй.
  */
 export function timelineOf(order: AnyOrder): TrackStep[] {
-  const eta = etaOf(order);
   const ready = isReadyStock(order);
   return (order.timeline ?? [])
     .filter((step) => !(ready && step.key === "in_transit"))
@@ -113,7 +103,7 @@ export function timelineOf(order: AnyOrder): TrackStep[] {
         key: step.key,
         // ADMIN дутуу төлбөртэй оруулсан бол сервер «Төлбөр орсон» биш «Захиалсан» гэнэ.
         label: (step.key === "confirmed" && happened ? step.label : STEP_LABEL[step.key]?.[happened ? 0 : 1]) ?? step.label,
-        when: step.at ? (exact ? dayTimeLabel(step.at) : dayLabel(step.at)) : step.key === "arrived" && eta ? eta : "",
+        when: step.at ? (exact ? dayTimeLabel(step.at) : dayLabel(step.at)) : "",
         state: step.status,
       };
     });
@@ -127,8 +117,7 @@ export function itemTimeline(order: AnyOrder, item: OrderItem): TrackStep[] {
     const at = STEP_AT[KEY_STATE[step.key] ?? ""];
     if (at === undefined) return step;
     const state: TrackStep["state"] = reached > at || (reached === at && at === 4) ? "done" : reached === at ? "current" : "pending";
-    const eta = step.key === "arrived" && state === "pending" && item.onTheWay ? (etaOf(order) ?? "") : "";
-    return { ...step, state, label: STEP_LABEL[step.key as TimelineStep["key"]]?.[state === "pending" ? 1 : 0] ?? step.label, when: state === "pending" ? eta : step.key in own ? (own[step.key] ? dayLabel(own[step.key]!) : "") : step.when };
+    return { ...step, state, label: STEP_LABEL[step.key as TimelineStep["key"]]?.[state === "pending" ? 1 : 0] ?? step.label, when: state === "pending" ? "" : step.key in own ? (own[step.key] ? dayLabel(own[step.key]!) : "") : step.when };
   });
 }
 const KEY_STATE: Partial<Record<string, GoodsState>> = { in_transit: "ON_THE_WAY", arrived: "ARRIVED", handed_over: "TAKEN" };

@@ -7,6 +7,7 @@ import { buttonClass, LinkPending, Slant } from "@/components/ui";
 import { BellIcon, BoxIcon, CheckIcon, CloseIcon, TruckIcon } from "@/components/ui/icons";
 import { OrderItemList } from "@/features/orders/components/OrderItemList";
 import { OrderMoney } from "@/features/orders/components/OrderMoney";
+import { ON_ARRIVAL } from "@/features/orders/lib/goods";
 import { money, phoneLabel, rangeLabel, refundPayoutLabel } from "@/lib/format";
 import { LEAD_TIME } from "@/lib/shopFacts";
 import type { OrderItem, PublicOrder, Store } from "@/types";
@@ -76,6 +77,7 @@ const isReady = (item: OrderItem) => item.itemStatus === "arrived" || (item.arri
 
 function arrivalOf(item: OrderItem, order: PublicOrder): string {
   if (isReady(item)) return order.isLeasing ? "Бэлэн байна." : "Бэлэн байна. Дэлгүүрээс авах, эсвэл хүргүүлэх боломжтой.";
+  if (item.onTheWay) return `Замд. ${ON_ARRIVAL}.`;
   const from = order.nextAction?.etaFrom ?? item.arriveFrom;
   const to = order.nextAction?.etaTo ?? item.arriveTo ?? from;
   return from && to ? `${rangeLabel(from, to)}-нд ирнэ.` : `${LEAD_TIME} ирнэ.`;

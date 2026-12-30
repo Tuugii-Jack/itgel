@@ -284,7 +284,12 @@ export function shopApi(routes = {}) {
     if (product) return { body: { data: product } };
     return (routes[`${method} ${path}`] ?? defaults[`${method} ${path}`] ?? (() => ({ body: { data: [] } })))(body, request);
   };
-  return answer;
+  /** `/me`-ийн улаан тоо жагсаалтынхтай нэг эхтэй: жинхэнэ сервер шиг. */
+  return (request) => {
+    const reply = answer(request), data = request.method === "GET" && request.path === "/me" ? reply?.body?.data : null;
+    if (!data || data.arrivedCount !== undefined) return reply;
+    return { ...reply, body: { ...reply.body, data: { ...data, arrivedCount: answer({ method: "GET", path: "/me/goods", query: "" })?.body?.meta?.counts?.arrived ?? 0 } } };
+  };
 }
 
 /**

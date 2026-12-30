@@ -232,9 +232,7 @@ export function customerNextActionOf(input: {
     return {
       key: 'wait_arrival',
       title: 'Одоо юу хийх вэ?',
-      detail: etaFrom
-        ? 'Бараа замд явж байна. Ирэх төлөвлөсөн огноог доор харна уу.'
-        : 'Бараа замд явж байна. Ирэх огноо хараахан тодорхойгүй.',
+      detail: 'Бараа замд явж байна. Ирэхэд SMS очно.',
       cta: 'contact',
       ...base,
       pickupQr: null,
