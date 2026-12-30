@@ -252,7 +252,10 @@ describe('хэрэглэгчийн жагсаалт', () => {
 
 describe('төлбөр дутуу', () => {
   /** Карго нь төлөгдөөгүй. */
-  const owe = async (one: Placed, cargoFee = 5_000) => { await prisma.order.update({ where: { id: one.id }, data: { cargoFee, dueAmount: cargoFee } }); };
+  const owe = async (one: Placed, cargoFee = 5_000) => {
+    await prisma.productRound.update({ where: { id: one.items[0]!.roundId }, data: { cargoFee } });
+    await prisma.order.update({ where: { id: one.id }, data: { cargoFee, dueAmount: cargoFee } });
+  };
   const pay = (one: Placed, amount = 5_000) => recordPayment({ orderId: one.id, kind: 'PAYMENT', amount, method: 'QPAY', actor: 'test', payeeKind: 'SHOP' });
 
   it('төлбөр дутуу нь хамгийн доор, жолоочид өгөгдөхгүй, бусад нь үргэлжилнэ; төлсний дараа хугацаа тэр мөчөөс эхэлнэ', async () => {

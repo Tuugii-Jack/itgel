@@ -167,6 +167,7 @@ async function fill(db: PrismaClient) {
     },
   });
   await db.orderItem.update({ where: { id: item.id }, data: { readyTransferId: transfer.id } });
+  await db.arrival.create({ data: { groupId: 'g', roundId: round.id, actor: 'test', allocations: { create: { orderItemId: item.id, qty: 1, arrivedAt: at } } } });
   const settlement = await db.itgelSettlement.create({
     data: {
       sourceOrderItemId: item.id, sourceOrderId: order.id, sourceOrderCode: order.code, customerId: customer.id, ownerAdminId: admin.id, productId: product.id, roundId: round.id,

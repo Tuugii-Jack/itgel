@@ -10,9 +10,13 @@ import {
 } from '../lib/options.js';
 import { skuKeyOf } from '../lib/skuStock.js';
 import { isOrdered } from '../modules/orders/state.js';
+import { recordArrivals, releaseArrivals, type ArrivalWrite } from './arrivals.js';
+import { unitCargoFee } from './cargoFee.js';
+import { recalcOrdersTotals } from './money.js';
 import { promoteOrdersToArrived } from './orders.js';
+import { lowerStorageFees } from './storageFee.js';
 import { syncDeliveriesWithArrivals } from '../lib/itemFulfilment.js';
-import { arrivedQtyOf, handedQtyOf, accountedQtyOf } from '../lib/itemQty.js';
+import { arrivedQtyOf, handedQtyOf, accountedQtyOf, pickableQtyOf } from '../lib/itemQty.js';
 import { lockedTransaction } from '../lib/retryDeadlock.js';
 import { qtyWithCourier } from '../modules/deliveries/withCourier.js';
 
@@ -236,6 +240,7 @@ export type RegisterArrivalResult = {
   ordersReverted: string[];
 };
 
+/** Авах боломжтой нэг ч ширхэгтэй, эсвэл бүтэн ирсэн мөртэй захиалга «Ирсэн» хэвээр. Үгүй бол замдаа буцна. */
 async function demoteOrdersMissingArrival(
   tx: Prisma.TransactionClient,
   orderIds: string[],
@@ -254,9 +259,9 @@ async function demoteOrdersMissingArrival(
   for (const order of orders) {
     const items = await tx.orderItem.findMany({
       where: { orderId: order.id, cancelledAt: null },
-      select: { qty: true, arrivedQty: true },
+      select: { qty: true, arrivedQty: true, handedOverQty: true, handedOverAt: true },
     });
-    if (items.some((i) => i.arrivedQty >= i.qty)) continue;
+    if (items.some((i) => i.arrivedQty >= i.qty || pickableQtyOf(i) > 0)) continue;
 
     await tx.order.update({
       where: { id: order.id },
@@ -351,6 +356,8 @@ export async function registerBatchArrivals(
       select: { id: true },
     });
     await lockOrders(tx, participatingOrders.map((order) => order.id));
+    // Үнийг түгжээний дараа уншина: зэрэг үнэ зассан бол шинэ үнээр нь.
+    const roundOf = new Map((await tx.productRound.findMany({ where: { batchId }, select: { id: true, cargoFee: true, cargoFees: { select: { skuKey: true, cargoFee: true } } } })).map((round) => [round.id, round]));
 
     const items = await tx.orderItem.findMany({
       where: {
@@ -442,6 +449,8 @@ export async function registerBatchArrivals(
       addQty: number;
       arrivedQty: number;
     }[] = [];
+    const writes: ArrivalWrite[] = [];
+    const releases: { orderItemId: string; qty: number }[] = [];
     const waveAllocations: { orderCode: string; add: number; selections: Record<string, string> }[] = [];
 
     for (const line of lines) {
@@ -491,6 +500,10 @@ export async function registerBatchArrivals(
         const waiting = pool.filter((i) => accountedQtyOf(i) < i.qty).map(toLine);
         const { allocations, unused: leftover } = allocateFifo(waiting, delta);
         unused += leftover;
+        writes.push({
+          roundId: line.roundId, selections: line.selections, cargoFee: unitCargoFee(roundOf.get(line.roundId), line.selections),
+          allocations: allocations.map((row) => ({ orderItemId: row.id, qty: row.add })),
+        });
         for (const row of allocations) {
           allocated += row.add;
           const item = pool.find((p) => p.id === row.id);
@@ -519,6 +532,7 @@ export async function registerBatchArrivals(
         }
         for (const row of changes) {
           released += -row.add;
+          releases.push({ orderItemId: row.id, qty: -row.add });
           const item = pool.find((p) => p.id === row.id);
           if (item) item.arrivedQty += row.add;
           const nextQty = item?.arrivedQty ?? 0;
@@ -533,6 +547,9 @@ export async function registerBatchArrivals(
         }
       }
     }
+
+    await recordArrivals(tx, writes, { actor, now });
+    await releaseArrivals(tx, releases, { waiting: true, now, undoneBy: actor });
 
     const promoted = await promoteOrdersToArrived(
       tx,
@@ -549,7 +566,11 @@ export async function registerBatchArrivals(
       `Багц "${batch.name}" — ирсэн тоо зассан`,
     );
 
-    await syncDeliveriesWithArrivals(tx, [...new Set([...arrivedOrderIds, ...maybeDemote])]);
+    const touched = [...new Set([...arrivedOrderIds, ...maybeDemote])];
+    await syncDeliveriesWithArrivals(tx, touched);
+    // Карго ирсэн ширхгээр нэмэгдэж, буцаасан ширхгийнх хасагдана.
+    await lowerStorageFees(tx, [...maybeDemote], now);
+    await recalcOrdersTotals(tx, touched);
 
     await writeArrivalNotes(tx, batch.id, actor, opts.notes);
 

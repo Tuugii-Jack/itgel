@@ -134,7 +134,7 @@ describe('гараар бүртгэх', () => {
   });
 
   it('лизинг: картаар, бэлнээр зөвхөн дэлгүүрийн хэсэг; лизингийн хэсэг зөвхөн дансаар', async () => {
-    const one = await order({ leasing: true });
+    const one = await order({ leasing: true, arrived: 1 });
     for (const method of ['CARD', 'CASH']) expect(await pay(one, method, { amount: 1_000, due: 11_000, payeeKind: 'LEASING' })).toMatchObject({ status: 409, code: 'LEASING_BANK_ONLY' });
     expect((await pay(one, 'CASH', { amount: 3_000, due: 3_000 })).status).toBe(400);
     expect(await pay(one, 'CASH', { amount: 3_001, due: 3_000, payeeKind: 'SHOP' })).toMatchObject({ status: 409, details: { maxAmount: 3_000 } });
@@ -373,7 +373,7 @@ describe('буруу бүртгэснийг залруулах', () => {
     expect(await give(out)).toBe('');
     expect((await preview(out, (await out.now()).payments[0]!.id)).data).toMatchObject({ courierQty: 1, handedQty: 0, dueAfter: 10_000 });
 
-    const leasing = await order({ leasing: true });
+    const leasing = await order({ leasing: true, arrived: 1 });
     await prisma.setting.upsert({ where: { id: 1 }, create: { id: 1, leasingSettlementAdminId: who.LEASING.id }, update: { leasingSettlementAdminId: who.LEASING.id } });
     expect((await pay(leasing, 'BANK_TRANSFER', { amount: 1_000, due: 11_000, payeeKind: 'LEASING' })).message).toBe('');
     expect(await prisma.itgelSettlement.count({ where: { sourceOrderId: leasing.id } })).toBe(1);

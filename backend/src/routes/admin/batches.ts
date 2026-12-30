@@ -40,8 +40,8 @@ import { roundStats } from '../../services/roundStats.js';
 import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { syncTransit, syncTransitOfRounds } from '../../modules/orders/transit.js';
 import { batchSummary } from '../../services/serialize.js';
-import { syncCargoFeesForRounds, unitCargoFee } from '../../services/cargoFee.js';
-import { skuKeyOf } from '../../lib/skuStock.js';
+import { editCargoPrices, lockRoundOrders } from '../../services/cargoPrices.js';
+import { closeStaleInvoices } from '../../integrations/qpay/ledger.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export const adminBatchesRouter = Router();
@@ -385,8 +385,8 @@ adminBatchesRouter.patch(
 );
 
 /**
- * POST /batches/:id/cargo-fees — бараа/сонголт бүрийн нэгж карго үнийг хадгалж,
- * холбоотой захиалгын `cargoFee` / `dueAmount`-г шинэчилнэ.
+ * POST /batches/:id/cargo-fees — бараа/сонголт бүрийн нэгж карго үнийг хадгална. Каргогоо төлөөгүй хүнд л үйлчилнэ (`editCargoPrices`):
+ * хэдэн хүнийх өөрчлөгдсөн, хэдэнд нь хуучнаараа үлдсэнийг буцаана. Хуучин дүнтэй QR хаагдана.
  */
 adminBatchesRouter.post(
   '/:id/cargo-fees',
@@ -444,54 +444,18 @@ adminBatchesRouter.post(
       throw badRequest('Зарим бараа энэ багцад хамаарахгүй.');
     }
 
-    await lockedTransaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "ProductRound" WHERE id IN (${Prisma.join([...uniqueIds].sort())}) ORDER BY id FOR UPDATE`;
-      const saved = new Map((await tx.productRound.findMany({
-        where: { id: { in: uniqueIds } }, select: { id: true, cargoFee: true, cargoFees: true },
-      })).map((round) => [round.id, round]));
-      for (const item of items) {
-        const round = saved.get(item.roundId);
-        const lines = item.variants?.length ? item.variants : [{ selections: {}, seen: item.seen }];
-        if (lines.some((line) => line.seen !== undefined && line.seen !== unitCargoFee(round, line.selections))) {
-          throw conflict('Карго үнийг энэ хооронд өөр хүн өөрчилсөн байна. Шинэ үнийг шалгаад дахин хадгална уу.', { code: 'CARGO_CHANGED' });
-        }
-        await tx.productRound.update({
-          where: { id: item.roundId },
-          data: { cargoFee: item.cargoFee },
-        });
-        await tx.roundCargoFee.deleteMany({ where: { roundId: item.roundId } });
-        const variants = item.variants ?? [];
-        const rows = new Map<
-          string,
-          { selections: Record<string, string>; cargoFee: number }
-        >();
-        for (const row of variants) {
-          const key = skuKeyOf(row.selections);
-          if (!key) continue;
-          rows.set(key, { selections: row.selections, cargoFee: row.cargoFee });
-        }
-        if (rows.size === 0) continue;
-        await tx.roundCargoFee.createMany({
-          data: [...rows.entries()].map(([skuKey, row]) => ({
-            roundId: item.roundId,
-            skuKey,
-            selections: row.selections,
-            cargoFee: row.cargoFee,
-          })),
-        });
-      }
-    });
-    const updatedCount = await syncCargoFeesForRounds(prisma, uniqueIds);
+    const result = await lockedTransaction(async (tx) => editCargoPrices(tx, items, await lockRoundOrders(tx, uniqueIds)));
+    const qr = await closeStaleInvoices(result.orderIds);
 
     await audit({
       actor: actorOf(req),
       action: 'UPDATE_CARGO_FEES',
       entity: 'Batch',
       entityId: batch.id,
-      after: { items, ordersUpdated: updatedCount },
+      after: { items, ordersUpdated: result.orderIds.length, changed: result.changed, kept: result.kept, qr },
     });
 
-    res.json({ data: { saved: uniqueIds.length, ordersUpdated: updatedCount } });
+    res.json({ data: { saved: uniqueIds.length, ordersUpdated: result.orderIds.length, changed: result.changed, kept: result.kept, qrLeft: qr.left } });
   }),
 );
 

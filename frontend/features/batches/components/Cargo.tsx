@@ -50,7 +50,8 @@ export function Cargo({ batch, onSaved, onUnsaved }: { batch: AdminBatchDetail; 
       setDraft({});
       setFill({});
       setAsking(false);
-      toast.success(result.ordersUpdated > 0 ? `Карго хадгалагдлаа. ${result.ordersUpdated} захиалга шинэчлэгдсэн.` : "Карго хадгалагдлаа.");
+      toast.success(["Карго хадгалагдлаа.", result.changed > 0 && `${result.changed} хүнд өөрчлөгдсөн.`, result.kept > 0 && `Төлсөн ${result.kept} хүнд хуучнаараа.`].filter(Boolean).join(" "));
+      if (result.qrLeft > 0) toast.error(`Хуучин дүнтэй ${result.qrLeft} QR хаагдсангүй. Дахин хадгалбал хаана.`);
       await onSaved();
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "Карго хадгалж чадсангүй.");
@@ -92,7 +93,7 @@ export function Cargo({ batch, onSaved, onUnsaved }: { batch: AdminBatchDetail; 
           {canEdit && !asking && <Button disabled={invalid || changed.length === 0} onClick={() => setAsking(true)}>Карго хадгалах</Button>}
         </div>
         {invalid && <div className="mt-3"><ErrorNote>Карго үнийг бүхэл төгрөгөөр бичнэ үү.</ErrorNote></div>}
-        {asking && canEdit && <div className="mt-3"><Confirm question="Карго үнийг хадгалах уу?" yes="Тийм, хадгалах" busyText="Хадгалж байна…" onNo={() => setAsking(false)} onYes={save}>Нийт {money(total)} болно. Энэ багцын захиалгуудын төлөх дүн шинээр бодогдоно.</Confirm></div>}
+        {asking && canEdit && <div className="mt-3"><Confirm question="Карго үнийг хадгалах уу?" yes="Тийм, хадгалах" busyText="Хадгалж байна…" onNo={() => setAsking(false)} onYes={save}>Нийт {money(total)} болно. Каргогоо төлөөгүй хүмүүсийн төлөх дүн шинээр бодогдоно, төлсөнд хуучнаараа.</Confirm></div>}
         {error && <div className="mt-3"><ErrorNote>{error}</ErrorNote></div>}
       </Panel>
     </div>
