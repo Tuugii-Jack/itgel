@@ -8,8 +8,8 @@ import { DEFAULT_PRODUCT_PRINT, printProductOrders, rowToPrintProduct } from "@/
 import { updateWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import { useCargoList } from "../hooks/useCargoList";
 import { chunksOf, countText, dayTitle } from "../lib/cargo";
-import { DayList } from "./DayList";
-import { Ahead, GoodRow, SelectBar, Variants } from "./parts";
+import { CargoDays } from "./DayList";
+import { Ahead, GoodRow, PeopleLink, SelectBar, Variants } from "./parts";
 import { useShipFlow } from "./useShipFlow";
 
 /** 1. Хаагдсан, замд гараагүй бараа. Хэвлээд «Замд» болгоно. */
@@ -46,10 +46,10 @@ export function PrintStage({ q, good, refresh }: { q: string; good: string; refr
       </SelectBar>
       {error && <Ahead className="mb-3.5"><ErrorNote>{error}</ErrorNote></Ahead>}
       {flow.node}
-      <DayList stage="print" list={list} good={good} empty="Хэвлэх бараа алга. Захиалга нь хаагдсан, замд гараагүй бараа энд гарна."
+      <CargoDays stage="print" list={list} good={good} empty="Хэвлэх бараа алга. Захиалга нь хаагдсан, замд гараагүй бараа энд гарна."
         action={(day) => <Button size="sm" variant="outline" aria-label={`${dayTitle("print", day.day)}: хэвлэх`} disabled={!list.fresh} busyText="" onClick={() => begin("print", ids(day.goods))}><Printer className="size-[18px]" aria-hidden />Хэвлэх</Button>}
-        row={(row, id, focus) => <GoodRow key={id} name={row.name} image={row.image} roundId={row.roundId} picked={list.picks.has(id)} locked={!list.fresh} focus={focus} onPick={(on) => list.pick([{ id, qty: row.qty }], on)}
-          note={(row.unpaidQty ?? 0) > 0 && `Тоонд ороогүй: ${row.unpaidQty} ш төлөөгүй.`} variants={<Variants rows={row.byVariant} />} qty={`${row.qty} ш`} people={row.customerCount} />} />
+        row={(row, id, focus) => <GoodRow key={id} name={row.name} image={row.image} picked={list.picks.has(id)} locked={!list.fresh} focus={focus} onPick={(on) => list.pick([{ id, qty: row.qty }], on)}
+          note={(row.unpaidQty ?? 0) > 0 && `Тоонд ороогүй: ${row.unpaidQty} ш төлөөгүй.`} variants={<Variants rows={row.byVariant} />} qty={`${row.qty} ш`} people={<PeopleLink roundId={row.roundId} name={row.name} people={row.customerCount} />} />} />
     </>
   );
 }

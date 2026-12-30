@@ -8,6 +8,7 @@ import { ProductImage } from "@/components/ProductImage";
 import { IconButton, LinkButton, LinkPending, Pressable } from "@/components/ui";
 import { selectionValues } from "@/lib/options";
 import { updateWorkspaceQuery } from "@/lib/useWorkspaceQuery";
+import { productHref } from "../lib/cargo";
 
 /** Дарах талбар нь 44px, харагдах өндөр нь мөрийнхөө хэмжээтэй холбоос. */
 const LINK = "press relative font-semibold text-secondary underline underline-offset-3 before:absolute before:-inset-x-1 before:top-1/2 before:h-11 before:-translate-y-1/2";
@@ -76,30 +77,43 @@ export function Variants({ rows }: { rows: { selections: Record<string, string>;
 
 /** Энэ барааг хэн хэн захиалсан. */
 export function PeopleLink({ roundId, name, people }: { roundId: string; name: string; people: number }) {
-  return <Link href={`/workspace/shop/orders/by-product?round=${encodeURIComponent(roundId)}`} prefetch={false} aria-label={`${name}: ${people} хүн`} className={`tnum text-[15px] whitespace-nowrap ${LINK}`}>{people} хүн<LinkPending /></Link>;
+  return <Link href={productHref(roundId)} prefetch={false} aria-label={`${name}: ${people} хүн`} className={`tnum text-[15px] whitespace-nowrap ${LINK}`}>{people} хүн<LinkPending /></Link>;
+}
+/** «Бараагаар»-т захиалсан хүмүүсийг нь мөрийн доор нээж хаана. */
+export function PeopleToggle({ name, people, open, onToggle }: { name: string; people: number; open: boolean; onToggle: () => void }) {
+  return <Pressable aria-label={`${name}: ${people} хүн`} aria-expanded={open} onClick={onToggle} className={`tnum inline-flex min-h-0! items-center gap-0.5 text-[15px] whitespace-nowrap ${LINK}`}>{people} хүн<ChevronDown className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden /></Pressable>;
+}
+/** «Ачаа»-гийн аль хэсэгт, тэр бараатайгаа. */
+export function PlaceLink({ href, name, children }: { href: string; name: string; children: string }) {
+  return <Link href={href} prefetch={false} aria-label={`${name}: ${children}`} className={`tnum text-[16px] ${LINK}`}>{children}<LinkPending /></Link>;
 }
 
 /** Нэг барааны мөр, утсанд карт. `focus` — холбоосоор нээсэн бараа: түүн дээр очно. */
-export function GoodRow({ name, image, picked, locked, focus, onPick, note, variants, qty, people, roundId, onMore, action }: {
-  name: string; image: string | null; picked: boolean; locked: boolean; focus: boolean; onPick: (on: boolean) => void; note?: ReactNode; variants: ReactNode; qty: ReactNode; people: number; roundId: string;
+export function GoodRow({ name, image, picked, locked, focus, onPick, note, variants, qty, people, onName, onMore, action, below }: {
+  name: string; image: string | null; picked: boolean; locked: boolean; focus: boolean; onPick: (on: boolean) => void; note?: ReactNode; variants: ReactNode; qty: ReactNode; people: ReactNode;
+  /** Нэрэн дээр дарахад. */
+  onName?: () => void;
   /** «…»: тэмдэглэл, засвар, түүх. */
   onMore?: () => void; action?: ReactNode;
+  /** Мөрийн доор нээгдэх хэсэг. */
+  below?: ReactNode;
 }) {
   const row = useRef<HTMLLIElement>(null);
   useEffect(() => { if (focus) row.current?.scrollIntoView({ block: "center" }); }, [focus]);
   return (
-    <li ref={row} aria-current={focus || undefined} className={`flex flex-wrap items-start gap-x-2 gap-y-2 border-t border-line p-2 md:flex-nowrap md:items-center md:gap-x-3 md:pr-3 has-[[role=alertdialog]]:flex-wrap ${focus ? "bg-primary-soft" : ""}`}>
+    <li ref={row} aria-current={focus || undefined} className={`flex flex-wrap items-start gap-x-2 gap-y-2 border-t border-line p-2 md:flex-nowrap md:items-center md:gap-x-3 md:pr-3 has-[[role=alertdialog]]:flex-wrap ${below ? "md:flex-wrap!" : ""} ${focus ? "bg-primary-soft" : ""}`}>
       <Check label={`${name} сонгох`} checked={picked} disabled={locked} onChange={onPick} />
       <ProductImage src={image} alt="" sizes="52px" className="size-[52px] shrink-0 rounded-[9px]" />
       <div className="min-w-0 flex-1">
-        <h3 className="m-0 text-[16px] leading-[1.3] font-bold wrap-anywhere">{name}</h3>
+        <h3 className="m-0 text-[16px] leading-[1.3] font-bold wrap-anywhere">{onName ? <Pressable onClick={onName} className="min-h-0! text-left font-bold wrap-anywhere hover:underline">{name}</Pressable> : name}</h3>
         {note && <div className="tnum text-[15px] leading-[1.4] text-ink-2">{note}</div>}
         <div className="mt-1.5 max-md:hidden">{variants}</div>
       </div>
-      <div className="tnum shrink-0 pt-1 text-right md:pt-0"><strong className="block text-[17px] leading-[1.3] text-secondary">{qty}</strong><PeopleLink roundId={roundId} name={name} people={people} /></div>
+      <div className="tnum shrink-0 pt-1 text-right md:pt-0"><strong className="block text-[17px] leading-[1.3] text-secondary">{qty}</strong>{people}</div>
       {onMore && <IconButton label={`${name}: дэлгэрэнгүй`} onClick={onMore}><MoreHorizontal className="size-6" aria-hidden /></IconButton>}
       <div className="w-full pl-[52px] md:hidden">{variants}</div>
       {action && <div className="flex w-full justify-end max-md:pl-[52px] md:w-auto has-[[role=alertdialog]]:w-full has-[[role=alertdialog]]:pl-0">{action}</div>}
+      {below && <div className="w-full md:pl-[52px]">{below}</div>}
     </li>
   );
 }

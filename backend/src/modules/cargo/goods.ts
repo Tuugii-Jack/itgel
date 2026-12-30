@@ -20,7 +20,7 @@ import { goodChanges } from './history.js';
 export const CARGO_STAGES = ['print', 'transit', 'arrived'] as const;
 export type CargoStage = (typeof CARGO_STAGES)[number];
 /** `day` хоосон бол огноо нь бүртгэгдээгүй. `goods` нь нэрээр эрэмбэлэгдсэн. */
-export type CargoDay = { day: string | null; goods: { id: string; qty: number }[]; images: string[] };
+export type CargoDay = { day: string | null; goods: { id: string; qty: number; total?: number }[]; images: string[] };
 
 const IMAGES = 6, ARRIVED_DAYS = 30;
 const pieces = Prisma.sql`LEAST(GREATEST(i."arrivedQty", 0), i.qty)`;
@@ -37,13 +37,14 @@ async function qtyOf(roundIds: string[]): Promise<Map<string, RoundQty>> {
   return new Map(rows.map(({ id, ...row }) => [id, row]));
 }
 
-type Row = { id: string; day: string | null; name: string; image: string | null; qty: number };
-function daysOf(rows: Row[], newestFirst: boolean): CargoDay[] {
-  const days = new Map<string | null, Row[]>();
+/** `total` — барааны дүн, «Бараагаар»-т. */
+export type DayGood = { id: string; day: string | null; name: string; image: string | null; qty: number; total?: number };
+export function daysOf(rows: DayGood[], newestFirst: boolean): CargoDay[] {
+  const days = new Map<string | null, DayGood[]>();
   for (const row of rows) if (row.qty > 0) days.set(row.day, [...(days.get(row.day) ?? []), row]);
   return [...days].sort(([a], [b]) => (a === null ? 1 : b === null ? -1 : newestFirst ? b.localeCompare(a) : a.localeCompare(b))).map(([day, own]) => {
     own.sort((a, b) => a.name.localeCompare(b.name, 'mn') || a.id.localeCompare(b.id));
-    return { day, goods: own.map(({ id, qty }) => ({ id, qty })), images: [...new Set(own.flatMap((row) => (row.image ? [row.image] : [])))].slice(0, IMAGES) };
+    return { day, goods: own.map(({ id, qty, total }) => ({ id, qty, ...(total !== undefined && { total }) })), images: [...new Set(own.flatMap((row) => (row.image ? [row.image] : [])))].slice(0, IMAGES) };
   });
 }
 
@@ -86,7 +87,8 @@ export async function shortGoods(): Promise<{ id: string; name: string; waiting:
     .sort((a, b) => at.get(a.id)!.getTime() - at.get(b.id)!.getTime() || a.id.localeCompare(b.id));
 }
 
-const ubDay = (at: Prisma.Sql) => Prisma.sql`to_char(${at} + interval '8 hours', 'YYYY-MM-DD')`;
+/** Улаанбаатарын өдөр. */
+export const ubDay = (at: Prisma.Sql) => Prisma.sql`to_char(${at} + interval '8 hours', 'YYYY-MM-DD')`;
 /** Ирэлтийн бүртгэлгүй хуучин ирсэн ширхэг. */
 const unrecorded = Prisma.sql`(${pieces} - COALESCE((SELECT SUM(x.qty) FROM "ArrivalAllocation" x WHERE x."orderItemId" = i.id), 0))`;
 const OLD = Prisma.sql`
@@ -95,10 +97,13 @@ const OLD = Prisma.sql`
   WHERE r."closeAt" IS NOT NULL AND i."cancelledAt" IS NULL AND i."arrivedQty" > 0 AND o."deletedAt" IS NULL AND o.status <> 'CANCELLED' AND ${unrecorded} > 0
   GROUP BY 1, 2`;
 
+/** Нэрээр хайх `ILIKE`-ийн хэв. */
+export const likeOf = (q: string | undefined) => q && `%${q.replace(/[\\%_]/g, '\\$&')}%`;
+
 /** Шинэ 30 өдөр. `before` — өмнөх хуудасны хамгийн хуучин өдөр, `good` — нэг гаргалтын ирэлтүүд. Огноогүй нь хамгийн сүүлд. */
 async function arrivedDays(q: string | undefined, before: string | undefined, good: string | undefined): Promise<{ days: CargoDay[]; more: boolean }> {
-  const like = q && `%${q.replace(/[\\%_]/g, '\\$&')}%`;
-  const rows = await prisma.$queryRaw<(Omit<Row, 'image'> & { image: string | null; place: number })[]>`
+  const like = likeOf(q);
+  const rows = await prisma.$queryRaw<(Omit<DayGood, 'image'> & { image: string | null; place: number })[]>`
     WITH a AS (
       SELECT a."groupId" || ':' || a."roundId" AS id, a."roundId", ${ubDay(Prisma.sql`MIN(a."arrivedAt")`)} AS day, SUM(x.qty)::int AS qty
       FROM "Arrival" a JOIN "ArrivalAllocation" x ON x."arrivalId" = a.id WHERE a."undoneAt" IS NULL GROUP BY a."groupId", a."roundId"

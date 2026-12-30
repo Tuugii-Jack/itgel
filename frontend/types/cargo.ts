@@ -2,7 +2,7 @@
 export type CargoStage = "print" | "transit" | "arrived";
 
 /** Өдрийн хаалттай мөр. Бараа нь нээхэд л татагдана. `day` хоосон бол огноо нь бүртгэгдээгүй. */
-export interface CargoDay { day: string | null; goods: { id: string; qty: number }[]; images: string[] }
+export interface CargoDay { day: string | null; goods: { id: string; qty: number; /** «Бараагаар»: барааны дүн. */ total?: number }[]; images: string[] }
 
 export interface CargoVariant { selections: Record<string, string>; ordered: number; arrived: number; waiting: number; /** Сүүлийн үнэ. Тавигдаагүй бол `null`. */ cargoFee: number | null }
 

@@ -50,26 +50,6 @@ const payout = (i, day, extra = {}) => ({ day, customerId: `r${i}`, name: NAMES[
 /** Энэ сарын 10-нд бүгд буцаасан, 20-нд `n` хүн, 30-нд 2 хүн. */
 const payoutsOf = (n) => [payout(900, "10", { paid: true }), ...Array.from({ length: n }, (_, i) => payout(i, "20")), payout(901, "30"), payout(902, "30")];
 
-/* --- Замд гарсан ачаа («Байгаа ачаанд») --- */
-const variant = (label, orderedQty, arrivedQty, cargoFee = 5000) => ({ key: label, label, selections: label === "Үндсэн" ? {} : { Сонголт: label }, orderedQty, arrivedQty, remainingQty: orderedQty - arrivedQty, waitingCustomers: orderedQty - arrivedQty, handedOverQty: 0, cargoFee });
-const goods = (id, name, variants) => ({ roundId: id, roundNo: 1, productId: id, name, image: picture, sellPrice: 285000, costPrice: 0, cargoFee: 5000, status: "CLOSED", closeAt: noon(ubDay(-4)), orderedQty: 0, customerCount: 0, variants });
-const PROGRESS = { in_transit: "Замд яваа", partial: "Хэсэгчлэн ирсэн", complete: "Бүрэн ирсэн", mismatch: "Зөрүүтэй" };
-const STAGE = { IN_TRANSIT: "Зам дээр", AT_WAREHOUSE: "Агуулахад", DONE: "Дууссан" };
-const batchOf = (id, name, stage, products, extra = {}) => ({ id, name, stage, cargoRef: "MN-2412", deadline: null, closedAt: null, weightKg: 412, etaFrom: noon(ubDay(9)), etaTo: noon(ubDay(14)), createdAt: noon(ubDay(-4)), products, unlinked: 0, notes: [], ...extra });
-const batchesOf = (n) => [
-  batchOf("b2", "12-р сарын 2-р ачаа", "AT_WAREHOUSE", [goods("g1", "Хувцасны өлгүүр тавиур", [variant("160 см, хар", 12, 8), variant("200 см, хар", 6, 3), variant("120 см, цагаан", 5, 5)]), goods("g2", "Үүдний өлгүүртэй гутлын шүүгээ", [variant("Үндсэн", 18, 10)]), goods("g3", KETTLE, [variant("Цэнхэр", 15, 9), variant("Цагаан", 8, 6)])]),
-  batchOf("b1", "12-р сарын 3-р ачаа", "IN_TRANSIT", [goods("g4", "Модон ор", [variant("160 × 200", 40, 0), variant("180 × 200", 32, 0)])]),
-  batchOf("b4", "12-р сарын 4-р ачаа", "IN_TRANSIT", [goods("g5", "Итали хос ширээ", [variant("Үндсэн", 27, 0)])], { unlinked: 3 }),
-  batchOf("b0", "12-р сарын 1-р ачаа", "DONE", [goods("g6", "Охидын ягаан куртик", [variant("110", 66, 66)])]),
-  ...Array.from({ length: n }, (_, i) => batchOf(`x${i}`, `${11 - (i % 11)}-р сарын ${i}-р ачаа`, "DONE", [goods(`gx${i}`, "Модон ор", [variant("Үндсэн", 4, 4)])])),
-];
-const batchView = (batch) => {
-  const all = batch.products.flatMap((product) => product.variants);
-  const linkedQty = sum(all, (v) => v.orderedQty), arrivedQty = sum(all, (v) => v.arrivedQty);
-  const progress = batch.unlinked ? "mismatch" : arrivedQty === 0 ? "in_transit" : arrivedQty < linkedQty ? "partial" : "complete";
-  const head = { ...batch, products: undefined, unlinked: undefined, notes: undefined };
-  return { ...head, stageLabel: STAGE[batch.stage], orderedQty: linkedQty + batch.unlinked, linkedQty, unlinkedQty: batch.unlinked, arrivedQty, remainingQty: linkedQty - arrivedQty, progress, progressLabel: PROGRESS[progress], totalValue: 0 };
-};
 /** backend/src/lib/smsPreview: илгээх хүмүүс, бичвэрийн хээ. */
 export const smsToken = (rows) => createHash("sha256").update(["shop", "order", ...rows.map((entry) => `${entry.orderId}\n${entry.text}`).sort()].join("\n--\n")).digest("hex");
 
@@ -79,11 +59,11 @@ const roundOf = (i) => {
   const closed = i % 4 < 2, closeAt = noon(ubDay(closed ? -3 - (i % 40) : 5 + (i % 9)));
   const byVariant = i % 4 === 1 ? [{ selections: {}, size: null, color: null, qty: 18 }] : [["160 см", 21], ["200 см", 12], ["120 см", 13]].map(([size, qty]) => ({ selections: { Хэмжээ: size, Өнгө: "хар" }, size, color: "хар", qty }));
   const qty = sum(byVariant, (entry) => entry.qty);
-  return { roundId: `k${i}`, roundNo: 1 + (i % 7), productId: `k${i}`, name: i < 4 ? PRODUCTS[i] : `${PRODUCTS[i % 4]} ${i}`, image: picture, status: closed ? "CLOSED" : "ACTIVE", closed, batch: null, arrivedQty: 0, leadMinDays: 10, leadMaxDays: 15, closeAt, createdAt: noon(ubDay(-20)), daysOpen: 12, daysSinceClose: closed ? 3 : null, sellPrice: 285000, customerCount: 38, orderCount: 39, qty, revenue: qty * 285000, byKind: [{ kind: "Хэмжээ", rows: [{ value: "160 см", qty: 21 }] }], byVariant };
+  return { roundId: `k${i}`, roundNo: 1 + (i % 7), productId: `k${i}`, name: i < 4 ? PRODUCTS[i] : `${PRODUCTS[i % 4]} ${i}`, image: picture, status: closed ? "CLOSED" : "ACTIVE", closed, shipped: false, arrivedQty: 0, closeAt, createdAt: noon(ubDay(-20)), daysOpen: 12, daysSinceClose: closed ? 3 : null, sellPrice: 285000, customerCount: 38, orderCount: 39, qty, revenue: qty * 285000, byKind: [{ kind: "Хэмжээ", rows: [{ value: "160 см", qty: 21 }] }], byVariant };
 };
 const buyersOf = (round) => Array.from({ length: round.customerCount }, (_, i) => {
   const { customer, code, status, statusLabel, paymentState, dueAmount, paymentClaimedAt, createdAt, id } = row(i, round.closed ? "CONFIRMED" : "NEW", ["paid", "claimed", "unpaid"][i % 3]);
-  return { orderId: id, code, status, statusLabel, paymentState, dueAmount, paymentClaimedAt, createdAt, customer: round.name === LONG.product ? { ...customer, name: LONG.name } : customer, selections: round.byVariant[i % round.byVariant.length].selections, size: null, color: null, qty: 1 + (i % 2), unitPrice: 285000, total: 285000, cancelled: i === 7, cancelReason: null };
+  return { orderId: id, code, status, statusLabel, paymentState, dueAmount, paymentClaimedAt, createdAt, customer: round.name === LONG.product ? { ...customer, name: LONG.name } : customer, selections: round.byVariant[i % round.byVariant.length].selections, size: null, color: null, qty: 1 + (i % 2), unitPrice: 285000, total: 285000, cancelled: i === 7, ordered: i !== 8, cancelReason: null };
 });
 
 /** Хүн, бараа, багц, сонголт, хаяг, банк бүрийг урт болгоно. */
@@ -92,13 +72,12 @@ function stretch(server) {
   server.orders.forEach(customer);
   server.deliveries.forEach((entry) => { customer(entry.order); Object.assign(entry, { addressText: LONG.name, khoroo: LONG.name, courierName: entry.courierName && LONG.name }); entry.order.items[0].name = LONG.product; entry.order.note &&= LONG.name; });
   server.payouts.forEach((entry) => Object.assign(entry, { name: LONG.name, bankName: entry.bankName && LONG.name, bankAccountName: entry.bankName && LONG.name, goods: ["Тавиур 000RET", "Тавиур 001RET", "Тавиур 002RET", "Тавиур 003RET"] }));
-  server.batches.forEach((batch) => { batch.name = LONG.batch; batch.products.forEach((product) => { product.name = LONG.product; product.variants.forEach((v) => { v.label = LONG.name; }); }); });
   server.rounds.forEach((round) => { round.name = LONG.product; round.byVariant.forEach((v) => { v.selections = { Хэмжээ: LONG.name }; }); });
 }
 
-export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, deliveries = 6, payouts = 4, batches = 0, rounds = 9, orders = arrived(arrivedCount) } = {}) {
+export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, deliveries = 6, payouts = 4, rounds = 9, orders = arrived(arrivedCount) } = {}) {
   return adminServer({ role, orders, more: (server, { full, refuse, write }) => {
-    Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), trips: [], busy: false, refuseTrip: {}, couriers: couriersOf(), payouts: payoutsOf(payouts), batches: batchesOf(batches), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), shipKeys: new Map(), shipments: new Map(), slow: {} });
+    Object.assign(server, { goods: new Map(), deliveries: deliveriesOf(deliveries), trips: [], busy: false, refuseTrip: {}, couriers: couriersOf(), payouts: payoutsOf(payouts), rounds: Array.from({ length: rounds }, (_, i) => roundOf(i)), shipKeys: new Map(), shipments: new Map(), slow: {} });
     if (long) stretch(server);
     const reply = (data, meta) => ({ delay: server.delay, body: { data, ...(meta && { meta }) } });
     Object.assign(server, { cash: [], counterDone: new Map(), qpayPaid: false });
@@ -279,55 +258,49 @@ export function stockServer({ role = "ADMIN", long = false, arrivedCount = 4, de
         return { body: { data: returnsFor(body.days) } };
       });
       /* Бараагаар */
-      const stateOf = (round) => round.state ?? (round.batch ? "transit" : round.closed ? "waiting" : "open"), viewOf = (round) => ({ ...round, state: stateOf(round) });
-      if (path === "/admin/orders/by-product/dates") return reply(server.rounds.filter((round) => !query.get("state") || stateOf(round) === query.get("state")).map((round) => { const [year, month, date] = round.closeAt.slice(0, 10).split("-").map(Number); return { date: round.closeAt.slice(0, 10), year, month, day: date, count: 1 }; }).filter((row, i, all) => all.findIndex((other) => other.date === row.date) === i));
-      if (path === "/admin/orders/by-product") {
-        const text = (query.get("q") ?? "").toLowerCase(), size = Number(query.get("pageSize")), page = Number(query.get("page")), days = (query.get("days") ?? "").split(",").filter(Boolean).map(Number);
-        const found = server.rounds.filter((round) => round.name.toLowerCase().includes(text) && (!query.get("month") || Number(round.closeAt.slice(5, 7)) === Number(query.get("month"))) && (days.length === 0 || days.includes(Number(round.closeAt.slice(8, 10))))).map(viewOf);
-        const list = found.filter((round) => !query.get("state") || round.state === query.get("state")), counts = Object.fromEntries(["open", "waiting", "transit"].map((state) => [state, found.filter((round) => round.state === state).length]));
-        return reply(list.slice((page - 1) * size, page * size), { total: list.length, page, pageSize: size, pages: Math.max(1, Math.ceil(list.length / size)), counts });
+      const stateOf = (round) => round.state ?? (!round.closed ? "open" : !round.shipped ? "waiting" : round.arrivedQty < round.qty ? "transit" : "arrived");
+      const dayAt = (round) => (round.closeAt === null ? null : new Date(new Date(round.closeAt).getTime() + 8 * HOUR).toISOString().slice(0, 10));
+      if (path === "/admin/orders/by-product/dates") {
+        const days = server.rounds.filter((round) => round.closed === (query.get("tab") === "closed") && round.closeAt).map(dayAt);
+        return reply([...new Set(days)].sort().reverse().map((date) => { const [year, month, day] = date.split("-").map(Number); return { date, year, month, day, count: days.filter((one) => one === date).length }; }));
       }
+      /* Дүрэм нь backend/src/modules/orders/byProductDays.ts-тэй ижил. */
+      if (path === "/admin/orders/by-product/days") {
+        const text = (query.get("q") ?? "").toLowerCase(), good = query.get("good"), before = query.get("before"), days = (query.get("days") ?? "").split(",").filter(Boolean).map(Number), date = (round, i) => Number(dayAt(round)?.split("-")[i]);
+        const found = server.rounds.filter((round) => (!good || round.roundId === good) && round.name.toLowerCase().includes(text) && (!query.get("year") || date(round, 0) === Number(query.get("year"))) && (!query.get("month") || date(round, 1) === Number(query.get("month"))) && (days.length === 0 || days.includes(date(round, 2))));
+        const tab = good && found[0] ? (found[0].closed ? "closed" : "open") : query.get("tab"), closed = tab === "closed", mine = found.filter((round) => round.closed === closed);
+        const order = [...new Set(mine.map(dayAt))].sort((a, b) => (a === null ? 1 : b === null ? -1 : closed ? b.localeCompare(a) : a.localeCompare(b))).filter((day) => !before || (day ?? "") < before), shown = closed ? order.slice(0, 30) : order;
+        return reply({ days: shown.map((day) => { const own = mine.filter((round) => dayAt(round) === day); return { day, goods: own.map((round) => ({ id: round.roundId, qty: round.qty, total: round.revenue })), images: own.slice(0, 6).map((round, i) => `${round.image}${i ? `#${i}` : ""}`) }; }), more: order.length > shown.length, tab, counts: { open: found.filter((round) => !round.closed).length, closed: found.filter((round) => round.closed).length } });
+      }
+      if (path === "/admin/orders/by-product/goods") return reply(query.get("ids").split(",").flatMap((id) => { const own = server.rounds.find((round) => round.roundId === id); return own ? [{ ...own, state: stateOf(own) }] : []; }));
       /* Замд болгох. Дүрэм нь backend/src/modules/batches/ship.ts-тэй ижил: тоо зөрвөл юу ч өөрчлөхгүй, ижил түлхүүрт анхны хариу. */
-      if (path === "/admin/batches/ship") return write(() => {
+      if (path === "/admin/cargo/ship") return write(() => {
         if (!full) return denied;
         if (server.shipKeys.has(key)) return { status: 201, body: { data: server.shipKeys.get(key) } };
         const own = body.rounds.map((row) => ({ seen: row, round: server.rounds.find((round) => round.roundId === row.roundId) }));
         const busy = own.filter(({ round }) => stateOf(round) !== "waiting");
-        if (busy.length > 0) return refuse(409, `Замд болгоогүй. ${busy.map(({ round }) => `«${round.name}»: аль хэдийн «${round.batch?.name}»-нд орсон`).join(". ")}.`, { code: "NOT_SHIPPABLE", rounds: [] });
+        if (busy.length > 0) return refuse(409, `Замд болгоогүй. ${busy.map(({ round }) => `«${round.name}»: аль хэдийн замд`).join(". ")}.`, { code: "NOT_SHIPPABLE", rounds: [] });
         const label = (selections) => Object.values(selections).filter(Boolean).join(", ");
         const count = (variants, name) => sum(variants.filter((entry) => label(entry.selections) === name), (entry) => entry.qty);
         const changes = own.flatMap(({ seen, round }) => [...new Set(round.byVariant.map((variant) => label(variant.selections)))].flatMap((name) => { const was = count(seen.variants, name), now = count(round.byVariant, name); return was === now ? [] : [{ roundId: round.roundId, name: round.name, label: name, seen: was, now }]; }));
         if (changes.length > 0) return refuse(409, "Хэвлэснээс хойш тоо өөрчлөгдсөн. Замд болгоогүй.", { code: "COUNT_CHANGED", changes });
-        const old = body.batchId && server.batches.find((batch) => batch.id === body.batchId), batch = old || batchOf(`s${server.shipKeys.size + 1}`, body.name, "IN_TRANSIT", [], { etaFrom: body.etaFrom && noon(body.etaFrom), etaTo: body.etaTo && noon(body.etaTo) });
-        if (!old) server.batches.unshift(batch);
-        for (const { round } of own) round.batch = { id: batch.id, name: batch.name, etaFrom: batch.etaFrom, etaTo: batch.etaTo };
-        const result = { shipmentId: `sh${server.shipKeys.size + 1}`, batch: { id: batch.id, name: batch.name, etaFrom: batch.etaFrom, etaTo: batch.etaTo }, rounds: own.length, pieces: sum(own, ({ round }) => round.qty), orders: own.length };
+        for (const { round } of own) round.shipped = true;
+        const result = { shipmentId: `sh${server.shipKeys.size + 1}`, goods: own.length, pieces: sum(own, ({ round }) => round.qty) };
         server.shipKeys.set(key, result);
-        server.shipments.set(result.shipmentId, { batchId: batch.id, createdBatch: !old, rounds: own.map(({ round }) => round.roundId), pieces: result.pieces, createdAt: new Date().toISOString(), undoneAt: null });
+        server.shipments.set(result.shipmentId, own.map(({ round }) => round));
         return { status: 201, body: { data: result } };
       });
-      const undone = /^\/admin\/batches\/shipments\/(\w+)\/undo$/.exec(path);
+      const undone = /^\/admin\/cargo\/shipments\/(\w+)\/undo$/.exec(path);
       if (undone) return write(() => {
-        const shipment = server.shipments.get(undone[1]), own = server.rounds.filter((round) => shipment.rounds.includes(round.roundId) && round.batch?.id === shipment.batchId), here = own.filter((round) => round.arrivedQty > 0);
-        if (here.length > 0) return refuse(409, `«${here[0].name}» ирсэн гэж бүртгэгдсэн тул буцаахгүй.`, { code: "ALREADY_ARRIVED" });
-        for (const round of own) round.batch = null;
-        shipment.undoneAt = new Date().toISOString();
-        const batchRemoved = shipment.createdBatch && !server.rounds.some((round) => round.batch?.id === shipment.batchId);
-        if (batchRemoved) server.batches = server.batches.filter((batch) => batch.id !== shipment.batchId);
-        return { body: { data: { rounds: own.length, batchRemoved, already: false } } };
+        const own = server.shipments.get(undone[1]), here = own.find((round) => round.arrivedQty > 0);
+        if (here) return refuse(409, `«${here.name}» ирсэн гэж бүртгэгдсэн тул буцаахгүй.`, { code: "ALREADY_ARRIVED" });
+        for (const round of own) round.shipped = false;
+        return { body: { data: { goods: own.length, already: false } } };
       });
       const round = /^\/admin\/rounds\/(k\w+)\/orders$/.exec(path);
       if (round) {
         const own = server.rounds.find((entry) => entry.roundId === round[1]), list = buyersOf(own);
         return reply({ round: { id: own.roundId, roundNo: own.roundNo, productId: own.productId, name: own.name, sellPrice: own.sellPrice, costPrice: 0, status: own.status, closeAt: own.closeAt, closed: own.closed, daysOpen: 12, daysSinceClose: own.daysSinceClose }, summary: { customerCount: own.customerCount, orderCount: own.orderCount, qty: own.qty, revenue: own.revenue, profit: 0, unpaidCount: 20, cancelledCount: 1, byStatus: {}, byVariant: own.byVariant, byKind: own.byKind }, orders: list });
-      }
-      /* Ачаа */
-      if (path === "/admin/batches" && method === "GET") {
-        const text = (query.get("q") ?? "").toLowerCase(), size = Number(query.get("pageSize") ?? 20), page = Number(query.get("page") ?? 1);
-        const all = server.batches.filter((batch) => batch.name.toLowerCase().includes(text) && (!query.get("stage") || batch.stage === query.get("stage"))).map((batch) => ({ ...batchView(batch) }));
-        const list = all.filter((batch) => !query.get("progress") || batch.progress === query.get("progress"));
-        const summary = Object.fromEntries(Object.keys(PROGRESS).map((key) => [key, all.filter((batch) => batch.progress === key).length]));
-        return reply(list.slice((page - 1) * size, page * size), { total: list.length, page, pageSize: size, pages: Math.max(1, Math.ceil(list.length / size)), summary });
       }
       return null;
     };

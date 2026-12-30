@@ -273,11 +273,24 @@ async function rowsOf(rounds: RowRound[], stateOf: (round: RowRound) => OrdersBy
   });
 }
 
+/** Гаргалт бүр аль хэсэгт байна. */
+async function statesOf(rounds: RowRound[], now: Date): Promise<(round: RowRound) => OrdersByProductRow['state']> {
+  const ids = rounds.map((round) => round.id);
+  const idsIn = async (state: RoundState) => new Set((ids.length === 0 ? [] : await prisma.productRound.findMany({ where: { id: { in: ids }, ...roundStateWhere(state, now) }, select: { id: true } })).map((row) => row.id));
+  const [open, waiting, transit] = await Promise.all([idsIn('open'), idsIn('waiting'), idsIn('transit')]);
+  return (round) => (round.closeAt === null ? 'ready' : open.has(round.id) ? 'open' : waiting.has(round.id) ? 'waiting' : transit.has(round.id) ? 'transit' : 'arrived');
+}
+
+const inOrder = (rows: OrdersByProductRow[], ids: string[]) => { const place = new Map(ids.map((id, index) => [id, index])); return rows.sort((a, b) => place.get(a.roundId)! - place.get(b.roundId)!); };
 /** Сонгосон гаргалтууд, өгсөн дарааллаар: «Ачаа»-гийн «Хэвлэх» хэсэг өдрөө нээх, хэвлэхэд. Хаагдсан, замд гараагүй нь л. */
 export async function waitingRowsOf(ids: string[]): Promise<OrdersByProductRow[]> {
   const now = new Date(), rounds = await prisma.productRound.findMany({ where: { id: { in: ids }, deletedAt: null, ownerKind: 'SHOP', ...roundStateWhere('waiting', now) }, include: ROW_ROUND });
-  const place = new Map(ids.map((id, index) => [id, index]));
-  return (await rowsOf(rounds, () => 'waiting', now)).sort((a, b) => place.get(a.roundId)! - place.get(b.roundId)!);
+  return inOrder(await rowsOf(rounds, () => 'waiting', now), ids);
+}
+/** «Бараагаар»-ын нээсэн өдрийн, сонгосон бараанууд, өгсөн дарааллаар. Захиалгагүй болсон нь хасагдана. */
+export async function productRowsOf(ids: string[]): Promise<OrdersByProductRow[]> {
+  const now = new Date(), rounds = await prisma.productRound.findMany({ where: { id: { in: ids }, deletedAt: null, ownerKind: 'SHOP', orderItems: { some: orderedItemWhere() } }, include: ROW_ROUND });
+  return inOrder(await rowsOf(rounds, await statesOf(rounds, now), now), ids);
 }
 
 export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
@@ -302,13 +315,7 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
       include: ROW_ROUND,
     }),
   ]);
-  const shown = rounds.map((round) => round.id);
-  const idsIn = async (state: RoundState) => new Set((shown.length === 0 ? [] : await prisma.productRound.findMany({ where: { id: { in: shown }, ...roundStateWhere(state, now) }, select: { id: true } })).map((row) => row.id));
-  const [isOpen, isWaiting, isTransit] = q.state ? [] : await Promise.all(ROUND_STATES.map(idsIn));
-  const stateOf = (round: RowRound): OrdersByProductRow['state'] =>
-    q.state ?? (round.closeAt === null ? 'ready' : isOpen!.has(round.id) ? 'open' : isWaiting!.has(round.id) ? 'waiting' : isTransit!.has(round.id) ? 'transit' : 'arrived');
-
-  const rows = await rowsOf(rounds, stateOf, now);
+  const rows = await rowsOf(rounds, q.state ? () => q.state! : await statesOf(rounds, now), now);
   return { rows, total, page: q.page, pageSize: q.pageSize, counts: { open, waiting, transit } };
 }
 

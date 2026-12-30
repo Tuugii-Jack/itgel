@@ -12,7 +12,6 @@ import { asyncHandler, param, query, validate } from '../../middleware/validate.
 import { sendBatchArrivalSms, previewBatchArrivalSms } from '../../modules/batches/arrivalSms.js';
 import { loadBatchDetail } from '../../modules/batches/detail.js';
 import { listBatches } from '../../modules/batches/list.js';
-import { shipRounds, undoShipment, type ShipInput } from '../../modules/batches/ship.js';
 import { resyncArrivalsForBatch } from '../../services/batches.js';
 import { confirmBatchArrivalAdds, previewBatchArrivalAdds, registerBatchArrivals } from '../../services/batchArrival.js';
 import { adminNames } from '../../services/adminNames.js';
@@ -170,36 +169,6 @@ adminBatchesRouter.get(
       })),
     });
   }),
-);
-
-const shipBody = z.object({
-  /** Ажилтны дэлгэцэд харагдсан, хэвлэсэн тоо: зөрвөл юу ч өөрчлөхгүй. */
-  rounds: z.array(z.object({
-    roundId: z.string().min(1),
-    qty: z.number().int().min(0).max(1_000_000),
-    variants: z.array(z.object({ selections: z.record(z.string().max(40), z.string().max(80)), qty: z.number().int().min(0).max(1_000_000) })).max(300),
-  })).min(1).max(200),
-  batchId: z.string().min(1).optional(),
-  name: z.string().trim().min(1).max(80).optional(),
-  etaFrom: dateInput.nullable().optional(),
-  etaTo: dateInput.nullable().optional(),
-}).refine((body) => Boolean(body.batchId) !== Boolean(body.name), { message: 'Шинэ ачааны нэр, эсвэл байгаа ачаа хоёрын аль нэгийг сонгоно.' });
-
-/** POST /batches/ship — «Замд болгох»: шинэ эсвэл байгаа ачаанд бараануудыг нэг дор. Бүгд, эсвэл аль нь ч үгүй. */
-adminBatchesRouter.post(
-  '/ship',
-  validate({ body: shipBody }),
-  asyncHandler(async (req, res) => {
-    const key = readActorIdempotencyKey(req.headers['idempotency-key']);
-    res.status(201).json({ data: await shipRounds(req.body as ShipInput, actorOf(req), { actorId: req.auth!.sub, key }) });
-  }),
-);
-
-/** POST /batches/shipments/:id/undo — бараанууд «Замд гараагүй» руу буцна. Ирсэн гэж бүртгэгдсэн бол 409. */
-adminBatchesRouter.post(
-  '/shipments/:id/undo',
-  validate({ params: idParams }),
-  asyncHandler(async (req, res) => { res.json({ data: await undoShipment(param(req, 'id'), actorOf(req)) }); }),
 );
 
 adminBatchesRouter.patch(
@@ -513,5 +482,5 @@ adminBatchesRouter.post(
 
 /** «Ачаа» цэс гарснаар хаасан замууд. Шат буцаахад ирсэн тоо 0 болдог, гараар нэмж хасахад захиалга, бараа хоёр зөрдөг байсан. Хуучин нээлттэй хуудас ойлгомжтой хариу авна. */
 const closed: RequestHandler = () => { throw gone('Энэ үйлдэл хаагдсан. Хуудсаа шинэчлээд «Ачаа» цэсээс хийнэ үү.'); };
-adminBatchesRouter.post(['/', '/:id/advance', '/:id/stage/revert', '/:id/orders', '/:id/orders/:orderId/omit', '/:id/orders/:orderId/reinstate', '/:id/products'], closed);
+adminBatchesRouter.post(['/', '/ship', '/shipments/:id/undo', '/:id/advance', '/:id/stage/revert', '/:id/orders', '/:id/orders/:orderId/omit', '/:id/orders/:orderId/reinstate', '/:id/products'], closed);
 adminBatchesRouter.delete('/:id/products/:roundId', closed);

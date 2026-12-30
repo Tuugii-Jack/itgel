@@ -46,6 +46,3 @@ export interface ArrivalSmsPreview {
   skipped: { orderId: string; customerId: string; name: string | null; phone: string | null; orders: ArrivalSmsOrder[]; kind: ArrivalSkipKind; reason: string; status?: string | null; error?: string | null }[];
   previewToken?: string;
 }
-
-/** «Замд болгох» маягтын сонголт. */
-export type AdminBatch = Pick<BatchSummary, "id" | "name" | "stage" | "etaFrom" | "etaTo">;

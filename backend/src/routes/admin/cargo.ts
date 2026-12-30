@@ -49,7 +49,7 @@ adminCargoRouter.post(
   '/ship',
   validate({ body: shipBody }),
   asyncHandler(async (req, res) => {
-    const done = await shipRounds({ rounds: (req.body as ShipInput).rounds }, actorOf(req), { actorId: req.auth!.sub, key: readActorIdempotencyKey(req.headers['idempotency-key']) });
+    const done = await shipRounds(req.body as ShipInput, actorOf(req), { actorId: req.auth!.sub, key: readActorIdempotencyKey(req.headers['idempotency-key']) });
     res.status(201).json({ data: { shipmentId: done.shipmentId, goods: done.rounds, pieces: done.pieces } });
   }),
 );

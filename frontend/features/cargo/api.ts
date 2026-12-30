@@ -1,5 +1,5 @@
-import { adminAuth, request, type Query } from "@/lib/api/client";
-import type { AdminBatch, ArrivalSmsPreview, ArrivalSmsSent, ArrivalUndone, ArrivedGood, CargoDay, CargoGoodDetail, CargoPerson, CargoReceived, CargoShipped, CargoStage, OrdersByProductRow, ReceiveLine, ShipRequest, ShipResult, SwapExpected, TransitGood, WrongColourCandidate, WrongColourPick, WrongColourPreview, WrongColourResult } from "@/types";
+import { adminAuth, request } from "@/lib/api/client";
+import type { ArrivalSmsPreview, ArrivalSmsSent, ArrivalUndone, ArrivedGood, CargoDay, CargoGoodDetail, CargoPerson, CargoReceived, CargoShipped, CargoStage, OrdersByProductRow, ReceiveLine, SeenRound, SwapExpected, TransitGood, WrongColourCandidate, WrongColourPick, WrongColourPreview, WrongColourResult } from "@/types";
 
 type Selections = Record<string, string>;
 type Goods = { print: OrdersByProductRow; transit: TransitGood; arrived: ArrivedGood };
@@ -16,7 +16,7 @@ export const adminCargoApi = {
     request<CargoGoodDetail>(`/admin/cargo/goods/${roundId}`, adminAuth).then((r) => r.data),
 
   /** `key` — нэг үйлдлийн нэг түлхүүр: дахин дарахад хоёр дахь удаа хийгдэхгүй. */
-  cargoShip: (rounds: ShipRequest["rounds"], key: string) =>
+  cargoShip: (rounds: SeenRound[], key: string) =>
     request<CargoShipped>("/admin/cargo/ship", { ...post, body: { rounds }, headers: { "Idempotency-Key": key } }).then((r) => r.data),
   undoCargoShipment: (id: string) =>
     request<{ goods: number; already: boolean }>(`/admin/cargo/shipments/${id}/undo`, post).then((r) => r.data),
@@ -56,11 +56,4 @@ export const adminCargoApi = {
   /** Захиалга бүр тусдаа: болоогүй нь шалтгаантайгаа буцна. */
   saveWrongColour: (batchId: string, body: { roundId: string; selections: Selections; to: Selections; note?: string; picks: (WrongColourPick & { expected: SwapExpected })[] }, key: string) =>
     request<WrongColourResult>(`/admin/batches/${batchId}/wrong-colour`, { ...post, headers: { "Idempotency-Key": key }, body }).then((r) => r.data),
-
-  /** «Бараагаар»-ын «Замд болгох» маягт: шинэ эсвэл байгаа ачаанд. */
-  batches: (query?: Query) => request<AdminBatch[]>("/admin/batches", { ...adminAuth, query }),
-  shipRounds: (body: ShipRequest, key: string) =>
-    request<ShipResult>("/admin/batches/ship", { ...post, body, headers: { "Idempotency-Key": key } }).then((r) => r.data),
-  undoShipment: (id: string) =>
-    request<{ rounds: number }>(`/admin/batches/shipments/${id}/undo`, post).then((r) => r.data),
 };
