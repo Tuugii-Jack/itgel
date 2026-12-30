@@ -973,6 +973,7 @@ test("лизингийн бэлэн барааны маягт шинэчилсэ
     if (request.path.startsWith("/leasing/products/categories")) return { body: { data: server.categories.map((row) => ({ ...row, productCount: 0 })) } };
     if (request.path === "/leasing/products" && request.method === "GET") return { body: { data: [], meta: { total: 0, page: 1, pageSize: 50, pages: 1 } } };
     if (request.path === "/leasing/products") { made.push(request.body); return { status: 201, body: { data: { id: "lp", rounds: [], currentRound: null } } }; }
+    if (request.path === "/leasing/products/option-types") return server.api({ ...request, path: "/admin/option-types" });
     if (request.path === "/leasing/finance/ready/stock") return { body: { data: { onHand: 0, reserved: 0, available: 0, roundCount: 0 } } };
     return { body: { data: [] } };
   };
