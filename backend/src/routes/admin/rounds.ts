@@ -13,7 +13,7 @@ import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { adminRound } from '../../services/serialize.js';
 import { replaceRoundOptionPrices } from '../../lib/optionPrices.js';
 import { lockRounds } from '../../lib/orderLock.js';
-import { keepSoldStock, replaceRoundSkuStocks, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
+import { keepSoldStock, replaceRoundSkuStocks, SKU_STOCKS, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
 import { selectionsOf, sizeColorFromSelections, tallyVariants } from '../../lib/options.js';
 import { diffUbDays } from '../../lib/date.js';
 import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
@@ -37,7 +37,7 @@ const roundInclude = {
     },
   },
   optionPrices: true,
-  skuStocks: true,
+  skuStocks: SKU_STOCKS,
 };
 
 adminRoundsRouter.get(
