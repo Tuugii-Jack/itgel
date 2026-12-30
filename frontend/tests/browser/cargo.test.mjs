@@ -86,7 +86,7 @@ for (const size of SCREENS) {
     assert.deepEqual(Object.keys(sent("/ship")[0].body), ["rounds"], "нэр, ирэх өдөр асуухгүй, илгээхгүй");
     await flat();
     await shot(`cargo-shipped-${size.width}`);
-    assert.equal((await days()).length, 1);
+    await page.waitFor("замд орсон өдөр хэвлэхээс гарах", () => document.querySelectorAll("main li button[aria-expanded]").length === 1);
     // «Замд болгох»-ын яг оронд «Буцаах» гардаг: олон дарсны сүүлийнх нь сая хийснийг буцаахгүй.
     await sleep(750);
     assert.equal(sent("/undo").length, 0);
@@ -290,6 +290,28 @@ test("SMS: асууснаас хойш жагсаалт өөрчлөгдсөн �
   await page.press("Тийм, явуулах");
   await page.waitFor("тодорхойгүй", () => /Тодорхойгүй 1 SMS-ийн хариу ирээгүй/.test(document.querySelector("main")?.innerText ?? ""));
   assert.deepEqual([sent("/sms").length, server.sms], [1, ["c1"]]);
+});
+
+test("SMS: явсны дараа «дахин» асуух хүртэл өмнөх асуулт байрандаа түгжээтэй: сая явсан хүмүүсийг дахин асуухгүй; уншаагүй асуултыг давхар даралт батлахгүй", async () => {
+  const server = cargoServer();
+  await open(server, "?stage=sms");
+  await page.text("Өчигдөр ирсэн");
+  await tick("Бүгдийг сонгох");
+  await page.press("SMS явуулах, 4 хүн");
+  await page.text("2 хүнд 2 SMS явуулах уу?");
+  await page.eval(() => [...document.querySelectorAll("main button")].find((e) => e.innerText.trim() === "Тийм, явуулах").click());
+  await sleep(150);
+  assert.deepEqual(server.sms, [], "асуулт сая гарсан: уншаагүй");
+  await sleep(1_050);
+  server.slow["/sms/preview"] = 900;
+  await page.press("Тийм, явуулах");
+  await page.waitFor("явсан", () => document.querySelector('main section[aria-label="SMS-ийн үр дүн"]') !== null);
+  // Асуулт байрандаа, өдрийн товч түгжээтэй.
+  assert.deepEqual(await page.eval(() => { const day = document.querySelector('button[aria-label^="Өчигдөр ирсэн: 2 хүнд SMS"]'), state = [document.body.innerText.includes("2 хүнд 2 SMS явуулах уу?"), day?.disabled ?? true]; day?.click(); return state; }), [true, true]);
+  await page.text("Өмнө нь SMS явсан 1 хүнд дахин явуулах уу?");
+  await sleep(300);
+  assert.ok((await body()).includes("Өмнө нь SMS явсан 1 хүнд дахин явуулах уу?"));
+  assert.deepEqual([sent("/sms").length, server.sms], [1, ["c0", "c1"]]);
 });
 
 test("SMS: үнэ мэдэгдэхгүй бол дүн зохиохгүй; үлдэгдэл дууссан бол зогсож, явсан тоог үнэнээр; нэг хүнд нэг SMS", async () => {

@@ -70,8 +70,8 @@ export function PeopleStage({ q, refresh, picks, onPicks }: { q: string; refresh
   const again = async (told: string[]) => {
     const preview = await adminApi.previewCargoSms({ customerIds: told, resend: true });
     guard.arm();
-    if (preview.recipients.length > 0) setAsk({ ids: told, preview, resend: true, told: [] });
-    else setNobody(countSkipped(preview.skipped).reasons.map((row) => `${row.people} хүн ${row.label}`).join(", ") || "сонгосон хүн алга");
+    setAsk(preview.recipients.length > 0 ? { ids: told, preview, resend: true, told: [] } : null);
+    if (preview.recipients.length === 0) setNobody(countSkipped(preview.skipped).reasons.map((row) => `${row.people} хүн ${row.label}`).join(", ") || "сонгосон хүн алга");
   };
   const open = async (ids: string[]) => {
     setSendError(null);
@@ -80,6 +80,7 @@ export function PeopleStage({ q, refresh, picks, onPicks }: { q: string; refresh
     setAsk(null);
     try {
       const preview = await adminApi.previewCargoSms({ customerIds: ids }), told = toldIn(preview);
+      guard.arm();
       if (preview.recipients.length > 0) setAsk({ ids, preview, resend: false, told });
       else if (told.length > 0) await again(told);
       else setNobody(countSkipped(preview.skipped).reasons.map((row) => `${row.people} хүн ${row.label}`).join(", ") || "сонгосон хүн алга");
@@ -116,9 +117,9 @@ export function PeopleStage({ q, refresh, picks, onPicks }: { q: string; refresh
       if (stopped) setSendError(stopped);
       else if (failed.length > 0) setSendError(failed.slice(0, 5).map((row) => `${customerNameLabel(row.name)}, ${phoneLabel(row.phone)}: ${row.error}`).join(" "));
       setOutcome({ value: outcomeOf(replies, total), priceEach: live.priceEach });
-      setAsk(null);
+      // Дараагийн асуулт бэлэн болтол энэ нь түгжээтэй хэвээр: хооронд нь алга болбол сүүлийн даралт доорх жагсаалтын товчинд онож, сая явсан хүмүүсийг дахин асууна.
       if (!stopped && ask.told.length > 0) await again(ask.told);
-      else onPicks(new Set());
+      else { setAsk(null); onPicks(new Set()); }
       await load();
     } catch (e) {
       setSendError(messageOf(e, "SMS илгээж чадсангүй."));
@@ -167,7 +168,7 @@ export function PeopleStage({ q, refresh, picks, onPicks }: { q: string; refresh
                 const own = day.people.map((person) => person.id), fresh = day.people.filter(unsent).map((person) => person.id), open_ = isOpen(day);
                 return (
                   <DayRow key={dayId(day.day)} title={dayTitle("sms", day.day)} sub={`${day.people.length} хүн`} open={open_} onToggle={() => setToggled((now) => ({ ...now, [`${scope}/${dayId(day.day)}`]: !open_ }))} picked={own.filter((id) => picks.has(id)).length} total={own.length} locked={locked} onPick={(on) => pick(own, on)}
-                    action={fresh.length > 0 ? <Button size="sm" variant="outline" aria-label={`${dayTitle("sms", day.day)}: ${fresh.length} хүнд SMS явуулах`} disabled={ask !== null} busyText="" onClick={() => open(fresh)}>{`${fresh.length} хүнд SMS явуулах`}</Button> : <span className="px-1 text-[15px] text-ink-2">Бүгдэд SMS явсан</span>}>
+                    action={fresh.length > 0 ? <Button size="sm" variant="outline" aria-label={`${dayTitle("sms", day.day)}: ${fresh.length} хүнд SMS явуулах`} disabled={ask !== null || loading} busyText="" onClick={() => open(fresh)}>{`${fresh.length} хүнд SMS явуулах`}</Button> : <span className="px-1 text-[15px] text-ink-2">Бүгдэд SMS явсан</span>}>
                     <ul className="m-0 list-none p-0">{day.people.map((person) => <PersonRow key={person.id} person={person} picked={picks.has(person.id)} onPick={(on) => pick([person.id], on)} />)}</ul>
                   </DayRow>
                 );

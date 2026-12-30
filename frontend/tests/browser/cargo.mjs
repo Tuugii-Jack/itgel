@@ -120,7 +120,7 @@ export function cargoServer({ role = "ADMIN", goods = goodsOf(), people = people
       if (rest === "/sms/preview") {
         const recipients = recipientsOf(body.customerIds, body.resend), told = server.people.filter((row) => body.customerIds.includes(row.id));
         const skipped = told.flatMap((row) => { const kind = !row.phone ? "no_phone" : row.sms === "sent" && !body.resend ? "already_sent" : row.sms === "waiting" ? "waiting" : null; return kind ? [{ orderId: `o-${row.id}`, customerId: row.id, name: row.name, phone: row.phone, orders: [], kind, reason: "" }] : []; });
-        return reply({ sender: "72220011", channel: "shop", template: true, priceEach: server.price === undefined ? 55 : server.price, lowBalance: server.lowBalance ?? false, recipients, skipped, previewToken: smsToken(recipients) });
+        return { ...reply({ sender: "72220011", channel: "shop", template: true, priceEach: server.price === undefined ? 55 : server.price, lowBalance: server.lowBalance ?? false, recipients, skipped, previewToken: smsToken(recipients) }), delay: server.delay + (body.resend ? slow : 0) };
       }
       if (rest === "/sms") return write(() => {
         const recipients = recipientsOf(body.customerIds, body.resend);
