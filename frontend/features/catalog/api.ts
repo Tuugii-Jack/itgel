@@ -14,10 +14,13 @@ export const shopCatalogApi = {
     page?: number;
     pageSize?: number;
     sort?: "new" | "priceAsc" | "priceDesc" | "closing";
+    /** Дөнгөж эхэлсэн цаг: сервер тоохгүй, гэхдээ хаяг нь өөр тул CDN-ий эхлэхээс өмнөх хариу буцахгүй. */
+    since?: string;
   }) => request<Product[]>("/products", { query }),
 
-  product: (id: string) =>
-    request<Product>(`/products/${id}`).then((r) => r.data),
+  /** `since` — `products`-ынхтой ижил. */
+  product: (id: string, since?: string) =>
+    request<Product>(`/products/${id}`, { query: { since } }).then((r) => r.data),
 
   store: () => request<Store>("/store").then((r) => r.data),
 

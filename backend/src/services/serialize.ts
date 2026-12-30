@@ -13,7 +13,7 @@ import type {
   Prisma,
 } from '@prisma/client';
 import { computeArrival, payoutDateForReturn, toIso } from '../lib/date.js';
-import { effectiveRoundStatus } from '../lib/roundShop.js';
+import { effectiveRoundStatus, roundNotStarted } from '../lib/roundShop.js';
 import { marginPercent } from '../lib/money.js';
 import {
   adminOptionPrices,
@@ -85,6 +85,8 @@ export function publicProduct(round: RoundWithProduct, now = new Date()) {
     ownerKind: round.ownerKind === 'LEASING' ? ('LEASING' as const) : ('SHOP' as const),
     status: effectiveRoundStatus(round.status, round.closeAt, now),
     closeAt: toIso(round.closeAt),
+    /** Эхлээгүй үед л: эхэлсэн барааг хуучин цагтай нь буцаавал буруу цагтай утас «эхлээгүй» гэж үзнэ. */
+    startAt: roundNotStarted(round, now) ? toIso(round.startAt) : null,
     leadMinDays: round.leadMinDays,
     leadMaxDays: round.leadMaxDays,
     arriveFrom: arrival?.arriveFrom.toISOString() ?? '',
@@ -121,6 +123,8 @@ export function adminRound(
 ) {
   return {
     ...publicProduct(round, now),
+    startAt: toIso(round.startAt),
+    showBeforeStart: round.showBeforeStart ?? false,
     costPrice: round.costPrice,
     // `price` нь хэрэглэгчийн нэр — админд `sellPrice` гэж бас өгнө.
     sellPrice: round.sellPrice,
@@ -144,6 +148,7 @@ export function adminRound(
     /** Хэн хэн авсныг задалж харахгүйгээр тоог нь мэдэх. */
     customerCount: stats?.customerCount ?? 0,
     orderedQty: stats?.qty ?? 0,
+    unpaidQty: stats?.unpaidQty ?? 0,
     updatedAt: round.updatedAt.toISOString(),
     deletedAt: toIso(round.deletedAt),
   };

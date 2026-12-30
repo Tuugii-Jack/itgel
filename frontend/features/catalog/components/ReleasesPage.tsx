@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { RoundBuyers } from "@/components/admin/RoundBuyers";
 import { SearchField } from "@/components/admin/SearchField";
+import { TimeText } from "@/components/TimeText";
 import { PageHead, PRODUCT_STATUS_LABEL, PRODUCT_STATUS_TONE } from "@/components/admin/shared";
 import { Badge, Button, Confirm, Empty, ErrorNote, LinkPending, Skeleton, Stale, Tabs } from "@/components/ui";
 import { OrderDetail } from "@/features/orders/components/OrderDetail";
@@ -14,16 +15,19 @@ import { dayTimeLabel } from "@/lib/format";
 import { priceLabel } from "@/lib/options";
 import { useToast } from "@/lib/toast";
 import { useClosing } from "@/lib/useClosing";
+import { hasStarted, startTime } from "@/lib/starting";
 import { useKeepScroll } from "@/lib/useKeepScroll";
 import { useWide } from "@/lib/useWide";
 import { atWorkspaceQuery, updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import type { AdminRound, ProductStatus } from "@/types";
 import { useReleases } from "../hooks/useReleases";
-import { canArchive, closesIn, closesSoon, tabOf, type ReleaseRow, type ReleaseTab } from "../releases";
+import { useStartPick } from "../hooks/useStartPick";
+import { canArchive, closesIn, closesSoon, tabOf, waits, type ReleaseRow, type ReleaseTab } from "../releases";
 import { optionCounts } from "../roundDraft";
 import { CELL, GoodsCard, GoodsName, GoodsSkeleton, HEAD } from "./GoodsList";
 import { ReleaseForm } from "./ReleaseForm";
 import { RoundForm } from "./RoundForm";
+import { StartBar } from "./StartBar";
 
 type Kind = "order" | "ready";
 const COPY: Record<Kind, { title: string; hint: string; add: string; tabs: Record<ReleaseTab, string>; empty: Record<ReleaseTab, string> }> = {
@@ -92,6 +96,8 @@ function Releases({ kind, q, list, rows, now, fresh, complete, error, load, load
   for (const row of rows) byTab[tabOf(row.round, at)].push(row);
   const shown = byTab[tab];
   const table = [ready ? "Үлдэгдэл" : "Хаагдах", "Үнэ", "Захиалсан"];
+  const picks = useStartPick(ready || tab !== "open" ? null : shown), { pickable, chosen, start } = picks;
+  const canPick = new Set(pickable.map((row) => row.round.id)), picked = new Set(chosen.map((row) => row.round.id));
 
   return (
     <div>
@@ -101,17 +107,21 @@ function Releases({ kind, q, list, rows, now, fresh, complete, error, load, load
         <div className="mb-3.5 max-lg:order-1 lg:mb-0 lg:px-5 lg:py-4">
           <SearchField value={q} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} placeholder="Барааны нэр" />
         </div>
-        <div className="max-lg:order-3">
+        <div className={`max-lg:order-3 ${chosen.length > 0 ? "max-lg:pb-32" : ""}`}>
+          {pickable.length > 0 && (
+            <label className="tnum mb-3 flex min-h-11 w-fit cursor-pointer items-center gap-3 text-[16px] font-semibold lg:mx-5 lg:mb-2"><input type="checkbox" checked={chosen.length === pickable.length} disabled={!fresh} onChange={(event) => picks.all(event.target.checked)} className="size-6 accent-secondary" />Бүгдийг сонгох</label>
+          )}
+          {chosen.length > 0 && <StartBar key={start.key} rows={chosen} mode={start.mode} onMode={picks.setMode} now={at} locked={!fresh} onDone={load} onDrop={picks.drop} />}
           {error && <div className="mb-3.5 lg:mx-5"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
           <Stale busy={list !== null && !fresh && !error}>
             {list === null ? !error && <GoodsSkeleton />
               : shown.length === 0 ? <Empty>{q.trim() ? "Хайлтад тохирох гаргалт алга." : copy.empty[tab]}</Empty>
               : wide ? (
                 <table className="w-full table-fixed border-separate border-spacing-0 text-[16px] leading-[1.4]">
-                  <thead><tr><th className={HEAD}>Бараа</th><th className={`${HEAD} ${ready ? "w-[14%]" : "w-[17%] min-[1400px]:w-[18%]"}`}>{table[0]}</th><th className={`${HEAD} w-[13.5%] min-[1400px]:w-[11%]`}>{table[1]}</th><th className={`${HEAD} w-[13.5%] min-[1400px]:w-[11%]`}>{table[2]}</th><th className={`${HEAD} ${ready ? "w-[32%] min-[1400px]:w-[37%]" : "w-[24%] min-[1400px]:w-[31%]"}`}><span className="sr-only">Үйлдэл</span></th></tr></thead>
-                  <tbody>{shown.map((row) => <Row key={row.round.id} {...row} tab={tab} ready={ready} wide locked={!fresh} archivable={canArchive(row.round, ready, at)} reload={load} />)}</tbody>
+                  <thead><tr>{pickable.length > 0 && <th className={`${HEAD} w-[52px]`}><span className="sr-only">Сонгох</span></th>}<th className={HEAD}>Бараа</th><th className={`${HEAD} ${ready ? "w-[14%]" : "w-[17%] min-[1400px]:w-[18%]"}`}>{table[0]}</th><th className={`${HEAD} w-[13.5%] min-[1400px]:w-[11%]`}>{table[1]}</th><th className={`${HEAD} w-[13.5%] min-[1400px]:w-[11%]`}>{table[2]}</th><th className={`${HEAD} ${ready ? "w-[32%] min-[1400px]:w-[37%]" : "w-[24%] min-[1400px]:w-[31%]"}`}><span className="sr-only">Үйлдэл</span></th></tr></thead>
+                  <tbody>{shown.map((row) => <Row key={row.round.id} {...row} tab={tab} ready={ready} wide columns={pickable.length > 0} pick={canPick.has(row.round.id) ? picks.toggle : undefined} picked={picked.has(row.round.id)} retime={picks.retime} waiting={waits(row.round, at)} locked={!fresh} archivable={canArchive(row.round, ready, at)} reload={load} />)}</tbody>
                 </table>
-              ) : <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2 lg:border-t lg:border-line lg:p-5">{shown.map((row) => <Row key={row.round.id} {...row} tab={tab} ready={ready} wide={false} locked={!fresh} archivable={canArchive(row.round, ready, at)} reload={load} />)}</ul>}
+              ) : <ul className="m-0 grid list-none grid-cols-1 gap-2.5 p-0 md:grid-cols-2 lg:border-t lg:border-line lg:p-5">{shown.map((row) => <Row key={row.round.id} {...row} tab={tab} ready={ready} wide={false} pick={canPick.has(row.round.id) ? picks.toggle : undefined} picked={picked.has(row.round.id)} retime={picks.retime} waiting={waits(row.round, at)} locked={!fresh} archivable={canArchive(row.round, ready, at)} reload={load} />)}</ul>}
             {list && !complete && <div className="flex flex-wrap items-center justify-center gap-3 p-3.5 text-[15px] text-ink-2 lg:border-t lg:border-line"><span>Эхний {list.products.length} барааны гаргалт харагдаж байна.</span><Button size="sm" variant="outline" disabled={!fresh} busyText="Ачаалж байна…" onClick={loadMore}>Үлдсэн {list.total - list.products.length} барааг үзэх</Button></div>}
           </Stale>
         </div>
@@ -128,16 +138,23 @@ function Closes({ closeAt }: { closeAt: string }) {
   return <Badge tone={soon ? "danger" : "brand"} className={TAG}>{text}</Badge>;
 }
 
+const startsIn = (startAt: string): string => (hasStarted(startAt, Date.now()) ? "Эхэллээ" : `${startTime(startAt, Date.now())} өөрөө эхэлнэ`);
+/** Эхлэх цаг нь тавигдсан гаргалт. Дэлгүүрт харагдаж байгаа эсэхийг нь хамт хэлнэ. */
+function Starts({ startAt, shown }: { startAt: string; shown: boolean }) {
+  return <><Badge tone="ok" className={TAG}><TimeText text={useClosing(startAt, startsIn, "")} /></Badge><span className="text-[15px] text-ink-2">{shown ? "Дэлгүүрт харагдаж байна" : "Эхлэх хүртэл нуугдана"}</span></>;
+}
+
 const StatusTag = ({ status }: { status: ProductStatus }) => <Badge tone={PRODUCT_STATUS_TONE[status]} className={TAG}>{PRODUCT_STATUS_LABEL[status]}</Badge>;
 
-function State({ round, ready, tab }: { round: AdminRound; ready: boolean; tab: ReleaseTab }) {
+function State({ round, ready, tab, waiting }: { round: AdminRound; ready: boolean; tab: ReleaseTab; waiting: boolean }) {
+  if (waiting && tab === "open" && round.status === "ACTIVE") return <Starts startAt={round.startAt!} shown={round.showBeforeStart ?? false} />;
   if (tab === "archived") return <StatusTag status="ARCHIVED" />;
   const hidden = (round.status === "DRAFT" || round.status === "HIDDEN") && <StatusTag status={round.status} />;
   if (ready) return <>{round.stock <= 0 || round.status === "SOLD_OUT" ? <Badge tone="danger" className={TAG}>Дууссан</Badge> : round.status === "CLOSED" ? <StatusTag status="CLOSED" /> : <Badge tone={round.stock <= FEW_LEFT ? "warn" : "ok"} className={TAG}>{round.stock} ш үлдсэн</Badge>}{hidden}</>;
   return <>{tab === "closed" ? <StatusTag status={round.status === "SOLD_OUT" ? "SOLD_OUT" : "CLOSED"} /> : round.closeAt && <Closes closeAt={round.closeAt} />}{hidden}</>;
 }
 
-const Row = memo(function Row({ product, round, tab, ready, wide, locked, archivable, reload }: ReleaseRow & { tab: ReleaseTab; ready: boolean; wide: boolean; locked: boolean; archivable: boolean; reload: () => Promise<void> }) {
+const Row = memo(function Row({ product, round, tab, ready, wide, columns, pick, picked, retime, waiting, locked, archivable, reload }: ReleaseRow & { columns?: boolean; pick?: (id: string) => void; picked: boolean; retime: (id: string) => void; waiting: boolean; tab: ReleaseTab; ready: boolean; wide: boolean; locked: boolean; archivable: boolean; reload: () => Promise<void> }) {
   const toast = useToast();
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -160,8 +177,10 @@ const Row = memo(function Row({ product, round, tab, ready, wide, locked, archiv
   const when = !ready && round.closeAt && dayTimeLabel(round.closeAt);
   const held = ready && (round.reserved ?? 0) > 0 && `${round.reserved} ш нөөцөлсөн`;
   const label = (action: string) => `${product.name}, ${no}: ${action}`;
+  const box = pick && <input type="checkbox" aria-label={label("сонгох")} checked={picked} disabled={locked} onChange={() => pick(round.id)} className="block size-5 cursor-pointer accent-secondary" />;
   const actions = (
     <>
+      {waiting && pick && round.status === "ACTIVE" && <Button size="sm" variant="soft" disabled={locked} aria-label={label("эхлэх цагийг солих")} onClick={() => retime(round.id)}>Цагаа солих</Button>}
       <Button size="sm" variant="outline" disabled={locked} aria-label={label("захиалгууд")} onClick={() => open({ round: round.id })}>Захиалгууд</Button>
       <Button size="sm" variant="outline" disabled={locked} aria-label={label(ready ? "үлдэгдэл засах" : "засах")} onClick={() => open({ edit: round.id })}>{ready ? "Үлдэгдэл засах" : "Засах"}</Button>
     </>
@@ -173,17 +192,19 @@ const Row = memo(function Row({ product, round, tab, ready, wide, locked, archiv
       {error && <div className="mt-3"><ErrorNote>{error}</ErrorNote></div>}
     </>
   );
-  if (!wide) return <GoodsCard head={head} badges={<State round={round} ready={ready} tab={tab} />} rows={[...(when ? [["Хаагдах", when] as [string, string]] : []), ["Захиалсан", ordered], ...(held ? [["Төлбөр хүлээж буй", `${round.reserved} ш`] as [string, string]] : [])]} price={price} extra={archiver || undefined} actions={actions}>{question || undefined}</GoodsCard>;
+  const state = <State round={round} ready={ready} tab={tab} waiting={waiting} />;
+  if (!wide) return <GoodsCard selected={Boolean(box) && picked} head={box ? <label className="grid cursor-pointer grid-cols-[minmax(0,1fr)_44px] items-center gap-2">{head}<span className="grid size-11 place-items-center">{box}</span></label> : head} badges={state} rows={[...(when ? [["Хаагдах", when] as [string, string]] : []), ["Захиалсан", ordered], ...(held ? [["Төлбөр хүлээж буй", `${round.reserved} ш`] as [string, string]] : [])]} price={price} extra={archiver || undefined} actions={actions}>{question || undefined}</GoodsCard>;
   return (
     <>
-      <tr className="hover:bg-surface">
+      <tr className={box && picked ? "bg-primary-soft" : "hover:bg-surface"}>
+        {columns && <td className={CELL}>{box}</td>}
         <td className={CELL}>{head}</td>
-        <td className={CELL}><div className="flex flex-wrap gap-1.5"><State round={round} ready={ready} tab={tab} /></div>{(when || held) && <div className="tnum mt-1 text-[15px] text-ink-2">{when || held}</div>}</td>
+        <td className={CELL}><div className="flex flex-wrap items-center gap-1.5">{state}</div>{(when || held) && <div className="tnum mt-1 text-[15px] text-ink-2">{when || held}</div>}</td>
         <td className={`${CELL} tnum font-bold whitespace-nowrap`}>{price}</td>
         <td className={`${CELL} tnum`}>{ordered}</td>
         <td className={CELL}><div className="flex flex-wrap justify-end gap-1.5">{actions}{archiver}</div></td>
       </tr>
-      {question && <tr><td colSpan={5} className="px-5 pb-4">{question}</td></tr>}
+      {question && <tr><td colSpan={columns ? 6 : 5} className="px-5 pb-4">{question}</td></tr>}
     </>
   );
 });

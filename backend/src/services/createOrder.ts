@@ -21,6 +21,8 @@ import { snapshotLeasingOperatorAdminId } from './itgelSettlement.js';
 import { isLeasingOwned } from '../lib/inventoryOwner.js';
 import { unpaidHoldCutoff } from '../lib/expiredReadyHold.js';
 import { lockedTransaction } from '../lib/retryDeadlock.js';
+import { roundNotStarted } from '../lib/roundShop.js';
+import { holdStarted, notStartedError } from '../modules/orders/roundStart.js';
 
 export interface CreateOrderItemInput {
   /** Тойргийн id (дэлгүүрийн productId). */
@@ -92,6 +94,9 @@ async function confirmNew(orderId: string, actor: string, now = new Date()): Pro
   await changeOrderStatus(orderId, 'CONFIRMED', { actor, reason: 'Админ гараар оруулсан', now });
 }
 
+/** Бичихийн өмнөх мөчид: энэ хооронд өөр админ эхлэх цагийг нь хойшлуулсан байж болно. */
+const refuseWaiting = (round: Parameters<typeof notStartedError>[0]): void => { if (roundNotStarted(round)) throw notStartedError(round); };
+
 export async function createOrder(input: CreateOrderInput): Promise<Order> {
   const now = input.now ?? new Date();
   if (!input.items.length) throw badRequest('Дор хаяж нэг бараа сонгоно уу.');
@@ -116,6 +121,8 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
     if (round.status !== 'ACTIVE' && !(input.allowClosed && round.status === 'CLOSED')) {
       throw conflict(`"${name}" одоогоор захиалах боломжгүй байна.`);
     }
+    // Ажилтан ч: эхлээгүй гаргалтад захиалга байвал эхлэх цагийг нь солих боломжгүй болно. Эхлээд «Одоо эхлэх».
+    if (roundNotStarted(round, now)) throw notStartedError(round, now);
     if (!input.allowClosed && round.closeAt && round.closeAt <= now) {
       throw conflict(`"${name}" барааны захиалга хаагдсан байна.`);
     }
@@ -160,6 +167,7 @@ export async function createOrder(input: CreateOrderInput): Promise<Order> {
       .map((round) => round.id);
     await releaseExpiredReadyHoldsForRounds(tx, readyRoundIds, holdCutoff);
     await lockRounds(tx, readyRoundIds);
+    await holdStarted(tx, items.map((mapped) => mapped.roundId), refuseWaiting);
 
     for (const mapped of items) {
       const round = byId.get(mapped.roundId)!;

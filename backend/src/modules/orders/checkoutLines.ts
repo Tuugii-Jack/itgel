@@ -13,6 +13,7 @@ import { comboLabel, findSku } from '../../lib/skuStock.js';
 import { getSettingsCached } from '../../services/settings.js';
 import type { NewOrderLine } from './createWithCode.js';
 import { snapshotOrderLines } from './lineSnapshots.js';
+import { assertStarted } from './roundStart.js';
 
 export type CheckoutLine = {
   /** Дэлгүүрийн зүгээс ТОЙРГИЙН id — /products тэрийг буцаадаг. */
@@ -74,6 +75,7 @@ export function checkOrderable(
   if (round.status !== 'ACTIVE' && !(round.closeAt === null && round.status === 'SOLD_OUT' && roundStock > 0)) {
     throw conflict(`"${name}" одоогоор захиалах боломжгүй байна.`);
   }
+  assertStarted(round, now);
   if (round.closeAt && round.closeAt <= now) {
     throw conflict(`"${name}" барааны захиалга хаагдсан байна.`);
   }
@@ -93,7 +95,7 @@ export function checkOrderable(
 }
 
 /** Сагсны нэг мөрийн одоогийн үнэ, үлдэгдэл. Захиалга үүсгэхтэй ижил дүрэм: эндээс авсан үнийг `expectedPrice` болгож илгээнэ. */
-export function quoteLine(item: CheckoutLine, checkout: Awaited<ReturnType<typeof loadCheckout>>): { available: boolean; price: number | null; stock: number | null; reason?: 'COMBO_UNAVAILABLE' } {
+export function quoteLine(item: CheckoutLine, checkout: Awaited<ReturnType<typeof loadCheckout>>): { available: boolean; price: number | null; stock: number | null; reason?: 'COMBO_UNAVAILABLE' | 'NOT_STARTED'; startAt?: string } {
   try {
     const { stock } = checkOrderable(item, checkout);
     if (stock !== null && stock <= 0) return { available: false, price: null, stock: null };
@@ -101,8 +103,12 @@ export function quoteLine(item: CheckoutLine, checkout: Awaited<ReturnType<typeo
   } catch (error) {
     if (!isAppError(error)) throw error;
     // Бараа нь зарагдсаар байгаа, зөвхөн энэ хослол байхгүй: хэрэглэгч өөр сонголт авч болохыг мэднэ.
-    const combo = (error.details as { code?: string } | undefined)?.code === 'COMBO_UNAVAILABLE';
-    return { available: false, price: null, stock: null, ...(combo && { reason: 'COMBO_UNAVAILABLE' as const }) };
+    const { code, startAt } = (error.details as { code?: string; startAt?: string } | undefined) ?? {};
+    return {
+      available: false, price: null, stock: null,
+      ...(code === 'COMBO_UNAVAILABLE' && { reason: 'COMBO_UNAVAILABLE' as const }),
+      ...(code === 'ROUND_NOT_STARTED' && { reason: 'NOT_STARTED' as const, startAt }),
+    };
   }
 }
 

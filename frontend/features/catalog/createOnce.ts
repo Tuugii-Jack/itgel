@@ -16,7 +16,7 @@ export async function createRoundOnce(product: AdminProduct, body: RoundBody, un
   if (uncertain) {
     const known = new Set(product.rounds.map((round) => round.id));
     const fresh = (await adminApi.product(product.id)).rounds.filter((round) => !known.has(round.id));
-    if (fresh.some((round) => round.sellPrice === body.sellPrice && round.closeAt === body.closeAt)) return "found";
+    if (fresh.some((round) => round.sellPrice === body.sellPrice && round.closeAt === body.closeAt && (round.startAt ?? null) === (body.startAt ?? null))) return "found";
     if (fresh.length > 0) return { other: fresh[0]!.roundNo };
   }
   await adminApi.createRound(product.id, body);

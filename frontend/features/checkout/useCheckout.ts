@@ -6,6 +6,7 @@ import { patchCheckoutDraft, readCheckoutDraft } from "@/lib/checkoutDraft";
 import { checkoutIdempotencyKey } from "@/lib/checkoutIdempotency";
 import { useSession } from "@/lib/session";
 import { useNavigate } from "@/lib/useNavigate";
+import { useAtStart } from "@/lib/useStarting";
 import type { CartOrder } from "@/types";
 import { changedPricesOf, lostOrderOf, missingOptionOf, orderItems, overStock, ownHoldOf } from "./orderRequest";
 import { payable } from "./orderState";
@@ -26,7 +27,7 @@ const CHANGED = "Сагс өөрчлөгдсөн байна. Бараа, дүн�
  * - Захиалга үүсмэгц бараа нь сагсны төлөөгүй захиалга болж шилжинэ: төлөлгүй буцаад дахин дарахад шинэ захиалга үүсэхгүй.
  * - Харсан дүнгээс өөр дүн төлүүлэхгүй: өөрчлөгдсөн бол шинэ сагсыг харуулаад зогсоно.
  */
-export function useCheckout(refreshCart: () => void) {
+export function useCheckout(refreshCart: () => Promise<void>) {
   const cart = useCart();
   const { me } = useSession();
   const navigate = useNavigate();
@@ -43,6 +44,11 @@ export function useCheckout(refreshCart: () => void) {
   const [wasLeasing, setWasLeasing] = useState(false);
   /** Тэмдэглэл захиалгаас буцаж ирсэн. */
   const [noteVersion, setNoteVersion] = useState(0);
+
+  // Сагсанд байгаа барааны захиалга эхлэх мөчид үнэ, үлдэгдлийг нь дахин асууна: хуудсаа шинэчлэхгүйгээр захиалж болно.
+  useAtStart(lines.flatMap((line) => (line.unavailable && line.startAt ? [line.startAt] : [])).sort()[0], async () => {
+    await Promise.all([lines.some((line) => line.own > 0) && refreshCart(), customerId && server.load()]);
+  });
 
   const problemOf = (lines: CartLine[]): string | null => {
     const line = lines.find((row) => !row.unavailable && overStock(row));
@@ -101,7 +107,7 @@ export function useCheckout(refreshCart: () => void) {
     if (e instanceof ApiError && e.status === 409) await server.load().catch(() => undefined);
     if (prices.length > 0) cart.applyQuotes(prices);
     // Үлдэгдэл хүрэлцээгүй бол аль мөр болохыг сагсан дээр нь харуулна.
-    else if (e instanceof ApiError && e.status === 409) refreshCart();
+    else if (e instanceof ApiError && e.status === 409) await refreshCart().catch(() => undefined);
     const text = e instanceof ApiError ? e.message : "Захиалга үүсгэж чадсангүй.";
     setNote({ tone: "danger", text: [missingOptionOf(e), text].filter(Boolean).join(" ") });
   };

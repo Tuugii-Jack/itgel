@@ -14,6 +14,7 @@ import { replaceRoundOptionPrices, type OptionPriceRow } from '../../lib/optionP
 import { replaceRoundSkuStocks, skuStockSum, type SkuStockRow } from '../../lib/skuStock.js';
 import { selectionsOf, type ProductOption } from '../../lib/options.js';
 import { linkedVariantRows, MAX_PRODUCT_IMAGES, saveOptionsAndImages, TOO_MANY_IMAGES } from '../../modules/catalog/optionImages.js';
+import { assertStartAt } from '../../modules/catalog/roundStart.js';
 import { roundStats } from '../../services/roundStats.js';
 import { adminProduct } from '../../services/serialize.js';
 import { presignProductImage, uploadProductImage } from '../../services/storage.js';
@@ -268,6 +269,8 @@ adminProductsRouter.post(
         sellPrice: roundFields.sellPrice.optional(),
         stock: z.coerce.number().int().min(0).max(MAX_INT, 'Үлдэгдэл хэт их байна.').optional(),
         closeAt: roundFields.closeAt,
+        startAt: roundFields.startAt,
+        showBeforeStart: roundFields.showBeforeStart,
         leadMinDays: roundFields.leadMinDays,
         leadMaxDays: roundFields.leadMaxDays,
         status: productStatus.optional(),
@@ -285,6 +288,8 @@ adminProductsRouter.post(
       sellPrice?: number;
       stock?: number;
       closeAt?: Date | null;
+      startAt?: Date | null;
+      showBeforeStart?: boolean;
       leadMinDays?: number;
       leadMaxDays?: number;
       status?: z.infer<typeof productStatus>;
@@ -314,6 +319,7 @@ adminProductsRouter.post(
     if (sellPrice === undefined) {
       throw badRequest('Өмнөх гаргалт байхгүй тул үнийг заавал өгнө үү.');
     }
+    assertStartAt(body.startAt, body.closeAt ?? null);
 
     let batchId: string | null = body.batchId === undefined ? null : body.batchId;
     if (batchId) {
@@ -348,6 +354,8 @@ adminProductsRouter.post(
           reserved: 0,
           available: skuStockSum(skuRows) ?? body.stock ?? 0,
           closeAt: body.closeAt === undefined ? null : body.closeAt,
+          startAt: body.startAt,
+          showBeforeStart: body.showBeforeStart,
           status: body.status ?? 'DRAFT',
           note: body.note ?? null,
           ownerKind: product.ownerKind,
@@ -374,6 +382,7 @@ adminProductsRouter.post(
         roundNo: round.roundNo,
         sellPrice,
         closeAt: round.closeAt,
+        startAt: round.startAt,
         batchId,
       },
     });

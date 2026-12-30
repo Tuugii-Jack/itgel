@@ -1,4 +1,5 @@
 import { productClosed } from "@/lib/options";
+import { hasStarted } from "@/lib/starting";
 import type { AdminProduct, AdminRound } from "@/types";
 
 /** Гаргалтын жагсаалтын хуваарилалт. React-гүй. */
@@ -19,9 +20,18 @@ export const canArchive = (round: AdminRound, ready: boolean, now: Date): boolea
   return tab !== "archived" && (tab === "closed" || round.orderedQty > 0 || (ready && round.stock === 0 && round.status === "ACTIVE"));
 };
 
-/** Дараагийн хаагдах хүртэлх миллисекунд: тэр мөчид л мөрүүд дахин хуваарилагдана. Байхгүй бол null. */
+/** Захиалга нь хараахан эхлээгүй, цаг нь тавигдсан. */
+export const waits = (round: AdminRound, now: Date): boolean => Boolean(round.startAt && !hasStarted(round.startAt, now.getTime()));
+/** Эхлэх цагийг нь тавьж болно: нэг ч захиалга ороогүй. Сервер мөн шалгана. */
+export const canDelay = (round: AdminRound): boolean => round.orderedQty === 0 && !round.unpaidQty;
+/** «Одоо эхлэх» юм өөрчилнө: эхлээгүй, эсвэл дэлгүүрт гараагүй. */
+export const canStartNow = (round: AdminRound, now: Date): boolean => round.status !== "ACTIVE" || waits(round, now);
+/** Сервер нэг удаад ийм олон гаргалтыг эхлүүлнэ. */
+export const MAX_START = 200;
+
+/** Дараагийн хаагдах, эхлэх хүртэлх миллисекунд: тэр мөчид л мөрүүд дахин хуваарилагдана. Байхгүй бол null. */
 export function untilNextClose(rows: ReleaseRow[], now: number): number | null {
-  const left = rows.map(({ round }) => (round.closeAt ? Date.parse(round.closeAt) - now : 0)).filter((ms) => ms > 0);
+  const left = rows.flatMap(({ round }) => [round.closeAt, round.startAt].map((at) => (at ? Date.parse(at) - now : 0))).filter((ms) => ms > 0);
   return left.length > 0 ? Math.min(...left) : null;
 }
 

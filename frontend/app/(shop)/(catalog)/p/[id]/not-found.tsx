@@ -1,1 +1,1 @@
-export { ShopNotFound as default } from "@/features/catalog/components/ShopStates";
+export { MissingProduct as default } from "@/features/catalog/components/product/MissingProduct";

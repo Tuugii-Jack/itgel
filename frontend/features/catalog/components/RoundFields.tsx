@@ -10,6 +10,7 @@ import { dayKey, dayLabel } from "@/lib/format";
 import { dayAfter, noonOf } from "@/lib/month";
 import { priceLabel } from "@/lib/options";
 import { useClosing } from "@/lib/useClosing";
+import { startsOn, startsText } from "@/lib/starting";
 import type { AdminProduct } from "@/types";
 import { EVERY_COMBO, optionCounts, splitPrices, type RoundDraft } from "../roundDraft";
 import { ComboInputs, LabelledInput, Missing } from "./ComboInputs";
@@ -110,7 +111,7 @@ export function CloseSection({ value, onChange, closeAt, children }: { value: Cl
 }
 
 /** Худалдан авагчид харагдах карт: `components/ProductCard.tsx`-тэй ижил үг, үнэ. */
-export function ShopPreview({ product, price, closeAt, stock }: { product: Product | null; price: { price: number; priceMax: number }; closeAt: string | null; stock: number | null }) {
+export function ShopPreview({ product, price, closeAt, stock }: { product: Product | null; price: { price: number; priceMax: number; startAt?: string | null }; closeAt: string | null; stock: number | null }) {
   const left = useClosing(closeAt, closingLabel, "");
   const soldOut = stock === 0;
   return (
@@ -118,7 +119,7 @@ export function ShopPreview({ product, price, closeAt, stock }: { product: Produ
       <div className="rounded-[18px] bg-bg p-3.5">
         <div className="relative aspect-square overflow-hidden rounded-[14px] bg-surface-2">
           <ProductImage src={product?.images[0]} alt="" className="size-full" />
-          {left && <span className="slant-end absolute bottom-0 left-0 bg-warn-bg py-1.5 pr-[18px] pl-2.5 text-[14px] leading-[1.4] font-semibold text-warn">{left}</span>}
+          {price.startAt ? <StartBadge startAt={price.startAt} /> : left && <span className="slant-end absolute bottom-0 left-0 bg-warn-bg py-1.5 pr-[18px] pl-2.5 text-[14px] leading-[1.4] font-semibold text-warn">{left}</span>}
         </div>
         <div className="mt-3 text-[17px] leading-[1.3] wrap-anywhere">{product?.name ?? "Барааны нэр"}</div>
         <div className="mt-0.5 flex flex-wrap items-baseline gap-x-2"><span className="tnum text-[24px] font-bold tracking-[-0.01em]">{price.price > 0 ? priceLabel(price.price, price.priceMax) : "Үнэ"}</span><span className="text-[15px] text-ink-2">+ карго</span></div>
@@ -127,6 +128,8 @@ export function ShopPreview({ product, price, closeAt, stock }: { product: Produ
     </div>
   );
 }
+
+const StartBadge = ({ startAt }: { startAt: string }) => <span className="slant-end tnum absolute bottom-0 left-0 max-w-full bg-secondary py-1.5 pr-[18px] pl-2.5 text-[14px] leading-[1.4] font-semibold text-white">{useClosing(startAt, (at) => startsText(at, Date.now()), startsOn(startAt))}</span>;
 
 /** «12-р сарын 30 18:00». */
 export const closeText = (close: CloseAt): string => `${dayLabel(noonOf(close.day))} ${close.time}`;

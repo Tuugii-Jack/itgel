@@ -34,6 +34,8 @@ export const adminCatalogApi = {
       sellPrice?: number;
       stock?: number;
       closeAt?: string | null;
+      startAt?: string | null;
+      showBeforeStart?: boolean;
       leadMinDays?: number;
       leadMaxDays?: number;
       status?: string;
@@ -58,6 +60,10 @@ export const adminCatalogApi = {
       body: body ?? {},
     }).then((r) => r.data),
 
+  /** Олон урьдчилсан захиалгыг нэг дор: `startAt: null` — одоо эхлэх. Бүгд, эсвэл аль нь ч үгүй. */
+  startRounds: (body: { ids: string[]; startAt: string | null; showBeforeStart?: boolean }) =>
+    request<{ rounds: number; published: number }>("/admin/rounds/start", { ...adminAuth, method: "POST", body }).then((r) => r.data),
+
   updateRound: (
     roundId: string,
     body: Partial<{
@@ -65,6 +71,8 @@ export const adminCatalogApi = {
       sellPrice: number;
       stock: number;
       closeAt: string | null;
+      startAt: string | null;
+      showBeforeStart: boolean;
       leadMinDays: number;
       leadMaxDays: number;
       status: string;

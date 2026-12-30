@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
+import { deferEffect } from "@/lib/deferEffect";
 import { useCart } from "@/lib/cart";
 import {
   comboOf,
@@ -13,6 +14,7 @@ import {
 import { isClosed } from "@/lib/closing";
 import { useToast } from "@/lib/toast";
 import { useClosing } from "@/lib/useClosing";
+import { useAtStart, useWaiting } from "@/lib/useStarting";
 import type { Product } from "@/types";
 
 function onlyChoices(product: Product | null): Record<string, string> {
@@ -52,6 +54,25 @@ export function useProductDetail(id: string, initial: Product | null) {
   }, [id, initial, attempt]);
 
   const timeUp = useClosing(product?.closeAt, isClosed, false);
+  const startAt = product?.startAt;
+  const waiting = useWaiting(startAt);
+  const recheck = useCallback(async (since?: string) => {
+    try {
+      setProduct(await api.product(id, since));
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === "NOT_FOUND")) throw e;
+      setError("missing");
+    }
+  }, [id]);
+  // Кэшлэгдсэн хуудас хэдэн минут хуучин: админ «Одоо эхлэх» дарсан, цагийг нь сольсон байж болно.
+  useEffect(() => {
+    if (!waiting) return;
+    const check = () => { if (document.visibilityState === "visible") recheck().catch(() => undefined); };
+    const cancel = deferEffect(check);
+    document.addEventListener("visibilitychange", check);
+    return () => { cancel(); document.removeEventListener("visibilitychange", check); };
+  }, [waiting, recheck]);
+  useAtStart(startAt, recheck);
 
   const isOrder = product?.type === "order";
   const soldOut = product ? productSoldOut(product) : false;
@@ -81,6 +102,7 @@ export function useProductDetail(id: string, initial: Product | null) {
       toast.error(message);
     };
     if (closed) return refuse("Энэ барааны захиалга хаагдсан.");
+    if (waiting) return refuse("Энэ барааны захиалга хараахан эхлээгүй.");
     if (missingOpt) return refuse(`${missingOpt.name} сонгоно уу.`, missingOpt.name);
     if (comboOf(product, selections)?.unavailable) return refuse("Энэ хослол байхгүй. Өөр сонголт авна уу.");
     if (!isOrder && lineStock < qty) return refuse("Энэ сонголтын үлдэгдэл хүрэлцэхгүй байна.");
@@ -120,6 +142,7 @@ export function useProductDetail(id: string, initial: Product | null) {
     addToCart,
     isOrder,
     soldOut,
+    waiting,
     closed,
     blocked,
     options,

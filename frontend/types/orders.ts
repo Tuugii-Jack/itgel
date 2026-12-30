@@ -282,6 +282,8 @@ export interface SavedCartLine {
   /** Захиалга нь хаагдсан, дууссан бол `false`. */
   available: boolean;
   noCombo: boolean;
+  /** Захиалга нь хараахан эхлээгүй бол эхлэх цаг. */
+  startAt?: string;
 }
 
 export interface MyOrder {

@@ -65,6 +65,7 @@ export async function savedLines(customerId: string) {
       /** Захиалсан үеийн үнэ нь өөр байсан бол `priceWas`. */
       price: quote.price ?? row.seenPrice, priceWas: quote.price !== null && quote.price !== row.seenPrice ? row.seenPrice : null,
       stock: quote.stock ?? 0, available: quote.available, noCombo: quote.reason === 'COMBO_UNAVAILABLE',
+      ...(quote.startAt && { startAt: quote.startAt }),
     };
   });
 }

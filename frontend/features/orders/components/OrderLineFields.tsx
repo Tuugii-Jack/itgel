@@ -8,6 +8,7 @@ import { parseWholeQuantity } from "@/lib/adminWorkflow";
 import { adminApi, ApiError } from "@/lib/api";
 import { dayLabel, money } from "@/lib/format";
 import { optionValueMissing } from "@/lib/options";
+import { hasStarted, startsText } from "@/lib/starting";
 import type { AdminProduct } from "@/types";
 import { freeOf, MAX_LINES, MAX_QTY, type RoundRow } from "../lib/orderLines";
 
@@ -22,6 +23,8 @@ export function RoundPicker({ full = false, verb = "Нэмэх", onPick }: { ful
   const [moreLoading, setMoreLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /** Жагсаалт ирсэн цаг: эхлээгүй барааг ялгахад. */
+  const [at, setAt] = useState(0);
   const requests = useRef(0);
   const text = query.trim();
   const fetchPage = (next: number) => adminApi.products({ q: text || undefined, page: next > 1 ? next : undefined, pageSize: 100, sort: "name" });
@@ -35,6 +38,7 @@ export function RoundPicker({ full = false, verb = "Нэмэх", onPick }: { ful
         const { data, meta } = await adminApi.products({ q: text || undefined, pageSize: 100, sort: "name" });
         if (request !== counter.current) return;
         setProducts(data);
+        setAt(Date.now());
         setPage({ page: 1, pages: meta?.pages ?? 1 });
       } catch (e) {
         if (request === counter.current) setError(messageOf(e, "Бараа ачаалж чадсангүй."));
@@ -70,16 +74,16 @@ export function RoundPicker({ full = false, verb = "Нэмэх", onPick }: { ful
         {products === null ? !error && <div className="flex flex-col gap-3">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[76px]" />)}</div> : rows.length === 0 ? <Empty>Тохирох бараа олдсонгүй.</Empty> : (
           <ul className="m-0 max-h-[60dvh] list-none divide-y divide-line overflow-y-auto border-t border-line p-0 lg:max-h-[640px]">
             {rows.map((row) => {
-              const { product, round } = row;
+              const { product, round } = row, waiting = Boolean(round.startAt && at && !hasStarted(round.startAt, at));
               const sold = round.type === "ready" && (freeOf(round) ?? 0) <= 0;
               // Нэг бараа хэд хэдэн гаргалттай бол л дугаараар нь ялгана.
               const no = rows.filter((other) => other.product.id === product.id).length > 1 ? `, ${round.roundNo}-р гаргалт` : "";
-              const detail = round.type === "ready" ? `Бэлэн, ${sold ? "дууссан" : `${freeOf(round)} ширхэг үлдсэн`}` : `Урьдчилсан${round.status === "CLOSED" ? ", хаагдсан" : round.closeAt ? `, ${dayLabel(round.closeAt)}-нд хаагдана` : ""}`;
+              const detail = round.type === "ready" ? `Бэлэн, ${sold ? "дууссан" : `${freeOf(round)} ширхэг үлдсэн`}` : `Урьдчилсан${round.status === "CLOSED" ? ", хаагдсан" : waiting ? `, ${startsText(round.startAt!, at).toLowerCase()}` : round.closeAt ? `, ${dayLabel(round.closeAt)}-нд хаагдана` : ""}`;
               return (
                 <li key={round.id} className="flex items-center gap-3.5 py-3">
                   <ProductImage src={product.images[0]} alt="" className="size-14 shrink-0 rounded-[10px]" />
                   <div className="min-w-0 flex-1"><div className="text-[16px] leading-[1.3] font-semibold wrap-break-word">{product.name}</div><div className="tnum text-[14px] leading-[1.45] text-ink-2 lg:text-[15px]">{detail}{no}</div><div className="tnum text-[16px] font-bold">{money(round.sellPrice)}</div></div>
-                  <Button size="sm" variant="soft" aria-label={`${product.name} ${verb.toLowerCase()}`} disabled={full || sold} onClick={() => onPick(row)}>{verb}</Button>
+                  <Button size="sm" variant="soft" aria-label={`${product.name} ${verb.toLowerCase()}`} disabled={full || sold || waiting} onClick={() => onPick(row)}>{verb}</Button>
                 </li>
               );
             })}

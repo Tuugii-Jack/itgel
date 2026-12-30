@@ -7,6 +7,7 @@ import { qtyWithCourier } from '../../modules/deliveries/withCourier.js';
 import { canRechoose } from '../../modules/orders/collect.js';
 import { chooseFulfilment, howToGetBody, type HowToGet } from '../../modules/orders/chooseFulfilment.js';
 import { consumeCartLines } from '../../modules/orders/cartLines.js';
+import { holdStarted } from '../../modules/orders/roundStart.js';
 import { createOrderWithUniqueCode } from '../../modules/orders/createWithCode.js';
 import { assertExpectedPrices, checkOrderable, loadCheckout } from '../../modules/orders/checkoutLines.js';
 import { assertCancelStillSafe, closeInvoicesToSwitch } from '../../modules/orders/cancel.js';
@@ -161,6 +162,7 @@ publicOrdersRouter.post(
       assertExpectedPrices(body.items, items);
       await releaseExpiredReadyHoldsForRounds(tx, readyIds, holdCutoff);
       await lockRounds(tx, readyIds);
+      await holdStarted(tx, body.items.map((item: { productId: string }) => item.productId));
       for (const mapped of items) {
         const round = byId.get(mapped.roundId)!;
         if (round.closeAt !== null) continue;

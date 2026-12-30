@@ -66,7 +66,7 @@ export function catalogServer({ role = "ADMIN", count = 0, long = false, product
       return { ...row, category: category(row.categoryId), ...compat(row.options), rounds, roundCount: row.rounds.length, currentRound: rounds.find((r) => r.status === "ACTIVE") ?? rounds[0] ?? null };
     };
     const applyRound = (own, body) => {
-      const patch = Object.fromEntries(["sellPrice", "costPrice", "stock", "closeAt", "status", "note", "batchId"].filter((key) => body[key] !== undefined).map((key) => [key, body[key]]));
+      const patch = Object.fromEntries(["sellPrice", "costPrice", "stock", "closeAt", "startAt", "showBeforeStart", "status", "note", "batchId"].filter((key) => body[key] !== undefined).map((key) => [key, body[key]]));
       if (body.skuStocks) Object.assign(patch, { skuStocks: body.skuStocks, ...(body.skuStocks.length && { stock: body.skuStocks.reduce((sum, row) => sum + row.stock, 0) }) });
       if (body.optionPrices) patch.optionPrices = body.optionPrices.map((row) => price(row.selections, row.sellPrice));
       if (patch.batchId !== undefined) patch.batch = patch.batchId ? { id: patch.batchId, name: "12-р сарын 3-р ачаа", stage: "IN_TRANSIT", stageLabel: "Зам дээр" } : null;
@@ -133,6 +133,18 @@ export function catalogServer({ role = "ADMIN", count = 0, long = false, product
         if (rest === "/rounds") return write(() => { row.rounds.unshift(applyRound(round(`made${++server.nextId}`, (row.rounds[0]?.roundNo ?? 0) + 1), { ...body, status: body.status ?? "DRAFT" })); return { status: 201, body: { data: view(row) } }; });
         return write(() => { const before = row.options; Object.assign(row, template(body)); row.options = linked(row.options, row, before); return { body: { data: view(row) } }; });
       }
+      // backend/src/modules/catalog/roundStart.ts `startRounds`: бүгд, эсвэл аль нь ч үгүй.
+      if (path === "/admin/rounds/start") return write(() => {
+        const rows = live().flatMap((row) => row.rounds.filter((r) => body.ids.includes(r.id)).map((r) => ({ row, r })));
+        const stop = (bad, code, text) => fail(409, "CONFLICT", `${bad.map(({ row }) => `«${row.name}»`).join(", ")}: ${text}`, { code, ids: bad.map(({ r }) => r.id) });
+        const shut = rows.filter(({ r }) => Date.parse(r.closeAt) <= Date.now()), late = rows.filter(({ r }) => body.startAt && body.startAt >= r.closeAt), taken = rows.filter(({ r }) => body.startAt && (r.orderedQty > 0 || r.unpaidQty > 0 || server.sold?.includes(r.id)));
+        if (shut.length) return stop(shut, "ROUND_CLOSED", "захиалга нь хаагдсан.");
+        if (late.length) return stop(late, "START_AFTER_CLOSE", "эхлэх цаг хаагдах цагаас өмнө байх ёстой.");
+        if (taken.length) return stop(taken, "ROUND_HAS_ORDERS", "захиалга орсон тул эхлэлийг нь хойшлуулахгүй.");
+        const published = rows.filter(({ r }) => r.status !== "ACTIVE").length;
+        for (const { row, r } of rows) row.rounds = row.rounds.map((old) => (old === r ? applyRound(r, { status: "ACTIVE", startAt: body.startAt, ...(body.showBeforeStart !== undefined && { showBeforeStart: body.showBeforeStart }) }) : old));
+        return { body: { data: { rounds: rows.length, published } } };
+      });
       const own = /^\/admin\/rounds\/(\w+)(\/orders)?$/.exec(path);
       if (own) {
         const row = live().find((entry) => entry.rounds.some((r) => r.id === own[1])), found = row?.rounds.find((r) => r.id === own[1]);
