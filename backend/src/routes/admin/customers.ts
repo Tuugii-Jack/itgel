@@ -1,3 +1,4 @@
+import { orderTitle } from '../../lib/orderWords.js';
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -9,7 +10,8 @@ import { toIso } from '../../lib/date.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
 import { isPhoneLoginVerified, staffPhoneChange, staffPhoneFields } from '../../services/phoneOtp.js';
-import { orderStatusLabel, publicOrderItem } from '../../services/serialize.js';
+import { orderParts, partsText, TRANSIT_ROUND } from '../../modules/orders/state.js';
+import { publicOrderItem } from '../../services/serialize.js';
 
 export const adminCustomersRouter = Router();
 
@@ -209,7 +211,7 @@ adminCustomersRouter.get(
         orders: {
           where: { deletedAt: null, ...SHOP_STAFF_ORDER_WHERE },
           orderBy: { createdAt: 'desc' },
-          include: { items: true, delivery: true },
+          include: { items: { include: { round: TRANSIT_ROUND }, orderBy: { id: 'asc' } }, delivery: true },
         },
       },
     });
@@ -230,8 +232,9 @@ adminCustomersRouter.get(
         orders: customer.orders.map((order) => ({
           id: order.id,
           code: order.code,
+          title: orderTitle(order),
           status: order.status,
-          statusLabel: orderStatusLabel(order.status),
+          statusLabel: partsText(orderParts(order)),
           isLeasing: order.isLeasing,
           subtotal: order.subtotal,
           dueAmount: order.dueAmount,

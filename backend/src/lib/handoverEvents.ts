@@ -39,11 +39,14 @@ export async function loadHandoverSales(input: {
   from: Date;
   to: Date;
   itemIds?: string[];
+  /** Зөвхөн эдгээр захиалгын олголт. */
+  orderIds?: string[];
 }): Promise<{ events: HandoverPieceEvent[]; unknown: HandoverUnknownRecord[] }> {
   const logs = await prisma.auditLog.findMany({
     where: {
       action: { in: ['HANDOVER', 'HANDOVER_PARTIAL'] },
       entity: 'Order',
+      ...(input.orderIds ? { entityId: { in: input.orderIds } } : {}),
       createdAt: { gte: input.from, lt: input.to },
     },
     select: { createdAt: true, entityId: true, after: true },
@@ -89,6 +92,7 @@ export async function loadHandoverSales(input: {
     where: {
       cancelledAt: null,
       ...(input.itemIds ? { id: { in: input.itemIds } } : {}),
+      ...(input.orderIds ? { orderId: { in: input.orderIds } } : {}),
       OR: orFilters,
     },
     select: {

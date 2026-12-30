@@ -227,7 +227,9 @@ describe('өмнөх, төлөөгүй захиалгатай хүн', () => {
       const refused = await s.order([{ productId: s.id, qty: second }], randomUUID());
       expect(refused.status).toBe(409);
       expect(refused.error?.details).toEqual({ code: 'HELD_BY_OWN_ORDER', orderCode: held.data!.code });
-      expect(refused.error?.message).toContain(held.data!.code);
+      // Аль захиалга болохыг бараагаар нь хэлнэ: дотоод код бичвэрт гарахгүй, холбоосонд л хэрэгтэй.
+      expect(refused.error?.message).toMatch(/таны төлөөгүй «[^»]+» захиалгад нөөцлөгдсөн байна/);
+      expect(refused.error?.message).not.toContain(held.data!.code);
       expect(await s.orders()).toBe(1);
       expect(await prisma.productRound.findUniqueOrThrow({ where: { id: s.id } })).toMatchObject({ reserved: 1, available: second - 1 });
     });
@@ -259,25 +261,25 @@ describe('өмнөх, төлөөгүй захиалгатай хүн', () => {
   });
 });
 
-describe('ажилтан баталгаажуулаагүй, бүтэн төлсөн захиалга', () => {
+describe('бүтэн төлсөн захиалга', () => {
   type View = { status: string; statusLabel: string; paidAmount: number; timeline: { key: string; label: string; status: string; at: string | null; estimatedAt: string | null }[]; nextAction: { progress: { key: string; current: boolean }[] } };
 
-  it('бүх хэсэгт «төлсөн» гэж нэг мөр харагдана; бодит төлөв, мөнгө хөдлөхгүй', async () => {
+  it('бүх хэсэгт «Захиалсан» гэж нэг мөр харагдана; бодит төлөв, мөнгө хөдлөхгүй', async () => {
     const s = await shop();
     const { code } = (await s.order([{ productId: s.id, qty: 1 }], randomUUID())).data!;
     const views = async (): Promise<View[]> => [await s.get(`/orders/${code}`), (await s.get('/me/orders') as View[])[0]!];
     for (const view of await views()) {
-      expect(view.statusLabel).toBe('Шинэ');
-      expect(view.nextAction.progress.find((row) => row.current)?.key).toBe('placed');
+      expect(view.statusLabel).toBe('Төлөөгүй');
+      expect(view.nextAction.progress.find((row) => row.current)).toBeUndefined();
       expect(view.timeline.find((row) => row.key === 'confirmed')?.status).toBe('pending');
     }
 
     await prisma.order.update({ where: { code }, data: { paidAmount: 20_000, dueAmount: 0 } });
     for (const view of await views()) {
-      expect(view).toMatchObject({ status: 'NEW', statusLabel: 'Төлсөн', paidAmount: 20_000 });
-      expect(view.nextAction.progress.find((row) => row.current)?.key).toBe('confirmed');
+      expect(view).toMatchObject({ status: 'NEW', statusLabel: 'Захиалсан', paidAmount: 20_000 });
+      expect(view.nextAction.progress.find((row) => row.current)?.key).toBe('placed');
       expect(view.timeline.find((row) => row.key === 'placed')?.status).toBe('done');
-      expect(view.timeline.find((row) => row.key === 'confirmed')).toMatchObject({ label: 'Төлбөр баталгаажсан', status: 'current', at: null, estimatedAt: null });
+      expect(view.timeline.find((row) => row.key === 'confirmed')).toMatchObject({ label: 'Төлбөр орсон', status: 'current', at: null, estimatedAt: null });
     }
     expect(await prisma.order.findUniqueOrThrow({ where: { code } })).toMatchObject({ status: 'NEW', confirmedAt: null });
   });

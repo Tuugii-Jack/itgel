@@ -1,16 +1,22 @@
+import { orderTitle } from '../../lib/orderWords.js';
 import { prisma } from '../../prisma.js';
 import { notFound } from '../../lib/errors.js';
 import { arrivedQtyOf, handedQtyOf } from '../../lib/itemQty.js';
 import { isArrivalSmsEligible } from '../../lib/arrivalSms.js';
+import { arrivalStatusByOrder } from './arrivalNotice.js';
 import { canEditBatchComposition, nextBatchStage, previousBatchStage } from '../../lib/orderStatus.js';
 import { attachOrdersForRound, findOrderIdsForBatch } from '../../services/batches.js';
 import { summarizeRoundArrivals } from '../../services/batchArrival.js';
 import { unitCargoFee } from '../../services/cargoFee.js';
 import { computeTotals, paymentState, PAYMENT_STATE_LABEL } from '../../services/money.js';
+import { adminNames } from '../../services/adminNames.js';
 import { roundStats } from '../../services/roundStats.js';
-import { batchSummary, orderStatusLabel } from '../../services/serialize.js';
+import { batchSummary } from '../../services/serialize.js';
+import { orderParts, partsText, TRANSIT_ROUND } from '../orders/state.js';
 import { EMPTY_BATCH_QTY, qtyByBatchIds } from './list.js';
 import { batchProgressLabel, batchProgressOf } from './progress.js';
+import { addedAfterShipping, shipmentsOf } from './ship.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export async function loadBatchDetail(id: string, opts: { includeOrders?: boolean } = {}) {
   const includeOrders = opts.includeOrders !== false;
@@ -27,11 +33,11 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
       },
     },
   });
-  if (!batch) throw notFound('Багц олдсонгүй.');
+  if (!batch) throw notFound('Ачаа олдсонгүй.');
 
   // Зам дээр байхад тойрогт захиалсан ч batchId-гүй захиалгыг хавсаргана.
   if (canEditBatchComposition(batch.stage) && batch.rounds.length > 0) {
-    await prisma.$transaction(async (tx) => {
+    await lockedTransaction(async (tx) => {
       for (const round of batch.rounds) {
         await attachOrdersForRound(tx, round.id, batch.id);
       }
@@ -46,7 +52,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
   ]);
   const allIds = [...new Set([...activeIds, ...omittedIds])];
   const qty = qtyMap.get(batch.id) ?? EMPTY_BATCH_QTY;
-  const [stats, arrivals, orderRows, arrivalDispatches, arrivalNotes] = await Promise.all([
+  const [stats, arrivals, orderRows, arrivalNotes] = await Promise.all([
     roundStats(roundIds),
     summarizeRoundArrivals(prisma, roundIds),
     !includeOrders || allIds.length === 0
@@ -57,7 +63,9 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
             customer: { select: { id: true, name: true, phone: true } },
             items: {
               where: { cancelledAt: null },
+              orderBy: { id: 'asc' },
               select: {
+                nameSnapshot: true,
                 qty: true,
                 roundId: true,
                 arrivedQty: true,
@@ -65,17 +73,11 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
                 handedOverAt: true,
                 handedOverQty: true,
                 cancelledAt: true,
+                round: TRANSIT_ROUND,
               },
             },
           },
           orderBy: { createdAt: 'asc' },
-        }),
-    !includeOrders || allIds.length === 0
-      ? Promise.resolve([])
-      : prisma.smsDispatch.findMany({
-          where: { relatedType: 'order', relatedId: { in: allIds }, purpose: 'arrival' },
-          orderBy: { createdAt: 'desc' },
-          select: { relatedId: true, status: true, error: true },
         }),
     prisma.batchArrivalNote.findMany({
       where: { batchId: batch.id },
@@ -84,11 +86,8 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
     }),
   ]);
 
-  const arrivalSmsByOrder = new Map<string, { status: string; error: string | null }>();
-  for (const row of arrivalDispatches) {
-    if (!row.relatedId || arrivalSmsByOrder.has(row.relatedId)) continue;
-    arrivalSmsByOrder.set(row.relatedId, { status: row.status, error: row.error });
-  }
+  const [arrivalSmsByOrder, added, shipments] = await Promise.all([arrivalStatusByOrder(orderRows), addedAfterShipping(batch.id, arrivals), shipmentsOf(batch)]);
+  const noteActors = await adminNames(arrivalNotes.map((note) => note.actor));
 
   const serializeOrder = (order: (typeof orderRows)[number]) => {
     const state = paymentState(computeTotals(order));
@@ -98,8 +97,9 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
     return {
       id: order.id,
       code: order.code,
+      title: orderTitle(order),
       status: order.status,
-      statusLabel: orderStatusLabel(order.status),
+      statusLabel: partsText(orderParts(order)),
       subtotal: order.subtotal,
       dueAmount: order.dueAmount,
       cargoFee: order.cargoFee,
@@ -169,7 +169,12 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
         status: round.status,
         closeAt: round.closeAt?.toISOString() ?? null,
         orderedQty: s?.qty ?? 0,
+        /** Төлөөгүй, багцад ороогүй ширхэг. */
+        unpaidQty: s?.unpaidQty ?? 0,
         customerCount: s?.customerCount ?? 0,
+        /** Ачаа гарсны дараа нэмэгдсэн ширхэг: `orderedQty`-д орсон ч гарсан ачаанд байхгүй. */
+        addedQty: added.get(round.id)?.qty ?? 0,
+        shippedAt: added.get(round.id)?.at ?? null,
         variants,
       };
     }),
@@ -184,6 +189,8 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
     remainingQty,
     progress,
     progressLabel: batchProgressLabel(progress, qty.unlinkedQty),
+    /** «Замд болгох» үйлдлүүд: буцаах товч, эсвэл яагаад болохгүй нь. */
+    shipments,
     arrivalNotes: arrivalNotes.map((note) => ({
       id: note.id,
       roundId: note.roundId,
@@ -191,6 +198,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
       qty: note.qty,
       note: note.note,
       actor: note.actor,
+      by: noteActors.get(note.actor) ?? null,
       createdAt: note.createdAt.toISOString(),
       selections: note.selections,
     })),

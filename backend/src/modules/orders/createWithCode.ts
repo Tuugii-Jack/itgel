@@ -72,5 +72,5 @@ export async function createOrderWithUniqueCode(
       if (!isDuplicate) throw error;
     }
   }
-  throw conflict('Захиалгын код үүсгэж чадсангүй. Дахин оролдоно уу.');
+  throw conflict('Захиалга үүсгэж чадсангүй. Дахин оролдоно уу.');
 }

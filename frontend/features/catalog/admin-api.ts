@@ -1,5 +1,5 @@
 import { adminAuth, request, uploadBinary, type Query } from "@/lib/api/client";
-import type { AdminAd, AdminCategory, AdminProduct, AdminRound, RoundOrders } from "@/types";
+import type { AdminAd, AdminCategory, AdminProduct, AdminRound, OptionType, RoundOrders, SkuStock } from "@/types";
 
 export const adminCatalogApi = {
   products: (query?: Query) =>
@@ -34,11 +34,12 @@ export const adminCatalogApi = {
       sellPrice?: number;
       stock?: number;
       closeAt?: string | null;
+      startAt?: string | null;
+      showBeforeStart?: boolean;
       leadMinDays?: number;
       leadMaxDays?: number;
       status?: string;
       note?: string;
-      batchId?: string | null;
       optionPrices?: {
         kind?: string;
         value?: string;
@@ -58,6 +59,10 @@ export const adminCatalogApi = {
       body: body ?? {},
     }).then((r) => r.data),
 
+  /** Олон урьдчилсан захиалгыг нэг дор: `startAt: null` — одоо эхлэх. Бүгд, эсвэл аль нь ч үгүй. */
+  startRounds: (body: { ids: string[]; startAt: string | null; showBeforeStart?: boolean }) =>
+    request<{ rounds: number; published: number }>("/admin/rounds/start", { ...adminAuth, method: "POST", body }).then((r) => r.data),
+
   updateRound: (
     roundId: string,
     body: Partial<{
@@ -65,11 +70,12 @@ export const adminCatalogApi = {
       sellPrice: number;
       stock: number;
       closeAt: string | null;
+      startAt: string | null;
+      showBeforeStart: boolean;
       leadMinDays: number;
       leadMaxDays: number;
       status: string;
       note: string | null;
-      batchId: string | null;
       optionPrices: {
         kind?: string;
         value?: string;
@@ -81,6 +87,8 @@ export const adminCatalogApi = {
         selections: Record<string, string>;
         stock: number;
       }[];
+      /** Маягт нээхэд харсан үлдэгдэл: энэ хооронд зарагдсан тоог сервер буцааж нэмэхгүй. */
+      seen: { stock: number; skuStocks: SkuStock[] };
     }>,
   ) =>
     request<AdminRound>(`/admin/rounds/${roundId}`, {
@@ -152,6 +160,15 @@ export const adminCatalogApi = {
       ...adminAuth,
       method: "DELETE",
     }).then((r) => r.data),
+
+  optionTypes: () => request<OptionType[]>("/admin/option-types", adminAuth).then((r) => r.data),
+
+  /** Байгаа нэрийг дахин нэмбэл анхныхыг нь буцаана. */
+  addOptionType: (name: string) =>
+    request<OptionType>("/admin/option-types", { ...adminAuth, method: "POST", body: { name } }).then((r) => r.data),
+
+  removeOptionType: (id: string) =>
+    request<{ id: string }>(`/admin/option-types/${id}`, { ...adminAuth, method: "DELETE" }).then((r) => r.data),
 
   ads: () => request<AdminAd[]>("/admin/ads", adminAuth).then((r) => r.data),
 

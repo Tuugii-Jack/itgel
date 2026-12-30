@@ -1,3 +1,4 @@
+import { orderTitle } from '../../lib/orderWords.js';
 import { Router } from 'express';
 import type { Prisma } from '@prisma/client';
 import { z } from 'zod';
@@ -8,7 +9,8 @@ import { toIso } from '../../lib/date.js';
 import { serializeLeasing } from '../../lib/leasing.js';
 import { leasingVisibleCustomerWhere, leasingVisibleOrderWhere } from '../../lib/leasingAccess.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
-import { orderStatusLabel, publicOrderItem } from '../../services/serialize.js';
+import { orderParts, partsText, TRANSIT_ROUND } from '../../modules/orders/state.js';
+import { publicOrderItem } from '../../services/serialize.js';
 import { currentLeasingPayGaps } from '../../services/settings.js';
 import { staffPhoneChange } from '../../services/phoneOtp.js';
 
@@ -134,7 +136,7 @@ leasingCustomersRouter.get(
         orders: {
           where: { AND: [leasingVisibleOrderWhere(req.auth!)], deletedAt: null },
           orderBy: { createdAt: 'desc' },
-          include: { items: true, delivery: true },
+          include: { items: { include: { round: TRANSIT_ROUND }, orderBy: { id: 'asc' } }, delivery: true },
         },
       },
     });
@@ -156,8 +158,9 @@ leasingCustomersRouter.get(
         orders: customer.orders.map((order) => ({
           id: order.id,
           code: order.code,
+          title: orderTitle(order),
           status: order.status,
-          statusLabel: orderStatusLabel(order.status),
+          statusLabel: partsText(orderParts(order)),
           subtotal: order.subtotal,
           dueAmount: order.dueAmount,
           fulfilment: order.fulfilment,

@@ -8,12 +8,13 @@ import {
 
 function txMock(sku: { id: string; skuKey: string; stock: number; reserved: number; available: number }) {
   return {
+    $queryRaw: vi.fn(async () => [{ id: 'r1' }]),
     roundSkuStock: {
       updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
         const availNeed = (where.available as { gte?: number } | undefined)?.gte;
         const reservedNeed = (where.reserved as { gte?: number } | undefined)?.gte;
         const stockNeed = (where.stock as { gte?: number } | undefined)?.gte;
-        if (where.id !== sku.id) return { count: 0 };
+        if (where.roundId !== 'r1' || where.skuKey !== sku.skuKey) return { count: 0 };
         if (availNeed != null && sku.available < availNeed) return { count: 0 };
         if (reservedNeed != null && sku.reserved < reservedNeed) return { count: 0 };
         if (stockNeed != null && sku.stock < stockNeed) return { count: 0 };

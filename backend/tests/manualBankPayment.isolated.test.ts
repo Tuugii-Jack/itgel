@@ -10,12 +10,12 @@ beforeAll(async () => { server = await startApp(); });
 afterAll(async () => { await server.close(); });
 async function fixture(leasing = false) {
   const catalog = await seedCatalog(); const admin = await seedAdmin('ADMIN'); const operator = await seedAdmin('LEASING');
-  await prisma.productRound.update({ where: { id: catalog.round.id }, data: { closeAt: new Date(Date.now() + 86_400_000) } });
+  await prisma.productRound.update({ where: { id: catalog.round.id }, data: { closeAt: new Date(Date.now() + 86_400_000), cargoFee: leasing ? 3000 : 0 } });
   const order = await prisma.order.create({ data: {
     code: `BM-${randomUUID().slice(0, 6).toUpperCase()}`, customerId: catalog.customer.id,
     subtotal: 20_000, dueAmount: leasing ? 25_000 : 20_000, leasingFee: leasing ? 2000 : 0, cargoFee: leasing ? 3000 : 0,
     isLeasing: leasing, payeeKind: leasing ? 'LEASING' : 'SHOP', leasingOperatorAdminId: leasing ? operator.admin.id : null,
-    items: { create: { productId: catalog.product.id, roundId: catalog.round.id, nameSnapshot: catalog.product.name, qty: 1, unitPrice: 20_000, costPriceSnapshot: 10_000 } },
+    items: { create: { productId: catalog.product.id, roundId: catalog.round.id, nameSnapshot: catalog.product.name, qty: 1, unitPrice: 20_000, costPriceSnapshot: 10_000, ...(leasing && { arrivedQty: 1, arrivedAt: new Date() }) } },
   } });
   return { ...catalog, admin, operator, order };
 }
@@ -35,6 +35,13 @@ describe('ADMIN-only manual incoming bank payments', () => {
     expect(results[0]!.body.data!.payment).toMatchObject({ method: 'BANK_TRANSFER', payeeKind: 'SHOP' });
     expect((await post(f.admin.headers, f.order.id, { ...body, amount: 7001 })).status).toBe(409);
   });
+  it('дотор нь илүү зайтай ижил гүйлгээний дугаарыг хоёр удаа бүртгэхгүй', async () => {
+    const f = await fixture(); const id = randomUUID().slice(0, 8);
+    expect((await post(f.admin.headers, f.order.id, { amount: 5000, method: 'BANK_TRANSFER', reference: `TSH ${id}` })).status).toBe(201);
+    expect((await post(f.admin.headers, f.order.id, { amount: 5000, method: 'BANK_TRANSFER', reference: ` tsh  ${id} ` })).body.data?.replayed).toBe(true);
+    expect((await post(f.admin.headers, f.order.id, { amount: 1000, method: 'BANK_TRANSFER', reference: `TSH   ${id}` })).status).toBe(409);
+    expect(await prisma.payment.count({ where: { orderId: f.order.id } })).toBe(1);
+  });
   it('rejects LEASING, OWNER, STAFF, CUSTOMER, anonymous and forged JWT role', async () => {
     const f = await fixture(true); const body = { amount: 1000, method: 'BANK_TRANSFER', reference: randomUUID(), payeeKind: 'LEASING' };
     // Make the leasing order visible to its operator, using a real ledger receipt.
@@ -52,10 +59,12 @@ describe('ADMIN-only manual incoming bank payments', () => {
     expect((await post(staleAdmin.headers, f.order.id, body)).status).toBe(403);
     expect(await prisma.payment.count({ where: { orderId: f.order.id, method: 'BANK_TRANSFER' } })).toBe(0);
   });
-  it('requires a bank reference and rejects fake QPay/cash/card records and overpayment', async () => {
+  it('requires a bank reference and rejects fake QPay records, unkeyed cash/card and overpayment', async () => {
     const f = await fixture();
     expect((await post(f.admin.headers, f.order.id, { amount: 1000, method: 'BANK_TRANSFER' })).status).toBe(400);
-    for (const method of ['QPAY', 'CASH', 'CARD', 'OTHER']) expect((await post(f.admin.headers, f.order.id, { amount: 1000, method, reference: randomUUID() })).status).toBe(403);
+    for (const method of ['QPAY', 'OTHER']) expect((await post(f.admin.headers, f.order.id, { amount: 1000, method, reference: randomUUID() })).status).toBe(403);
+    // Карт, бэлэнд дэлгэц дээрх үлдэгдэл, түлхүүр заавал: хуучин нээлттэй хуудаснаас давхардаж болохгүй.
+    for (const method of ['CASH', 'CARD']) expect((await post(f.admin.headers, f.order.id, { amount: 1000, method })).status).toBe(400);
     expect((await post(f.admin.headers, f.order.id, { amount: 20_001, method: 'BANK_TRANSFER', reference: randomUUID() })).status).toBe(409);
     expect(await prisma.payment.count({ where: { orderId: f.order.id } })).toBe(0);
   });

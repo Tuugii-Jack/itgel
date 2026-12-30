@@ -129,13 +129,13 @@ describe('admin login phone', () => {
     mocks.adminUser.findUnique.mockResolvedValue({
       id: 'owner-1',
       role: 'OWNER',
-      phone: '80247456',
-      loginPhones: [{ phone: '80247456' }],
+      phone: '88110001',
+      loginPhones: [{ phone: '88110001' }],
     });
     await expect(
       issueAdminLoginPhoneOtp({
         targetAdminId: 'owner-1',
-        phone: '85001068',
+        phone: '88110002',
         actorAdminId: 'adm-1',
         actorRole: 'ADMIN',
       }),
@@ -147,13 +147,13 @@ describe('admin login phone', () => {
     mocks.adminUser.findUnique.mockResolvedValue({
       id: 'owner-1',
       role: 'OWNER',
-      phone: '80247456',
-      loginPhones: [{ phone: '80247456' }],
+      phone: '88110001',
+      loginPhones: [{ phone: '88110001' }],
     });
     await expect(
       verifyAdminLoginPhone({
         targetAdminId: 'owner-1',
-        phone: '85001068',
+        phone: '88110002',
         code: '123456',
         actorAdminId: 'adm-1',
         actorRole: 'ADMIN',
@@ -166,13 +166,13 @@ describe('admin login phone', () => {
     const owner = {
       id: 'owner-1',
       role: 'OWNER',
-      phone: '80247456',
-      loginPhones: [{ phone: '80247456' }],
+      phone: '88110001',
+      loginPhones: [{ phone: '88110001' }],
     };
     mocks.adminUser.findUnique.mockResolvedValue(owner);
     mocks.adminUser.update.mockResolvedValue({
       ...owner,
-      loginPhones: [{ phone: '80247456' }, { phone: '88112233' }],
+      loginPhones: [{ phone: '88110001' }, { phone: '88112233' }],
     });
     await verifyAdminLoginPhone({
       targetAdminId: 'owner-1',

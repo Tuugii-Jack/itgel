@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import { ProductImage } from "@/components/ProductImage";
+import { TimeText } from "@/components/TimeText";
 import { Button, LinkPending } from "@/components/ui";
 import { useCart } from "@/lib/cart";
 import { closingLabel, isClosed } from "@/lib/closing";
 import { priceLabel, productSoldOut } from "@/lib/options";
 import { useToast } from "@/lib/toast";
 import { useClosing } from "@/lib/useClosing";
+import { useStartsText, useWaiting } from "@/lib/useStarting";
 import type { Product } from "@/types";
 
 /*
@@ -17,12 +19,13 @@ import type { Product } from "@/types";
 /** Захиалгын барааны карт. Хугацаа нь дуусахад өөрөө алга болно. */
 export function ProductCard({ product }: { product: Product }) {
   const closed = useClosing(product.closeAt, isClosed, false);
+  const waiting = useWaiting(product.startAt);
   if (closed || product.status === "CLOSED") return null;
   return (
     <Link href={`/p/${product.id}`} prefetch={false} className="press relative flex flex-col text-ink no-underline">
       <span className="relative block aspect-square overflow-hidden rounded-[14px] bg-surface-2 lg:rounded-[18px]">
-        <ProductImage src={product.images[0]} alt="" className="size-full" />
-        {product.closeAt && <CloseBadge closeAt={product.closeAt} />}
+        <ProductImage src={product.images[0]} alt="" sizes="(min-width: 1024px) 370px, 50vw" className="size-full" />
+        {waiting ? <StartBadge startAt={product.startAt!} /> : product.closeAt && <CloseBadge closeAt={product.closeAt} />}
       </span>
       <span className="mt-2.5 grow text-[15px] leading-[1.3] lg:mt-3.5 lg:text-[18px]">{product.name}</span>
       <span className="mt-1 flex flex-wrap items-baseline gap-x-2">
@@ -33,6 +36,10 @@ export function ProductCard({ product }: { product: Product }) {
     </Link>
   );
 }
+
+const StartBadge = ({ startAt }: { startAt: string }) => (
+  <span className="slant-end tnum absolute bottom-0 left-0 max-w-full bg-secondary py-1.5 pr-[18px] pl-2.5 text-[13px] leading-[1.4] font-semibold text-white lg:text-[15px]"><TimeText text={useStartsText(startAt)} /></span>
+);
 
 function CloseBadge({ closeAt }: { closeAt: string }) {
   const label = useClosing(closeAt, closingLabel, "");
@@ -53,7 +60,7 @@ export function ReadyProductRow({ product }: { product: Product }) {
   return (
     <div className="grid grid-cols-[124px_minmax(0,1fr)] items-center gap-3.5 lg:grid-cols-[minmax(0,230px)_minmax(0,1fr)] lg:gap-[22px]">
       <Link href={`/p/${product.id}`} prefetch={false} tabIndex={-1} aria-hidden className="press relative block aspect-square overflow-hidden rounded-[14px] bg-surface-2 lg:rounded-[18px]">
-        <ProductImage src={product.images[0]} alt="" className="size-full" />
+        <ProductImage src={product.images[0]} alt="" sizes="(min-width: 1024px) 230px, 124px" className="size-full" />
         <LinkPending />
       </Link>
       <div className="flex min-w-0 flex-col items-start gap-1">
@@ -70,7 +77,7 @@ export function ReadyProductRow({ product }: { product: Product }) {
         </Link>
         {!soldOut && !needsChoice && (
           <Button size="sm" variant="soft" aria-label={`${product.name} сагсанд хийх`} className="mt-1" onClick={() => {
-            cart.add({
+            const added = cart.add({
             productId: product.id,
             name: product.name,
             price: product.price,
@@ -85,7 +92,7 @@ export function ReadyProductRow({ product }: { product: Product }) {
             stock: product.stock,
             ownerKind: product.ownerKind === "LEASING" ? "LEASING" : "SHOP",
             });
-            toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
+            if (added) toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
           }}>
             Сагсанд хийх
           </Button>

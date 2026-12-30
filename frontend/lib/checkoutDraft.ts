@@ -96,16 +96,7 @@ export function patchCheckoutDraft(customerId: string, patch: Partial<CheckoutDr
   return next;
 }
 
-/** Сагснаас үүссэн захиалга. Өмнөх төлөөгүйг нь ч санана: хожим төлбөл барааг нь сагснаас хасна. */
-export function rememberCheckoutOrder(customerId: string, code: string, also: string[] = []): void {
-  const now = [code, ...also];
-  patchCheckoutDraft(customerId, {
-    pendingOrderCode: code,
-    pendingAlso: also,
-    earlier: checkoutOrderCodes(readCheckoutDraft(customerId)).filter((row) => !now.includes(row)).slice(0, 5),
-  });
-}
-
+/** Өмнөх хувилбарт сагсны захиалгыг хөтчид санаж байсан. Одоо төлөөгүй захиалга серверээс ирнэ: эндхийг нэг удаа шалгаад мартана. */
 export const checkoutOrderCodes = (draft: CheckoutDraft): string[] =>
   [draft.pendingOrderCode, ...draft.pendingAlso, ...draft.earlier].filter(Boolean);
 

@@ -1,3 +1,5 @@
+import { moneyText } from '../lib/money.js';
+import { assertOutsideRetry } from '../lib/retryDeadlock.js';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -58,7 +60,24 @@ export interface MailContent {
 
 export interface SendMailResult {
   ok: boolean;
+  /** Хэрэглэгчид шууд харуулж болох шалтгаан. */
   error?: string;
+  /** Логт бичих код: «EAUTH 535». */
+  code?: string;
+}
+
+const MAIL_DOWN = 'И-мэйл илгээх үйлчилгээ түр ажиллахгүй байна. Дараа дахин оролдоно уу.';
+const MAIL_REFUSED = 'Энэ и-мэйл хаяг руу илгээж чадсангүй. Хаягаа шалгаад дахин оролдоно уу.';
+
+/**
+ * Илгээлтийн алдаа. SMTP серверийн бичвэрт хаяг, холбоос, заримдаа нэвтрэх нэр байдаг тул хэрэглэгчид ч, логт ч гаргахгүй.
+ */
+export function mailFailure(e: unknown): { error: string; code: string } {
+  const { code, responseCode, command } = (e ?? {}) as { code?: unknown; responseCode?: unknown; command?: unknown };
+  const name = typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,30}$/.test(code) ? code : 'UNKNOWN';
+  const status = typeof responseCode === 'number' && Number.isInteger(responseCode) ? ` ${responseCode}` : '';
+  const refused = name === 'EENVELOPE' && command === 'RCPT TO' && status.startsWith(' 5');
+  return { error: refused ? MAIL_REFUSED : MAIL_DOWN, code: name + status };
 }
 
 /**
@@ -72,11 +91,12 @@ export async function sendMail(opts: {
   html?: string;
 }): Promise<SendMailResult> {
   if (!transporter) {
-    if (isProd) return { ok: false, error: 'И-мэйл илгээх тохиргоо дутуу байна.' };
-    console.info(`[mail] SMTP тохируулаагүй — ${opts.to}: ${opts.subject}`);
+    if (isProd) return { ok: false, error: MAIL_DOWN, code: 'NOT_CONFIGURED' };
+    console.info(`[mail] SMTP тохируулаагүй: ${opts.subject}`);
     return { ok: true };
   }
 
+  assertOutsideRetry('И-мэйл');
   try {
     await transporter.sendMail({
       from: fromHeader(),
@@ -105,9 +125,9 @@ export async function sendMail(opts: {
     });
     return { ok: true };
   } catch (e) {
-    const error = e instanceof Error ? e.message : 'И-мэйл илгээж чадсангүй.';
-    console.error('[mail]', error);
-    return { ok: false, error };
+    const failure = mailFailure(e);
+    console.error(`[mail] илгээгдсэнгүй: ${failure.code}`);
+    return { ok: false, ...failure };
   }
 }
 
@@ -156,13 +176,13 @@ export const mailTemplates = {
         insertHtmlAfter: 2,
       },
     ),
-  /** Админ төлбөр шалгаад захиалгыг баталгаажуулсан. */
-  orderConfirmed: (code: string, name?: string | null) => {
+  /** Захиалсан боллоо: төлбөр бүтэн орсон, эсвэл ADMIN дутуу төлбөртэй оруулсан (`due`). */
+  orderPlaced: (goods: string, name?: string | null, due = 0) => {
     const greet = name?.trim() ? `Хүндэт ${name.trim()},` : 'Хүндэт харилцагч танаа,';
-    return letter(`Захиалга ${code} баталгаажлаа`, [
+    return letter(due > 0 ? `Захиалга бүртгэгдлээ: ${goods}` : `Төлбөр орлоо: ${goods}`, [
       greet,
-      `Таны ${code} дугаартай захиалгын төлбөрийг хүлээн авч, захиалгыг амжилттай баталгаажууллаа.`,
-      'Бараа ирэхэд танд мэдэгдэх болно. Захиалгын төлөвийг itgelshop.mn дээрх бүртгэлээсээ харах боломжтой.',
+      due > 0 ? `Таны «${goods}» захиалгыг бүртгэлээ. Төлөх үлдэгдэл ${moneyText(due)}. Бараагаа авахаас өмнө төлнө үү.` : `Таны «${goods}» захиалгын төлбөр орлоо. Баярлалаа.`,
+      'Бараа ирэхэд танд мэдэгдэх болно. Барааныхаа явцыг itgelshop.mn сайтын «Миний захиалга» хэсгээс харна.',
     ]);
   },
 };

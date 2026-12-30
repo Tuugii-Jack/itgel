@@ -10,6 +10,7 @@ import { publicOrdersRouter } from './public/orders.js';
 import { publicProductsRouter } from './public/products.js';
 import { publicQpayRouter } from './public/qpay.js';
 import { publicStoreRouter } from './public/store.js';
+import { publicTimeRouter } from './public/time.js';
 import { leasingRouter } from './leasing/index.js';
 import { cronRouter } from './cron.js';
 
@@ -26,6 +27,7 @@ apiRouter.use('/me', publicMeRouter);
 apiRouter.use('/orders', publicQpayRouter);
 apiRouter.use('/orders', publicOrdersRouter);
 apiRouter.use('/store', publicStoreRouter);
+apiRouter.use('/time', publicTimeRouter);
 
 apiRouter.use('/cron', cronRouter);
 apiRouter.use('/leasing', leasingRouter);

@@ -94,6 +94,16 @@ model Category {
   @@index([isActive, sortOrder])
 }
 
+/// Барааны төрлийн бэлэн жагсаалтад админы нэмсэн нэр. Барааны төрөл `ProductVariant.kind`-д өөрөө хадгалагдана.
+model OptionType {
+  id        String   @id @default(cuid())
+  name      String
+  /// Жижиг үсгээр, нэг зайтай: ижил нэр нэг л удаа.
+  key       String   @unique
+  createdBy String
+  createdAt DateTime @default(now())
+}
+
 /**
  * Барааны загвар — дахин ашиглагдах хэсэг.
  *
@@ -107,6 +117,9 @@ model Product {
   description String?
   categoryId  String
   images      String[] @default([])
+  /// Хослол бүрийн үнэ, зураг, «Байхгүй»: [{ selections, price?, image?, unavailable? }]. Бөглөсөн нь л (`lib/combos.ts`).
+  /// Үнэ нь зөвхөн шинэ гаргалтад санал болгоно: гарсан гаргалтын үнэ `RoundOptionPrice`-д.
+  combos      Json     @default("[]")
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
   deletedAt   DateTime?
@@ -158,6 +171,10 @@ model ProductRound {
   /// Зарагдах боломжтой = stock − reserved. Жагсаалтын шүүлтэнд.
   available Int           @default(0)
   closeAt   DateTime? // null бол бэлэн бараа
+  /// Урьдчилсан захиалга эхлэх цаг. null бол шууд нээлттэй. Цаг болоход төлөв солих ажил байхгүй: уншихдаа шалгана.
+  startAt   DateTime?
+  /// Эхлэхээс өмнө дэлгүүрт сагсны товчгүй харуулна. Үгүй бол хаана ч гарахгүй.
+  showBeforeStart Boolean @default(false)
   leadMinDays Int         @default(7)
   leadMaxDays Int         @default(14)
   status    ProductStatus @default(DRAFT)
@@ -177,13 +194,16 @@ model ProductRound {
   batch        Batch?             @relation(fields: [batchId], references: [id])
   orderItems   OrderItem[]
   optionPrices RoundOptionPrice[]
+  cartLines    CartLine[]
   skuStocks    RoundSkuStock[]
   cargoFees    RoundCargoFee[]
+  arrivals     Arrival[]
   readyTransferLines ReadyStockTransferLine[]
 
   @@unique([productId, roundNo])
   @@index([status])
   @@index([closeAt])
+  @@index([startAt])
   @@index([productId, createdAt])
   @@index([batchId])
   @@index([deletedAt, status, closeAt])
@@ -242,6 +262,51 @@ model RoundCargoFee {
   @@index([roundId])
 }
 
+/// Нэг удаагийн ирэлт: нэг гаргалтын нэг сонголт. Аль захиалгад хэдэн ширхэг очсон нь `ArrivalAllocation`-д.
+/// Энэ хүснэгтээс өмнө ирсэн бараанд бүртгэл байхгүй, зохиохгүй. Бэлэн бараа (`closeAt` хоосон) энд орохгүй.
+model Arrival {
+  id         String   @id @default(cuid())
+  /// Нэг товчоор хамт бүртгэсэн ирэлтүүд нэг `groupId`-тай: бүхэлд нь буцаана.
+  groupId    String
+  roundId    String
+  skuKey     String   @default("")
+  selections Json     @default("{}")
+  /// Энэ ирэлтийн нэг ширхгийн карго ₮. Төлсөн хүнийх `ArrivalAllocation.cargoFee`-д хуучнаараа үлдэж болно.
+  cargoFee   Int      @default(0)
+  arrivedAt  DateTime @default(now())
+  actor      String
+  /// ARRIVAL — ачаа хүлээн авсан, SWAP — солиход ирсэн бараанаас өгсөн, STAGE — багцыг бүтнээр ирсэн болгосон.
+  source     String   @default("ARRIVAL")
+  /// Буцаасан ирэлтэд хуваарилалт үлдэхгүй.
+  undoneAt   DateTime?
+  undoneBy   String?
+
+  round       ProductRound        @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  allocations ArrivalAllocation[]
+
+  @@index([roundId, arrivedAt])
+  @@index([groupId])
+  @@index([arrivedAt])
+}
+
+/// Ирэлтээс захиалгын мөрд очсон ширхэг. Нэг мөрийн нийлбэр нь `OrderItem.arrivedQty`-аас хэтрэхгүй; дутвал зөрүү нь бүртгэлгүй хуучин ширхэг.
+model ArrivalAllocation {
+  id          String   @id @default(cuid())
+  arrivalId   String
+  orderItemId String
+  qty         Int
+  /// Нэг ширхгийн карго ₮. Үнэ засахад каргогоо төлсөн, бараагаа авсан хүнийх хөдлөхгүй.
+  cargoFee    Int      @default(0)
+  /// Агуулахын хоног эндээс тоологдоно.
+  arrivedAt   DateTime
+
+  arrival   Arrival   @relation(fields: [arrivalId], references: [id], onDelete: Cascade)
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@unique([arrivalId, orderItemId])
+  @@index([orderItemId])
+}
+
 model ProductVariant {
   id        String @id @default(cuid())
   productId String
@@ -249,6 +314,8 @@ model ProductVariant {
   kind      String
   value     String
   sortOrder Int    @default(0)
+  /// Энэ утгын зураг: барааны `images`-ийн нэг. Дэлгүүрт сонгоход гарна.
+  imageUrl  String?
 
   product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
@@ -306,6 +373,7 @@ model Customer {
   phoneOtps     PhoneOtp[]
   phoneVerifications PhoneVerification[]
   checkoutKeys  CheckoutIdempotency[]
+  cartLines     CartLine[]
 }
 
 model PhoneOtp {
@@ -380,6 +448,8 @@ model SmsDispatch {
   errorCode         String?
   relatedType       String?
   relatedId         String?
+  /// «Бараа ирлээ» хүнд нэг явдаг: `{ захиалгын id: хэлсэн ирсэн ширхэг }`. Бусад SMS, хуучин мөрд null.
+  covers            Json?
   idempotencyKey    String    @unique
   checkCount        Int       @default(0)
   nextCheckAt       DateTime?
@@ -396,6 +466,28 @@ model SmsDispatch {
 }
 
 /// Нэг checkout үйлдлийн давхар захиалгыг (customerId, key) unique-аар хориглоно.
+/// Хүний сагсанд буцсан бараа: төлөгдөлгүй цуцлагдсан, эсвэл сагсандаа өөрчилсөн захиалгаас. Хөтчийн сагс энд бичигдэхгүй.
+model CartLine {
+  id          String   @id @default(cuid())
+  customerId  String
+  roundId     String
+  selections  Json     @default("{}")
+  skuKey      String   @default("")
+  qty         Int
+  /// Захиалсан үеийн нэгж үнэ. Одоогийн үнэ нь өөр бол сагсанд хэлнэ.
+  seenPrice   Int
+  /// Сүүлд аль захиалгаас буцсан.
+  fromOrderId String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
+
+  customer Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  round    ProductRound @relation(fields: [roundId], references: [id], onDelete: Cascade)
+
+  @@unique([customerId, roundId, skuKey])
+  @@index([roundId])
+}
+
 model CheckoutIdempotency {
   id             String   @id @default(cuid())
   customerId     String
@@ -490,7 +582,7 @@ model Order {
   deliveryFee Int @default(0)
   /// Агуулахад үнэгүй хоногоос хэтэрсэн хадгалалтын хураамж (кэш — cron/sync-ээр шинэчлэгдэнэ).
   storageFee  Int @default(0)
-  /// Карго хураамж — идэвхтэй мөр бүрийн нэгж үнэ × ширхэг (кэш — syncOrderCargoFee).
+  /// Карго хураамж — ирсэн ширхэг бүрийн ирэлтийнхээ үнэ, дээр нь ирээгүй ширхэгт урьдчилж төлсөн нь (кэш — `recalcOrderTotals`).
   cargoFee    Int @default(0)
   /// Дэвтрийн PAYMENT мөрүүдийн нийлбэр.
   paidAmount     Int @default(0)
@@ -535,6 +627,10 @@ model Order {
 
   /// Лизингээр авсан захиалга. Энгийн QPay захиалгад false.
   isLeasing  Boolean @default(false)
+  /// Бүтэн төлөгдөөгүй байхад ADMIN «Захиалсан»-д оруулсан цаг, хэн. Төлбөр залруулахад сагс руу буцахгүй.
+  placedByAdminAt DateTime?
+  placedByAdmin   String?
+
   /// Нийт үнийн 10% — лизингийн шимтгэл. Лизинг биш бол 0.
   leasingFee Int     @default(0)
 
@@ -552,8 +648,10 @@ model Order {
   batch    Batch?      @relation(fields: [batchId], references: [id])
   items    OrderItem[]
   delivery Delivery?
+  trips    DeliveryTrip[]
   payments Payment[]
   qpayInvoices QpayInvoice[]
+  qpayShares   QpayInvoiceShare[]
   readyTransfers ReadyStockTransfer[]
   itgelSettlements ItgelSettlement[]
   moneyExceptions  MoneyException[]
@@ -577,7 +675,7 @@ model QpayInvoice {
   /// Захиалгын нэхэмжлэл. Итгэлд төлөх тооцооны invoice дээр null.
   orderId   String?
   account   String
-  /// ORDER | CARGO | ITGEL_SETTLEMENT
+  /// ORDER | CARGO | COMBINED | ITGEL_SETTLEMENT
   purpose   String   @default("ORDER")
   amount    Int      @default(0)
   settlementPaymentId String?
@@ -588,11 +686,30 @@ model QpayInvoice {
   /// Restrict: төлөгдөх боломжтой нэхэмжлэлтэй захиалга устахгүй.
   order    Order?    @relation(fields: [orderId], references: [id], onDelete: Restrict)
   payments Payment[]
+  /// Нийтийн QR (COMBINED): аль захиалгын хэдийг хамарсан бэ. `orderId` нь null.
+  shares   QpayInvoiceShare[]
   settlementPayment ItgelSettlementPayment? @relation(fields: [settlementPaymentId], references: [id], onDelete: SetNull)
 
   @@index([orderId])
   @@index([purpose, createdAt])
   @@index([settlementPaymentId])
+}
+
+/// Олон захиалгыг нэг QR-аар төлөхөд захиалга бүрийн хэсэг, QR гаргах үеийн дүнгээр. Нийлбэр нь `QpayInvoice.amount`.
+model QpayInvoiceShare {
+  invoiceId String
+  orderId   String
+  amount    Int
+  /// ORDER — энгийн захиалгын бүтэн үлдэгдэл. CARGO — лизингийн захиалгын карго, хураамж.
+  purpose   String   @default("ORDER")
+  createdAt DateTime @default(now())
+
+  /// Restrict: төлөгдөх боломжтой нэхэмжлэлтэй захиалга, хуваарь устахгүй.
+  invoice QpayInvoice @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  order   Order       @relation(fields: [orderId], references: [id], onDelete: Restrict)
+
+  @@id([invoiceId, orderId])
+  @@index([orderId])
 }
 
 /// Орлого, буцаалт бүрийн бичилт. Устгагдахгүй — залруулга нь эсрэг мөр.
@@ -609,13 +726,17 @@ model Payment {
   note      String?
   /// SHOP = карго/агуулах (Итгэл). LEASING = лизингийн төлбөр. Хоосон = захиалгын үндсэн данс.
   payeeKind InventoryOwner?
-  /// Хэн бүртгэсэн: "admin:<id>" | "system".
+  /// Буруу бүртгэснийг залруулсан эсрэг мөр (`REFUND`): аль төлбөрийг. Хоёулаа болоогүйд тооцогдоно, жинхэнэ буцаалт биш.
+  correctsId String?      @unique
+  /// Хэн бүртгэсэн: "admin:<id>" | "system". Залруулгад "correction:<id>".
   actor     String
   createdAt DateTime      @default(now())
 
   /// Restrict: төлбөрийн бүртгэлтэй захиалга устахгүй.
   order Order @relation(fields: [orderId], references: [id], onDelete: Restrict)
   qpayInvoice QpayInvoice? @relation(fields: [qpayInvoiceId], references: [id], onDelete: SetNull)
+  corrects   Payment? @relation("PaymentCorrection", fields: [correctsId], references: [id], onDelete: Restrict)
+  correction Payment? @relation("PaymentCorrection")
 
   @@index([orderId, createdAt])
   @@index([createdAt])
@@ -660,11 +781,20 @@ model OrderItem {
   handedOverAt DateTime?
   /// Ирсэн мөр бүрийн авах арга — захиалгад хольж болно.
   fulfilment   Fulfilment?
+  /// Хүргэлт сонгосон цаг. Бэлдэх зүйлгүй (бүгд жолоочид, эсвэл олгосон) бол null.
+  deliveryChosenAt DateTime?
 
   /// Лизингийн бэлэн бараанд шилжүүлсэн. Цуцлалттой хамт, үлдэгдэл буцаахгүй.
   transferredAt   DateTime?
   transferredQty  Int       @default(0)
   readyTransferId String?
+
+  /// Ирэлтийн бүртгэлгүй хуучин ширхгийн тогтсон карго ₮. Хоосон бол гаргалтын одоогийн үнэ.
+  cargoUnitFee   Int?
+  /// Ирээгүй ширхэгт урьд нь тооцсон карго ₮: төлчихсөн нь илүү төлөлт биш, дараагийн ирэлтэд тооцогдоно.
+  cargoPrepaid   Int  @default(0)
+  /// Олгосон ширхгийн агуулахын хураамж ₮. Дараагийн ирэлтийн хураамж үүн дээр нэмэгдэнэ.
+  storageSettled Int  @default(0)
 
   /// NONE | RESERVED | CONSUMED | RELEASED — бэлэн барааны нөөцийн төлөв.
   stockHold       String  @default("NONE")
@@ -676,6 +806,8 @@ model OrderItem {
   product Product      @relation(fields: [productId], references: [id])
   readyTransfer ReadyStockTransfer? @relation(fields: [readyTransferId], references: [id])
   itgelSettlement ItgelSettlement?
+  tripItems DeliveryTripItem[]
+  arrivals ArrivalAllocation[]
 
   @@index([orderId])
   @@index([productId])
@@ -756,8 +888,27 @@ model Batch {
   orders       Order[]
   rounds       ProductRound[]
   arrivalNotes BatchArrivalNote[]
+  shipments    BatchShipment[]
 
   @@index([stage])
+}
+
+/// «Замд болгох» нэг дарах бүрийн бүртгэл: ямар бараа, хэдэн ширхэг гарсан, хэн, хэзээ, буцаасан эсэх.
+model BatchShipment {
+  id           String    @id @default(cuid())
+  batchId      String
+  /// Багц энэ үйлдлээр шинээр үүссэн: буцаахад хоосон үлдвэл арилна.
+  createdBatch Boolean   @default(false)
+  /// [{ roundId, qty, variants: [{ key, label, qty }], dates: [{ from, to, items }] }]
+  lines        Json
+  actor        String
+  createdAt    DateTime  @default(now())
+  undoneAt     DateTime?
+  undoneBy     String?
+
+  batch Batch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@index([batchId])
 }
 
 /// Гэмтэл/дутуу/илүү — борлуулах үлдэгдэл, төлбөрт автоматаар нөлөөлөхгүй.
@@ -788,14 +939,88 @@ model Delivery {
   khoroo       String?
   addressText  String?
   fee          Int            @default(0)
+  /// Хүргэх хүний нэр, тэр үеийнхээрээ: хүргэгчийн нэр солигдсон ч хүргэгдсэн хүргэлтийнх хэвээр. `courierId`-гүй нь өмнө гараар бичсэн.
   courierName  String?
+  courierId    String?
+  /// Ажилтан гараар сонгосон: дүүргийн хүргэгч солигдоход дагахгүй.
+  courierManual Boolean       @default(false)
   status       DeliveryStatus @default(PENDING)
   createdAt    DateTime       @default(now())
   updatedAt    DateTime       @updatedAt
 
-  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  order   Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier Courier? @relation(fields: [courierId], references: [id], onDelete: Restrict)
+  trips   DeliveryTrip[]
 
   @@index([scheduledDay, status])
+  @@index([courierId])
+}
+
+/// Жолоочид өгсөн нэг хүргэлт. `Delivery` нь захиалгын хаяг ба бэлдэх бараа, энэ нь гарсан бараа: тухайн үеийн жолооч, хаягаараа.
+model DeliveryTrip {
+  id          String    @id @default(cuid())
+  deliveryId  String
+  orderId     String
+  /// Нэг «Тийм»-ээр хамт өгсөн хүргэлтүүд. Давтан илгээсэн хүсэлт ижил түлхүүртэй тул хоёр дахь удаа өгөхгүй.
+  batchId     String
+  courierId   String?
+  courierName String
+  district    String
+  khoroo      String?
+  addressText String?
+  /// Хамгийн түрүүнд сонгосон барааны цаг: буцаж ирсэн ч тоолол шинээр эхлэхгүй.
+  chosenAt    DateTime
+  givenAt     DateTime  @default(now())
+  deliveredAt DateTime?
+  returnedAt  DateTime?
+
+  delivery Delivery           @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  order    Order              @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  courier  Courier?           @relation(fields: [courierId], references: [id], onDelete: Restrict)
+  items    DeliveryTripItem[]
+
+  @@unique([deliveryId, batchId])
+  @@index([orderId])
+  @@index([deliveredAt, returnedAt])
+}
+
+model DeliveryTripItem {
+  id          String   @id @default(cuid())
+  tripId      String
+  orderItemId String
+  qty         Int
+  chosenAt    DateTime
+
+  trip      DeliveryTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  orderItem OrderItem    @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@unique([tripId, orderItemId])
+  @@index([orderItemId])
+}
+
+/// Хүргэх хүн. Сайт руу нэвтэрдэггүй: `AdminUser`-тэй холбоогүй. Устгахгүй, идэвхгүй болгоно.
+model Courier {
+  id        String   @id @default(cuid())
+  name      String
+  phone     String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  areas      CourierArea[]
+  deliveries Delivery[]
+  trips      DeliveryTrip[]
+}
+
+/// Дүүрэг, аймаг бүр нэг л хүргэгчтэй. `place` нь `Delivery.district`-тэй ижил бичлэг: «Сүхбаатар» (дүүрэг), «Сүхбаатар аймаг».
+model CourierArea {
+  place     String   @id
+  courierId String
+  createdAt DateTime @default(now())
+
+  courier Courier @relation(fields: [courierId], references: [id], onDelete: Restrict)
+
+  @@index([courierId])
 }
 
 model Ad {
@@ -826,6 +1051,9 @@ model Setting {
   /// Хүргэлтийн дүүргүүд — түлхүүр нь нэр. Утга ашиглагдахгүй (хуучин хураамжийн хүснэгт).
   deliveryFees        Json     @default("{}")
   deliveryDailyLimit  Int      @default(20)
+
+  /// Хүргэлтийн ачаалал ихтэй: дэлгүүрт анхааруулга гарна.
+  deliveryBusy Boolean @default(false)
 
   /// --- Төлбөр хүлээн авах данс ---
   /// Захиалга өгсний дараа хэрэглэгчид харагдана. Хоосон бол данс харуулахгүй.
@@ -958,7 +1186,7 @@ model ItgelSettlementPaymentLine {
 /// Хоцорсон төлбөр, илүү мөнгө, зөрсөн дүн — чимээгүй алдахгүй.
 model MoneyException {
   id                   String   @id @default(cuid())
-  /// LATE_AFTER_CANCEL | STOCK_SHORTFALL | SETTLEMENT_OVERPAY | SETTLEMENT_MISMATCH | SETTLEMENT_OWNER_MISSING | SETTLEMENT_UNMATCHED
+  /// LATE_AFTER_CANCEL | QPAY_UNRECORDED | QPAY_OVERPAID | STOCK_SHORTFALL | SETTLEMENT_OVERPAY | SETTLEMENT_MISMATCH | SETTLEMENT_OWNER_MISSING | SETTLEMENT_UNMATCHED
   kind                 String
   orderId              String?
   settlementPaymentId  String?

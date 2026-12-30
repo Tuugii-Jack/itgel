@@ -9,6 +9,8 @@ export interface HandoverCustomerItem extends OrderItem {
   cancelReason: string | null;
   orderId: string;
   orderCode: string;
+  /** «Модон ор ба 1 бараа, 12-р сарын 28»: аль захиалгынх болохыг ялгана. */
+  orderTitle: string;
   orderStatus: OrderStatus;
   orderStatusLabel: string;
   dueAmount: number;
@@ -25,6 +27,7 @@ export interface HandoverCustomerItem extends OrderItem {
 export interface HandoverOrderDue {
   orderId: string;
   code: string;
+  title: string;
   status: OrderStatus;
   statusLabel: string;
   subtotal: number;
@@ -61,6 +64,17 @@ export interface HandoverCustomer {
 /** Хүлээлгэн өгөх үед авсан үлдэгдэл. */
 export type HandoverPayMethod = "CASH" | "CARD" | "BANK_TRANSFER";
 
+/** «Өнөөдрийн касс»-ын нэг аргын дүн. Буцаалт тусдаа. */
+export interface CashboxSum { method: "CARD" | "CASH" | "BANK_TRANSFER" | "QPAY" | "OTHER" | "LEASING"; count: number; amount: number; refundCount: number; refundAmount: number }
+export interface Cashbox {
+  date: string;
+  /** Зөвхөн өөрийн бүртгэсэн (STAFF). */
+  own: boolean;
+  methods: CashboxSum[];
+  people: { name: string; methods: CashboxSum[] }[];
+  rows: { id: string; at: string; kind: "PAYMENT" | "REFUND"; method: CashboxSum["method"]; amount: number; /** Буруу бүртгэсэн гэж залруулсан: дүнд ороогүй. */ corrected?: boolean; by: string; orderId: string; title: string; name: string | null }[];
+}
+
 export interface HandoverHistoryItem {
   name: string;
   selections: Record<string, string>;
@@ -74,7 +88,6 @@ export interface HandoverHistoryRow {
   name: string | null;
   phone: string | null;
   at: string;
-  orderCodes: string[];
   items: HandoverHistoryItem[];
   cash: number;
   card: number;
@@ -90,7 +103,7 @@ export interface HandoverHistoryDay {
   bank: number;
   rows: HandoverHistoryRow[];
   unknownRecords?: {
-    orderCode: string;
+    title: string;
     customerId: string;
     name: string | null;
     phone: string | null;
@@ -114,6 +127,8 @@ export interface HandoverHistory {
 
 export interface AdminDeliveryItem {
   name: string;
+  /** Сонгосон өнгө, кодынх нь зураг. */
+  image?: string | null;
   qty: number;
   selections: Record<string, string>;
   size: string | null;
@@ -126,7 +141,11 @@ export interface AdminDelivery {
   district: string;
   khoroo: string | null;
   addressText: string | null;
+  /** Бүртгэлтэй хүргэгч. Өмнө нэрийг нь бичсэн хүргэлтэд байхгүй. */
+  courierId: string | null;
   courierName: string | null;
+  /** Гараар сонгосон, эсвэл өмнө нэрийг нь бичсэн: дүүргийн хүргэгч солигдоход дагахгүй. */
+  courierManual: boolean;
   status: DeliveryStatus;
   order: {
     id: string;
@@ -139,6 +158,31 @@ export interface AdminDelivery {
     items: AdminDeliveryItem[];
   };
 }
+
+export type DeliveryStage = "prepare" | "out" | "done";
+/** Нэг шатны нэг хүргэлт. Бэлдэх дотор `id` нь хүргэлтийнх, бусад шатанд жолоочид өгсөн нэг удаагийнх. */
+export interface StageDelivery {
+  id: string;
+  stage: DeliveryStage;
+  /** Сонгосон, эсвэл бүрэн төлсөн цагийн хожуу нь: 48, 72 цагийн тоолол эндээс. */
+  chosenAt: string;
+  givenAt: string | null;
+  deliveredAt: string | null;
+  /** Нэг «Тийм»-ээр хамт өгсөн нь ижил. */
+  batchId: string | null;
+  courierId: string | null;
+  courierName: string | null;
+  courierManual: boolean;
+  /** Нэг хүний нэг хаяг: ижил бол зэрэгцэж гарна. */
+  door: string;
+  district: string;
+  khoroo: string | null;
+  addressText: string | null;
+  /** `shopDueAmount` — дэлгүүрт төлөх үлдэгдэл: 0 болтол жолоочид өгөхгүй. */
+  order: Omit<AdminDelivery["order"], "items"> & { shopDueAmount: number; items: (AdminDeliveryItem & { itemId: string })[] };
+}
+export interface StageMeta { counts: Record<DeliveryStage, number>; pages: number; busy: boolean }
+export interface StageResult { done: string[]; failed: { id: string; name: string | null; message: string }[] }
 
 export interface DeliveryHistoryDistrict {
   name: string;
@@ -162,9 +206,41 @@ export interface DeliveryHistoryDay {
   couriers: DeliveryHistoryCourier[];
 }
 
+/** Хүргэх хүн. Сайт руу нэвтэрдэггүй. */
+export interface Courier {
+  id: string;
+  name: string;
+  phone: string;
+  isActive: boolean;
+  /** Хариуцах газар, `AdminDelivery.district`-ийн бичлэгээр: «Сүхбаатар» (дүүрэг), «Сүхбаатар аймаг». */
+  areas: string[];
+  /** Бэлдэх хүргэлт. */
+  open: number;
+  /** Жолоочид өгсөн, хүргээгүй. */
+  out?: number;
+}
+export interface CourierBoard {
+  couriers: Courier[];
+  places: { city: string[]; aimag: string[] };
+  /** Хүргэгчгүй газар, тэнд хүлээж байгаа хүргэлт. */
+  unassigned: { place: string; open: number }[];
+}
+type CourierRef = { id: string; name: string } | null;
+/** Хуваарь солиход юу болох. */
+export interface CourierPlan {
+  changes: { place: string; from: CourierRef; to: CourierRef; deliveries: number }[];
+  /** Идэвхгүй болоход: гараар түүнд өгсөн хүргэлт. */
+  chosen: number;
+  total: number;
+  /** Гараар сонгосноороо үлдэх хүргэлт. */
+  staying: number;
+}
+
 export interface DeliveryHistory {
   year: number;
   month: number;
+  /** Өнөөдрөөс өмнөх, хүргэгдээгүй бүх хүргэлт, аль ч сарын. */
+  overdue: number;
   days: DeliveryHistoryDay[];
   summary: {
     total: number;

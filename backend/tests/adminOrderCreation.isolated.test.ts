@@ -34,6 +34,16 @@ describe('админы хялбар захиалга үүсгэх', () => {
     expect(result.json.data.customer.id).toBe(seed.customer.id);
     expect(await prisma.customer.count({ where: { phone: seed.customer.phone } })).toBe(1);
   });
+  it('бүртгэлтэй хүний нэрийг солихгүй, нэргүй бол нөхнө', async () => {
+    const seed = await fixture(); const phone = seed.customer.phone;
+    const nameOf = async () => (await prisma.customer.findUniqueOrThrow({ where: { id: seed.customer.id } })).name;
+    const order = (name: string) => submit({ phone, name, items: [{ productId: seed.round.id, qty: 1 }] });
+    await prisma.customer.update({ where: { id: seed.customer.id }, data: { name: null } });
+    expect((await order('Анхны нэр')).status).toBe(201);
+    expect(await nameOf()).toBe('Анхны нэр');
+    expect((await order('Өөр нэр')).status).toBe(201);
+    expect(await nameOf()).toBe('Анхны нэр');
+  });
   it('утас ба и-мэйл өөр бүртгэл заахад нийлүүлж захиалга үүсгэхгүй', async () => {
     const seed = await fixture();
     const other = await prisma.customer.create({ data: { email: randomUUID() + '@ui.itgel.test' } });
@@ -75,6 +85,17 @@ describe('админы хялбар захиалга үүсгэх', () => {
     const result = await submit({ customerId: seed.customer.id, status: 'CONFIRMED', markPaid: true, items: [{ productId: seed.round.id, qty: 1 }] });
     expect(result.status).toBe(409);
     expect(await prisma.order.count({ where: { customerId: seed.customer.id } })).toBe(0);
+  });
+  it('төлбөр, цуцлалтын дараа барааны мөрүүдийн дараалал солигдохгүй', async () => {
+    const seed = await fixture();
+    const made = await submit({ customerId: seed.customer.id, items: [1, 2, 3].map((qty) => ({ productId: seed.round.id, qty })) });
+    expect(made.status).toBe(201);
+    const admin = await seedAdmin('ADMIN'); const id = made.json.data.id;
+    const order = async () => ((await (await fetch(`${server.url}/api/admin/orders/${id}`, { headers: admin.headers })).json()) as { data: { items: { id: string; qty: number }[] } }).data.items.map((item) => item.qty);
+    expect(await order()).toEqual([1, 2, 3]);
+    // Мөр шинэчлэгдмэгц PostgreSQL түүнийг хүснэгтийн төгсгөлд бичдэг: дараалал заагаагүй уншилт солигдоно.
+    await prisma.orderItem.updateMany({ where: { orderId: id, qty: 1 }, data: { stockHold: 'DEMAND' } });
+    expect(await order()).toEqual([1, 2, 3]);
   });
   it('туслах админд үүсгэх эрх олгохгүй, холбоо барихгүй хүсэлтийг хориглоно', async () => {
     const seed = await fixture();

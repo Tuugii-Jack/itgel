@@ -28,14 +28,16 @@ afterAll(async () => { await server?.close(); });
 
 async function seedMoneyOrder(isLeasing = false) {
   const catalog = await seedCatalog();
-  await prisma.productRound.update({ where: { id: catalog.round.id }, data: { closeAt: new Date() } });
+  await prisma.productRound.update({ where: { id: catalog.round.id }, data: { closeAt: new Date(), cargoFee: isLeasing ? 8_000 : 0 } });
   const order = await prisma.order.create({
     data: { code: `FA-${randomUUID()}`, customerId: catalog.customer.id, status: 'CONFIRMED',
       subtotal: 100_000, dueAmount: isLeasing ? 118_000 : 100_000,
       isLeasing, payeeKind: isLeasing ? 'LEASING' : 'SHOP',
       leasingFee: isLeasing ? 10_000 : 0, cargoFee: isLeasing ? 8_000 : 0,
       items: { create: { roundId: catalog.round.id, productId: catalog.product.id,
-        nameSnapshot: 'Finance audit', qty: 1, unitPrice: 100_000, costPriceSnapshot: 50_000 } } },
+        nameSnapshot: 'Finance audit', qty: 1, unitPrice: 100_000, costPriceSnapshot: 50_000,
+        // Карго зөвхөн ирсэн бараанд нэхэгдэнэ.
+        arrivedQty: isLeasing ? 1 : 0, arrivedAt: isLeasing ? new Date() : null } } },
   });
   return { ...catalog, order };
 }

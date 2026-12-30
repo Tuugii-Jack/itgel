@@ -1,17 +1,15 @@
 import type { Batch, OrderStatus, Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
-import { audit } from '../lib/audit.js';
-import { conflict, notFound } from '../lib/errors.js';
+import { conflict } from '../lib/errors.js';
 import {
   BATCH_STAGE_LABEL,
-  canEditBatchComposition,
   canTransition,
-  nextBatchStage,
+  ORDER_STATUS_LABEL,
   orderStatusForBatchStage,
-  previousBatchStage,
   stepsToStatus,
 } from '../lib/orderStatus.js';
-import { isProductPaid } from './money.js';
+import { isOrdered } from '../modules/orders/state.js';
+import { lockOrders, lockRounds } from '../lib/orderLock.js';
 
 /** Төлөв бүрийн огноог тэмдэглэх талбар. */
 const STATUS_TIMESTAMP: Partial<Record<OrderStatus, string>> = {
@@ -22,6 +20,9 @@ const STATUS_TIMESTAMP: Partial<Record<OrderStatus, string>> = {
   HANDED_OVER: 'handedOverAt',
   CANCELLED: 'cancelledAt',
 };
+
+/** `isOrdered` шалгахад хэрэгтэй талбарууд. */
+const ORDERED_SELECT = { status: true, subtotal: true, paidAmount: true, refundedAmount: true, leasingFee: true, shopPaidAmount: true } as const;
 
 /** Багцад холбохдоо/салгахдаа хөндөхгүй захиалгын төлөв. */
 const FROZEN_ORDER_STATUSES: OrderStatus[] = ['CANCELLED', 'HANDED_OVER'];
@@ -58,10 +59,10 @@ export async function findOrderIdsForBatch(
         ? { batchOmittedAt: { not: null } }
         : { batchOmittedAt: null };
 
-  // Идэвхтэй жагсаалтад барааны үнэ төлөгдсөн захиалга орно.
-  // Карго/агуулахын үлдэгдэл (`dueAmount > 0`) багцаас хасах ёсгүй.
+  // Идэвхтэй жагсаалтад захиалсан бүгд орно: төлсөн, ADMIN оруулсан, засварын зөрүүтэй. Үлдэгдэл багцаас хасах ёсгүй.
   const paidSelect = {
     id: true,
+    status: true,
     subtotal: true,
     paidAmount: true,
     refundedAmount: true,
@@ -98,16 +99,23 @@ export async function findOrderIdsForBatch(
   for (const order of merged) {
     if (seen.has(order.id)) continue;
     seen.add(order.id);
-    if (omitted !== true && !isProductPaid(order)) continue;
+    if (omitted !== true && !isOrdered(order)) continue;
     ids.push(order.id);
   }
   return ids;
 }
 
-/**
- * Тойрогт захиалсан, барааны үнэ төлөгдсөн захиалгуудыг багцад хавсаргана.
- * Карго/агуулахын үлдэгдэл хамаарахгүй.
- */
+/** Гаргалтыг захиалгуудтай нь өөрчлөхийн өмнө: эхлээд захиалгууд, дараа нь гаргалтууд (`orderLock.ts`-ийн дараалал). */
+export async function lockRoundsWithOrders(tx: Tx, roundIds: string[]): Promise<void> {
+  const items = await tx.orderItem.findMany({
+    where: { roundId: { in: roundIds }, cancelledAt: null, order: { deletedAt: null, status: { notIn: FROZEN_ORDER_STATUSES } } },
+    select: { orderId: true },
+  });
+  await lockOrders(tx, items.map((item) => item.orderId));
+  await lockRounds(tx, roundIds);
+}
+
+/** Тойргийн захиалсан (`isOrdered`) захиалгуудыг багцад хавсаргана. */
 export async function attachOrdersForRound(
   tx: Tx,
   roundId: string,
@@ -135,10 +143,14 @@ export async function attachOrdersForRound(
       status: { notIn: FROZEN_ORDER_STATUSES },
       OR: [{ batchId: null }, { batchId }],
     },
-    select: { id: true, subtotal: true, paidAmount: true, refundedAmount: true, leasingFee: true, shopPaidAmount: true },
+    select: { id: true, status: true, batchId: true, subtotal: true, paidAmount: true, refundedAmount: true, leasingFee: true, shopPaidAmount: true },
   });
-  const orderIds = paidOrders.filter(isProductPaid).map((o) => o.id);
-  if (orderIds.length === 0) return 0;
+  const paid = paidOrders.filter(isOrdered);
+  // Багцын хуудас нээх бүрд дуудагддаг: аль хэдийн хавсаргасан захиалгыг дахин бичиж, төлбөрийг нь хүлээлгэхгүй.
+  const orderIds = paid.filter((o) => o.batchId !== batchId).map((o) => o.id);
+  const linked = paid.length - orderIds.length;
+  if (orderIds.length === 0) return linked;
+  await lockOrders(tx, orderIds);
 
   const result = await tx.order.updateMany({
     where: {
@@ -149,7 +161,7 @@ export async function attachOrdersForRound(
     },
     data: { batchId },
   });
-  return result.count;
+  return linked + result.count;
 }
 
 /**
@@ -166,6 +178,7 @@ export async function promoteOrdersForBatchStage(
   const target = orderStatusForBatchStage(stage);
   if (!target || orderIds.length === 0) return 0;
 
+  await lockOrders(tx, orderIds);
   const orders = await tx.order.findMany({
     where: { id: { in: orderIds }, deletedAt: null, status: { notIn: FROZEN_ORDER_STATUSES } },
     select: { id: true, code: true, status: true },
@@ -191,7 +204,7 @@ export async function promoteOrdersForBatchStage(
     for (const step of steps) {
       if (!canTransition(current, step)) {
         throw conflict(
-          `${sample.code} захиалгыг "${step}" руу шилжүүлэх боломжгүй.`,
+          `Захиалгыг «${ORDER_STATUS_LABEL[step]}» руу шилжүүлэх боломжгүй.`,
           { orderCode: sample.code, from: current, to: step },
         );
       }
@@ -224,8 +237,8 @@ export async function promoteOrdersForBatchStage(
 }
 
 /**
- * Тойрог багцаас салахад: зөвхөн энэ тойргоор багцад орсон захиалгын
- * batchId-г цэвэрлэнэ (бусад тойрог нь тэр багцад үлдээсэн бол үлдээнэ).
+ * Тойрог багцаас салахад: зөвхөн энэ тойргоор багцад орсон захиалгын batchId-г цэвэрлэнэ (бусад тойрог нь тэр багцад үлдээсэн
+ * бол үлдээнэ). Хоосорсон захиалга өөр ачаанд бараатай бол тэр ачаанд нь холбогдоно.
  */
 export async function detachOrdersForRound(
   tx: Tx,
@@ -236,28 +249,29 @@ export async function detachOrdersForRound(
     where: {
       roundId,
       cancelledAt: null,
-      order: { deletedAt: null, batchId },
+      order: { deletedAt: null, status: { notIn: FROZEN_ORDER_STATUSES }, OR: [{ batchId }, { batchId: null }] },
     },
     select: { orderId: true },
   });
   const candidateIds = [...new Set(items.map((i) => i.orderId))];
   if (candidateIds.length === 0) return 0;
 
-  // Бусад тойрог нь энэ багцад байгаа эсэхийг шалгана.
-  const stillLinked = await tx.orderItem.findMany({
+  // Захиалгын бусад бараа аль ачаанд байгаа вэ.
+  const others = await tx.orderItem.findMany({
     where: {
       orderId: { in: candidateIds },
       cancelledAt: null,
       roundId: { not: roundId },
-      round: { batchId, deletedAt: null },
-      order: { deletedAt: null },
+      round: { batchId: { not: null }, deletedAt: null, batch: { deletedAt: null } },
     },
-    select: { orderId: true },
+    select: { orderId: true, round: { select: { batchId: true } } },
+    orderBy: { id: 'asc' },
   });
-  const keep = new Set(stillLinked.map((i) => i.orderId));
+  const keep = new Set(others.filter((i) => i.round.batchId === batchId).map((i) => i.orderId));
   const clearIds = candidateIds.filter((id) => !keep.has(id));
   if (clearIds.length === 0) return 0;
 
+  await lockOrders(tx, clearIds);
   const result = await tx.order.updateMany({
     where: {
       id: { in: clearIds },
@@ -266,6 +280,17 @@ export async function detachOrdersForRound(
     },
     data: { batchId: null },
   });
+
+  const next = new Map<string, string[]>(), placed = new Set(keep);
+  for (const { orderId, round } of others) {
+    if (placed.has(orderId)) continue;
+    placed.add(orderId);
+    next.set(round.batchId!, [...(next.get(round.batchId!) ?? []), orderId]);
+  }
+  if (next.size > 0) {
+    const ordered = new Set((await tx.order.findMany({ where: { id: { in: [...next.values()].flat() }, batchId: null, batchOmittedAt: null }, select: { id: true, ...ORDERED_SELECT } })).filter(isOrdered).map((o) => o.id));
+    for (const [other, ids] of next) await tx.order.updateMany({ where: { id: { in: ids.filter((id) => ordered.has(id)) }, batchId: null }, data: { batchId: other } });
+  }
   return result.count;
 }
 
@@ -312,334 +337,4 @@ export async function resyncArrivalsForBatch(
     updated += result.count;
   }
   return updated;
-}
-
-export interface AdvanceResult {
-  batch: Batch;
-  ordersMoved: number;
-  /** Аль хэдийн зорилтод хүрсэн тул хөдлөөгүй захиалга. */
-  ordersSkipped: number;
-}
-
-/**
- * Багцыг дараагийн шат руу ахиулна.
- *
- * Багц ба доторх захиалга НЭГ транзакцад шилжинэ.
- * Агуулахад ороход захиалга автоматаар ARRIVED болохгүй — ирсэн тоог
- * сонголт бүрээр бүртгэсний дараа FIFO-оор хуваарилагдана.
- */
-export async function advanceBatch(batchId: string, actor: string): Promise<AdvanceResult> {
-  return prisma.$transaction(async (tx) => {
-    const batch = await tx.batch.findFirst({
-      where: { id: batchId, deletedAt: null },
-      include: {
-        rounds: { where: { deletedAt: null }, select: { id: true } },
-      },
-    });
-    if (!batch) throw notFound('Багц олдсонгүй.');
-
-    // Тойрогт захиалсан ч batchId-гүй захиалгуудыг эхлээд хавсаргана.
-    for (const round of batch.rounds) {
-      await attachOrdersForRound(tx, round.id, batch.id);
-    }
-
-    const orderIds = await findOrderIdsForBatch(
-      tx,
-      batch.id,
-      batch.rounds.map((r) => r.id),
-    );
-    const orders = await tx.order.findMany({
-      where: { id: { in: orderIds } },
-      select: { id: true, code: true, status: true },
-    });
-
-    const next = nextBatchStage(batch.stage);
-    if (!next) throw conflict('Багц эцсийн шатанд байна.');
-
-    const updatedBatch = await tx.batch.update({
-      where: { id: batch.id },
-      data: { stage: next },
-    });
-
-    const target = orderStatusForBatchStage(next);
-    let moved = 0;
-    let skipped = 0;
-    const now = new Date();
-
-    if (target) {
-
-      // Ижил төлөвтэй захиалгуудыг бүлэглэж, бүлэг бүрд ганц updateMany +
-      // createMany хийнэ. Захиалга бүрд тусдаа хоёр бичилт хийвэл том багц
-      // ахиулахад олон секунд зарцуулагддаг байсан.
-      const groups = new Map<OrderStatus, typeof orders>();
-      for (const order of orders) {
-        const list = groups.get(order.status) ?? [];
-        list.push(order);
-        groups.set(order.status, list);
-      }
-
-      for (const [from, group] of groups) {
-        const sample = group[0];
-        if (!sample) continue;
-        const steps = stepsToStatus(from, target);
-        if (steps.length === 0) {
-          skipped += group.length;
-          continue;
-        }
-
-        // Гинжин алхам бүр зөвшөөрөгдсөн эсэхийг шалгана — бүлэг доторх
-        // захиалгууд ижил төлөвтэй тул нэг л удаа шалгахад хангалттай.
-        let current = from;
-        const timestamps: Record<string, Date> = {};
-        for (const step of steps) {
-          if (!canTransition(current, step)) {
-            throw conflict(
-              `${sample.code} захиалгыг "${step}" руу шилжүүлэх боломжгүй.`,
-              { orderCode: sample.code, from: current, to: step },
-            );
-          }
-          const field = STATUS_TIMESTAMP[step];
-          if (field) timestamps[field] = now;
-          current = step;
-        }
-
-        await tx.order.updateMany({
-          where: { id: { in: group.map((o) => o.id) } },
-          data: { status: target, batchId: batch.id, ...timestamps },
-        });
-
-        await tx.auditLog.createMany({
-          data: group.map((order) => ({
-            actor,
-            action: 'STATUS_CHANGE',
-            entity: 'Order',
-            entityId: order.id,
-            before: { status: from },
-            after: {
-              status: target,
-              reason: `Багц "${batch.name}" → ${BATCH_STAGE_LABEL[next]}`,
-            },
-          })),
-        });
-
-        moved += group.length;
-      }
-    } else {
-      skipped = orders.length;
-    }
-
-    // Ирсэн тоог сонголт бүрээр бүртгэх хүртэл захиалга ARRIVED болохгүй.
-
-    await audit(
-      {
-        actor,
-        action: 'ADVANCE',
-        entity: 'Batch',
-        entityId: batch.id,
-        before: { stage: batch.stage },
-        after: { stage: next, ordersMoved: moved, ordersSkipped: skipped },
-      },
-      tx,
-    );
-
-    return { batch: updatedBatch, ordersMoved: moved, ordersSkipped: skipped };
-  });
-}
-
-/**
- * Багцыг нэг алхам буцаана (админ санамсаргүй урагшлуулсан үед).
- * Хүлээлгэн өгсөн / цуцлагдсан захиалгыг хөндөхгүй.
- */
-export async function revertBatch(batchId: string, actor: string): Promise<AdvanceResult> {
-  return prisma.$transaction(async (tx) => {
-    const batch = await tx.batch.findFirst({
-      where: { id: batchId, deletedAt: null },
-      include: {
-        rounds: { where: { deletedAt: null }, select: { id: true } },
-      },
-    });
-    if (!batch) throw notFound('Багц олдсонгүй.');
-
-    const prev = previousBatchStage(batch.stage);
-    if (!prev) throw conflict('Багц эхний шатанд байна — буцаах боломжгүй.');
-
-    const orderIds = await findOrderIdsForBatch(
-      tx,
-      batch.id,
-      batch.rounds.map((r) => r.id),
-    );
-    const orders = await tx.order.findMany({
-      where: { id: { in: orderIds } },
-      select: { id: true, code: true, status: true },
-    });
-
-    const fromStage = batch.stage;
-
-    const updatedBatch = await tx.batch.update({
-      where: { id: batch.id },
-      data: { stage: prev },
-    });
-
-    let moved = 0;
-    let skipped = 0;
-
-    // Агуулахаас буцах: FIFO-оор ирсэн гэж тэмдэглэсэн захиалгыг зам дээр буцаана.
-    if (fromStage === 'AT_WAREHOUSE') {
-      const movable = orders.filter((o) => o.status === 'ARRIVED');
-      skipped = orders.length - movable.length;
-
-      if (movable.length > 0) {
-        await tx.order.updateMany({
-          where: { id: { in: movable.map((o) => o.id) } },
-          data: { status: 'IN_TRANSIT', arrivedAt: null, arrivalNotifiedAt: null },
-        });
-
-        await tx.auditLog.createMany({
-          data: movable.map((order) => ({
-            actor,
-            action: 'STATUS_REVERT',
-            entity: 'Order',
-            entityId: order.id,
-            before: { status: 'ARRIVED' },
-            after: {
-              status: 'IN_TRANSIT',
-              reason: `Багц "${batch.name}" ← ${BATCH_STAGE_LABEL[prev]}`,
-            },
-          })),
-        });
-        moved = movable.length;
-      }
-
-      await tx.orderItem.updateMany({
-        where: {
-          cancelledAt: null,
-          handedOverAt: null,
-          round: { batchId: batch.id },
-          order: {
-            deletedAt: null,
-            status: { notIn: FROZEN_ORDER_STATUSES },
-          },
-        },
-        data: { arrivedAt: null, arrivedQty: 0 },
-      });
-    } else {
-      skipped = orders.length;
-    }
-
-    await audit(
-      {
-        actor,
-        action: 'REVERT',
-        entity: 'Batch',
-        entityId: batch.id,
-        before: { stage: fromStage },
-        after: { stage: prev, ordersMoved: moved, ordersSkipped: skipped },
-      },
-      tx,
-    );
-
-    return { batch: updatedBatch, ordersMoved: moved, ordersSkipped: skipped };
-  });
-}
-
-/**
- * Багцаас захиалга хасах (Зам дээр байхад төлбөр дутууг урагшлуулахгүй).
- * batchId хэвээр үлдээнэ — төлбөр орвол дахин оруулна.
- */
-export async function omitOrderFromBatch(
-  batchId: string,
-  orderId: string,
-  actor: string,
-): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const batch = await tx.batch.findFirst({ where: { id: batchId, deletedAt: null } });
-    if (!batch) throw notFound('Багц олдсонгүй.');
-    if (!canEditBatchComposition(batch.stage)) {
-      throw conflict('Агуулахад орсон багцаас захиалга хасах боломжгүй.');
-    }
-
-    const order = await tx.order.findFirst({
-      where: { id: orderId, deletedAt: null, status: { not: 'CANCELLED' } },
-    });
-    if (!order) throw notFound('Захиалга олдсонгүй.');
-    if (order.batchOmittedAt) throw conflict('Захиалга аль хэдийн хассан.');
-
-    const onBatch =
-      order.batchId === batchId ||
-      (await tx.orderItem.count({
-        where: {
-          orderId,
-          cancelledAt: null,
-          round: { batchId, deletedAt: null },
-        },
-      })) > 0;
-    if (!onBatch) throw conflict('Энэ захиалга энэ багцад хамаарахгүй.');
-
-    await tx.order.update({
-      where: { id: orderId },
-      data: {
-        batchId: batchId,
-        batchOmittedAt: new Date(),
-      },
-    });
-
-    await audit(
-      {
-        actor,
-        action: 'BATCH_OMIT',
-        entity: 'Order',
-        entityId: orderId,
-        before: { batchId: order.batchId, batchOmittedAt: null },
-        after: { batchId, batchOmittedAt: true, code: order.code },
-      },
-      tx,
-    );
-  });
-}
-
-/**
- * Хассан захиалгыг дахин оруулах — төлбөр бүрэн (эсвэл илүү) орсон үед.
- * Хоцорсон төлбөр ч хүлээн авна.
- */
-export async function reinstateOrderInBatch(
-  batchId: string,
-  orderId: string,
-  actor: string,
-): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const batch = await tx.batch.findFirst({ where: { id: batchId, deletedAt: null } });
-    if (!batch) throw notFound('Багц олдсонгүй.');
-    if (batch.stage === 'DONE') {
-      throw conflict('Дууссан багцад дахин оруулах боломжгүй.');
-    }
-
-    const order = await tx.order.findFirst({
-      where: { id: orderId, deletedAt: null, batchId, batchOmittedAt: { not: null } },
-    });
-    if (!order) throw notFound('Хассан захиалга олдсонгүй.');
-
-    if (!isProductPaid(order)) {
-      throw conflict(
-        `Барааны төлбөр дутуу. Мөнгө бүрэн орсны дараа дахин оруулна.`,
-        { dueAmount: order.dueAmount },
-      );
-    }
-
-    await tx.order.update({
-      where: { id: orderId },
-      data: { batchOmittedAt: null },
-    });
-
-    await audit(
-      {
-        actor,
-        action: 'BATCH_REINSTATE',
-        entity: 'Order',
-        entityId: orderId,
-        before: { batchOmittedAt: order.batchOmittedAt },
-        after: { batchOmittedAt: null, code: order.code, latePayment: true },
-      },
-      tx,
-    );
-  });
 }

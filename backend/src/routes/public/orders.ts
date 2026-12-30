@@ -3,10 +3,15 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
+import { qtyWithCourier } from '../../modules/deliveries/withCourier.js';
+import { canRechoose } from '../../modules/orders/collect.js';
+import { chooseFulfilment, howToGetBody, type HowToGet } from '../../modules/orders/chooseFulfilment.js';
+import { consumeCartLines } from '../../modules/orders/cartLines.js';
+import { holdStarted } from '../../modules/orders/roundStart.js';
 import { createOrderWithUniqueCode } from '../../modules/orders/createWithCode.js';
 import { assertExpectedPrices, checkOrderable, loadCheckout } from '../../modules/orders/checkoutLines.js';
+import { assertCancelStillSafe, closeInvoicesToSwitch } from '../../modules/orders/cancel.js';
 import { snapshotOrderLines } from '../../modules/orders/lineSnapshots.js';
-import { startOfUbDay } from '../../lib/date.js';
 import {
   hashCheckoutPayload,
   idempotencyInFlight,
@@ -14,39 +19,37 @@ import {
   isUniqueConstraintError,
   readCheckoutIdempotencyKey,
 } from '../../lib/checkoutIdempotency.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { conflict, notFound } from '../../lib/errors.js';
 import { subtotalOf } from '../../lib/money.js';
-import { ipRateLimit } from '../../lib/rateLimit.js';
+import { lockOrder, lockRounds } from '../../lib/orderLock.js';
+import { customerRateLimit } from '../../lib/rateLimit.js';
 import { requireCustomer, actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
 import { reserveReadyStock } from '../../services/readyStock.js';
 import { releaseExpiredReadyHoldsForRounds } from '../../services/stockHold.js';
-import { customerNextActionOf } from '../../modules/orders/customerNextAction.js';
+import { customerNextActionOf, isReadyStockOrder } from '../../modules/orders/customerNextAction.js';
 import { explainOwnHold } from '../../modules/orders/ownHold.js';
+import { customerTrips } from '../../modules/deliveries/trips.js';
+import { CUSTOMER_STATE_LABEL, goodsParts, isOnTheWay, isOrdered, partsText } from '../../modules/orders/state.js';
 import { customerTimeline } from '../../modules/orders/timeline.js';
-import { batchSummary, publicDelivery, publicOrderItem, customerFacingStatusLabel, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
-import { paidPayoutDaySet } from '../../services/returns.js';
-import { computeTotals, paymentState, recalcOrderTotals, unpaidCargoFee } from '../../services/money.js';
-import { syncOrderCargoFee, lineCargoFee } from '../../services/cargoFee.js';
-import { getSettings, getSettingsCached, districtNames, leasingFeeFromSettings, leasingTiersOf, leasingPayGapsOf } from '../../services/settings.js';
+import { batchSummary, CUSTOMER_REFUNDS, LINE_PRODUCT, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
+import { paidRefundIds } from '../../services/returns.js';
+import { computeTotals, paymentState, recalcOrderTotals, shopShareOf } from '../../services/money.js';
+import { syncOrderCargoFee } from '../../services/cargoFee.js';
+import { currentFees } from '../../services/orderFees.js';
+import { FEE_INCLUDE } from '../../lib/arrivedParts.js';
+import { getSettingsCached, leasingFeeFromSettings, leasingTiersOf, leasingPayGapsOf } from '../../services/settings.js';
 import { snapshotLeasingOperatorAdminId } from '../../services/itgelSettlement.js';
-import { peekStorageFee, syncOrderStorageFee } from '../../services/storageFee.js';
-import { itemNeedsFulfilment, orderCanChooseFulfilment, syncOrderFulfilment } from '../../lib/itemFulfilment.js';
-import { normalizeDeliveryPlace } from '../../lib/locations.js';
-import { itemSelections } from '../../lib/options.js';
-import { leasingFlagOf, leasingHoldsGoods, serializeLeasing } from '../../lib/leasing.js';
+import { syncOrderStorageFee } from '../../services/storageFee.js';
+import { orderCanChooseFulfilment } from '../../lib/itemFulfilment.js';
+import { leasingFlagOf, serializeLeasing } from '../../lib/leasing.js';
 import {
   orderContactKindOf,
   publicLeasingContactOf,
   serializeOrderContact,
 } from '../../lib/leasingContact.js';
 import { checkoutFlagsForGroup, splitCheckoutGroups } from '../../lib/inventoryOwner.js';
-import {
-  cancelQpayInvoice,
-  markQpayInvoicesCancelled,
-  qpayAccountForOrder,
-  rememberQpayInvoice,
-} from '../../services/qpay.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export const publicOrdersRouter = Router();
 
@@ -82,13 +85,15 @@ const createBody = z.object({
     )
     .min(1, 'Дор хаяж нэг бараа сонгоно уу.')
     .max(MAX_CHECKOUT_LINES),
+  /** Серверийн сагснаас орсон мөрүүд: `items`-ийн тоонд багтсан, захиалга үүсэхтэй хамт сагснаас гарна. */
+  cartLines: z.array(z.object({ id: z.string().min(1).max(60), qty: z.number().int().min(1).max(50) })).max(MAX_CHECKOUT_LINES).optional(),
 });
 
-/** POST /api/orders — нэвтэрсэн хэрэглэгч. IP-ээр 10 минутад 10 захиалга. */
+/** POST /api/orders — нэвтэрсэн хэрэглэгч. Нэг хэрэглэгч 10 минутад 10 захиалга. */
 publicOrdersRouter.post(
   '/',
   requireCustomer,
-  ipRateLimit(10, 10 * 60 * 1000),
+  customerRateLimit(10, 10 * 60 * 1000),
   validate({ body: createBody }),
   asyncHandler(async (req, res) => {
     const body = req.body as z.infer<typeof createBody>;
@@ -157,6 +162,8 @@ publicOrdersRouter.post(
       // Түлхүүр бүртгэсний дараа: зэрэг ирсэн ижил хүсэлт үнийн алдаа биш, түрүүлсэн захиалгыг авна.
       assertExpectedPrices(body.items, items);
       await releaseExpiredReadyHoldsForRounds(tx, readyIds, holdCutoff);
+      await lockRounds(tx, readyIds);
+      await holdStarted(tx, body.items.map((item: { productId: string }) => item.productId));
       for (const mapped of items) {
         const round = byId.get(mapped.roundId)!;
         if (round.closeAt !== null) continue;
@@ -195,10 +202,10 @@ publicOrdersRouter.post(
         );
         created.push(order);
       }
-      return created;
+      return { created, fromCart: await consumeCartLines(tx, customerId, body.cartLines ?? []) };
     };
 
-    const serializeCreated = (createdOrders: Awaited<ReturnType<typeof persistOrders>>) => {
+    const serializeCreated = ({ created: createdOrders, fromCart }: Awaited<ReturnType<typeof persistOrders>>) => {
       const order = createdOrders[0]!;
       const extras = createdOrders.slice(1);
       return {
@@ -211,6 +218,8 @@ publicOrdersRouter.post(
         leasingFee: order.leasingFee,
         payeeKind: order.payeeKind,
         createdAt: order.createdAt.toISOString(),
+        /** Серверийн сагснаас авсан ширхэг: хөтчийн сагснаас дахин хасахгүй. */
+        ...(fromCart.length > 0 && { fromCart }),
         splitOrders: extras.map((row) => ({
           code: row.code,
           status: row.status,
@@ -226,27 +235,27 @@ publicOrdersRouter.post(
     };
 
     if (!idempotencyKey) {
-      const createdOrders = await prisma.$transaction(persistOrders);
+      const createdOrders = await lockedTransaction(persistOrders);
       res.status(201).json({ data: serializeCreated(createdOrders) });
       return;
     }
 
     try {
-      const createdOrders = await prisma.$transaction(
+      const createdOrders = await lockedTransaction(
         async (tx) => {
           await tx.checkoutIdempotency.create({
             data: { customerId, idempotencyKey, payloadHash },
           });
-          const createdOrders = await persistOrders(tx);
-          const data = serializeCreated(createdOrders);
+          const saved = await persistOrders(tx);
+          const data = serializeCreated(saved);
           await tx.checkoutIdempotency.update({
             where: { customerId_idempotencyKey: { customerId, idempotencyKey } },
             data: {
               response: data as Prisma.InputJsonValue,
-              orderIds: createdOrders.map((row) => row.id),
+              orderIds: saved.created.map((row) => row.id),
             },
           });
-          return createdOrders;
+          return saved;
         },
         // Вэбийн 15 секундээс өмнө эцсийн хариу гарна: амжихгүй бол бүтнээр нь буцаана.
         { timeout: 12_000 },
@@ -286,11 +295,11 @@ publicOrdersRouter.get(
     const order = await prisma.order.findFirst({
       where: { code, deletedAt: null, customerId: req.auth!.sub },
       include: {
-        items: { include: { product: true, round: { include: { cargoFees: true } } } },
+        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, ...FEE_INCLUDE } },
         batch: true,
         delivery: true,
         customer: true,
-        payments: { where: { kind: 'REFUND' }, select: { createdAt: true } },
+        payments: CUSTOMER_REFUNDS,
       },
     });
 
@@ -299,16 +308,7 @@ publicOrdersRouter.get(
     // Хариуг одоогийн мөрөөс бодно. Хадгалсан дүн зөрсөн бол хариунаас ӨМНӨ бичнэ: төлөх дүн өөрчлөгддөг
     // тул Vercel дээр тасарч болох арын ажил болгохгүй. Бичиж чадаагүй ч хариу зөв дүнтэй гарна.
     const settings = await getSettingsCached();
-    const storage = peekStorageFee(order, settings);
-    const expectedCargo = order.items
-      .filter((item) => item.cancelledAt == null)
-      .reduce(
-        (sum, item) => sum + lineCargoFee(item.qty, item.round, itemSelections(item)),
-        0,
-      );
-    const frozen = order.status === 'HANDED_OVER' || order.status === 'CANCELLED';
-    const cargoFee = frozen ? order.cargoFee : expectedCargo;
-    const storageFee = storage.fee;
+    const { cargoFee, storageFee, storage } = currentFees(order, settings);
     const paidAmount = order.paidAmount;
     const refundedAmount = order.refundedAmount;
     const subtotal = order.subtotal;
@@ -328,7 +328,7 @@ publicOrdersRouter.get(
     );
 
     const persistStorage = storageFee !== order.storageFee;
-    const persistCargo = !frozen && expectedCargo !== order.cargoFee;
+    const persistCargo = cargoFee !== order.cargoFee;
     if (persistStorage || persistCargo) {
       await persistPublicOrderFees(order.id, {
         storage: persistStorage,
@@ -336,15 +336,16 @@ publicOrdersRouter.get(
       });
     }
 
-    const dates = refundPayoutDatesFor({ items: order.items, refunds: order.payments });
-    const paidDays = await paidPayoutDaySet(order.customerId, dates);
-    const refund = refundPayoutStatus(dates, paidDays);
+    const dates = refundPayoutDatesFor(order.payments);
+    const paidIds = await paidRefundIds(order.customerId, dates);
+    const refund = refundPayoutStatus(dates, paidDaysOf(order.payments, paidIds));
+    const out = order.items.some((item) => item.fulfilment) ? await qtyWithCourier(prisma, { orderId: order.id }) : new Map<string, number>();
 
     res.json({
       data: {
         code: order.code,
         status: order.status,
-        statusLabel: customerFacingStatusLabel(order),
+        statusLabel: customerFacingStatusLabel(order, order),
         subtotal,
         deliveryFee: 0,
         storageFee,
@@ -380,13 +381,19 @@ publicOrdersRouter.get(
           phone: maskPhone(order.customer.phone),
           email: order.customer.email,
         },
-        items: order.items.map((item) => publicOrderItem(item, paidDays)),
+        items: order.items.map((item) => ({ ...publicOrderItem(item, { rows: order.payments, paidIds }), onTheWay: isOnTheWay(order, item), states: goodsParts(order, item), stateLabel: partsText(goodsParts(order, item), CUSTOMER_STATE_LABEL) })),
         refundPayoutOn: refund.refundPayoutOn,
         refundPaid: refund.refundPaid,
         batch: batchSummary(order.batch),
         delivery: publicDelivery(order.delivery),
+        /** Хүргэлт бүрийн явц: сонгосон, жолоочид өгсөн, гарт очсон. */
+        deliveries: order.delivery ? await customerTrips(order.id) : [],
         timeline: customerTimeline(order),
         canChooseFulfilment: orderCanChooseFulfilment(order),
+        /** Авах аргаа сонгосон, жолоочид өгөөгүй бараатай: сонголтоо сольж болно. */
+        canRechoose: order.status === 'ARRIVED' && order.items.some((item) => canRechoose(item, out)),
+        /** Дэлгүүрийн дансанд QPay-ээр төлөх дүн. Лизингийн захиалгад карго, хураамж нь. */
+        shopDue: shopShareOf({ ...order, storageFee, cargoFee, dueAmount })?.amount ?? 0,
         nextAction: customerNextActionOf({
           code: order.code,
           status: order.status,
@@ -405,7 +412,9 @@ publicOrdersRouter.get(
           canChooseFulfilment: orderCanChooseFulfilment(order),
           batchEtaFrom: order.batch?.etaFrom,
           batchEtaTo: order.batch?.etaTo,
-          readyStock: !order.batch && order.items.every((item) => !item.arriveFrom),
+          readyStock: isReadyStockOrder(order),
+          ordered: isOrdered(order),
+          onTheWay: order.items.some((item) => isOnTheWay(order, item)),
         }),
       },
     });
@@ -422,7 +431,7 @@ publicOrdersRouter.get(
 publicOrdersRouter.post(
   '/:code/payment-claim',
   requireCustomer,
-  ipRateLimit(20, 10 * 60 * 1000),
+  customerRateLimit(20, 10 * 60 * 1000),
   validate({ params: z.object({ code: z.string().min(3).max(20) }) }),
   asyncHandler(async () => {
     throw conflict('Хэрэглэгчийн төлбөрийг зөвхөн QPay-ээр авна. QPay төлбөрөө шалгана уу.');
@@ -436,7 +445,7 @@ publicOrdersRouter.post(
 publicOrdersRouter.patch(
   '/:code/pay-method',
   requireCustomer,
-  ipRateLimit(30, 10 * 60 * 1000),
+  customerRateLimit(30, 10 * 60 * 1000),
   validate({
     params: z.object({ code: z.string().min(3).max(20) }),
     body: z.object({ leasing: z.boolean() }),
@@ -450,6 +459,9 @@ publicOrdersRouter.patch(
     if (!order) throw notFound('Захиалга олдсонгүй.');
     if (order.status === 'CANCELLED') {
       throw conflict('Цуцлагдсан захиалга дээр төлбөрийн хэлбэр солих боломжгүй.');
+    }
+    if (isOrdered(order)) {
+      throw conflict('Захиалсан барааны төлбөрийн хэлбэрийг солих боломжгүй.');
     }
     if (order.payeeKind === 'LEASING' && !order.isLeasing) {
       throw conflict('Лизингийн бэлэн барааны захиалгыг лизингээр төлөх боломжгүй.');
@@ -479,17 +491,11 @@ publicOrdersRouter.patch(
       return;
     }
 
-    if (order.qpayInvoiceId) {
-      await rememberQpayInvoice(order.id, order.qpayInvoiceId, qpayAccountForOrder(order));
-      const closed = await cancelQpayInvoice(order.qpayInvoiceId, {
-        silent: true,
-        kind: qpayAccountForOrder(order),
-        deadlineMs: 4_000,
-      });
-      if (closed) await markQpayInvoicesCancelled(order.id, [order.qpayInvoiceId]);
-    }
+    const closed = await closeInvoicesToSwitch(order.id);
 
-    const totals = await prisma.$transaction(async (tx) => {
+    const totals = await lockedTransaction(async (tx) => {
+      await lockOrder(tx, order.id);
+      await assertCancelStillSafe(tx, order.id, closed, { doing: 'Сольж', again: 'Дахин оролдоно уу.' });
       await tx.order.update({
         where: { id: order.id },
         data: {
@@ -523,181 +529,14 @@ publicOrdersRouter.patch(
   }),
 );
 
-const fulfilmentBody = z
-  .object({
-    type: z.enum(['PICKUP', 'DELIVERY']),
-    payMethod: z.enum(['QPAY']).optional(),
-    district: z.string().trim().max(60).optional(),
-    khoroo: z.string().trim().max(60).optional(),
-    address: z.string().trim().max(300).optional(),
-    itemIds: z.array(z.string().min(1)).min(1).max(100),
-  })
-  .superRefine((v, ctx) => {
-    if (v.type !== 'DELIVERY') return;
-    if (!v.district) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['district'], message: 'Дүүрэг эсвэл аймаг заавал.' });
-    }
-    if (!v.khoroo) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['khoroo'], message: 'Хороо эсвэл сум заавал.' });
-    }
-    if (!v.address || v.address.length < 5) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['address'],
-        message: 'Хүргэлтийн хаяг дор хаяж 5 тэмдэгт байна.',
-      });
-    }
-  });
-
-/** POST /api/orders/:code/fulfilment — ирсэн барааг мөр бүрээр авах хэлбэрээ сонгоно. */
+/** POST /api/orders/:code/fulfilment — нэг захиалгын ирсэн барааг мөр бүрээр авах хэлбэрээ сонгоно. */
 publicOrdersRouter.post(
   '/:code/fulfilment',
   requireCustomer,
-  validate({ params: z.object({ code: z.string().min(3).max(20) }), body: fulfilmentBody }),
+  validate({ params: z.object({ code: z.string().min(3).max(20) }), body: howToGetBody }),
   asyncHandler(async (req, res) => {
-    const body = req.body as z.infer<typeof fulfilmentBody>;
-    const code = param(req, 'code').toUpperCase();
-
-    const order = await prisma.order.findFirst({
-      where: { code, deletedAt: null, customerId: req.auth!.sub },
-      include: {
-        delivery: true,
-        items: { include: { round: { include: { cargoFees: true } } } },
-      },
-    });
-    if (!order) throw notFound('Захиалга олдсонгүй.');
-
-    if (order.status !== 'ARRIVED') {
-      throw conflict('Бараа агуулахад ирсний дараа авах хэлбэрээ сонгоно.');
-    }
-    if (leasingHoldsGoods(order)) {
-      throw conflict('Лизингийн үлдэгдэл төлбөрөө эхлээд төлнө үү. Төлсний дараа бараагаа авна.', {
-        code: 'LEASING_BALANCE_DUE',
-      });
-    }
-
-    const known = new Set(order.items.map((item) => item.id));
-    if (body.itemIds.some((id) => !known.has(id))) {
-      throw badRequest('Сонгосон бараа энэ захиалгад байхгүй.');
-    }
-
-    const requested = order.items.filter((item) => body.itemIds.includes(item.id));
-    if (requested.length === 0) {
-      throw conflict('Авах арга сонгох ирсэн бараа алга.');
-    }
-    for (const item of requested) {
-      if (!itemNeedsFulfilment(item)) {
-        throw conflict(
-          `"${item.nameSnapshot}" аль хэдийн авах аргатай эсвэл ирээгүй байна.`,
-        );
-      }
-    }
-
-    const itemIds = requested.map((item) => item.id);
-    const allCargo = order.items
-      .filter((item) => item.cancelledAt == null)
-      .reduce(
-        (sum, item) => sum + lineCargoFee(item.qty, item.round, itemSelections(item)),
-        0,
-      );
-    const cargoDue = unpaidCargoFee({
-      ...order,
-      cargoFee: allCargo,
-      storageFee: body.type === 'DELIVERY' ? 0 : order.storageFee,
-    });
-    if (body.type === 'DELIVERY' && cargoDue > 0 && body.payMethod !== 'QPAY') {
-      throw badRequest('Хүргэлтээр авахад каргог зөвхөн QPay-ээр төлнө.');
-    }
-
-    const settings = await getSettings();
-    const place =
-      body.type === 'DELIVERY'
-        ? normalizeDeliveryPlace(body.district!, districtNames(settings))
-        : null;
-    if (body.type === 'DELIVERY' && !place) {
-      throw badRequest('Дүүрэг эсвэл аймаг буруу байна.');
-    }
-
-    const updated = await prisma.$transaction(async (tx) => {
-      await tx.orderItem.updateMany({
-        where: { id: { in: itemIds } },
-        data: { fulfilment: body.type },
-      });
-
-      if (body.type === 'DELIVERY') {
-        if (order.delivery) {
-          await tx.delivery.update({
-            where: { id: order.delivery.id },
-            data: {
-              district: place!,
-              khoroo: body.khoroo ?? null,
-              addressText: body.address ?? null,
-              ...(order.delivery.status === 'DELIVERED'
-                ? { status: 'PENDING', scheduledDay: startOfUbDay(new Date()) }
-                : {}),
-            },
-          });
-        } else {
-          await tx.delivery.create({
-            data: {
-              orderId: order.id,
-              scheduledDay: startOfUbDay(new Date()),
-              district: place!,
-              khoroo: body.khoroo ?? null,
-              addressText: body.address ?? null,
-              fee: 0,
-            },
-          });
-        }
-      }
-
-      await syncOrderFulfilment(tx, order.id);
-      await syncOrderCargoFee(tx, order.id);
-      await syncOrderStorageFee(order.id, new Date(), tx);
-
-      await tx.order.update({
-        where: { id: order.id },
-        data: {
-          deliveryFee: 0,
-          cargoPayMethod:
-            body.type === 'DELIVERY' && cargoDue > 0 ? 'QPAY' : order.cargoPayMethod,
-        },
-      });
-      await recalcOrderTotals(tx, order.id);
-
-      return tx.order.findUniqueOrThrow({
-        where: { id: order.id },
-        include: { delivery: true, items: true },
-      });
-    });
-
-    await audit({
-      actor: `customer:${order.customerId}`,
-      action: 'FULFILMENT',
-      entity: 'Order',
-      entityId: order.id,
-      after: {
-        fulfilment: body.type,
-        itemIds,
-        payMethod: body.payMethod,
-        district: place,
-        cargoDue,
-      },
-    });
-
-    res.json({
-      data: {
-        code: updated.code,
-        fulfilment: updated.fulfilment,
-        cargoPayMethod: updated.cargoPayMethod,
-        deliveryFee: updated.deliveryFee,
-        dueAmount: updated.dueAmount,
-        cargoFee: updated.cargoFee,
-        storageFee: updated.storageFee,
-        delivery: publicDelivery(updated.delivery),
-        canChooseFulfilment: orderCanChooseFulfilment(updated),
-      },
-    });
+    const [chosen] = await chooseFulfilment(req.auth!.sub, req.body as HowToGet, param(req, 'code').toUpperCase());
+    res.json({ data: chosen });
   }),
 );
 

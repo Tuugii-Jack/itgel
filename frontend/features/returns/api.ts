@@ -14,10 +14,10 @@ export const adminReturnsApi = {
       query: { days: days.join(",") },
     }).then((r) => r.data),
 
-  confirmReturnPayouts: (days: string[], customerIds: string[]) =>
+  confirmReturnPayouts: (days: string[], customerIds: string[], seen: Record<string, number>) =>
     request<ReturnsList>("/admin/returns/payouts", {
       ...adminAuth,
       method: "POST",
-      body: { days, customerIds },
+      body: { days, customerIds, seen },
     }).then((r) => r.data),
 };

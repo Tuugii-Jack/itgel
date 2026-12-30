@@ -1,20 +1,24 @@
+import { orderTitle } from '../../lib/orderWords.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { conflict, notFound } from '../../lib/errors.js';
-import { ORDER_STATUS_LABEL } from '../../lib/orderStatus.js';
+import { orderParts, partsText } from '../../modules/orders/state.js';
 import { parsePickupLookup } from '../../lib/pickupQr.js';
 import { isLeasingResale } from '../../lib/inventoryOwner.js';
-import { leasingFeeHold, leasingHoldsGoods, leasingView, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
+import { leasingFeeHold, leasingHoldsGoods, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
 import { itemPickableAtStore } from '../../lib/itemFulfilment.js';
 import { handedQtyOf, pickableQtyOf } from '../../lib/itemQty.js';
 import { readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { handOverItems, HANDOVER_MONEY_SELECT } from '../../services/orders.js';
-import { isProductPaid, shopDueAmount } from '../../services/money.js';
+import { isProductPaid, leasingAccountDue, shopDueAmount } from '../../services/money.js';
 import { handoverHistory } from '../../services/handoverHistory.js';
-import { adminOrderItem, publicOrderItem } from '../../services/serialize.js';
+import { todayCashbox } from '../../services/cashbox.js';
+import { COUNTER_METHODS, payAndHandOver, type CounterMethod } from '../../modules/orders/counterPayment.js';
+import type { HandOverLine } from '../../modules/orders/handover.js';
+import { adminOrderItem, ADMIN_ITEMS, publicOrderItem } from '../../services/serialize.js';
 import { syncOrderCargoFee, syncOrdersCargoFees } from '../../services/cargoFee.js';
 import { syncOrderStorageFee, syncOrdersStorageFees } from '../../services/storageFee.js';
 import { adminOrderDetail } from '../../modules/orders/adminDetail.js';
@@ -24,9 +28,18 @@ export const adminHandoverRouter = Router();
 
 const lookupQuery = z.object({ code: z.string().trim().min(3).max(80) });
 
-const customerQuery = z.object({
-  q: z.string().trim().min(2).max(120),
-});
+/** `q` — нэр, утас, и-мэйл. `code` — уншуулсан QR: тэр захиалгын эзний бүх бараа. `id` — сонгосон хүн. */
+const customerQuery = z
+  .object({ q: z.string().trim().min(2).max(120).optional(), code: z.string().trim().min(3).max(200).optional(), id: z.string().trim().min(1).max(60).optional() })
+  .refine((v) => [v.q, v.code, v.id].filter(Boolean).length === 1, 'Нэр, утас эсвэл QR-ийн нэгийг өгнө үү.');
+
+/** Уншуулсан QR-ийн эзэн. Хуучин QR, баримт, холбоос дахь код ч мөн адил. */
+async function ownerOfCode(raw: string): Promise<string> {
+  const order = await prisma.order.findFirst({ where: { code: parsePickupLookup(raw) ?? raw.toUpperCase(), deletedAt: null } });
+  if (!order) throw notFound('Энэ QR-аар бараа олдсонгүй. Нэр, утсаар нь хайна уу.');
+  if (leasingFeeHold(order)) throw conflict('Лизингийн шимтгэл төлөгдөөгүй. Захиалга хараахан үүсээгүй.');
+  return order.customerId;
+}
 
 const payMethod = z.enum(['CASH', 'CARD', 'BANK_TRANSFER']);
 
@@ -57,12 +70,12 @@ adminHandoverRouter.get(
       where: { code: code.toUpperCase(), deletedAt: null },
       include: {
         customer: true,
-        items: { include: { product: true } },
+        items: ADMIN_ITEMS,
         batch: true,
         delivery: true,
       },
     });
-    if (!order) throw notFound('Ийм кодтой захиалга олдсонгүй.');
+    if (!order) throw notFound('Ийм захиалга олдсонгүй.');
     if (leasingFeeHold(order)) {
       throw conflict('Лизингийн шимтгэл төлөгдөөгүй. Захиалга хараахан үүсээгүй.');
     }
@@ -99,7 +112,9 @@ adminHandoverRouter.get(
                 : leasingUnpaid
                   ? 'Лизингийн бэлэн барааны төлбөр дутуу. Лизингийн QPay-ээр төлнө.'
                   : shopDueAmount(fresh) > 0
-                    ? 'Итгэлийн QPay-ээр үлдэгдлээ төлсний дараа бараагаа авна.'
+                    ? pickable.length > 0 && !leasingHeld
+                      ? 'Үлдэгдлээ QPay-ээр, эсвэл дэлгүүрт карт, бэлнээр төлсний дараа бараагаа авна.'
+                      : 'Итгэлийн QPay-ээр үлдэгдлээ төлсний дараа бараагаа авна.'
                   : pickable.length === 0
                     ? deliveryHeld.length > 0
                       ? 'Эдгээр бараа хүргэлтээр авахаар сонгогдсон.'
@@ -119,22 +134,21 @@ adminHandoverRouter.get(
 );
 
 /**
- * GET /handover/customer?q= — утас / нэр / и-мэйлээр хэрэглэгч + бүх мөр.
+ * GET /handover/customer?q= | code= | id= — хэрэглэгч + бүх мөр.
  */
 adminHandoverRouter.get(
   '/customer',
   validate({ query: customerQuery }),
   asyncHandler(async (req, res) => {
-    const { q } = query<z.infer<typeof customerQuery>>(req);
-    const needle = q.trim();
-    const emailNeedle = needle.toLowerCase();
+    const { q = '', code, id } = query<z.infer<typeof customerQuery>>(req);
+    const personId = code ? await ownerOfCode(code) : id;
 
     const customers = await prisma.customer.findMany({
-      where: {
+      where: personId ? { id: personId } : {
         OR: [
-          { phone: { contains: needle } },
-          { name: { contains: needle, mode: 'insensitive' } },
-          { email: { contains: emailNeedle, mode: 'insensitive' } },
+          { phone: { contains: q } },
+          { name: { contains: q, mode: 'insensitive' } },
+          { email: { contains: q, mode: 'insensitive' } },
         ],
       },
       take: 10,
@@ -144,7 +158,7 @@ adminHandoverRouter.get(
           where: { deletedAt: null, status: { not: 'CANCELLED' }, ...SHOP_STAFF_ORDER_WHERE },
           orderBy: { createdAt: 'desc' },
           include: {
-            items: { include: { product: true } },
+            items: ADMIN_ITEMS,
           },
         },
       },
@@ -169,7 +183,7 @@ adminHandoverRouter.get(
           },
           orderBy: { createdAt: 'desc' },
           include: {
-            items: { include: { product: true } },
+            items: ADMIN_ITEMS,
           },
         },
       },
@@ -177,29 +191,26 @@ adminHandoverRouter.get(
 
     res.json({
       data: refreshed.map((customer) => {
-        const orderDues = customer.orders.map((order) => {
-          const view = leasingView(order);
-          return {
-            orderId: order.id,
-            code: order.code,
-            status: order.status,
-            statusLabel: ORDER_STATUS_LABEL[order.status],
-            subtotal: order.subtotal,
-            deliveryFee: order.deliveryFee,
-            storageFee: order.storageFee,
-            cargoFee: order.cargoFee,
-            paidAmount: order.paidAmount,
-            dueAmount: order.dueAmount,
-            isLeasing: view.isLeasing,
-            shopDueAmount: shopDueAmount(order),
-            leasingDueAmount: view.feeDue + view.principalDue,
-          };
-        });
+        const orderDues = customer.orders.map((order) => ({
+          orderId: order.id,
+          code: order.code,
+          title: orderTitle(order),
+          status: order.status,
+          statusLabel: partsText(orderParts(order)),
+          subtotal: order.subtotal,
+          deliveryFee: order.deliveryFee,
+          storageFee: order.storageFee,
+          cargoFee: order.cargoFee,
+          paidAmount: order.paidAmount,
+          dueAmount: order.dueAmount,
+          isLeasing: order.isLeasing,
+          shopDueAmount: shopDueAmount(order),
+          leasingDueAmount: leasingAccountDue(order),
+        }));
 
         const lines = customer.orders.flatMap((order) => {
-          const view = leasingView(order);
           const shopDue = shopDueAmount(order);
-          const leasingDue = view.feeDue + view.principalDue;
+          const leasingDue = leasingAccountDue(order);
           const leasingHeld = leasingHoldsGoods(order);
           return order.items.map((item) => {
             const pub = publicOrderItem(item);
@@ -207,12 +218,13 @@ adminHandoverRouter.get(
               ...adminOrderItem(item),
               orderId: order.id,
               orderCode: order.code,
+              orderTitle: orderTitle(order),
               orderStatus: order.status,
-              orderStatusLabel: ORDER_STATUS_LABEL[order.status],
+              orderStatusLabel: partsText(orderParts(order)),
               dueAmount: order.dueAmount,
               shopDueAmount: shopDue,
               leasingDueAmount: leasingDue,
-              isLeasing: view.isLeasing,
+              isLeasing: order.isLeasing,
               storageFee: order.storageFee,
               deliveryFee: order.deliveryFee,
               paidAmount: order.paidAmount,
@@ -324,6 +336,34 @@ adminHandoverRouter.post(
   }),
 );
 
+/** POST /handover/pay — дэлгүүрт карт, бэлэн, дансаар бүтэн үлдэгдлээ төлөөд барааг авна. Төлбөр, олголт нэг transaction. */
+adminHandoverRouter.post(
+  '/pay',
+  validate({
+    body: z.object({
+      items: z.array(z.object({ itemId: z.string().min(1), qty: z.number().int().min(1).max(10_000), expectedHandedQty: z.number().int().min(0).max(10_000) })).min(1).max(200),
+      method: z.enum(COUNTER_METHODS),
+      /** Дэлгэц дээр харагдсан үлдэгдэл. Зөрвөл хадгалахгүй, шинэ дүнг буцаана. */
+      dues: z.array(z.object({ orderId: z.string().min(1), amount: z.number().int().min(1) })).min(1).max(100),
+      reference: z.string().trim().max(120).optional(),
+      note: z.string().trim().max(300).optional(),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    const { items, dues, ...body } = req.body as { items: HandOverLine[]; method: CounterMethod; dues: { orderId: string; amount: number }[]; reference?: string; note?: string };
+    const { paymentIds, ...result } = await payAndHandOver({
+      ...body, lines: items, dues: Object.fromEntries(dues.map((row) => [row.orderId, row.amount])),
+      role: req.auth?.role, actor: actorOf(req), key: readActorIdempotencyKey(req.headers['idempotency-key']),
+    });
+    res.json({ data: { ...result, payments: paymentIds.length } });
+  }),
+);
+
+/** GET /handover/cashbox — «Өнөөдрийн касс». STAFF зөвхөн өөрийн бүртгэснийг, ADMIN, OWNER бүгдийг. */
+adminHandoverRouter.get('/cashbox', asyncHandler(async (req, res) => {
+  res.json({ data: await todayCashbox(req.auth?.role, actorOf(req)) });
+}));
+
 /** POST /handover/:orderId/complete — үлдэгдэл төлбөр авч хүлээлгэн өгнө. */
 adminHandoverRouter.post(
   '/:orderId/complete',
@@ -386,7 +426,7 @@ adminHandoverRouter.post(
       where: { id: order.id },
       include: {
         customer: true,
-        items: { include: { product: true } },
+        items: ADMIN_ITEMS,
         batch: true,
         delivery: true,
       },

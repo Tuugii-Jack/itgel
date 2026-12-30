@@ -1,3 +1,4 @@
+import { orderName } from "@/lib/orderName";
 import { dayTimeLabel, money, phoneLabel, rangeLabel } from "@/lib/format";
 import { formatPlaceLine } from "@/lib/locations";
 import { formatSelections } from "@/lib/options";
@@ -67,11 +68,11 @@ export const ORDER_EXPORT_GROUPS: { id: OrderExportGroup; label: string }[] = [
 ];
 
 export const ORDER_EXPORT_COLUMNS: OrderExportColumn[] = [
-  { key: "orderCode", label: "Захиалгын код", group: "order" },
+  { key: "orderCode", label: "Дотоод дугаар", group: "order" },
   { key: "createdAt", label: "Огноо", group: "order" },
   { key: "statusLabel", label: "Төлөв", group: "order" },
   { key: "paymentLabel", label: "Төлбөр", group: "order" },
-  { key: "batchName", label: "Багц", group: "order" },
+  { key: "batchName", label: "Ачаа", group: "order" },
   { key: "note", label: "Тэмдэглэл", group: "order" },
   { key: "customerName", label: "Нэр", group: "customer" },
   { key: "customerPhone", label: "Утас", group: "customer" },
@@ -97,18 +98,21 @@ export const ORDER_EXPORT_COLUMNS: OrderExportColumn[] = [
 ];
 
 export const DEFAULT_ORDER_EXPORT_SELECTION: OrderExportSelection = Object.fromEntries(
-  ORDER_EXPORT_COLUMNS.map((c) => [c.key, true]),
+  // Дотоод дугаар зөвхөн Excel-д, асууж байж орно.
+  ORDER_EXPORT_COLUMNS.map((c) => [c.key, c.key !== "orderCode"]),
 ) as OrderExportSelection;
 
-const STORAGE_KEY = "itgel.admin.orderExportColumns";
+/** Өмнөх хадгалсан сонголтод дотоод дугаар үргэлж асаалттай байсан: түүнийг эхний удаад авахгүй. */
+const OLD_KEY = "itgel.admin.orderExportColumns", STORAGE_KEY = `${OLD_KEY}.v2`;
 
 export function loadOrderExportSelection(): OrderExportSelection {
   const base = { ...DEFAULT_ORDER_EXPORT_SELECTION };
   if (typeof window === "undefined") return base;
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const saved = window.localStorage.getItem(STORAGE_KEY), raw = saved ?? window.localStorage.getItem(OLD_KEY);
     if (!raw) return base;
     const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (saved === null) delete parsed.orderCode;
     for (const col of ORDER_EXPORT_COLUMNS) {
       const flag = parsed[col.key];
       if (typeof flag === "boolean") base[col.key] = flag;
@@ -358,7 +362,7 @@ export function printOrders(
         );
       }
       if (on("batchName") && order.batch) {
-        customerBits.push(`<div>Багц: ${escHtml(order.batch.name)}</div>`);
+        customerBits.push(`<div>Ачаа: ${escHtml(order.batch.name)}</div>`);
       }
       const addr = deliveryAddress(order);
       if (on("deliveryAddress") && addr) {
@@ -396,7 +400,7 @@ export function printOrders(
           <tbody>${items || `<tr><td colspan="${itemCols.length}">Бараа алга.</td></tr>`}</tbody>
         </table>`;
 
-      const title = on("orderCode") ? escHtml(order.code) : "Захиалга";
+      const title = escHtml(orderName(order));
 
       return `<section class="order">
         <header>

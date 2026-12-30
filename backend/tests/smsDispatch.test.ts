@@ -38,6 +38,7 @@ function row(over: Partial<SmsDispatch> = {}): SmsDispatch {
     errorCode: null,
     relatedType: 'phone_otp',
     relatedId: 'otp-1',
+    covers: null,
     idempotencyKey: 'otp_login:phone_otp:otp-1:a1',
     checkCount: 0,
     nextCheckAt: null,

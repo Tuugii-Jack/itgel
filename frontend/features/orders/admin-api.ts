@@ -8,19 +8,42 @@ import type {
   ArchiveDay,
   ArchiveProduct,
   ArchiveSearch,
+  OrderEditPreview,
+  OrderEditRequestLine,
+  OrderSwapInfo,
+  OrderSwapPreview,
+  OrderSwapRequest,
+  SwapExpected,
   OrderTotals,
   OrdersByProductDate,
+  ProductDays,
+  ProductTab,
   OrdersByProductRow,
   Payment,
   PaymentAlert,
   PaymentAlertAction,
+  CorrectionPreview,
+  ManualPaymentBody,
   PaymentLedger,
   PaymentMethod,
+  OrderStatus,
+  PeopleMeta,
+  PeopleSub,
+  PeopleTab,
+  PersonOrders,
+  PersonRow,
 } from "@/types";
 
 export const adminOrdersApi = {
   orders: (query?: Query) =>
     request<AdminOrderRow[]>("/admin/orders", { ...adminAuth, query }),
+
+  /** Нэг хүн нэг мөр: Захиалсан, Ирсэн, Олгосон. */
+  orderPeople: async (query: { tab: PeopleTab; sub?: PeopleSub; q?: string; page?: number; pageSize?: number }) => {
+    const { data, meta } = await request<PersonRow[]>("/admin/orders/people", { ...adminAuth, query });
+    return { data, meta: meta as unknown as PeopleMeta };
+  },
+  personOrders: (customerId: string) => request<PersonOrders>(`/admin/orders/people/${encodeURIComponent(customerId)}`, adminAuth).then((r) => r.data),
 
   /** Шүүлт/сонголтын дагуу дэлгэрэнгүй захиалга (Excel, хэвлэх). */
   exportOrders: (query?: Query) =>
@@ -29,17 +52,14 @@ export const adminOrdersApi = {
       query,
     }),
 
-  ordersByProduct: (query?: Query) =>
-    request<OrdersByProductRow[]>("/admin/orders/by-product", {
-      ...adminAuth,
-      query,
-    }),
-
-  ordersByProductDates: (closed?: "all" | "open" | "closed") =>
-    request<OrdersByProductDate[]>("/admin/orders/by-product/dates", {
-      ...adminAuth,
-      query: { closed },
-    }).then((r) => r.data),
+  /** «Бараагаар»-ын өдрийн хаалттай мөрүүд. `good` бол тэр нэг бараа, аль ч табынх нь. */
+  productDays: (query: { tab: ProductTab; q?: string; year?: number; month?: number; days?: string; good?: string; before?: string }) =>
+    request<ProductDays>("/admin/orders/by-product/days", { ...adminAuth, query }).then((r) => r.data),
+  /** Нэг хүсэлтэд 100 хүртэл бараа. */
+  productGoods: (ids: readonly string[]) =>
+    request<OrdersByProductRow[]>("/admin/orders/by-product/goods", { ...adminAuth, query: { ids: ids.join(",") } }).then((r) => r.data),
+  productDates: (tab: ProductTab) =>
+    request<OrdersByProductDate[]>("/admin/orders/by-product/dates", { ...adminAuth, query: { tab } }).then((r) => r.data),
 
   /** «Шалгах төлбөр» — ADMIN, OWNER. */
   paymentAlerts: (query?: { page?: number }) =>
@@ -65,6 +85,8 @@ export const adminOrdersApi = {
     note?: string;
     status?: "NEW" | "CONFIRMED";
     markPaid?: boolean;
+    /** «Одоо төлсөн»: захиалгатайгаа хамт бүртгэгдэнэ. */
+    payment?: Omit<ManualPaymentBody, "payeeKind">;
     items: {
       productId: string;
       qty: number;
@@ -72,12 +94,27 @@ export const adminOrdersApi = {
       size?: string;
       color?: string;
     }[];
-  }) =>
+  }, idempotencyKey: string) =>
     request<AdminOrderDetail>("/admin/orders", {
       ...adminAuth,
       method: "POST",
+      headers: { "Idempotency-Key": idempotencyKey },
       body,
     }).then((r) => r.data),
+
+  /** Хадгалахад юу болохыг серверээс асууна. Юу ч өөрчлөхгүй. */
+  previewOrderEdit: (id: string, body: { version: string; lines: OrderEditRequestLine[] }) =>
+    request<OrderEditPreview>(`/admin/orders/${id}/edit/preview`, { ...adminAuth, method: "POST", body }).then((r) => r.data),
+
+  editOrder: (id: string, body: { version: string; lines: OrderEditRequestLine[]; reason?: string; expected: { total: number; dueAmount: number } }, idempotencyKey: string) =>
+    request<AdminOrderDetail>(`/admin/orders/${id}/edit`, { ...adminAuth, method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body }).then((r) => r.data),
+
+  orderSwapInfo: (id: string, itemId: string) => request<OrderSwapInfo>(`/admin/orders/${id}/swap/${itemId}`, adminAuth).then((r) => r.data),
+  /** Юу болохыг серверээс асууна. Юу ч өөрчлөхгүй. */
+  previewOrderSwap: (id: string, body: { version: string; swap: OrderSwapRequest }) =>
+    request<OrderSwapPreview>(`/admin/orders/${id}/swap/preview`, { ...adminAuth, method: "POST", body, onlyAsks: true }).then((r) => r.data),
+  swapOrderItem: (id: string, body: { version: string; swap: OrderSwapRequest; note?: string; expected: SwapExpected }, idempotencyKey: string) =>
+    request<AdminOrderDetail>(`/admin/orders/${id}/swap`, { ...adminAuth, method: "POST", headers: { "Idempotency-Key": idempotencyKey }, body }).then((r) => r.data),
 
   setOrderStatus: (
     id: string,
@@ -92,11 +129,11 @@ export const adminOrdersApi = {
     }).then((r) => r.data),
 
   /** Төлвийг нэг алхам буцаана (санамсаргүй урагшлуулсан үед). */
-  revertOrderStatus: (id: string, reason?: string) =>
+  revertOrderStatus: (id: string, from: OrderStatus) =>
     request<AdminOrderDetail>(`/admin/orders/${id}/status/revert`, {
       ...adminAuth,
       method: "POST",
-      body: reason ? { reason } : {},
+      body: { from },
     }).then((r) => r.data),
 
   /** Олон захиалгын төлөв нэг хүсэлтээр. Алдаатайг тусад нь буцаана. */
@@ -104,7 +141,7 @@ export const adminOrdersApi = {
     request<{
       requested: number;
       succeeded: number;
-      failed: { id: string; code?: string; message: string }[];
+      failed: { id: string; name?: string | null; title?: string; message: string }[];
       status: string;
     }>("/admin/orders/bulk-status", {
       ...adminAuth,
@@ -121,18 +158,19 @@ export const adminOrdersApi = {
 
   recordPayment: (
     orderId: string,
-    body: {
-      amount: number;
-      method?: PaymentMethod;
-      reference?: string;
-      note?: string;
-      payeeKind?: 'SHOP' | 'LEASING';
-    },
+    body: ManualPaymentBody,
+    idempotencyKey: string,
   ) =>
     request<{ payment: Payment; totals: OrderTotals }>(
       `/admin/orders/${orderId}/payments`,
-      { ...adminAuth, method: "POST", body },
+      { ...adminAuth, method: "POST", body, headers: { "Idempotency-Key": idempotencyKey } },
     ).then((r) => r.data),
+
+  previewCorrection: (orderId: string, paymentId: string) =>
+    request<CorrectionPreview>(`/admin/orders/${orderId}/payments/${paymentId}/correction`, adminAuth).then((r) => r.data),
+
+  correctPayment: (orderId: string, paymentId: string, body: { reason: string; seen: Pick<CorrectionPreview, "dueAfter" | "handedQty" | "courierQty" | "settled"> }, idempotencyKey: string) =>
+    request<{ payment: Payment; totals: OrderTotals }>(`/admin/orders/${orderId}/payments/${paymentId}/correction`, { ...adminAuth, method: "POST", body, headers: { "Idempotency-Key": idempotencyKey } }).then((r) => r.data),
 
   recordRefund: (
     orderId: string,
@@ -142,10 +180,11 @@ export const adminOrdersApi = {
       reference?: string;
       note?: string;
     },
+    idempotencyKey: string,
   ) =>
     request<{ payment: Payment; totals: OrderTotals }>(
       `/admin/orders/${orderId}/payments/refunds`,
-      { ...adminAuth, method: "POST", body },
+      { ...adminAuth, method: "POST", body, headers: { "Idempotency-Key": idempotencyKey } },
     ).then((r) => r.data),
 
   cancelOrderItem: (

@@ -2,7 +2,7 @@ import type { Prisma } from '@prisma/client';
 import { AppError } from '../lib/errors.js';
 import { audit } from '../lib/audit.js';
 import { unpaidAutoDeleteWhere } from '../lib/unpaidCancel.js';
-import { lockOrders, lockRounds } from '../lib/orderLock.js';
+import { lockFreeOrders, lockOrders, lockRounds } from '../lib/orderLock.js';
 import {
   commitReadyStock,
   consumeReadyStock,
@@ -26,8 +26,26 @@ export async function setItemHold(tx: Tx, itemId: string, stockHold: string, sto
   });
 }
 
+const WITH_ROUND = { round: { include: { skuStocks: true, product: { select: { name: true } } } } } satisfies Prisma.OrderItemInclude;
+
+/** Захиалгын бэлэн барааны мөрүүд. Захиалга нь түгжигдсэн байна; гаргалтуудыг нь бүгдийг эхэлж түгжээд дараа нь уншина. */
+async function lockedReadyItems(tx: Tx, where: Prisma.OrderItemWhereInput) {
+  const ready = { ...where, round: { closeAt: null } };
+  const rounds = await tx.orderItem.findMany({ where: ready, select: { roundId: true } });
+  if (rounds.length === 0) return [];
+  await lockRounds(tx, rounds.map((row) => row.roundId));
+  return tx.orderItem.findMany({ where: ready, include: WITH_ROUND });
+}
+
+/** Хэд хэдэн захиалгын бэлэн барааны гаргалтыг нэг дор түгжинэ. Захиалгууд аль хэдийн түгжигдсэн үед. */
+export async function lockReadyRounds(tx: Tx, orderIds: string[]): Promise<void> {
+  const rows = await tx.orderItem.findMany({ where: { orderId: { in: orderIds }, cancelledAt: null, round: { closeAt: null } }, select: { roundId: true } });
+  await lockRounds(tx, rows.map((row) => row.roundId));
+}
+
 /**
  * Хугацаа дууссан төлөөгүй нөөцийг худалдан авах боломжтой болгоно.
+ * Түгжээ: эхлээд тэр захиалгууд, дараа нь гаргалтууд. Дуудагч нь гаргалт түгжихээс ӨМНӨ дуудна.
  * Захиалгыг цуцлахгүй — background cron цуцална. Хоцорсон төлбөр RELEASED замаар орно.
  */
 export async function releaseExpiredReadyHoldsForRounds(
@@ -35,24 +53,26 @@ export async function releaseExpiredReadyHoldsForRounds(
   roundIds: string[],
   cutoff: Date | null,
   actor = 'system:checkout',
+  /** Засаж буй, аль хэдийн түгжсэн захиалга: өөрийнх нь нөөцийг чөлөөлөхгүй, бусдын түгжээг хүлээхгүй. */
+  exceptOrderId?: string,
 ): Promise<number> {
   const ids = [...new Set(roundIds.filter(Boolean))];
   if (!cutoff || ids.length === 0) return 0;
+  const expired = {
+    cancelledAt: null,
+    stockHold: 'RESERVED',
+    roundId: { in: ids },
+    round: { closeAt: null },
+    order: unpaidAutoDeleteWhere(cutoff),
+  } satisfies Prisma.OrderItemWhereInput;
+  const found = await tx.orderItem.findMany({ where: { ...expired, ...(exceptOrderId && { orderId: { not: exceptOrderId } }) }, select: { orderId: true } });
+  if (found.length === 0) return 0;
+  let orderIds = [...new Set(found.map((item) => item.orderId))];
+  if (exceptOrderId) orderIds = await lockFreeOrders(tx, orderIds);
+  else await lockOrders(tx, orderIds);
   await lockRounds(tx, ids);
-  const items = await tx.orderItem.findMany({
-    where: {
-      cancelledAt: null,
-      stockHold: 'RESERVED',
-      roundId: { in: ids },
-      round: { closeAt: null },
-      order: unpaidAutoDeleteWhere(cutoff),
-    },
-    include: {
-      round: { include: { skuStocks: true, product: { select: { name: true } } } },
-    },
-  });
-  if (items.length === 0) return 0;
-  await lockOrders(tx, items.map((item) => item.orderId));
+  // Түгжээ хүлээж байх хооронд төлөгдсөн, цуцлагдсан нь хасагдана.
+  const items = await tx.orderItem.findMany({ where: { ...expired, orderId: { in: orderIds } }, include: WITH_ROUND });
   let released = 0;
   for (const item of items) {
     if (holdOf(item.stockHold) !== 'RESERVED' || !item.round || item.round.closeAt !== null) continue;
@@ -82,12 +102,7 @@ export async function commitOrderReadyStock(
   actor: string,
 ): Promise<void> {
   if (order.status === 'CANCELLED' || order.deletedAt) return;
-  const items = await tx.orderItem.findMany({
-    where: { orderId: order.id, cancelledAt: null },
-    include: {
-      round: { include: { skuStocks: true, product: { select: { name: true } } } },
-    },
-  });
+  const items = await lockedReadyItems(tx, { orderId: order.id, cancelledAt: null });
 
   for (const item of items) {
     if (!item.round || item.round.closeAt !== null) continue;
@@ -151,12 +166,7 @@ export async function commitOrderReadyStock(
 
 /** Цуцлалт: нөөц чөлөөлөх эсвэл борлуулсныг буцаах. */
 export async function releaseOrderReadyStock(tx: Tx, orderId: string): Promise<void> {
-  const items = await tx.orderItem.findMany({
-    where: { orderId, cancelledAt: null, handedOverAt: null },
-    include: {
-      round: { include: { skuStocks: true, product: { select: { name: true } } } },
-    },
-  });
+  const items = await lockedReadyItems(tx, { orderId, cancelledAt: null, handedOverAt: null });
   for (const item of items) {
     if (!item.round || item.round.closeAt !== null) continue;
     const selections = selectionsFromItem(item);
@@ -195,12 +205,7 @@ export async function releaseItemReadyStock(
 
 /** Цуцлалтыг буцаахад нөөц/борлуулалтыг дахин авна. */
 export async function reholdOrderReadyStock(tx: Tx, orderId: string): Promise<void> {
-  const items = await tx.orderItem.findMany({
-    where: { orderId, cancelledAt: null, handedOverAt: null },
-    include: {
-      round: { include: { skuStocks: true, product: { select: { name: true } } } },
-    },
-  });
+  const items = await lockedReadyItems(tx, { orderId, cancelledAt: null, handedOverAt: null });
   for (const item of items) {
     if (!item.round || item.round.closeAt !== null) continue;
     if (holdOf(item.stockHold) !== 'RELEASED' && holdOf(item.stockHold) !== 'NONE') continue;

@@ -4,13 +4,14 @@ import { prisma } from '../../prisma.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, validate } from '../../middleware/validate.js';
+import { OPEN_COMBINED } from '../../integrations/qpay/combined.js';
 import { assertLeasingOrderMoneyWrite } from '../../modules/leasing/guards.js';
 import {
   applyQpayPayment,
   cancelStoredQpayInvoice,
   checkQpayInvoice,
   isQpayReady,
-  listQpayPayments,
+  listInvoicePayments,
   leasingQpayPublicStatus,
   qpayAccountForOrder,
   qpayPublicStatus,
@@ -43,6 +44,15 @@ async function loadOrder(orderId: string) {
   return order;
 }
 
+/** Энэ захиалгыг агуулсан, төлөгдөж болох нийтийн QR. Нэг захиалгад нэгээс илүү байхгүй: шинэ нь хуучныг хаадаг. */
+async function openCombined(orderId: string) {
+  const row = await prisma.qpayInvoice.findFirst({
+    where: { ...OPEN_COMBINED, shares: { some: { orderId } } }, orderBy: { createdAt: 'desc' },
+    include: { shares: { select: { orderId: true, amount: true, order: { select: { code: true } } } } },
+  });
+  return row && { invoiceId: row.id, invoiceAt: row.createdAt.toISOString(), amount: row.amount, share: row.shares.find((share) => share.orderId === orderId)!.amount, orderCodes: row.shares.map((share) => share.order.code) };
+}
+
 async function loadOrderForQpayWrite(
   orderId: string,
   auth: { sub: string; role?: string },
@@ -67,6 +77,7 @@ adminOrderQpayRouter.get(
         paidAmount: order.paidAmount,
         orderCode: order.code,
         account: kind,
+        combined: await openCombined(order.id),
       },
     });
   }),
@@ -81,16 +92,18 @@ adminOrderQpayRouter.post(
       sub: req.auth?.sub ?? '',
       role: req.auth?.role,
     });
-    if (!order.qpayInvoiceId) throw conflict('QPay нэхэмжлэл алга.');
-    const kind = qpayAccountForOrder(order);
+    // Захиалгын өөрийнх нь QR байхгүй бол түүнийг агуулсан нийтийнхийг шалгана.
+    const combined = order.qpayInvoiceId ? null : await openCombined(order.id), invoiceId = order.qpayInvoiceId ?? combined?.invoiceId;
+    if (!invoiceId) throw conflict('QPay нэхэмжлэл алга.');
+    const kind = combined ? 'shop' : qpayAccountForOrder(order);
     if (!isQpayReady(kind)) throw conflict('QPay одоогоор идэвхжээгүй.', { code: 'QPAY_NOT_READY' });
 
-    const check = await checkQpayInvoice(order.qpayInvoiceId, kind);
+    const check = await checkQpayInvoice(invoiceId, kind);
     let recorded = false;
     if (check.paid && check.paidAmount > 0) {
       recorded = await applyQpayPayment(
         order.id,
-        order.qpayInvoiceId,
+        invoiceId,
         check.paidAmount,
         check.paymentIds[0],
         actorOf(req),
@@ -101,7 +114,7 @@ adminOrderQpayRouter.post(
       data: {
         ...check,
         recorded,
-        invoiceId: order.qpayInvoiceId,
+        invoiceId,
       },
     });
   }),
@@ -119,14 +132,7 @@ adminOrderQpayRouter.get(
     const kind = qpayAccountForOrder(order);
     if (!isQpayReady(kind)) throw conflict('QPay одоогоор идэвхжээгүй.', { code: 'QPAY_NOT_READY' });
 
-    const list = await listQpayPayments(
-      {
-        objectType: 'INVOICE',
-        objectId: order.qpayInvoiceId,
-      },
-      kind,
-    );
-    res.json({ data: list });
+    res.json({ data: await listInvoicePayments(order.qpayInvoiceId, kind) });
   }),
 );
 

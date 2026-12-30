@@ -22,7 +22,19 @@ export interface Payment {
   note: string | null;
   actor: string;
   createdAt: string;
+  /** Бүртгэсэн ажилтан. Системийн бүртгэлд хоосон. */
+  by?: string | null;
+  /** Энэ мөр аль төлбөрийг залруулсан: буцаалт биш. */
+  correctsId?: string | null;
+  /** Буруу бүртгэсэн гэж залруулсан. */
+  corrected?: boolean;
+  correctable?: boolean;
 }
+
+export type ManualMethod = "CARD" | "CASH" | "BANK_TRANSFER";
+export interface ManualPaymentBody { method: ManualMethod; amount: number; due: number; reference?: string; payeeKind: "SHOP" | "LEASING" }
+/** «Буруу бүртгэсэн» гэвэл юу болох. */
+export interface CorrectionPreview { amount: number; method: ManualMethod; paidAmount: number; dueAmount: number; dueAfter: number; handedQty: number; courierQty: number; settled: boolean; /** Бүтэн төлөгдөөгүй болж, хэрэглэгчийн сагс руу буцна. */ toCart?: boolean }
 
 export interface OrderTotals {
   subtotal: number;
@@ -54,7 +66,7 @@ export interface PaymentAlert {
   createdAt: string;
   settlement: boolean;
   actions: PaymentAlertAction[];
-  order: { id: string; code: string; statusLabel: string; deleted: boolean; customerName: string } | null;
+  order: { id: string; title: string; statusLabel: string; deleted: boolean; customerName: string } | null;
 }
 
 export interface PaymentLedger {
@@ -110,6 +122,8 @@ export interface AdminOrderQpay extends AdminQpayStatus {
   paidAmount: number;
   orderCode: string;
   account?: "shop" | "leasing";
+  /** Энэ захиалгыг агуулсан, төлөгдөөгүй нийтийн QR. `share` — энэ захиалгын хэсэг. */
+  combined?: { invoiceId: string; invoiceAt: string; amount: number; share: number; orderCodes: string[] } | null;
 }
 
 export interface QpayPaymentRow {

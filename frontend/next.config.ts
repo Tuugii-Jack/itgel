@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { imageConfig } from "./lib/imageSizes";
 import { securityHeaders } from "./lib/securityHeaders";
 
 const apiRewrite = process.env.API_REWRITE?.replace(/\/$/, "");
@@ -8,6 +9,7 @@ const apiUrl = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api";
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  images: imageConfig(process.env.NEXT_PUBLIC_IMAGE_HOST),
   async headers() {
     return [
       {
@@ -30,9 +32,13 @@ const nextConfig: NextConfig = {
   // Тиймээс usePathname() төгсгөлийн `/`-тэй байж болно: lib/pathname.ts.
   skipTrailingSlashRedirect: true,
   allowedDevOrigins: ["127.0.0.1", "*.trycloudflare.com", "*.loca.lt"],
+  // «Ачааны багц» нь «Ачаа» болсон: хадгалсан холбоостой ажилтан шинэ хуудсанд очно.
   // Төлбөрийн хэлбэр сагсан дотор орсон. Хуучин хуудас нээлттэй байсан, хадгалсан холбоостой хүн сагс руугаа очно.
   async redirects() {
-    return [{ source: "/checkout", destination: "/cart", permanent: false }];
+    return [
+      { source: "/checkout", destination: "/cart", permanent: false },
+      { source: "/workspace/shop/batches/:path*", destination: "/workspace/shop/cargo", permanent: false },
+    ];
   },
   async rewrites() {
     if (!apiRewrite) return [];

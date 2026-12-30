@@ -118,7 +118,7 @@ export async function openWorkspaceSession(
   };
 }
 
-export async function revokeWorkspaceSessions(adminId: string, actor: string): Promise<{ id: string; tokenVersion: number }> {
+export async function revokeWorkspaceSessions(adminId: string, actor: string, after?: { name: string }): Promise<{ id: string; tokenVersion: number }> {
   const revoked = await prisma.adminUser.update({
     where: { id: adminId },
     data: { tokenVersion: { increment: 1 } },
@@ -129,6 +129,7 @@ export async function revokeWorkspaceSessions(adminId: string, actor: string): P
     action: 'AUTH_WORKSPACE_REVOKE',
     entity: 'AdminUser',
     entityId: adminId,
+    after,
   });
   return revoked;
 }

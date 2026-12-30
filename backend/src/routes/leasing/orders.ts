@@ -1,10 +1,14 @@
+import { orderTitle, TITLE_ITEMS } from '../../lib/orderWords.js';
+import { orderTitles } from '../../modules/orders/titles.js';
 import { Router } from 'express';
-import type { Prisma } from '@prisma/client';
+import { OrderStatus, type Prisma } from '@prisma/client';
 import { z } from 'zod';
+import { priceInput } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
+import { readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
 import { AppError, badRequest, conflict, notFound } from '../../lib/errors.js';
-import { profitOf, leasingPayeeSums } from '../../lib/money.js';
+import { profitOf, leasingPayeeSums, moneyText } from '../../lib/money.js';
 import { serializeLeasing, leasingGoodsWhere, buildLeasingPayPlan, LEASING_STAFF_ORDER_WHERE, LEASING_INSTALLMENT_WHERE, SMS_TEMPLATE_MAX } from '../../lib/leasing.js';
 import {
   assertCanMutateScopedLeasingOrder,
@@ -34,11 +38,12 @@ import {
   PAYMENT_STATE_LABEL,
   paymentState,
 } from '../../services/money.js';
-import { buildTimeline, changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
-import { batchSummary, orderStatusLabel } from '../../services/serialize.js';
+import { orderParts, partsText, TRANSIT_ROUND } from '../../modules/orders/state.js';
+import { assertManualStatus, assertMayPlace, buildTimeline, changeOrderStatus, revertOrderStatus, startCancelRun } from '../../services/orders.js';
+import { batchSummary, LINE_PRODUCT } from '../../services/serialize.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { getSettingsCached, leasingPayGapsOf } from '../../services/settings.js';
-import { dispatchSms } from '../../services/smsDispatch.js';
+import { dispatchSms, EARLIER_SMS_OPEN } from '../../services/smsDispatch.js';
 import { mapConcurrent } from '../../lib/mapConcurrent.js';
 import { env } from '../../env.js';
 import { smsPreviewToken, smsSegmentOf } from '../../lib/smsCompose.js';
@@ -84,7 +89,7 @@ function leasingLedgerAmounts(
   order: {
     paidAmount: number;
     refundedAmount: number;
-    payments?: Array<{ kind: string; payeeKind: string | null; amount: number }>;
+    payments?: Array<{ kind: string; payeeKind: string | null; amount: number; correctsId: string | null }>;
   },
 ): { paidAmount: number; refundedAmount: number } {
   if (!order.payments || order.payments.length === 0) {
@@ -111,7 +116,7 @@ function overlayLeasingMoney(
       costPriceSnapshot?: number;
       round?: { ownerKind?: string | null; ownerAdminId?: string | null } | null;
     }>;
-    payments?: Array<{ kind: string; payeeKind: string | null; amount: number }>;
+    payments?: Array<{ kind: string; payeeKind: string | null; amount: number; correctsId: string | null }>;
   },
 ) {
   const liveItems = order.items.filter((item) => item.cancelledAt === null);
@@ -141,8 +146,8 @@ function filterLeasingDetailItems<T extends { id: string }>(
 
 const leasingOrderDetailInclude = {
   customer: true,
-  items: { include: { product: true, round: true } },
-  payments: { select: { kind: true, payeeKind: true, amount: true } },
+  items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: true } },
+  payments: { select: { kind: true, payeeKind: true, amount: true, correctsId: true } },
   batch: true,
   delivery: true,
 } as const;
@@ -305,10 +310,11 @@ leasingOrdersRouter.get(
           unitPrice: true,
           costPriceSnapshot: true,
           cancelledAt: true,
-          round: { select: { ownerKind: true, ownerAdminId: true } },
+          arrivedQty: true, arrivedAt: true, handedOverQty: true, handedOverAt: true,
+          round: { select: { ownerKind: true, ownerAdminId: true, ...TRANSIT_ROUND.select } },
         },
       },
-      payments: { select: { kind: true, payeeKind: true, amount: true } },
+      payments: { select: { kind: true, payeeKind: true, amount: true, correctsId: true } },
       batch: true,
     } as const;
 
@@ -357,6 +363,7 @@ leasingOrdersRouter.get(
       ]);
     }
 
+    const titles = await orderTitles(orders.map((order) => order.id));
     res.json({
       data: orders.map((order) => {
         const scoped = overlayLeasingMoney(req.auth!, order);
@@ -370,8 +377,9 @@ leasingOrdersRouter.get(
         return {
         id: order.id,
         code: order.code,
+        title: titles.get(order.id) ?? 'Захиалга',
         status: order.status,
-        statusLabel: orderStatusLabel(order.status),
+        statusLabel: partsText(orderParts(order)),
         customer: {
           id: order.customer.id,
             name: order.customer.name?.trim() || null,
@@ -421,11 +429,11 @@ leasingOrdersRouter.get(
         customer: true,
         items: {
           include: {
-            product: true,
+            product: LINE_PRODUCT,
             round: true,
           },
         },
-        payments: { select: { kind: true, payeeKind: true, amount: true } },
+        payments: { select: { kind: true, payeeKind: true, amount: true, correctsId: true } },
         batch: true,
         delivery: true,
       },
@@ -484,13 +492,15 @@ leasingOrdersRouter.patch(
     };
     const orderId = param(req, 'id');
     await assertLeasingOrderMutation(orderId, req.auth!);
+    assertManualStatus(status);
+    if (force) assertMayPlace(req.auth?.role ?? '');
 
     if (status === 'CONFIRMED' && !force) {
       const totals = await loadOrderTotals(orderId);
       if (!fullyPaid(totals)) {
         const need = confirmThreshold(totals);
         throw conflict(
-          `Лизингийн шимтгэл ороогүй байна. ${need}₮-с ${totals.netPaid}₮ орсон. Төлбөрийг эхлээд бүртгэнэ үү.`,
+          `Лизингийн шимтгэл ороогүй байна. ${moneyText(need)}-с ${moneyText(totals.netPaid)} орсон. Төлбөрийг эхлээд бүртгэнэ үү.`,
           {
             subtotal: totals.subtotal,
             leasingFee: totals.leasingFee,
@@ -510,17 +520,14 @@ leasingOrdersRouter.post(
   '/:id/status/revert',
   validate({
     params: z.object({ id: z.string().min(1) }),
-    body: z.object({ reason: z.string().trim().max(300).optional() }).optional(),
+    body: z.object({ reason: z.string().trim().max(300).optional(), from: z.nativeEnum(OrderStatus).optional() }).optional(),
   }),
   asyncHandler(async (req, res) => {
     const orderId = param(req, 'id');
     await assertLeasingOrderMutation(orderId, req.auth!);
-    const reason =
-      req.body && typeof req.body === 'object' && 'reason' in req.body
-        ? (req.body as { reason?: string }).reason
-        : undefined;
+    const { reason, from } = (req.body ?? {}) as { reason?: string; from?: OrderStatus };
 
-    await revertOrderStatus(orderId, { actor: actorOf(req), reason });
+    await revertOrderStatus(orderId, { actor: actorOf(req), reason, from, role: req.auth?.role ?? '' });
     res.json({ data: await scopedLeasingOrderResponse(req.auth!, orderId) });
   }),
 );
@@ -543,6 +550,8 @@ leasingOrdersRouter.post(
       force?: boolean;
     };
     const actor = actorOf(req);
+    assertManualStatus(status);
+    if (force) assertMayPlace(req.auth?.role ?? '');
 
     const orders = await prisma.order.findMany({
       where: { id: { in: ids }, AND: [leasingVisibleOrderWhere(req.auth!)] },
@@ -557,15 +566,18 @@ leasingOrdersRouter.post(
         shopPaidAmount: true,
         isLeasing: true,
         payeeKind: true,
+        createdAt: true,
+        customer: { select: { name: true } },
         items: {
-          select: { cancelledAt: true, round: { select: { ownerKind: true, ownerAdminId: true } } },
+          orderBy: { id: 'asc' },
+          select: { nameSnapshot: true, cancelledAt: true, round: { select: { ownerKind: true, ownerAdminId: true } } },
         },
       },
     });
     const byId = new Map(orders.map((o) => [o.id, o]));
 
     const succeeded: string[] = [];
-    const failed: { id: string; code?: string; message: string }[] = [];
+    const failed: { id: string; code?: string; name?: string | null; title?: string; message: string }[] = [];
 
     const cancelRun = startCancelRun();
     // Цуцлалт бүр QPay-гээс асуудаг тул 4-өөр зэрэг явуулж, вэбийн хүлээх хугацаанд багтаана.
@@ -580,7 +592,7 @@ leasingOrdersRouter.post(
         if (status === 'CONFIRMED' && !force) {
           const totals = computeTotals(order);
           if (!fullyPaid(totals)) {
-            throw conflict(`Төлбөр дутуу: ${confirmThreshold(totals) - totals.netPaid}₮ ороогүй байна.`);
+            throw conflict(`Төлбөр дутуу: ${moneyText(confirmThreshold(totals) - totals.netPaid)} ороогүй байна.`);
           }
         }
         await changeOrderStatus(id, status, { actor, reason, requirePayment: !force, cancelRun });
@@ -589,6 +601,8 @@ leasingOrdersRouter.post(
         failed.push({
           id,
           code: order.code,
+          name: order.customer.name,
+          title: orderTitle(order),
           message: error instanceof AppError ? error.message : 'Тодорхойгүй алдаа.',
         });
       }
@@ -674,6 +688,7 @@ async function scheduleSmsDraft(
       refundedAmount: true,
       dueAmount: true,
       isLeasing: true,
+      items: TITLE_ITEMS,
       customer: { select: { name: true, phone: true } },
     },
   });
@@ -682,14 +697,16 @@ async function scheduleSmsDraft(
     orderId: string;
     code: string;
     name: string | null;
+    title: string;
     phone: string;
     text: string;
     chars: number;
     segments: number;
   }[] = [];
-  const skipped: { orderId: string; code: string; reason: string }[] = [];
-  const failed: { orderId: string; code: string; error: string }[] = [];
+  const skipped: { orderId: string; code: string; name: string | null; title: string; reason: string }[] = [];
+  const failed: { orderId: string; code: string; name: string | null; title: string; error: string }[] = [];
   for (const order of orders) {
+    const who = { orderId: order.id, code: order.code, name: order.customer.name, title: orderTitle(order) };
     const filled = filledScheduleSms({
       kind: body.kind,
       name: order.customer.name,
@@ -699,22 +716,20 @@ async function scheduleSmsDraft(
       override: overrideById.get(order.id),
     });
     if (filled.error) {
-      failed.push({ orderId: order.id, code: order.code, error: filled.error });
+      failed.push({ ...who, error: filled.error });
       continue;
     }
     if (!filled.text) {
-      skipped.push({ orderId: order.id, code: order.code, reason: 'Мессеж хоосон' });
+      skipped.push({ ...who, reason: 'Мессеж хоосон' });
       continue;
     }
     if (!order.customer.phone) {
-      skipped.push({ orderId: order.id, code: order.code, reason: 'Утас алга' });
+      skipped.push({ ...who, reason: 'Утас алга' });
       continue;
     }
     const seg = smsSegmentOf(filled.text);
     recipients.push({
-      orderId: order.id,
-      code: order.code,
-      name: order.customer.name,
+      ...who,
       phone: order.customer.phone,
       text: filled.text,
       chars: seg.chars,
@@ -772,7 +787,7 @@ leasingOrdersRouter.post(
     let unknown = 0;
 
     const results = await mapConcurrent(draft.recipients, 4, async (row) => {
-      const { send } = await dispatchSms({
+      const { send, blockedByEarlier } = await dispatchSms({
         channel: 'leasing',
         purpose: 'leasing_schedule',
         phone: row.phone,
@@ -781,17 +796,18 @@ leasingOrdersRouter.post(
         relatedId: row.orderId,
         confirmKey: body.sendKey,
       });
-      return send;
+      // Явуулаагүйг «илгээсэн» гэж тоолохгүй.
+      return blockedByEarlier ? { ...send, accepted: false, error: EARLIER_SMS_OPEN } : send;
     });
     for (const [index, result] of results.entries()) {
       const row = draft.recipients[index]!;
       if (result.status === 'rejected') {
-        failed.push({ orderId: row.orderId, code: row.code, error: 'SMS-ийн хариуг баталгаажуулж чадсангүй. Илгээлтийн төлөвийг шалгана уу.' });
+        failed.push({ orderId: row.orderId, code: row.code, name: row.name, title: row.title, error: 'SMS-ийн хариуг баталгаажуулж чадсангүй. Илгээлтийн төлөвийг шалгана уу.' });
         continue;
       }
       const send = result.value;
       if (!send.accepted) {
-        failed.push({ orderId: row.orderId, code: row.code, error: send.error ?? 'SMS илгээгдсэнгүй.' });
+        failed.push({ orderId: row.orderId, code: row.code, name: row.name, title: row.title, error: send.error ?? 'SMS илгээгдсэнгүй.' });
         continue;
       }
       sent.push(row.orderId);
@@ -905,7 +921,7 @@ leasingOrdersRouter.post(
     if (body.previewToken !== expected) {
       throw conflict('Preview-ийн дараа мессеж өөрчлөгдсөн. Дахин шалгана уу.');
     }
-    const { send } = await dispatchSms({
+    const { send, blockedByEarlier } = await dispatchSms({
       channel: 'leasing',
       purpose: 'leasing_pay',
       phone: preview.order.customer.phone!,
@@ -914,6 +930,7 @@ leasingOrdersRouter.post(
       relatedId: preview.order.id,
       confirmKey: body.sendKey,
     });
+    if (blockedByEarlier) throw conflict(EARLIER_SMS_OPEN);
     if (!send.accepted) throw badRequest(send.error ?? 'SMS илгээгдсэнгүй.');
 
     await audit({
@@ -947,7 +964,7 @@ const transferBody = z.object({
       z.object({
         orderItemId: z.string().min(1),
         qty: z.coerce.number().int().min(1).max(1000),
-        resaleUnitPrice: z.coerce.number().int().min(0).max(100_000_000),
+        resaleUnitPrice: priceInput('Дахин борлуулах үнэ', 100_000_000),
       }),
     )
     .min(1)
@@ -964,7 +981,7 @@ leasingOrdersRouter.get(
       where: { id: orderId },
       include: {
         items: { include: { round: { select: { ownerKind: true, ownerAdminId: true } } } },
-        payments: { select: { kind: true, payeeKind: true, amount: true } },
+        payments: { select: { kind: true, payeeKind: true, amount: true, correctsId: true } },
         readyTransfers: { orderBy: { createdAt: 'desc' }, take: 20 },
       },
     });
@@ -1037,12 +1054,15 @@ leasingOrdersRouter.post(
     await assertLeasingOrderMutation(orderId, req.auth!);
     const body = req.body as z.infer<typeof transferBody>;
     const ownerAdminId = await resolveReadyTransferOwner(orderId);
+    // Түлхүүргүй бол шинэчлэлээс өмнө нээсэн хуудас: өмнөхөөрөө.
+    const key = readCheckoutIdempotencyKey(req.headers['idempotency-key']);
     const result = await executeReadyTransfer({
       orderId,
       ownerAdminId,
       reason: body.reason,
       lines: body.lines,
       actor: actorOf(req),
+      once: key ? { actorId: req.auth!.sub, key } : undefined,
     });
     res.status(201).json({
       data: {

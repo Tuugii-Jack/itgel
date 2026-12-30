@@ -1,15 +1,20 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
+import { deferEffect } from "@/lib/deferEffect";
 import { useCart } from "@/lib/cart";
 import {
+  comboOf,
+  optionValueMissing,
   optionValueSoldOut,
   priceForSelections,
   productSoldOut,
   selectedSkuStock,
+  selectionImage,
 } from "@/lib/options";
 import { isClosed } from "@/lib/closing";
 import { useToast } from "@/lib/toast";
 import { useClosing } from "@/lib/useClosing";
+import { useAtStart, useWaiting } from "@/lib/useStarting";
 import type { Product } from "@/types";
 
 function onlyChoices(product: Product | null): Record<string, string> {
@@ -17,6 +22,7 @@ function onlyChoices(product: Product | null): Record<string, string> {
   for (const opt of product?.options ?? []) {
     if (opt.values.length !== 1) continue;
     const value = opt.values[0]!;
+    if (optionValueMissing(product!, {}, opt.name, value)) continue;
     if (product!.type === "ready" && optionValueSoldOut(product!.skuStocks, {}, opt.name, value)) continue;
     choices[opt.name] = value;
   }
@@ -48,6 +54,25 @@ export function useProductDetail(id: string, initial: Product | null) {
   }, [id, initial, attempt]);
 
   const timeUp = useClosing(product?.closeAt, isClosed, false);
+  const startAt = product?.startAt;
+  const waiting = useWaiting(startAt);
+  const recheck = useCallback(async (since?: string) => {
+    try {
+      setProduct(await api.product(id, since));
+    } catch (e) {
+      if (!(e instanceof ApiError && e.code === "NOT_FOUND")) throw e;
+      setError("missing");
+    }
+  }, [id]);
+  // Кэшлэгдсэн хуудас хэдэн минут хуучин: админ «Одоо эхлэх» дарсан, цагийг нь сольсон байж болно.
+  useEffect(() => {
+    if (!waiting) return;
+    const check = () => { if (document.visibilityState === "visible") recheck().catch(() => undefined); };
+    const cancel = deferEffect(check);
+    document.addEventListener("visibilitychange", check);
+    return () => { cancel(); document.removeEventListener("visibilitychange", check); };
+  }, [waiting, recheck]);
+  useAtStart(startAt, recheck);
 
   const isOrder = product?.type === "order";
   const soldOut = product ? productSoldOut(product) : false;
@@ -77,14 +102,16 @@ export function useProductDetail(id: string, initial: Product | null) {
       toast.error(message);
     };
     if (closed) return refuse("Энэ барааны захиалга хаагдсан.");
+    if (waiting) return refuse("Энэ барааны захиалга хараахан эхлээгүй.");
     if (missingOpt) return refuse(`${missingOpt.name} сонгоно уу.`, missingOpt.name);
+    if (comboOf(product, selections)?.unavailable) return refuse("Энэ хослол байхгүй. Өөр сонголт авна уу.");
     if (!isOrder && lineStock < qty) return refuse("Энэ сонголтын үлдэгдэл хүрэлцэхгүй байна.");
     setNotice(null);
-    cart.add({
+    const added = cart.add({
       productId: product.id,
       name: product.name,
       price: unitPrice,
-      image: product.images[0] ?? null,
+      image: selectionImage(product, selections),
       type: product.type,
       selections: { ...selections },
       size: selections["Хэмжээ"] ?? null,
@@ -95,13 +122,14 @@ export function useProductDetail(id: string, initial: Product | null) {
       stock: lineStock,
       ownerKind: product.ownerKind === "LEASING" ? "LEASING" : "SHOP",
     });
-    toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
+    if (added) toast.success("Сагсанд нэмлээ", { label: "Сагс", href: "/cart" });
   };
 
   return {
     product,
     selections,
     setSelections,
+    resetSelections: () => setSelections(onlyChoices(product)),
     qty,
     setQty,
     error,
@@ -114,6 +142,7 @@ export function useProductDetail(id: string, initial: Product | null) {
     addToCart,
     isOrder,
     soldOut,
+    waiting,
     closed,
     blocked,
     options,

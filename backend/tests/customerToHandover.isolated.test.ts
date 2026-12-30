@@ -5,6 +5,7 @@ import { signCustomerToken } from '../src/lib/jwt.js';
 import { getSettings, invalidateSettingsCache } from '../src/services/settings.js';
 import { seedAdmin, seedCatalog } from './helpers/seedAdmin.js';
 import { startApp } from './helpers/httpApp.js';
+import { shipGoods } from './helpers/shipGoods.js';
 
 // Only the bank transport is simulated; orders, balances, stock and permissions use real HTTP + Postgres.
 const bank = vi.hoisted(() => ({ invoices: new Map<string, { amount: number; kind: string; paid: boolean }>() }));
@@ -61,13 +62,12 @@ async function customerPay(seed: Awaited<ReturnType<typeof fixture>>, body: unkn
 async function arrival(seed: Awaited<ReturnType<typeof fixture>>, cargoFee = 0) {
   await prisma.productRound.update({ where: { id: seed.round.id }, data: { closeAt: new Date(Date.now() - 1000) } });
   await request(seed.admin, `/admin/rounds/${seed.round.id}`, 'PATCH', { status: 'CLOSED' });
-  const batch = await request<{ id: string }>(seed.admin, '/admin/batches', 'POST', { name: `Flow ${seed.t}`, orderIds: [seed.order.id] }, 201);
-  await request(seed.admin, `/admin/batches/${batch.id}/products`, 'POST', { roundId: seed.round.id }, 201);
+  const keyed = { headers: { ...seed.admin.headers, 'Idempotency-Key': randomUUID() } };
+  await shipGoods(async (method, path, body) => ({ status: 200, message: '', data: await request(keyed, `/admin${path}`, method, body, method === 'POST' ? 201 : 200) }), [seed.round.id]);
+  const batch = { id: (await prisma.productRound.findUniqueOrThrow({ where: { id: seed.round.id } })).batchId! };
   await request(seed.admin, `/admin/batches/${batch.id}/cargo-fees`, 'POST', { items: [{ roundId: seed.round.id, cargoFee }] });
   await request(seed.admin, `/admin/batches/${batch.id}/arrivals/preview`, 'POST', { lines: [{ roundId: seed.round.id, selections: {}, addQty: 2 }] });
   await request(seed.admin, `/admin/batches/${batch.id}/arrivals`, 'POST', { lines: [{ roundId: seed.round.id, selections: {}, arrivedQty: 2 }] });
-  await request(seed.admin, `/admin/batches/${batch.id}/advance`, 'POST', {});
-  return batch;
 }
 
 describe('худалдан авагч → дэлгүүр → лизинг → бараа авах бүтэн урсгал', () => {
@@ -104,7 +104,7 @@ describe('худалдан авагч → дэлгүүр → лизинг → б
     let settlement = await prisma.itgelSettlement.findUniqueOrThrow({ where: { sourceOrderItemId: seed.order.items[0]!.id } });
     expect(settlement.amount).toBe(40_000); expect(settlement.ownerAdminId).toBe(seed.operator.admin.id);
     await request(seed.other, `/leasing/orders/${seed.order.id}`, 'GET', undefined, 404);
-    await request(seed.admin, `/admin/orders/${seed.order.id}/payments`, 'POST', { amount: 100, method: 'CASH' }, 403);
+    await request(seed.admin, `/admin/orders/${seed.order.id}/payments`, 'POST', { amount: 100, method: 'CASH' }, 400); // Түлхүүр, үлдэгдэлгүй хуучин хэлбэр.
     await request(seed.other, '/leasing/finance/itgel/pay', 'POST', { method: 'QPAY', settlementIds: [settlement.id] }, 409);
     const partial = await request<{ payment: { id: string }; invoice: { invoiceId: string; urls: unknown[] } }>(seed.operator, '/leasing/finance/itgel/pay', 'POST', { method: 'QPAY', settlementIds: [settlement.id], amount: 7_000 }, 201);
     expect(partial.invoice.urls.length).toBe(1);
@@ -157,7 +157,7 @@ describe('худалдан авагч → дэлгүүр → лизинг → б
     const fresh = await prisma.order.findUniqueOrThrow({ where: { id: seed.order.id } }); expect(fresh.status).toBe('ARRIVED');
     await request(seed.customer, `/orders/${seed.order.code}/fulfilment`, 'POST', { type: 'DELIVERY', district: 'Баянгол', khoroo: '1', address: 'Туршилтын байр 101', itemIds: seed.order.items.map((item) => item.id) });
     const delivery = await prisma.delivery.findUniqueOrThrow({ where: { orderId: seed.order.id } });
-    await request(seed.admin, `/admin/deliveries/${delivery.id}`, 'PATCH', { status: 'ASSIGNED', courierName: 'Туршилтын хүргэлт' });
+    await request(seed.admin, `/admin/deliveries/${delivery.id}`, 'PATCH', { courierId: (await prisma.courier.create({ data: { name: 'Туршилтын хүргэлт', phone: '99000000' } })).id });
     await request(seed.admin, `/admin/deliveries/${delivery.id}`, 'PATCH', { status: 'DELIVERED' });
     await request(seed.admin, `/admin/deliveries/${delivery.id}`, 'PATCH', { status: 'DELIVERED' });
     const final = await request<{ status: string; paidAmount: number; dueAmount: number }>(seed.customer, `/orders/${seed.order.code}`);

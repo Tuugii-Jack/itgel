@@ -3,11 +3,11 @@ export interface RevenueReport {
   series: {
     month: string;
     sold: number;
+    /** Бараа олгосны дараа буцаасан мөнгө. */
     returned: number;
     net: number;
     orders: number;
     soldQty: number;
-    returnedQty: number;
   }[];
   totals: {
     sold: number;
@@ -15,7 +15,6 @@ export interface RevenueReport {
     net: number;
     orders: number;
     soldQty: number;
-    returnedQty: number;
   };
 }
 
@@ -25,9 +24,7 @@ export interface ProductReportRow {
   category: string | null;
   soldQty: number;
   soldAmount: number;
-  returnedQty: number;
   returnedAmount: number;
-  netQty: number;
   netAmount: number;
   sellPrice: number;
 }

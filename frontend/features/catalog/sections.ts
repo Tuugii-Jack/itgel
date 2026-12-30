@@ -23,10 +23,13 @@ export interface SectionData {
   total: number;
   page: number;
   pages: number;
+  /** Одоо харагдахгүй байгаа бараанаас хамгийн түрүүнд эхлэх цаг: тэр үед жагсаалт шинэчлэгдэнэ. */
+  nextStartAt?: string;
 }
 
 export const EMPTY_SECTION: SectionData = { items: [], total: 0, page: 1, pages: 1 };
 
 export function toSection({ data, meta }: Envelope<Product[]>, page = 1): SectionData {
-  return { items: data, total: meta?.total ?? data.length, page: meta?.page ?? page, pages: meta?.pages ?? 1 };
+  const nextStartAt = meta?.nextStartAt;
+  return { items: data, total: meta?.total ?? data.length, page: meta?.page ?? page, pages: meta?.pages ?? 1, ...(typeof nextStartAt === "string" && { nextStartAt }) };
 }

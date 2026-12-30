@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
+import zxing from "@zxing/library";
 import { authServer, cartOf, products, shopApi, SHOPPER } from "./shop.mjs";
 
 let build, web, chrome, page;
@@ -43,13 +44,60 @@ test("150₮ гарахыг илгээхээс өмнө хэлнэ; мессеж
   await startMessage(server);
   assert.deepEqual(server.starts, ["99112233"], "5 даралт нэг л удаа эхлүүлнэ");
   const text = await body();
-  for (const part of ["9911-2233", "144773", "ITGEL NEVTREH 7K2M41", "150₮", "бүү илгээ"]) assert.ok(text.includes(part), part);
-  assert.equal(await page.eval(() => [...document.querySelectorAll("a")].find((e) => e.innerText.trim() === "Мессеж нээх").getAttribute("href")), "sms:144773?body=ITGEL%20NEVTREH%207K2M41");
+  for (const part of ["9911-2233", "144773", "itgelshop 048291", "яг ингэж, жижиг үсгээр", "150₮", "бүү илгээ"]) assert.ok(text.includes(part), part);
+  assert.equal(await page.eval(() => [...document.querySelectorAll("a")].find((e) => e.innerText.trim() === "Мессеж нээх").getAttribute("href")), "sms:144773?body=itgelshop%20048291");
   assert.equal(server.finishes, 0, "мессеж ирээгүй байхад манай серверийг дарамтлахгүй");
   server.receive();
   await greeting();
   assert.equal(server.finishes, 1);
   assert.equal(await page.eval(() => sessionStorage.getItem("itgel.auth.login")), null);
+});
+
+const { BinaryBitmap, HybridBinarizer, QRCodeReader, RGBLuminanceSource } = zxing;
+/** Дэлгэц дээр зурагдсан QR-ыг утасны камер шиг уншина. */
+const scan = async () => {
+  await page.waitFor("QR", () => document.querySelector("[aria-label='Мессеж бэлдэж нээх QR код'] svg"));
+  const { size, light } = await page.eval(async () => {
+    const svg = document.querySelector("[aria-label='Мессеж бэлдэж нээх QR код'] svg"), image = new Image(), size = 480, edge = 40;
+    image.src = `data:image/svg+xml;base64,${btoa(new XMLSerializer().serializeToString(svg))}`;
+    await image.decode();
+    const canvas = Object.assign(document.createElement("canvas"), { width: size, height: size }), draw = canvas.getContext("2d");
+    draw.fillStyle = "#fff";
+    draw.fillRect(0, 0, size, size);
+    draw.drawImage(image, edge, edge, size - 2 * edge, size - 2 * edge);
+    return { size, light: [...draw.getImageData(0, 0, size, size).data].filter((_, i) => i % 4 === 0) };
+  });
+  return new QRCodeReader().decode(new BinaryBitmap(new HybridBinarizer(new RGBLuminanceSource(Uint8ClampedArray.from(light), size, size)))).getText();
+};
+const copied = () => page.eval(() => window.copied);
+
+test("QR, «Хуулах» товч, дэлгэц гурвуулаа яг ижил бичвэр өгнө: том үсэг, илүү зай орохгүй", async () => {
+  const server = authServer();
+  const expectText = async (text) => {
+    const uri = await scan();
+    assert.equal(uri, `sms:144773?body=${encodeURIComponent(text)}`);
+    assert.equal(decodeURIComponent(uri.split("body=")[1]), text);
+    await page.eval(() => { navigator.clipboard.writeText = async (value) => { window.copied = value; }; });
+    await page.eval(() => document.querySelector("[aria-label='Мессеж хуулах']").click());
+    await page.waitFor("хуулсан", () => window.copied !== undefined);
+    assert.equal(await copied(), text);
+    const shown = await page.eval((wanted) => {
+      const cell = [...document.querySelectorAll("dd")].find((e) => e.textContent === wanted);
+      return cell && [cell.innerText, getComputedStyle(cell).textTransform, getComputedStyle(cell).fontVariantCaps];
+    }, text);
+    assert.deepEqual(shown, [text, "none", "normal"], "CSS үсгийг томруулж харуулахгүй");
+  };
+  await startMessage(server, "/profile", { width: 1280, height: 800 });
+  await page.text("жижиг үсгээр");
+  await expectText("itgelshop 048291");
+  await page.close();
+  server.signedIn = true;
+  await open(server, "/profile?section=info", { storage: SHOPPER, width: 1280, height: 800 });
+  await page.waitFor("утасны талбар", () => { const found = document.querySelector("input[type=tel]"); found?.focus(); return Boolean(found); });
+  await page.type("88112233");
+  await page.press("Үргэлжлүүлэх", 5);
+  await page.text("Мессежээ илгээнэ үү");
+  await expectText("itgelshop dugaar 048292");
 });
 
 test("далд байхад асуухгүй, буцаж ирмэгц шууд шалгана", async () => {
@@ -74,7 +122,7 @@ test("утас хуудсыг хаасан ч буцаж ирэхэд үргэл
   await page.goto("/order");
   server.receive();
   await page.goto("/cart");
-  await page.text("Захиалаад төлөх");
+  await page.text("QPay-ээр төлөх");
   assert.equal(server.starts.length, 1);
   assert.equal(server.finishes, 1);
 });
@@ -84,7 +132,7 @@ test("хугацаа дуусвал хэлж, шинэ мессежээр дах
   await startMessage(server);
   await page.text("Хугацаа дууслаа");
   await page.press("Шинэ мессеж авах", 5);
-  await page.text("7K2M42");
+  await page.text("itgelshop 048292");
   assert.equal(server.starts.length, 2);
 });
 
@@ -127,6 +175,7 @@ test("илгээж чадахгүй хүнд юу шалгахыг хэлж, н�
   await field();
   await page.type("000000");
   await page.text("Код буруу байна.");
+  await page.ready("Нэвтрэх");
   await page.eval(() => document.querySelector("input").select());
   await page.type("123456");
   await greeting();
@@ -153,6 +202,31 @@ test("анх удаа нэвтэрсэн хүнээс нэрийг нь асуу
   assert.equal(page.requests.filter((r) => r.method === "PATCH" && r.path === "/me").length, 1);
 });
 
+for (const [width, height] of [[360, 740], [390, 844], [1280, 800]]) {
+  test(`${width}: нэрээ хадгалаад үргэлжлүүлэн дарсан даралт шинэ хуудасны юуг ч нээхгүй`, async () => {
+    const server = authServer({ name: null });
+    await startMessage(server, "/profile", { width, height });
+    server.receive();
+    await page.text("Таныг хэн гэдэг вэ");
+    await field();
+    await page.type("Болор");
+    await page.ready("Үргэлжлүүлэх");
+    const at = await page.eval(() => {
+      const r = [...document.querySelectorAll("button")].filter((e) => e.innerText.trim() === "Үргэлжлүүлэх").at(-1).getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    for (let i = 0; i < 8; i += 1) { await page.tap(at); await sleep(50); }
+    await greeting();
+    await sleep(800);
+    assert.equal(await page.eval(() => location.pathname + location.search), "/profile");
+    // Түр хориг нь арилсан: дараагийн даралт ажиллана.
+    await page.eval(() => document.querySelector("nav a[href='/profile?section=info']").scrollIntoView({ block: "center" }));
+    const row = await page.eval(() => { const r = document.querySelector("nav a[href='/profile?section=info']").getBoundingClientRect(); return { x: r.x + 60, y: r.y + r.height / 2 }; });
+    await page.tap(row);
+    await page.waitFor("тохиргоо", () => location.search === "?section=info");
+  });
+}
+
 test("кодын горимд шинэ загвартай ч одоогийн урсгал ажиллана", async () => {
   const server = authServer({ mode: "code" });
   await open(server);
@@ -178,7 +252,7 @@ test("утас солих нь шинэ дугаараас мессеж илгэ
   await page.type("88112233");
   await page.text("150₮");
   await page.press("Үргэлжлүүлэх", 5);
-  await page.text("ITGEL DUGAAR 7K2M41");
+  await page.text("itgelshop dugaar 048291");
   assert.deepEqual(server.starts, ["88112233"]);
   assert.ok((await body()).includes("8811-2233"));
   server.receive();
@@ -198,6 +272,7 @@ test("ажилтан өөрийн хуудсаар кодоор нэвтэрч, 
   await field();
   await page.type("000000");
   await page.text("Код буруу эсвэл хугацаа нь дууссан байна.");
+  await page.ready("Нэвтрэх");
   await page.eval(() => { document.cookie = "itgel_admin_session=1; path=/"; document.querySelector("input").select(); });
   await page.type("123456");
   await page.waitFor("хүссэн хуудас", () => location.pathname === "/workspace/shop/account");
@@ -225,7 +300,7 @@ test("алхам солигдоход фокус шинэ гарчигт очн�
 test("бичвэрийг 2 дахин томруулахад илгээх код дундуураа тасрахгүй", async () => {
   await startMessage(authServer());
   const broken = await page.eval(() => {
-    const cell = [...document.querySelectorAll("dd")].find((e) => e.innerText.includes("NEVTREH"));
+    const cell = [...document.querySelectorAll("dd")].find((e) => e.innerText.includes("itgelshop"));
     for (const e of [cell, ...cell.closest("div").parentElement.querySelectorAll("button")]) e.style.fontSize = `${parseFloat(getComputedStyle(e).fontSize) * 2}px`;
     const node = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT).nextNode();
     return [...node.data.matchAll(/\S+/g)].filter((word) => {

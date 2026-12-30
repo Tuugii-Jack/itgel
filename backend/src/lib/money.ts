@@ -1,5 +1,8 @@
 /** Мөнгөн тооцоо — бүгд бүхэл тоо (₮). Float хэрэглэхгүй. */
 
+/** Хүнд харагдах дүн: 139000 → «139,000₮». */
+export const moneyText = (amount: number): string => `${amount.toLocaleString('en-US')}₮`;
+
 /** Эерэг бүхэл дүнгийн харьцаа. Завсрын үржвэр Number-ийн нарийвчлалыг алдахгүй. */
 export function moneyRatio(amount: number, numerator: number, denominator: number, round = false): number {
   const product = BigInt(amount) * BigInt(numerator);
@@ -56,12 +59,14 @@ export function attributedShare(amount: number, ownSubtotal: number, allSubtotal
 
 /** Лизингийн дэвтэр — SHOP карго төлбөрийг алгасна. `null` болон LEASING тооцогдоно. */
 export function leasingPayeeSums(
-  payments: Array<{ kind: string; payeeKind: string | null; amount: number }>,
+  payments: Array<{ kind: string; payeeKind: string | null; amount: number; correctsId?: string | null }>,
 ): { paid: number; refunded: number } {
   let paid = 0;
   let refunded = 0;
   for (const payment of payments) {
     if (payment.payeeKind === 'SHOP') continue;
+    // Залруулга нь буцаалт биш: орсон дүнгээс хасна.
+    if (payment.correctsId) { paid -= payment.amount; continue; }
     if (payment.kind === 'PAYMENT') paid += payment.amount;
     if (payment.kind === 'REFUND') refunded += payment.amount;
   }

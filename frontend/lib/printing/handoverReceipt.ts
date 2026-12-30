@@ -4,7 +4,6 @@ import { escapeHtml } from "@/lib/printing/escape";
 import { printHtml } from "@/lib/printing/printHtml";
 
 export type HandoverReceiptItem = {
-  orderCode: string;
   name: string;
   selections?: Record<string, string> | null;
   size?: string | null;
@@ -23,7 +22,6 @@ export type HandoverReceiptData = {
   customerName: string | null;
   customerPhone: string | null;
   items: HandoverReceiptItem[];
-  orderCodes?: string[];
   /** Авсан үлдэгдэл — бэлэн эсвэл карт/данс. */
   collectedAmount?: number;
   collectedMethod?: "CASH" | "CARD" | "BANK_TRANSFER";
@@ -75,12 +73,6 @@ export function printHandoverReceipt(data: HandoverReceiptData) {
   const customerPhone = data.customerPhone?.trim()
     ? phoneLabel(data.customerPhone)
     : "Утасгүй";
-  const codes = [
-    ...new Set(
-      (data.orderCodes ?? data.items.map((i) => i.orderCode)).filter(Boolean),
-    ),
-  ];
-  const docNo = codes[0] ?? "—";
   const when = slipWhen(data.issuedAt ?? new Date());
   const showPrice = data.items.some((i) => i.unitPrice != null && i.unitPrice > 0);
   const totalQty = data.items.reduce((s, i) => s + i.qty, 0);
@@ -108,9 +100,7 @@ export function printHandoverReceipt(data: HandoverReceiptData) {
           <span class="qty">${item.qty} ш</span>
         </div>
         ${sel ? `<div class="sel">${esc(sel)}</div>` : ""}
-        <div class="meta">${esc(item.orderCode)}${
-          showPrice && line != null ? ` · ${esc(money(line))}` : item.unitPrice != null ? ` · ${esc(money(item.unitPrice))}` : ""
-        }</div>
+        ${showPrice && line != null ? `<div class="meta">${esc(money(line))}</div>` : ""}
       </div>`;
     })
     .join("");
@@ -119,7 +109,7 @@ export function printHandoverReceipt(data: HandoverReceiptData) {
 <html lang="mn">
 <head>
   <meta charset="utf-8" />
-  <title>Хүлээлгэн өгөх — ${esc(docNo)}</title>
+  <title>Хүлээлгэн өгөх — ${esc(customerName)}</title>
   <style>
     @page {
       size: 80mm auto;
@@ -175,7 +165,6 @@ export function printHandoverReceipt(data: HandoverReceiptData) {
     }
     .cust-name { font-size: 13pt; font-weight: 800; }
     .when { font-size: 10pt; font-weight: 700; margin-top: 3px; }
-    .codes { font-size: 10pt; font-weight: 700; margin-top: 2px; }
     .kv { font-size: 11pt; font-weight: 700; margin-top: 2px; }
     .line { margin-bottom: 7px; }
     .row {
@@ -226,14 +215,12 @@ export function printHandoverReceipt(data: HandoverReceiptData) {
         : ""
     }
     <div class="title">ХҮЛЭЭЛГЭН ӨГСӨН БАРИМТ</div>
-    <div class="when">№ ${esc(docNo)}</div>
     <div class="when">${esc(when)}</div>
   </div>
   <hr class="bar" />
   <div class="center">
     <div class="phone">${esc(customerPhone)}</div>
     <div class="cust-name">${esc(customerName)}</div>
-    ${codes.length > 0 ? `<div class="codes">${esc(codes.join(" · "))}</div>` : ""}
   </div>
   <hr class="bar" />
   ${lines}

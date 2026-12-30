@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
+import { MAX_INT } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
+import { readCheckoutIdempotencyKey } from '../../lib/checkoutIdempotency.js';
 import { forbidden, notFound } from '../../lib/errors.js';
 import { leasingPayeeSums } from '../../lib/money.js';
 import { isOwnerRole } from '../../lib/adminRoles.js';
@@ -13,7 +15,10 @@ import { asyncHandler, param, validate } from '../../middleware/validate.js';
 import { assertLeasingOrderMoneyWrite } from '../../modules/leasing/guards.js';
 import { loadOrderTotals, PAYMENT_STATE_LABEL, paymentState } from '../../services/money.js';
 import { cancelOrderItem, listPayments, recordManualRefund, serializePayment } from '../../services/payments.js';
-import { manualBankRecipients, recordManualBankPayment } from '../../services/manualBankPayment.js';
+import { manualBankRecipients } from '../../services/manualBankPayment.js';
+import { recordManualPayment } from '../../modules/orders/manualPayment.js';
+import { correctPayment, isManualPayment, previewCorrection } from '../../modules/orders/paymentCorrection.js';
+import { readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
 
 /**
  * Төлбөрийн дэвтэр — /api/admin/orders/:id дээр залгагдана.
@@ -71,6 +76,7 @@ adminPaymentsRouter.get(
           kind: payment.kind,
           payeeKind: payment.payeeKind ?? null,
           amount: payment.amount,
+          correctsId: payment.correctsId,
         })),
       );
       maxRefundable = Math.max(0, leasingSums.paid - leasingSums.refunded);
@@ -99,10 +105,20 @@ adminPaymentsRouter.get(
       }
     }
     const state = paymentState(scopedTotals);
+    const corrected = new Set(payments.map((payment) => payment.correctsId));
+    const mayRecord = req.auth?.role === 'ADMIN' && !leasingPortal;
+    const staffIdOf = (actor: string) => /^(?:admin|correction):(.+)$/.exec(actor)?.[1];
+    const staffIds = leasingPortal ? [] : [...new Set(payments.flatMap((payment) => staffIdOf(payment.actor) ?? []))];
+    const names = new Map((staffIds.length ? await prisma.adminUser.findMany({ where: { id: { in: staffIds } }, select: { id: true, name: true } }) : []).map((admin) => [admin.id, admin.name]));
 
     res.json({
       data: {
-        payments: scopedPayments.map(serializePayment),
+        payments: scopedPayments.map((payment) => ({
+          ...serializePayment(payment),
+          by: names.get(staffIdOf(payment.actor) ?? '') ?? null,
+          corrected: corrected.has(payment.id),
+          correctable: mayRecord && isManualPayment(payment) && !corrected.has(payment.id) && !order.deletedAt && !order.debtClosedAt,
+        })),
         totals: {
           subtotal: scopedTotals.subtotal,
           deliveryFee: scopedTotals.deliveryFee,
@@ -122,8 +138,8 @@ adminPaymentsRouter.get(
         paymentStateLabel: PAYMENT_STATE_LABEL[state],
         maxRefundable: mixedOwnership && !isOwnerRole(req.auth?.role) ? 0 : maxRefundable,
         manualPayment: {
-          allowed: req.auth?.role === 'ADMIN' && !leasingPortal && order.status !== 'CANCELLED' && !order.deletedAt && !order.debtClosedAt,
-          recipients: req.auth?.role === 'ADMIN' && !leasingPortal ? manualBankRecipients({ ...order, ...totals }) : [],
+          allowed: mayRecord && order.status !== 'CANCELLED' && !order.deletedAt && !order.debtClosedAt,
+          recipients: mayRecord ? manualBankRecipients({ ...order, ...totals }) : [],
           referenceRequired: true,
         },
         mixedOwnership,
@@ -133,17 +149,18 @@ adminPaymentsRouter.get(
   }),
 );
 
-/** Мөнгө орсныг бүртгэх. */
+/** Мөнгө орсныг гараар бүртгэх: карт, бэлэн, данс. */
 adminPaymentsRouter.post(
   '/',
   validate({
     params: idParams,
     body: z.object({
-      amount: z.coerce.number().int().min(1),
+      amount: z.coerce.number().int().min(1).max(MAX_INT, 'Дүн хэт их байна.'),
       method: methodEnum.optional(),
       reference: z.string().trim().max(120).optional(),
       note: z.string().trim().max(300).optional(),
       payeeKind: z.enum(['SHOP', 'LEASING']).optional(),
+      due: z.number().int().min(0).max(MAX_INT).optional(),
     }),
   }),
   asyncHandler(async (req, res) => {
@@ -153,17 +170,22 @@ adminPaymentsRouter.post(
       reference?: string;
       note?: string;
       payeeKind?: 'SHOP' | 'LEASING';
+      due?: number;
     };
 
-    if (req.auth?.role !== 'ADMIN' || !req.baseUrl.startsWith('/api/admin/') || (body.method ?? 'BANK_TRANSFER') !== 'BANK_TRANSFER') {
-      throw forbidden('Дансны орлогыг зөвхөн үндсэн ADMIN бүртгэнэ. QPay төлбөрийг гараар нэмэхгүй.');
+    const method = body.method ?? 'BANK_TRANSFER';
+    if (req.auth?.role !== 'ADMIN' || !req.baseUrl.startsWith('/api/admin/') || method === 'QPAY' || method === 'OTHER') {
+      throw forbidden('Гараар төлбөрийг зөвхөн үндсэн ADMIN бүртгэнэ. QPay төлбөрийг гараар нэмэхгүй.');
     }
-    const { payment, totals, replayed } = await recordManualBankPayment({
+    const { payment, totals, replayed } = await recordManualPayment({
       orderId: param(req, 'id'),
       amount: body.amount,
-      reference: body.reference ?? '',
+      method,
+      reference: body.reference,
       note: body.note,
       payeeKind: body.payeeKind,
+      due: body.due,
+      key: readCheckoutIdempotencyKey(req.headers['idempotency-key']),
       role: req.auth.role,
       actorAdminId: req.auth.sub,
     });
@@ -174,13 +196,48 @@ adminPaymentsRouter.post(
   }),
 );
 
+const correctionParams = idParams.extend({ paymentId: z.string().min(1) });
+const assertShopPortal = (baseUrl: string) => {
+  if (!baseUrl.startsWith('/api/admin/')) throw forbidden('Гараар төлбөрийг зөвхөн үндсэн ADMIN бүртгэнэ.');
+};
+
+/** «Буруу бүртгэсэн» дарахын өмнө: залруулбал үлдэгдэл, олгосон бараа, лизингийн тооцоо ямар болох. */
+adminPaymentsRouter.get(
+  '/:paymentId/correction',
+  validate({ params: correctionParams }),
+  asyncHandler(async (req, res) => {
+    assertShopPortal(req.baseUrl);
+    res.json({ data: await previewCorrection(param(req, 'id'), param(req, 'paymentId'), req.auth?.role) });
+  }),
+);
+
+/** Гараар буруу бүртгэсэн төлбөрт эсрэг мөр нэмнэ. */
+adminPaymentsRouter.post(
+  '/:paymentId/correction',
+  validate({
+    params: correctionParams,
+    body: z.object({
+      reason: z.string().trim().min(1, 'Шалтгаанаа бичнэ үү.').max(300),
+      seen: z.object({ dueAfter: z.number().int(), handedQty: z.number().int(), courierQty: z.number().int(), settled: z.boolean(), toCart: z.boolean().optional() }),
+    }),
+  }),
+  asyncHandler(async (req, res) => {
+    assertShopPortal(req.baseUrl);
+    const body = req.body as { reason: string; seen: Parameters<typeof correctPayment>[0]['seen'] };
+    const { payment, totals } = await correctPayment({
+      orderId: param(req, 'id'), paymentId: param(req, 'paymentId'), ...body, role: req.auth?.role, actorAdminId: req.auth!.sub, key: readActorIdempotencyKey(req.headers['idempotency-key']),
+    });
+    res.status(201).json({ data: { payment: serializePayment(payment), totals } });
+  }),
+);
+
 /** Буцаалт бүртгэх. Цэвэр орлогоос хэтэрвэл 409. */
 adminPaymentsRouter.post(
   '/refunds',
   validate({
     params: idParams,
     body: z.object({
-      amount: z.coerce.number().int().min(1),
+      amount: z.coerce.number().int().min(1).max(MAX_INT, 'Дүн хэт их байна.'),
       method: methodEnum.optional(),
       reference: z.string().trim().max(120).optional(),
       note: z.string().trim().max(300).optional(),
@@ -199,6 +256,8 @@ adminPaymentsRouter.post(
       role: req.auth?.role,
     });
 
+    // Түлхүүргүй бол хуучин нээлттэй хуудас: өмнөхөөрөө.
+    const key = readCheckoutIdempotencyKey(req.headers['idempotency-key']);
     const { payment, totals } = await recordManualRefund({
       orderId: order.id,
       amount: body.amount,
@@ -207,7 +266,7 @@ adminPaymentsRouter.post(
       note: body.note ?? null,
       actor: actorOf(req),
       payeeKind: order.isLeasing || order.payeeKind === 'LEASING' ? 'LEASING' : 'SHOP',
-    }, req.auth?.role);
+    }, req.auth?.role, key ? { actorId: req.auth!.sub, key } : undefined);
 
     res.status(201).json({
       data: { payment: serializePayment(payment), totals },

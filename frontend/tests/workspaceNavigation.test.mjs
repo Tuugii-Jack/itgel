@@ -60,7 +60,8 @@ test("workspace menus respect every role and deny unknown roles", () => {
 test("active navigation selects the closest section without prefix collisions", () => {
   const links = workspaceLinksFor("shop", "OWNER");
   assert.equal(activeWorkspaceLink("/workspace/shop", links)?.label, "Захиалга");
-  assert.equal(activeWorkspaceLink("/workspace/shop/orders/new", links)?.label, "Захиалга оруулах");
+  // Толгойн товчоор нээгддэг: цэсэнд өөрийн мөргүй тул «Захиалга» тодорно.
+  assert.equal(activeWorkspaceLink("/workspace/shop/orders/new", links)?.label, "Захиалга");
   assert.equal(activeWorkspaceLink("/workspace/shop/products/example", links)?.label, "Бараа");
   assert.equal(activeWorkspaceLink("/workspace/shop/products-other", links), undefined);
   assert.equal(activeWorkspaceLink("/workspace/shop/unknown", links), undefined);
@@ -69,7 +70,7 @@ test("active navigation selects the closest section without prefix collisions", 
 test("search matches Mongolian and transliterated words only within allowed sections", () => {
   const staff = workspaceLinksFor("shop", "STAFF");
   assert.equal(searchWorkspaceLinks(staff, " hereglegch ")[0]?.label, "Хэрэглэгчид");
-  assert.equal(searchWorkspaceLinks(staff, "АЖЛЫН zahialga")[0]?.label, "Захиалга");
+  assert.equal(searchWorkspaceLinks(staff, "АЖИЛ zahialga")[0]?.label, "Захиалга");
   assert.deepEqual(searchWorkspaceLinks(staff, "tohirgoo"), []);
   assert.deepEqual(searchWorkspaceLinks(staff, ""), staff);
 });
@@ -85,9 +86,8 @@ test("detail links preserve other filters, encode identifiers and remove cleared
   assert.equal(workspaceHref("/workspace/shop?q=x", { q: "" }), "/workspace/shop");
 });
 
-test("today's old batch links open the actual batch detail route", () => {
-  assert.equal(normalizeWorkHref("/workspace/shop/batches/batch-1"), "/workspace/shop/batches?batch=batch-1");
-  assert.equal(normalizeWorkHref("/workspace/shop/batches/a%20b"), "/workspace/shop/batches?batch=a+b");
-  assert.equal(normalizeWorkHref("/workspace/shop/batches/%ZZ"), "/workspace/shop/batches");
+test("today's old batch links open the cargo page", () => {
+  for (const old of ["/workspace/shop/batches", "/workspace/shop/batches/batch-1", "/workspace/shop/batches?batch=b1&tab=receive", "/workspace/shop/batches/%ZZ"]) assert.equal(normalizeWorkHref(old), "/workspace/shop/cargo", old);
+  assert.equal(normalizeWorkHref("/workspace/shop/cargo?stage=transit&good=r1"), "/workspace/shop/cargo?stage=transit&good=r1");
   assert.equal(normalizeWorkHref("/workspace/leasing?goods=arrived_unpaid"), "/workspace/leasing?goods=arrived_unpaid");
 });

@@ -8,10 +8,17 @@ import { leasingHoldsGoods } from '../../lib/leasing.js';
 import { handedQtyOf, pickableQtyOf } from '../../lib/itemQty.js';
 import { lockOrders } from '../../lib/orderLock.js';
 import { sqlTime } from '../../lib/sqlTime.js';
+import { FEE_INCLUDE } from '../../lib/arrivedParts.js';
+import { getSettingsCached } from '../../services/settings.js';
+import { leavingStorageFee } from '../../services/storageFee.js';
 import { isProductPaid, shopDueAmount } from '../../services/money.js';
 import { recordPaymentWithTotals } from '../../services/payments.js';
 import { HANDOVER_PAY_NOTE } from '../../services/handoverHistory.js';
 import { promoteOrdersToArrived } from './lifecycle.js';
+import { moneyText } from '../../lib/money.js';
+import { assertCounterPayment, lockCounterPayment, type CounterCollection } from './counterPayment.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
+import { qtyWithCourier, stampChosen, toPrepare, WITH_COURIER, WITH_COURIER_WORDS } from '../deliveries/withCourier.js';
 
 export interface HandOverLine {
   itemId: string;
@@ -26,6 +33,8 @@ export interface HandOverCollection {
   autoCollectDue?: boolean;
   /** Public admin workflows require the customer's QPay payment before handing over. */
   qpayOnly?: boolean;
+  /** Дэлгүүрт карт, бэлэн, дансаар авсан бүтэн үлдэгдэл (`counterPayment.ts`). Түгжээний дотор дахин шалгагдана. */
+  counter?: CounterCollection;
 }
 
 export interface HandOverItemsResult {
@@ -75,6 +84,7 @@ function handoverPayloadHash(input: {
     method: input.collection?.method ?? null,
     autoCollectDue: Boolean(input.collection?.autoCollectDue),
     qpayOnly: Boolean(input.collection?.qpayOnly),
+    ...(input.collection?.counter && { counter: [input.collection.counter.method, input.collection.counter.reference, input.collection.counter.dues] }),
   });
 }
 
@@ -90,6 +100,8 @@ export async function handOverItems(opts: {
   now?: Date;
   idempotencyKey: string;
   collection?: HandOverCollection;
+  /** Жолоочид өгсөн хүргэлт хүрсэн: түүний ширхгийг олгоно. Үүнгүйгээр жолоочид байгаа ширхэг олгогдохгүй. */
+  trip?: { id: string; courierId: string | null; courierName: string };
 }): Promise<HandOverItemsResult> {
   const now = opts.now ?? new Date();
   const lines = canonicalLines(opts.lines);
@@ -109,11 +121,15 @@ export async function handOverItems(opts: {
 
   const payloadHash = handoverPayloadHash({ lines, collection: opts.collection });
 
-  return prisma.$transaction(async (tx) => {
+  // Түгжээ барьж байхад хоёр дахь холболт авахгүй.
+  const settings = await getSettingsCached();
+  return lockedTransaction(async (tx) => {
     const requested = await tx.orderItem.findMany({
       where: { id: { in: itemIds } },
       select: { orderId: true },
     });
+    const counter = opts.collection?.counter;
+    if (counter) await lockCounterPayment(tx, counter);
     await lockOrders(tx, requested.map((item) => item.orderId));
 
     const { record: idem, created: idemCreated } = await beginActorIdempotency(tx, {
@@ -129,6 +145,7 @@ export async function handOverItems(opts: {
     const items = await tx.orderItem.findMany({
       where: { id: { in: itemIds } },
       include: {
+        ...FEE_INCLUDE,
         order: { include: { delivery: true } },
       },
     });
@@ -165,13 +182,14 @@ export async function handOverItems(opts: {
       dues.set(orderId, due);
       totalDue += due;
     }
-    if (totalDue > 0) {
+    if (counter) await assertCounterPayment(tx, itemIds, counter, dues);
+    else if (totalDue > 0) {
       if (opts.collection?.qpayOnly) throw conflict('Төлбөрөө QPay-ээр бүрэн төлсний дараа барааг олгоно.', { code: 'QPAY_REQUIRED', dueAmount: totalDue });
       const collected = opts.collection?.autoCollectDue
         ? (opts.collection.collectedAmount ?? totalDue)
         : (opts.collection?.collectedAmount ?? 0);
       if (collected < totalDue) {
-        throw conflict(`Дэлгүүрийн үлдэгдэл ${totalDue}₮ бүрэн төлөгдөөгүй байна.`, {
+        throw conflict(`Дэлгүүрийн үлдэгдэл ${moneyText(totalDue)} бүрэн төлөгдөөгүй байна.`, {
           dueAmount: totalDue,
           collected,
         });
@@ -179,6 +197,12 @@ export async function handOverItems(opts: {
     }
 
     const byId = new Map(items.map((item) => [item.id, item]));
+    const out = opts.trip ? new Map<string, number>() : await qtyWithCourier(tx, { id: { in: itemIds } });
+    /** Захиалгад тооцсон хураамжаас олгосон ширхэгт хараахан тогтоогоогүй нь. */
+    const storageLeft = new Map([...moneyByOrder.values()].map((order) => [order.id, order.storageFee]));
+    for (const row of await tx.orderItem.findMany({ where: { orderId: { in: orderIds }, storageSettled: { gt: 0 } }, select: { orderId: true, storageSettled: true } })) {
+      storageLeft.set(row.orderId, storageLeft.get(row.orderId)! - row.storageSettled);
+    }
     let pieceCount = 0;
 
     for (const line of lines) {
@@ -188,10 +212,10 @@ export async function handOverItems(opts: {
         throw conflict(`"${item.nameSnapshot}" цуцлагдсан тул өгөх боломжгүй.`);
       }
       if (item.order.deletedAt || item.order.status === 'CANCELLED') {
-        throw conflict(`${item.order.code} захиалга хүчингүй.`);
+        throw conflict(`"${item.nameSnapshot}" барааны захиалга цуцлагдсан, эсвэл устсан байна.`);
       }
       if (item.order.status === 'HANDED_OVER') {
-        throw conflict(`${item.order.code} аль хэдийн бүтнээр өгсөн.`);
+        throw conflict(`"${item.nameSnapshot}" барааны захиалгыг аль хэдийн бүтнээр өгсөн.`);
       }
       const currentHanded = handedQtyOf(item);
       if (!idemCreated && currentHanded === line.expectedHandedQty + line.qty) {
@@ -207,8 +231,9 @@ export async function handOverItems(opts: {
           pickableQty: pickableQtyOf(item),
         });
       }
-      const pickable = pickableQtyOf(item);
+      const pickable = pickableQtyOf(item) - (out.get(item.id) ?? 0);
       if (line.qty > pickable) {
+        if (out.has(item.id)) throw conflict(`"${item.nameSnapshot}" ${WITH_COURIER_WORDS}`, { code: 'WITH_COURIER', itemId: item.id });
         throw conflict(
           `"${item.nameSnapshot}": олгох ${line.qty} ш, одоо олгох боломжтой ${pickable} ш.`,
           {
@@ -238,10 +263,15 @@ export async function handOverItems(opts: {
           itemId: item.id,
         });
       }
+      const settled = opts.trip ? 0 : Math.min(Math.max(0, storageLeft.get(item.orderId)!), leavingStorageFee(item, line.qty, settings, now));
+      if (settled > 0) {
+        storageLeft.set(item.orderId, storageLeft.get(item.orderId)! - settled);
+        await tx.orderItem.update({ where: { id: item.id }, data: { storageSettled: { increment: settled } } });
+      }
       if (item.fulfilment == null) {
         await tx.orderItem.update({
           where: { id: item.id },
-          data: { fulfilment: 'PICKUP' },
+          data: { fulfilment: opts.trip ? 'DELIVERY' : 'PICKUP' },
         });
       }
       pieceCount += line.qty;
@@ -251,6 +281,17 @@ export async function handOverItems(opts: {
       where: { id: { in: orderIds }, fulfilment: null },
       data: { fulfilment: 'PICKUP' },
     });
+
+    if (opts.trip) {
+      const done = await tx.deliveryTrip.updateMany({ where: { id: opts.trip.id, ...WITH_COURIER }, data: { deliveredAt: now } });
+      if (done.count !== 1) throw conflict('Энэ хүргэлтийн төлөв өөрчлөгдсөн байна. Хуудсаа шинэчилнэ үү.', { code: 'TRIP_CHANGED' });
+      for (const orderId of orderIds) {
+        await stampChosen(tx, orderId, now);
+        // Бүх бараа нь хүрсэн бол хүргэлтийн мөр хаагдана; хэн хүргэснийг үлдээнэ.
+        const order = await tx.order.findUniqueOrThrow({ where: { id: orderId }, select: { fulfilment: true, items: { where: { cancelledAt: null } } } });
+        if (toPrepare(order, new Map()).length === 0) await tx.delivery.updateMany({ where: { orderId }, data: { status: 'DELIVERED', courierId: opts.trip.courierId, courierName: opts.trip.courierName } });
+      }
+    }
 
     const completedOrderIds: string[] = [];
     const paymentIds: string[] = [];
@@ -357,11 +398,11 @@ export async function handOverItems(opts: {
       }
       const due = shopDueAmount(money);
       if (due > 0) {
-        const collected = opts.collection?.autoCollectDue
+        const collected = counter ? counter.dues[orderId]! : opts.collection?.autoCollectDue
           ? (opts.collection.collectedAmount ?? due)
           : (opts.collection?.collectedAmount ?? 0);
         if (collected < due) {
-          throw conflict(`Дэлгүүрийн үлдэгдэл ${due}₮ бүрэн төлөгдөөгүй байна.`, {
+          throw conflict(`Дэлгүүрийн үлдэгдэл ${moneyText(due)} бүрэн төлөгдөөгүй байна.`, {
             dueAmount: due,
             collected,
           });
@@ -370,12 +411,15 @@ export async function handOverItems(opts: {
           orderId,
           kind: 'PAYMENT',
           amount: due,
-          method: opts.collection?.method ?? 'CASH',
-          note: opts.note ?? HANDOVER_PAY_NOTE,
+          method: counter?.method ?? opts.collection?.method ?? 'CASH',
+          reference: counter?.reference,
+          // Олголтын түүх төлбөрийг энэ бичвэрээр нь олдог.
+          note: counter ? [HANDOVER_PAY_NOTE, opts.note].filter(Boolean).join('. ') : opts.note ?? HANDOVER_PAY_NOTE,
           actor: opts.actor,
           payeeKind: 'SHOP',
         });
         paymentIds.push(payment.payment.id);
+        if (counter) await audit({ actor: opts.actor, action: 'COUNTER_PAYMENT', entity: 'Order', entityId: orderId, after: { paymentId: payment.payment.id, amount: due, method: counter.method, reference: counter.reference } }, tx);
       }
     }
 

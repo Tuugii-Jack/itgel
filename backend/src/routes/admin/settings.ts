@@ -5,6 +5,7 @@ import { audit } from '../../lib/audit.js';
 import { badRequest, tooManyRequests } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, validate } from '../../middleware/validate.js';
+import { verifySmsUsage } from '../../services/smsCosts.js';
 import { pollSmsDeliveries, SMS_DELIVERY_BUDGET_MS } from '../../services/smsDeliveryJob.js';
 import { getSettings, invalidateSettingsCache } from '../../services/settings.js';
 import { ipLimiters, RateLimiter } from '../../lib/rateLimit.js';
@@ -122,6 +123,14 @@ adminSettingsRouter.get(
     });
 
     res.json({ data: logs });
+  }),
+);
+
+/** GET /admin/settings/sms-usage — энэ, өнгөрсөн сард verify.mn-ээр явсан SMS, ойролцоо зардал. */
+adminSettingsRouter.get(
+  '/sms-usage',
+  asyncHandler(async (_req, res) => {
+    res.json({ data: await verifySmsUsage() });
   }),
 );
 

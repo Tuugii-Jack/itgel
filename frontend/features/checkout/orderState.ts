@@ -1,7 +1,7 @@
+import { leasingFeeHold } from "@/lib/leasing";
 import { sameGoods } from "@/lib/cartParse";
 import type { CartLine } from "@/lib/cart";
-import { leasingFeeHold } from "@/lib/leasing";
-import type { PublicOrder } from "@/types";
+import type { CartOrder, PublicOrder } from "@/types";
 
 export type Placement = "unpaid" | "placed" | "cancelled";
 
@@ -13,14 +13,9 @@ export function placementOf(order: Pick<PublicOrder, "status" | "isLeasing" | "l
   return order.paidAmount - order.refundedAmount >= order.subtotal ? "placed" : "unpaid";
 }
 
-/** Сагс нь эдгээр захиалгатай яг ижил бараа, сонголт, тоотой юу. */
-export function sameAsCart(lines: CartLine[], orders: PublicOrder[]): boolean {
-  const items = orders.flatMap((order) => order.items.filter((item) => !item.cancelled));
-  return items.length === lines.length && lines.every((line) => items.some((item) => item.qty === line.qty && sameGoods(line, item)));
-}
+/** Дууссан бэлэн бараа нь өөрийнх нь төлөөгүй захиалгад нөөцлөгдсөн үү. */
+export const heldBy = (line: CartLine, orders: readonly CartOrder[]): boolean =>
+  line.type === "ready" && orders.some((row) => row.items.some((item) => sameGoods(line, item)));
 
-/** Энэ бэлэн бараа аль төлөөгүй захиалгад нь нөөцлөгдсөн бэ. */
-export function heldBy(line: CartLine, orders: PublicOrder[]): string | null {
-  if (line.type !== "ready") return null;
-  return orders.find((order) => order.items.some((item) => !item.cancelled && sameGoods(line, item)))?.code ?? null;
-}
+/** Одоо төлж болох захиалгууд. */
+export const payable = (orders: readonly CartOrder[]): CartOrder[] => orders.filter((order) => !order.blocked && order.payAmount > 0);

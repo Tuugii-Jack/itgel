@@ -222,7 +222,7 @@ export function downloadProductOrdersExcel(
     ...extraKinds,
     opts.customers ? "Хэрэглэгч" : null,
     opts.phone ? "Утас" : null,
-    opts.code ? "Захиалгын код" : null,
+    opts.code ? "Дотоод дугаар" : null,
     "Тоо",
     opts.amounts ? "Үнэ ₮" : null,
   ].filter((h): h is string => Boolean(h));
@@ -308,7 +308,6 @@ export function printProductOrders(
                       .map((o) => {
                         const bits = [esc(o.customer.name ?? "Нэргүй")];
                         if (opts.phone) bits.push(esc(phoneLabel(o.customer.phone)));
-                        if (opts.code) bits.push(esc(o.code));
                         const who = bits.join(" · ");
                         return buyers.length > 1
                           ? `${who} <span class="qty-inline">${o.qty}ш</span>`

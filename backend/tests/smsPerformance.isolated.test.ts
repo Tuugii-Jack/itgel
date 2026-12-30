@@ -1,11 +1,14 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../src/prisma.js';
+import { phonePool } from './helpers/phones.js';
 import { seedAdmin, seedCatalog } from './helpers/seedAdmin.js';
 import { startApp } from './helpers/httpApp.js';
 import { mapConcurrent } from '../src/lib/mapConcurrent.js';
 import { dispatchSms } from '../src/services/smsDispatch.js';
 import { smsPreviewToken } from '../src/lib/smsCompose.js';
+
+const phoneOf = await phonePool();
 
 const state = vi.hoisted(() => ({ active: 0, max: 0, calls: 0 }));
 vi.mock('../src/services/sms.js', async (original) => ({
@@ -29,8 +32,7 @@ afterAll(async () => { await server.close(); });
 describe('SMS performance and reliability', () => {
   it('40 recipients complete with four bounded workers; replay sends nobody twice', async () => {
     const admin = await seedAdmin('LEASING');
-    const phoneBase = 98_000_000 + randomInt(0, 999_960);
-    const phones = Array.from({ length: 40 }, (_, i) => String(phoneBase + i));
+    const phones = Array.from({ length: 40 }, phoneOf);
     const sendKey = randomUUID();
     const text = 'Performance test';
     const beforeKey = randomUUID();
@@ -140,5 +142,49 @@ describe('SMS performance and reliability', () => {
       expect(replay.status).toBe(200);
     }
     expect(state.max).toBe(4); expect(state.calls).toBe(16);
+  });
+
+  it('өмнөх сануулгын хүргэлт тодорхойгүй бол шинэ сануулга явахгүй, «илгээсэн» гэж худал хэлэхгүй', async () => {
+    const admin = await seedAdmin('LEASING');
+    const c = await seedCatalog();
+    const order = await prisma.order.create({ data: {
+      code: `PL-${randomUUID().slice(0, 6).toUpperCase()}`, customerId: c.customer.id,
+      status: 'ARRIVED', isLeasing: true, payeeKind: 'LEASING', leasingOperatorAdminId: admin.admin.id,
+      subtotal: 20_000, leasingFee: 1000, paidAmount: 1000, dueAmount: 20_000,
+      items: { create: { productId: c.product.id, roundId: c.round.id, nameSnapshot: c.product.name, costPriceSnapshot: 10_000, unitPrice: 20_000, qty: 1, arrivedQty: 1, arrivedAt: new Date() } },
+    } });
+    const post = async (path: string, body: unknown) => {
+      const res = await fetch(`${server.url}/api/leasing/orders${path}`, { method: 'POST', headers: admin.headers, body: JSON.stringify(body) });
+      return { status: res.status, body: (await res.json()) as { data: { sent: number; failed: { orderId: string; error: string }[] }; error?: { message: string } } };
+    };
+    const bulk = async (sendKey: string) => {
+      const base = { kind: 'arrived_unpaid', orderIds: [order.id], template: 'Төлбөр {amount}' };
+      const preview = await post('/sms-reminders/preview', base) as unknown as { body: { data: { previewToken: string } } };
+      return post('/sms-reminders', { ...base, sendKey, previewToken: preview.body.data.previewToken });
+    };
+    const single = async (sendKey: string) => {
+      const res = await fetch(`${server.url}/api/leasing/orders/${order.id}/sms`, { headers: admin.headers });
+      return post(`/${order.id}/sms`, { sendKey, previewToken: ((await res.json()) as { data: { previewToken: string } }).data.previewToken });
+    };
+    const rows = (purpose: string) => prisma.smsDispatch.count({ where: { relatedId: order.id, purpose } });
+
+    const first = randomUUID();
+    expect((await bulk(first)).body.data).toMatchObject({ sent: 1, failed: [] });
+    // Хариу нь тасарсны дараах давталт: анхных нь явсан тул «илгээсэн» хэвээр.
+    expect((await bulk(first)).body.data).toMatchObject({ sent: 1, failed: [] });
+    const later = await bulk(randomUUID());
+    expect(later.body.data).toMatchObject({ sent: 0, failed: [{ orderId: order.id }] });
+    expect(later.body.data.failed[0]!.error).toContain('Өмнөх');
+    expect(await rows('leasing_schedule')).toBe(1);
+    await prisma.smsDispatch.updateMany({ where: { relatedId: order.id }, data: { status: 'delivered' } });
+    expect((await bulk(randomUUID())).body.data).toMatchObject({ sent: 1, failed: [] });
+    expect(await rows('leasing_schedule')).toBe(2);
+
+    const one = randomUUID();
+    expect((await single(one)).status).toBe(200);
+    expect((await single(one)).status).toBe(200);
+    const again = await single(randomUUID());
+    expect(again.status).toBe(409);
+    expect(await rows('leasing_pay')).toBe(1);
   });
 });

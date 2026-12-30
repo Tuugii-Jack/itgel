@@ -56,4 +56,4 @@ jobs:
         working-directory: backend
       - run: npm run seed
         working-directory: backend
-      - run: node --test ops/backup/backup.test.mjs
+      - run: node --test ops/backup/*.test.mjs

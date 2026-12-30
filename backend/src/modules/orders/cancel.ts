@@ -24,6 +24,7 @@ import {
   rememberQpayInvoice,
   type QpayAccountKind,
 } from '../../services/qpay.js';
+import { invoicesOf } from '../../integrations/qpay/combined.js';
 import { isCancelDeferred, startCancelRun, type CancelMode, type CancelRun } from './cancelRun.js';
 import { applyOrderStatus, assertOrderCancellable, type StatusChangeOptions } from './lifecycle.js';
 
@@ -68,14 +69,12 @@ async function loadInvoices(orderId: string) {
     where: { id: orderId },
     select: {
       id: true, status: true, isLeasing: true, payeeKind: true, qpayInvoiceId: true, qpayCargoInvoiceId: true,
-      qpayInvoices: {
-        where: { purpose: { not: 'ITGEL_SETTLEMENT' } },
-        select: { id: true, account: true, cancelledAt: true },
-      },
     },
   });
   if (!order) return { status: null, known: [] as string[], open: [] as { id: string; account: QpayAccountKind }[] };
-  const rows = order.qpayInvoices.map((row) => ({ ...row, account: row.account as QpayAccountKind }));
+  // Захиалгыг агуулсан нийтийн QR ч мөн: төлөгдвөл энэ захиалгад ч мөнгө орно.
+  const own = await prisma.qpayInvoice.findMany({ where: invoicesOf(orderId), select: { id: true, account: true, cancelledAt: true } });
+  const rows = own.map((row) => ({ ...row, account: row.account as QpayAccountKind }));
   const known = new Set(rows.map((row) => row.id));
   // Нэхэмжлэлийн бүртгэлгүй хуучин захиалга — эзнийг нь хадгалаад адилхан шалгана.
   if (order.qpayInvoiceId && !known.has(order.qpayInvoiceId)) {
@@ -120,10 +119,15 @@ export async function closeOrderInvoices(
       unresolved.add(invoice.id);
       return;
     }
+    let found: Awaited<ReturnType<typeof checkQpayInvoice>>;
     try {
-      const found = await checkQpayInvoice(invoice.id, invoice.account, callLimit(run));
-      if (!found.paid || found.paidAmount <= 0) return;
-      settled.add(invoice.id);
+      found = await checkQpayInvoice(invoice.id, invoice.account, callLimit(run));
+    } catch (error) {
+      return fail(invoice, error);
+    }
+    if (!found.paid || found.paidAmount <= 0) return;
+    settled.add(invoice.id);
+    try {
       const recorded = await applyQpayPayment(
         orderId, invoice.id, found.paidAmount, found.paymentIds[0],
         invoice.account === 'leasing' ? 'system:leasing-qpay' : 'system:qpay',
@@ -131,7 +135,9 @@ export async function closeOrderInvoices(
       );
       if (recorded) result.paid = true;
     } catch (error) {
-      fail(invoice, error);
+      // Зөвхөн энэ захиалга бүртгэгдсэнгүй: QPay данс ажиллаж байгаа тул бусдыг үргэлжлүүлнэ.
+      unresolved.add(invoice.id);
+      console.error(`[qpay] ${orderId} төлөгдсөн нэхэмжлэл бүртгэгдсэнгүй:`, error);
     }
   };
   const finish = async () => {
@@ -170,7 +176,8 @@ export async function closeOrderInvoices(
   for (const id of saidPaid) {
     if (settled.has(id)) continue;
     // Төлбөр нь өмнө бүртгэгдсэн (жишээ нь буцаагдсан) бол асуудалгүй. Бүртгэлгүй бол мөнгө алга болохоос сэргийлнэ.
-    if ((await prisma.payment.count({ where: { ...ORDER_PAYMENTS(orderId), qpayInvoiceId: id } })) > 0) unresolved.delete(id);
+    // Нийтийн QR-ын мөнгө өөр захиалгад нь орсон байж болно.
+    if ((await prisma.payment.count({ where: { kind: 'PAYMENT', qpayInvoiceId: id } })) > 0) unresolved.delete(id);
     else result.disputed = true;
   }
 
@@ -204,19 +211,39 @@ export async function prepareOrderCancel(
   return closed;
 }
 
+/**
+ * Төлбөрийн хэлбэр солихын өмнө нээлттэй бүх QR-ыг хаана. Нэг нь ч хаагдаагүй бол солихгүй:
+ * өөр дансны QR-аар орсон мөнгийг солигдсон захиалгад бүртгэх боломжгүй.
+ */
+export async function closeInvoicesToSwitch(orderId: string): Promise<ClosedInvoices> {
+  const closed = await closeOrderInvoices(orderId, { mode: 'auto' });
+  if (closed.paid) {
+    throw conflict('Таны төлбөр орсон байна. Төлбөрийн хэлбэр солигдоогүй, захиалгаа шалгана уу.', { code: 'QPAY_PAYMENT_RECORDED' });
+  }
+  if (closed.disputed || closed.unresolved.length > 0) {
+    throw conflict('Өмнөх QR-ыг QPay дээр хааж чадсангүй. Хэдэн минутын дараа дахин оролдоно уу.', { code: 'QPAY_OLD_INVOICE_OPEN' });
+  }
+  return closed;
+}
+
 /** Түгжээн дотор: шалгаснаас хойш мөнгө ороогүй, шинэ QR гараагүй байх ёстой. */
-export async function assertCancelStillSafe(tx: Tx, orderId: string, closed: ClosedInvoices): Promise<void> {
+export async function assertCancelStillSafe(
+  tx: Tx,
+  orderId: string,
+  closed: ClosedInvoices,
+  words = { doing: 'Цуцалж', again: 'Дахин цуцална уу.' },
+): Promise<void> {
   const [payments, fresh] = await Promise.all([
     tx.payment.count({ where: ORDER_PAYMENTS(orderId) }),
     tx.qpayInvoice.count({
-      where: { orderId, purpose: { not: 'ITGEL_SETTLEMENT' }, cancelledAt: null, id: { notIn: closed.known } },
+      where: { ...invoicesOf(orderId), cancelledAt: null, id: { notIn: closed.known } },
     }),
   ]);
   if (payments !== closed.paymentCount) {
-    throw conflict('Цуцалж байх хооронд төлбөр орсон байна. Захиалгыг дахин нээж шалгана уу.', { code: 'CANCEL_ORDER_PAID' });
+    throw conflict(`${words.doing} байх хооронд төлбөр орсон байна. Захиалгыг дахин нээж шалгана уу.`, { code: 'CANCEL_ORDER_PAID' });
   }
   if (fresh > 0) {
-    throw conflict('Цуцалж байх хооронд шинэ QR үүссэн байна. Дахин цуцална уу.', { code: 'CANCEL_NEW_INVOICE' });
+    throw conflict(`${words.doing} байх хооронд шинэ QR үүссэн байна. ${words.again}`, { code: 'CANCEL_NEW_INVOICE' });
   }
 }
 

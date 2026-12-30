@@ -5,8 +5,15 @@ import { prisma } from "../../prisma.js";
 import { badRequest, conflict, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { toIso } from "../../lib/date.js";
 import { orderCanChooseFulfilment } from "../../lib/itemFulfilment.js";
+import { FEE_INCLUDE } from "../../lib/arrivedParts.js";
 import { requireCustomer, resolveAuth } from "../../middleware/auth.js";
-import { asyncHandler, query, validate } from "../../middleware/validate.js";
+import { asyncHandler, param, query, validate } from "../../middleware/validate.js";
+import { readCheckoutIdempotencyKey } from "../../lib/checkoutIdempotency.js";
+import { cartPieces, customerCart, changeCartOrder, removeFromCart } from "../../modules/orders/cart.js";
+import { MAX_LINE_QTY, setCartLine } from "../../modules/orders/cartLines.js";
+import { issueCombinedQr, MAX_COMBINED, verifyCombinedQr } from "../../modules/orders/combinedQr.js";
+import { customerGoods, goodsCounts, GOODS_TABS, type GoodsTab } from "../../modules/orders/goods.js";
+import { qtyWithCourier } from "../../modules/deliveries/withCourier.js";
 import { computeTotals, paymentState } from "../../services/money.js";
 import { serializeLeasing } from "../../lib/leasing.js";
 import {
@@ -14,17 +21,23 @@ import {
   publicLeasingContactOf,
   serializeOrderContact,
 } from "../../lib/leasingContact.js";
-import { customerNextActionOf } from "../../modules/orders/customerNextAction.js";
+import { customerNextActionOf, isReadyStockOrder } from "../../modules/orders/customerNextAction.js";
+import { arrivedGoods } from "../../modules/orders/collect.js";
+import { chooseFulfilment, howToGetBody, type HowToGet } from "../../modules/orders/chooseFulfilment.js";
+import { CUSTOMER_STATE_LABEL, goodsParts, isOnTheWay, isOrdered, partsText } from "../../modules/orders/state.js";
 import { customerTimeline } from "../../modules/orders/timeline.js";
 import {
   customerFacingStatusLabel,
   publicDelivery,
+  CUSTOMER_REFUNDS,
+  LINE_PRODUCT,
   publicOrderItem,
+  paidDaysOf,
   refundPayoutDatesFor,
   refundPayoutStatus,
 } from "../../services/serialize.js";
-import { paidPayoutDaySet } from "../../services/returns.js";
-import { ipLimiters, RateLimiter } from "../../lib/rateLimit.js";
+import { paidRefundIds } from "../../services/returns.js";
+import { customerRateLimit, ipLimiters, RateLimiter } from "../../lib/rateLimit.js";
 import { currentLeasingPayGaps, getSettingsCached } from "../../services/settings.js";
 import {
   findPendingEmailChange,
@@ -36,7 +49,7 @@ import { signCustomerToken } from "../../lib/jwt.js";
 import { clearPhoneVerifyCookie, cookieMutationAllowed, readPhoneVerifyCookie, setPhoneVerifyCookie, setSessionCookies } from "../../lib/sessionCookies.js";
 import { requireCodeLogin, requireVerifyLogin } from "../../lib/phoneAuthMode.js";
 import { finishPhoneChange, forgetFinished, newBrowserSecret, repeatPhoneChange, startPhoneVerification } from "../../services/phoneVerification.js";
-import { peekWorkspace, revokeWorkspaceSessions } from "../../services/workspaceAuth.js";
+import { peekWorkspace } from "../../services/workspaceAuth.js";
 import { audit } from "../../lib/audit.js";
 
 export const publicMeRouter = Router();
@@ -111,8 +124,8 @@ publicMeRouter.get(
       where: { id: req.auth!.sub },
     });
     if (!customer) throw notFound("Хэрэглэгч олдсонгүй.");
-    const workspace = await peekWorkspace(customer.phone);
-    res.json({ data: { ...serializeCustomer(customer), workspace } });
+    const [workspace, cartCount, goods] = await Promise.all([peekWorkspace(customer.phone), cartPieces(customer.id), goodsCounts(customer.id)]);
+    res.json({ data: { ...serializeCustomer(customer), workspace, cartCount, arrivedCount: goods.arrived } });
   }),
 );
 
@@ -317,7 +330,7 @@ publicMeRouter.post(
   }),
 );
 
-/** POST /api/me/logout-all — энэ хэрэглэгчийн бүх төхөөрөмжийн сессийг хаана. */
+/** POST /api/me/logout-all — энэ хэрэглэгчийн бүх төхөөрөмжийн сессийг хаана. Ажилтны сесс тусдаа. */
 publicMeRouter.post(
   "/logout-all",
   asyncHandler(async (req, res) => {
@@ -326,11 +339,8 @@ publicMeRouter.post(
       where: { id: customerId },
       data: { tokenVersion: { increment: 1 } },
     });
-    // Энэ төхөөрөмж админаар нэвтэрсэн бол энгийн гарахтай адил админы сессийг мөн хаана.
-    const admin = await resolveAuth(req, "admin");
-    if (admin) await revokeWorkspaceSessions(admin.sub, `admin:${admin.sub}`);
     await forgetFinished(customerId);
-    setSessionCookies(req, res, { customer: null, admin: null });
+    setSessionCookies(req, res, { customer: null });
     clearPhoneVerifyCookie(req, res);
     await audit({
       actor: `customer:${customerId}`,
@@ -342,10 +352,120 @@ publicMeRouter.post(
   }),
 );
 
+const removeLimiter = customerRateLimit(30, 10 * 60 * 1000);
+
 const ordersQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(50).default(20),
 });
+
+/** GET /api/me/cart — төлөөгүй захиалгууд нь: аль ч төхөөрөмж дээр сагсанд гарна. */
+publicMeRouter.get(
+  "/cart",
+  requireCustomer,
+  asyncHandler(async (req, res) => {
+    const key = readCheckoutIdempotencyKey(req.headers["idempotency-key"]);
+    res.json({ data: await customerCart(req.auth!.sub, await currentLeasingPayGaps(), key ?? undefined) });
+  }),
+);
+
+const qtyBody = (min: number) => z.object({ qty: z.number().int().min(min).max(MAX_LINE_QTY) });
+const cartLineId = z.object({ id: z.string().min(1).max(60) });
+
+/** PATCH /api/me/cart/lines/:id — сагсанд буцсан барааны тоо. */
+publicMeRouter.patch(
+  "/cart/lines/:id",
+  requireCustomer,
+  validate({ params: cartLineId, body: qtyBody(1) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await setCartLine(req.auth!.sub, param(req, "id"), (req.body as { qty: number }).qty) });
+  }),
+);
+
+/** DELETE /api/me/cart/lines/:id */
+publicMeRouter.delete(
+  "/cart/lines/:id",
+  requireCustomer,
+  validate({ params: cartLineId }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await setCartLine(req.auth!.sub, param(req, "id"), 0) });
+  }),
+);
+
+/** PATCH /api/me/cart/:code — төлөөгүй захиалгын нэг барааг хасах (0), тоог солих. Үлдсэн бараа сагсанд буцна. */
+publicMeRouter.patch(
+  "/cart/:code",
+  requireCustomer,
+  removeLimiter,
+  validate({ params: z.object({ code: z.string().min(3).max(20) }), body: qtyBody(0).extend({ itemId: z.string().min(1) }) }),
+  asyncHandler(async (req, res) => {
+    const { itemId, qty } = req.body as { itemId: string; qty: number };
+    res.json({ data: await changeCartOrder(param(req, "code").toUpperCase(), req.auth!.sub, itemId, qty) });
+  }),
+);
+
+/** DELETE /api/me/cart/:code — мөнгө огт ороогүй захиалгаа сагснаас хасаж цуцална. */
+publicMeRouter.delete(
+  "/cart/:code",
+  requireCustomer,
+  removeLimiter,
+  validate({ params: z.object({ code: z.string().min(3).max(20) }) }),
+  asyncHandler(async (req, res) => {
+    await removeFromCart(param(req, "code").toUpperCase(), req.auth!.sub);
+    res.json({ data: { removed: true } });
+  }),
+);
+
+/** POST /api/me/qpay/invoice — хэд хэдэн захиалгын дэлгүүрийн дансны төлбөрт нэг QR. Дүнг сервер бодно. */
+publicMeRouter.post(
+  "/qpay/invoice",
+  requireCustomer,
+  customerRateLimit(40, 10 * 60 * 1000),
+  validate({ body: z.object({ codes: z.array(z.string().min(3).max(20)).min(1).max(MAX_COMBINED) }).strict() }),
+  asyncHandler(async (req, res) => {
+    res.status(201).json({ data: await issueCombinedQr(req.auth!.sub, (req.body as { codes: string[] }).codes) });
+  }),
+);
+
+/** POST /api/me/qpay/:invoiceId/verify — нийтийн QR төлөгдсөн эсэхийг нэг удаа шалгана. */
+publicMeRouter.post(
+  "/qpay/:invoiceId/verify",
+  requireCustomer,
+  customerRateLimit(30, 10 * 60 * 1000),
+  validate({ params: z.object({ invoiceId: z.string().min(3).max(120) }) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await verifyCombinedQr(req.auth!.sub, param(req, "invoiceId")) });
+  }),
+);
+
+/** GET /api/me/goods — «Миний захиалга»: бараа бүр нэг мөр, тоо, хуудаслалт сервер дээр. */
+publicMeRouter.get(
+  "/goods",
+  requireCustomer,
+  validate({ query: ordersQuery.extend({ state: z.enum(GOODS_TABS).default("all") }) }),
+  asyncHandler(async (req, res) => {
+    res.json(await customerGoods(req.auth!.sub, query<{ state: GoodsTab; page: number; pageSize: number }>(req), await currentLeasingPayGaps()));
+  }),
+);
+
+/** GET /api/me/goods/arrived — «Бүгдийг нэг дор авах»: ирсэн бараа, карго, хураамж, хаяг. `code` — нэг захиалгынх. */
+publicMeRouter.get(
+  "/goods/arrived",
+  requireCustomer,
+  validate({ query: z.object({ code: z.string().trim().min(3).max(20).transform((value) => value.toUpperCase()).optional() }) }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: await arrivedGoods(req.auth!.sub, query<{ code?: string }>(req).code) });
+  }),
+);
+
+/** POST /api/me/goods/fulfilment — өөр өөр захиалгын ирсэн барааг хамт, нэг хаягаар. Бүгд хадгалагдана, эсвэл аль нь ч үгүй. */
+publicMeRouter.post(
+  "/goods/fulfilment",
+  validate({ body: howToGetBody }),
+  asyncHandler(async (req, res) => {
+    res.json({ data: { orders: await chooseFulfilment(req.auth!.sub, req.body as HowToGet) } });
+  }),
+);
 
 /** GET /api/me/orders */
 publicMeRouter.get(
@@ -370,33 +490,34 @@ publicMeRouter.get(
         skip: (q.page - 1) * q.pageSize,
         take: q.pageSize,
         include: {
-          items: { include: { product: true, round: { include: { cargoFees: true } } } },
+          items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, ...FEE_INCLUDE } },
           batch: true,
           delivery: true,
-          payments: { where: { kind: "REFUND" }, select: { createdAt: true } },
+          payments: CUSTOMER_REFUNDS,
         },
       }),
       getSettingsCached(),
     ]);
 
-    const paidDays = await paidPayoutDaySet(
+    const paidIds = await paidRefundIds(
       req.auth!.sub,
       orders.flatMap((order) =>
-        refundPayoutDatesFor({ items: order.items, refunds: order.payments }),
+        refundPayoutDatesFor(order.payments),
       ),
     );
     const gaps = await currentLeasingPayGaps();
+    const out = await qtyWithCourier(prisma, { orderId: { in: orders.map((order) => order.id) } });
 
     res.json({
       data: orders.map((order) => {
-        const dates = refundPayoutDatesFor({ items: order.items, refunds: order.payments });
-        const refund = refundPayoutStatus(dates, paidDays);
+        const dates = refundPayoutDatesFor(order.payments);
+        const refund = refundPayoutStatus(dates, paidDaysOf(order.payments, paidIds));
         const leasing = serializeLeasing(order, gaps);
         const totals = computeTotals(order);
         return {
           code: order.code,
           status: order.status,
-          statusLabel: customerFacingStatusLabel(order),
+          statusLabel: customerFacingStatusLabel(order, order),
           subtotal: order.subtotal,
           deliveryFee: order.deliveryFee,
           storageFee: order.storageFee,
@@ -418,7 +539,12 @@ publicMeRouter.get(
           fulfilment: order.fulfilment,
           canChooseFulfilment: orderCanChooseFulfilment(order),
           itemCount: order.items.reduce((sum, i) => sum + i.qty, 0),
-          items: order.items.map((item) => publicOrderItem(item, paidDays)),
+          items: order.items.map((item) => ({
+            ...publicOrderItem(item, { rows: order.payments, paidIds }),
+            /** Ирээгүй ширхэг нь багцаар замд гарсан. Захиалгын бусад бараа хараахан гараагүй байж болно. */
+            onTheWay: isOnTheWay(order, item),
+            stateLabel: partsText(goodsParts(order, item), CUSTOMER_STATE_LABEL),
+          })),
           refundPayoutOn: refund.refundPayoutOn,
           refundPaid: refund.refundPaid,
           delivery: publicDelivery(order.delivery),
@@ -433,10 +559,14 @@ publicMeRouter.get(
             canChooseFulfilment: orderCanChooseFulfilment(order),
             batchEtaFrom: order.batch?.etaFrom,
             batchEtaTo: order.batch?.etaTo,
-            readyStock: !order.batch && order.items.every((item) => !item.arriveFrom),
+            readyStock: isReadyStockOrder(order),
+            ordered: isOrdered(order),
+            onTheWay: order.items.some((item) => isOnTheWay(order, item)),
           }),
           createdAt: order.createdAt.toISOString(),
           handedOverAt: toIso(order.handedOverAt),
+          /** Жолоочид байгаа ширхэг, мөрийн id-аар. Хүргэлтийн үлдсэн ширхэг нь бэлдэгдэж байна. */
+          withCourier: Object.fromEntries(order.items.flatMap((item) => (out.has(item.id) ? [[item.id, out.get(item.id)]] : []))),
         };
       }),
       meta: {

@@ -14,7 +14,7 @@ export function OrderMoney({ order }: { order: PublicOrder }) {
       <Line label="Барааны үнэ" value={money(order.subtotal)} />
       {order.isLeasing && (order.leasingFee ?? 0) > 0 && <Line label={leasingFeeCaption(order.leasingFee ?? 0, order.subtotal)} value={`${money(order.leasingFee ?? 0)}${order.leasingFeePaid ? "" : ", төлөөгүй"}`} />}
       {storage > 0 && <Line label="Агуулахын хураамж" value={money(storage)} />}
-      {cargo > 0 ? <Line label="Карго" value={money(cargo)} /> : !cancelled && order.status !== "HANDED_OVER" && <Line label="Карго" value="Ирсний дараа бодогдоно" />}
+      {cargo > 0 ? <Line label="Карго" value={money(cargo)} /> : !cancelled && order.status !== "HANDED_OVER" && <Line label="Карго" value={order.status === "ARRIVED" ? "Тооцоогүй байна" : "Ирсний дараа бодогдоно"} />}
       {order.refundedAmount > 0 && <Line label="Буцаасан" value={money(order.refundedAmount)} />}
       {paid > 0 && <Line label="Төлсөн" value={money(paid)} tone="text-ok" />}
       {order.dueAmount > 0 && !cancelled && <Line label={paid > 0 ? "Үлдэгдэл" : "Төлөх"} value={money(order.dueAmount)} tone="text-warn" />}

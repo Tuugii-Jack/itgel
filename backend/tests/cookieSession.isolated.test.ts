@@ -1,9 +1,9 @@
-import { randomInt } from 'node:crypto';
 import http from 'node:http';
 import jwt from 'jsonwebtoken';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { prisma } from '../src/prisma.js';
 import { randomIp, startApp } from './helpers/httpApp.js';
+import { phonePool } from './helpers/phones.js';
 import { seedAdmin } from './helpers/seedAdmin.js';
 
 const ORIGIN = 'http://localhost:3000';
@@ -44,13 +44,8 @@ async function call(
   return { status: res.status, text, json: JSON.parse(text), cookies };
 }
 
-async function freePhone(): Promise<string> {
-  for (;;) {
-    const phone = `9${String(randomInt(0, 10_000_000)).padStart(7, '0')}`;
-    const taken = await prisma.customer.findUnique({ where: { phone } });
-    if (!taken && !(await prisma.adminLoginPhone.findUnique({ where: { phone } }))) return phone;
-  }
-}
+const pool = phonePool();
+const freePhone = async () => (await pool)();
 
 async function login(phone: string): Promise<Result> {
   expect((await call('POST', '/api/auth/otp', { body: { phone } })).status).toBe(200);
@@ -79,13 +74,13 @@ describe('нэвтрэх хариу', () => {
     expect(result.cookies.itgel_a!.value).toMatch(JWT_LIKE);
     // Domain байхгүй — зөвхөн API host-д буцаж очно.
     expect(result.cookies.itgel_c!.attrs).toEqual(['HttpOnly', 'Max-Age=2592000', 'Path=/', 'SameSite=Lax', 'Secure']);
-    expect(result.cookies.itgel_a!.attrs).toEqual(['HttpOnly', 'Max-Age=43200', 'Path=/', 'SameSite=Lax', 'Secure']);
+    expect(result.cookies.itgel_a!.attrs).toEqual(['HttpOnly', 'Max-Age=604800', 'Path=/', 'SameSite=Lax', 'Secure']);
   });
 
-  it('энгийн хэрэглэгч нэвтрэхэд өмнөх админы cookie арилна', async () => {
+  it('энгийн хэрэглэгч нэвтрэхэд энэ хөтчийн админы cookie-г хөндөхгүй', async () => {
     const result = await login(await freePhone());
     expect(result.json.data.workspace).toBeNull();
-    expect(result.cookies.itgel_a).toMatchObject({ value: '', attrs: expect.arrayContaining(['Max-Age=0']) });
+    expect(result.cookies).not.toHaveProperty('itgel_a');
   });
 
   it('утас солиход cookie шинэчлэгдэнэ, хариунд токен байхгүй', async () => {
@@ -164,12 +159,12 @@ describe('сессийн төгсгөл', () => {
     expect((await call('GET', '/api/admin/auth/me', { cookie })).status).toBe(401);
   });
 
-  it('12 цагийн дараа админ дахин нэвтэрнэ, хэрэглэгч хэвээр', async () => {
+  it('7 хоногийн дараа админ дахин нэвтэрнэ, хэрэглэгч хэвээр', async () => {
     const { result } = await adminLogin();
     const cookie = cookieOf(result, 'itgel_c', 'itgel_a');
     const { iat, exp } = jwt.decode(result.cookies.itgel_a!.value) as { iat: number; exp: number };
-    expect(exp - iat).toBe(12 * 60 * 60);
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 12 * 60 * 60 * 1000 - 60_000 });
+    expect(exp - iat).toBe(7 * 24 * 60 * 60);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 7 * 24 * 60 * 60 * 1000 - 60_000 });
     try {
       expect((await call('GET', '/api/admin/auth/me', { cookie })).status).toBe(200);
       vi.setSystemTime(Date.now() + 2 * 60_000);

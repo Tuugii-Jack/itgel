@@ -1,85 +1,38 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
-import { dayKey } from "@/lib/format";
-import { useOnKeyChange } from "@/lib/syncKey";
+import { useMonthQuery } from "@/lib/useMonthQuery";
+import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
 import type { HandoverHistory } from "@/types";
 
+/** Өгсөн түүх сараар. Сар, өдөр нь URL-д. */
 export function useHandoverHistory() {
-  const today = useMemo(() => new Date(), []);
-  const todayKey = dayKey(today);
-  const years = useMemo(() => {
-    const list: number[] = [];
-    for (let y = today.getFullYear() + 1; y >= today.getFullYear() - 4; y--) list.push(y);
-    return list;
-  }, [today]);
-
-  const [year, setYear] = useState(today.getFullYear());
-  const [month, setMonth] = useState(today.getMonth() + 1);
+  const { year, month, key, today } = useMonthQuery();
+  const [dayRaw] = useWorkspaceQuery("day");
   const [history, setHistory] = useState<HandoverHistory | null>(null);
-  const [historyLoading, setHistoryLoading] = useState(false);
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [openDate, setOpenDate] = useState<string | null>(todayKey);
-  const [todayTake, setTodayTake] = useState<{
-    cash: number;
-    card: number;
-    bank: number;
-  } | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const requests = useRef(0);
 
-  const loadHistory = useCallback(async (y: number, m: number) => {
-    setHistoryLoading(true);
-    setHistoryError(null);
+  const load = useCallback(async () => {
+    const request = ++requests.current;
+    setLoading(true);
+    setError(null);
     try {
-      const data = await adminApi.handoverHistory(y, m);
-      setHistory(data);
-      const now = new Date();
-      if (y === now.getFullYear() && m === now.getMonth() + 1) {
-        const day = data.days.find((d) => d.date === dayKey(now));
-        setTodayTake({ cash: day?.cash ?? 0, card: day?.card ?? 0, bank: day?.bank ?? 0 });
-      }
+      const data = await adminApi.handoverHistory(year, month);
+      if (request === requests.current) setHistory(data);
     } catch (e) {
-      setHistory(null);
-      setHistoryError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
+      if (request === requests.current) setError(e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
     } finally {
-      setHistoryLoading(false);
+      if (request === requests.current) setLoading(false);
     }
-  }, []);
+  }, [year, month]);
+  useEffect(() => {
+    const current = requests;
+    const cancel = deferEffect(() => { void load(); });
+    return () => { cancel(); current.current++; };
+  }, [load]);
 
-  useEffect(
-    () => deferEffect(() => { void loadHistory(year, month); }),
-    [year, month, loadHistory],
-  );
-
-  const historyKey = history
-    ? `${history.year}-${history.month}:${history.days.map((d) => d.date).join(",")}`
-    : "";
-  const openOk = Boolean(openDate && history?.days.some((d) => d.date === openDate));
-  useOnKeyChange(`${historyKey}|${openOk ? openDate : ""}`, () => {
-    if (!history || openOk) return;
-    setOpenDate(history.days[0]?.date ?? null);
-  });
-
-  const goToToday = () => {
-    const now = new Date();
-    setYear(now.getFullYear());
-    setMonth(now.getMonth() + 1);
-    setOpenDate(dayKey(now));
-    void loadHistory(now.getFullYear(), now.getMonth() + 1);
-  };
-
-  return {
-    year,
-    month,
-    years,
-    history,
-    historyLoading,
-    historyError,
-    openDate,
-    todayTake,
-    setYear,
-    setMonth,
-    setOpenDate,
-    loadHistory,
-    goToToday,
-  };
+  const day = history?.days.find((entry) => entry.date === dayRaw) ?? history?.days.find((entry) => entry.date === today) ?? history?.days[0] ?? null;
+  return { monthKey: key, today, history, loading, error, load, day, setMonth: (next: string) => updateWorkspaceQuery({ month: next === today.slice(0, 7) ? null : next, day: null }), setDay: (next: string) => updateWorkspaceQuery({ day: next }) };
 }

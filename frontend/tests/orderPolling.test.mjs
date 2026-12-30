@@ -91,3 +91,16 @@ test("success page polls an extra unpaid shop order", () => {
   assert.equal(shouldPollSuccess(leasing({ leasingFeePaid: true }), shopUnpaid()), true);
   assert.equal(shouldPollSuccess(leasing(), leasing()), false);
 });
+
+test("бараа ирж, авах аргаа сонгосны дараа каргогоо захиалгын хуудаснаас төлнө: өөрөө авах ч гэсэн", () => {
+  const cargo = (over) => shopUnpaid({ status: "ARRIVED", paymentState: "PARTIAL", dueAmount: 10000, paidAmount: 100000, items: [{ itemStatus: "arrived", fulfilment: null }], ...over });
+  assert.equal(isTrackPaymentOpen(cargo()), false, "эхлээд авах аргаа сонгоно");
+  for (const fulfilment of ["PICKUP", "DELIVERY"]) {
+    assert.equal(isTrackPaymentOpen(cargo({ fulfilment })), true, fulfilment);
+    assert.equal(isTrackPaymentOpen(cargo({ fulfilment, cargoPayMethod: "CASH" })), true, `${fulfilment}: бэлэн мөнгө авахаа больсон`);
+    assert.equal(isTrackPaymentOpen(cargo({ fulfilment, status: "IN_TRANSIT" })), true, `${fulfilment}: нэг хэсэг нь ирсэн`);
+    assert.equal(isTrackPaymentOpen(cargo({ fulfilment, status: "IN_TRANSIT", items: [{ itemStatus: "waiting", fulfilment: null }] })), false, `${fulfilment}: юу ч ирээгүй`);
+  }
+  assert.equal(isTrackPaymentOpen(cargo({ fulfilment: "PICKUP", paidAmount: 0, dueAmount: 110000, paymentState: "UNPAID" })), true, "барааны үнэ ч дутуу");
+  assert.equal(isTrackPaymentOpen(cargo({ fulfilment: "PICKUP", dueAmount: 0, paymentState: "PAID" })), false);
+});

@@ -1,11 +1,14 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ProductImage } from "@/components/ProductImage";
 import { Pressable } from "@/components/ui";
 
-/** Утсанд хажуу тийш гүйлгэнэ, компьютерт доорх жижиг зургаар солино. Зураг бүр нэг л удаа татагдана. */
-export function ProductGallery({ images, alt }: { images: readonly string[]; alt: string }) {
+/**
+ * Утсанд хажуу тийш гүйлгэнэ, компьютерт доорх жижиг зургаар солино. Зураг бүр нэг л удаа татагдана.
+ * `wanted` — сонгосон өнгө, кодын зураг: солигдох бүрд түүнийг харуулна. Зөвхөн зургийн мөр гүйнэ, хуудас хөдлөхгүй.
+ */
+export function ProductGallery({ images, alt, wanted }: { images: readonly string[]; alt: string; wanted?: { url: string } | null }) {
   const list = images.length > 0 ? images : [null];
   const [active, setActive] = useState(0);
   const strip = useRef<HTMLDivElement>(null);
@@ -14,6 +17,10 @@ export function ProductGallery({ images, alt }: { images: readonly string[]; alt
     el?.scrollTo({ left: index * el.clientWidth });
     setActive(index);
   };
+  useEffect(() => {
+    const el = strip.current, index = wanted ? images.indexOf(wanted.url) : -1;
+    if (el && index >= 0) el.scrollTo({ left: index * el.clientWidth });
+  }, [wanted, images]);
   return (
     <div className="min-w-0">
       <div className="relative">
@@ -26,11 +33,11 @@ export function ProductGallery({ images, alt }: { images: readonly string[]; alt
           className="no-scrollbar flex snap-x snap-mandatory overflow-x-auto bg-surface-2 lg:rounded-[22px]"
         >
           {list.map((src, i) => (
-            <ProductImage key={i} src={src} alt={i === 0 ? alt : `${alt}, ${i + 1}`} eager={i === 0} className="aspect-square w-full shrink-0 snap-center object-cover" />
+            <ProductImage key={i} src={src} alt={i === 0 ? alt : `${alt}, ${i + 1}`} eager={i === 0} sizes="(min-width: 1024px) 560px, 100vw" className="aspect-square w-full shrink-0 snap-center object-cover" />
           ))}
         </div>
         {list.length > 1 && (
-          <span aria-hidden className="tnum absolute right-3 bottom-3 rounded-full bg-ink px-3 py-1 text-[13px] leading-[1.4] font-semibold text-white lg:hidden">
+          <span aria-hidden className="tnum absolute right-3 bottom-3 rounded-full bg-ink px-3 py-1 text-[14px] leading-[1.4] font-semibold text-white lg:hidden">
             {active + 1} / {list.length}
           </span>
         )}
@@ -45,7 +52,7 @@ export function ProductGallery({ images, alt }: { images: readonly string[]; alt
               onClick={() => show(i)}
               className={`overflow-hidden rounded-[14px] border-[3px] ${i === active ? "border-secondary" : "border-transparent hover:border-primary-muted"}`}
             >
-              <ProductImage src={src} alt="" className="aspect-square w-full rounded-[10px] object-cover" />
+              <ProductImage src={src} alt="" sizes="110px" className="aspect-square w-full rounded-[10px] object-cover" />
             </Pressable>
           ))}
         </div>

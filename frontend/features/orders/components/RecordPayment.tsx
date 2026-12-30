@@ -1,59 +1,69 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Landmark, Check } from "lucide-react";
+import { useState } from "react";
 import { Select } from "@/components/admin/shared";
-import { Button, Card, Field, Input, LinkButton } from "@/components/ui";
-import { money } from "@/lib/format";
-import { parseMoneyInput } from "@/lib/moneyInput";
+import { Button, ErrorNote, Field } from "@/components/ui";
+import { orderAttempts } from "@/lib/orderAttempt";
+import { useSettled } from "@/lib/useSettled";
+import type { ManualPaymentBody } from "@/types";
+import { manualPayBody, manualPayReady, NO_PAYMENT, type ManualDraft } from "../lib/manualPay";
+import { ManualPayFields, ManualPayReview } from "./ManualPay";
 
-export function RecordPayment({ orderCode, recipients, disabled, loading, onSubmit }: {
-  orderCode: string;
+/** Карт, бэлэн, дансаар авсан мөнгө: бичээд, тулгаж шалгаад бүртгэнэ. Зөвхөн үндсэн ADMIN; сервер мөн шалгана. */
+export function RecordPayment({ orderTitle, customer, recipients, disabled, error, onSubmit }: {
+  orderTitle: string;
+  customer: string;
   recipients: { payeeKind: 'SHOP' | 'LEASING'; label: string; dueAmount: number }[];
-  disabled: boolean; loading: boolean;
-  onSubmit: (body: { amount: number; method: 'BANK_TRANSFER'; reference: string; payeeKind: 'SHOP' | 'LEASING' }) => Promise<void>;
+  disabled: boolean;
+  error?: string;
+  /** `key` — нэг маягтын нэг түлхүүр: хариу нь тасраад дахин дарахад сервер хоёр дахь төлбөр бүртгэхгүй. */
+  onSubmit: (body: ManualPaymentBody, key: string) => Promise<unknown>;
 }) {
-  const first = recipients.find((row) => row.dueAmount > 0) ?? recipients[0];
-  const [payee, setPayee] = useState<'SHOP' | 'LEASING'>(first?.payeeKind ?? 'SHOP');
-  const [amount, setAmount] = useState(String(first?.dueAmount ?? ''));
-  const [reference, setReference] = useState('');
+  const open = recipients.filter((row) => row.dueAmount > 0);
+  const [payee, setPayee] = useState<'SHOP' | 'LEASING'>((open[0] ?? recipients[0])?.payeeKind ?? 'SHOP');
+  const [typed, setDraft] = useState<ManualDraft>(NO_PAYMENT);
   const [review, setReview] = useState(false);
-  const submitting = useRef(false);
-  const recipient = recipients.find((row) => row.payeeKind === payee);
-  const parsed = parseMoneyInput(amount, recipient?.dueAmount ?? 0);
-  const valid = parsed !== null && reference.trim().length > 0 && reference.trim().length <= 120;
+  const [running, setRunning] = useState(false);
+  const [attempts] = useState(orderAttempts);
+  const settled = useSettled(review);
+  const recipient = recipients.find((row) => row.payeeKind === payee), due = recipient?.dueAmount ?? 0;
+  const bankOnly = payee === 'LEASING', draft: ManualDraft = bankOnly ? { ...typed, method: 'BANK_TRANSFER' } : typed;
+  const ready = manualPayReady(draft, due);
   const submit = async () => {
-    if (submitting.current || disabled || loading || !valid || parsed === null) return;
-    submitting.current = true;
-    try { await onSubmit({ amount: parsed, method: 'BANK_TRANSFER', reference: reference.trim(), payeeKind: payee }); setReview(false); }
-    finally { submitting.current = false; }
+    if (!ready) return;
+    const body = { ...manualPayBody(draft, due), payeeKind: payee };
+    setRunning(true);
+    try { await onSubmit(body, attempts.keyFor(body)); }
+    finally { setRunning(false); }
   };
-  return <Card className="overflow-hidden border-secondary-muted">
-    <div className="flex items-center gap-3 border-b border-secondary-muted bg-secondary-soft px-5 py-4">
-      <Landmark className="h-5 w-5 text-secondary" aria-hidden="true" />
-      <div><div className="text-[15px] font-medium">Дансаар орсон төлбөр</div><div className="mt-0.5 text-[12px] text-ink-2">Зөвхөн үндсэн админ бүртгэнэ</div></div>
-    </div>
-    <form className="p-5" onSubmit={(event) => { event.preventDefault(); if (review) void submit(); else if (valid) setReview(true); }}>
-      <fieldset disabled={disabled || loading} className="m-0 flex min-w-0 flex-col gap-4 border-0 p-0">
-        {review ? <>
-          <div className="rounded-xl border border-line bg-surface p-4 text-[13px]">
-            <div className="mb-3 font-medium">Бүртгэхээс өмнө тулган шалгах</div>
-            <div className="flex justify-between gap-3"><span className="text-muted">Захиалга</span><strong className="tnum">{orderCode}</strong></div>
-            <div className="mt-2 text-ink-2">{recipient?.label}</div>
-            <div className="my-3 tnum text-[24px] font-medium text-ink">{parsed !== null ? money(parsed) : '—'}</div>
-            <div className="break-all text-muted">Гүйлгээ: {reference}</div>
-          </div>
-          <p className="m-0 text-[12px] leading-relaxed text-ink-2">Дансанд мөнгө орсныг шалгасан бол бүртгэнэ. QPay-ээр орсон мөнгийг энд давхар нэмэхгүй.</p>
-          <Button full type="submit" disabled={!valid} loading={loading}><Check className="mr-2 h-4 w-4" aria-hidden="true" />Дансанд орсныг шалгасан — бүртгэх</Button>
-          <Button variant="ghost" full onClick={() => setReview(false)}>Буцаж засах</Button>
-        </> : <>
-          {recipients.length > 1 ? <Field label="Мөнгө орсон хүлээн авагч"><Select value={payee} onChange={(value) => { const next = recipients.find((row) => row.payeeKind === value); if (next) { setPayee(next.payeeKind); setAmount(String(next.dueAmount)); } }} options={recipients.map((row) => ({ value: row.payeeKind, label: row.label }))} className="w-full" /></Field> : <div className="text-[13px] text-ink-2">{recipient?.label}</div>}
-          <Field label="Орсон дүн" hint={`Үлдэгдэл ${money(recipient?.dueAmount ?? 0)}`}><Input value={amount} onChange={setAmount} inputMode="numeric" aria-invalid={amount.length > 0 && parsed === null} /></Field>
-          <LinkButton onClick={() => setAmount(String(recipient?.dueAmount ?? 0))} className="self-end text-[12px]">Үлдэгдэл дүнг оруулах</LinkButton>
-          <Field label="Банкны гүйлгээний дугаар" hint="Банкны нэр + давтагдашгүй дугаар. Гүйлгээний тайлбар биш."><Input value={reference} onChange={setReference} maxLength={120} placeholder="Жишээ: KHAN-4821" /></Field>
-          <Button full type="submit" disabled={!valid}>Бүртгэлээ шалгах</Button>
-        </>}
-      </fieldset>
+  return (
+    <form
+      className="flex flex-col gap-3.5 border-t border-line px-4 py-5 lg:px-6"
+      onSubmit={(event) => {
+        event.preventDefault();
+        event.currentTarget.querySelector<HTMLButtonElement>("[data-go]")?.click();
+      }}
+    >
+      <div>
+        <h3 className="m-0 text-[18px] font-bold text-secondary">Төлбөр бүртгэх</h3>
+        <p className="mt-1 mb-0 text-[15px] leading-[1.45] text-ink-2">QPay-ээр орсныг энд давхар бүртгэхгүй. Нээлттэй QR байвал эхлээд хаагдана.</p>
+      </div>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {review ? (
+        <>
+          <ManualPayReview draft={draft} due={due} customer={customer} orderTitle={orderTitle} payee={recipient?.label} />
+          <Button data-go="" full size="bar" disabled={!settled || (disabled && !running)} busyText="Бүртгэж байна…" onClick={submit}>Тийм, бүртгэх</Button>
+          <Button variant="outline" full disabled={running} onClick={() => setReview(false)}>Буцаж засах</Button>
+        </>
+      ) : (
+        <>
+          {recipients.length > 1
+            ? <Field label="Мөнгө орсон хүлээн авагч"><Select value={payee} onChange={(value) => { const next = recipients.find((row) => row.payeeKind === value); if (next) { setPayee(next.payeeKind); setDraft(NO_PAYMENT); } }} options={recipients.map((row) => ({ value: row.payeeKind, label: row.label }))} className="w-full" /></Field>
+            : <div className="text-[15px] text-ink-2">{recipient?.label}</div>}
+          <ManualPayFields draft={draft} due={due} bankOnly={bankOnly} onChange={(patch) => setDraft((old) => ({ ...old, ...patch, ...(patch.method && patch.method !== old.method && { reference: "" }) }))} />
+          <Button data-go="" variant="outline" full size="bar" disabled={!ready} onClick={() => setReview(true)}>Үргэлжлүүлэх</Button>
+        </>
+      )}
     </form>
-  </Card>;
+  );
 }

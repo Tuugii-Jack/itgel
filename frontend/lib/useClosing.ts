@@ -16,6 +16,8 @@ function subscribe(listener: () => void) {
     timer = undefined;
   };
 }
+/** Дараагийн секундийг хүлээлгүй: серверийн цаг дөнгөж мэдэгдсэн. */
+export const tickClosing = () => listeners.forEach((notify) => notify());
 const never = () => () => {};
 
 /**

@@ -1,14 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useSyncExternalStore, type ReactNode } from "react";
-import { CopyCode } from "@/components/shop/CopyCode";
+import type { ReactNode } from "react";
 import { OrderContact } from "@/components/shop/OrderContact";
-import { Qr } from "@/components/Qr";
 import { buttonClass, LinkPending, Slant } from "@/components/ui";
 import { BellIcon, BoxIcon, CheckIcon, CloseIcon, TruckIcon } from "@/components/ui/icons";
 import { OrderItemList } from "@/features/orders/components/OrderItemList";
 import { OrderMoney } from "@/features/orders/components/OrderMoney";
+import { ON_ARRIVAL } from "@/features/orders/lib/goods";
 import { money, phoneLabel, rangeLabel, refundPayoutLabel } from "@/lib/format";
 import { LEAD_TIME } from "@/lib/shopFacts";
 import type { OrderItem, PublicOrder, Store } from "@/types";
@@ -29,13 +28,12 @@ export function PaidOrder({ orders, store }: { orders: PublicOrder[]; store: Sto
         <div>
           <Slant className={`h-[76px] w-[92px] lg:h-[96px] lg:w-[116px] [&>svg]:size-10 ${cancelled ? "bg-danger-bg text-danger" : "bg-primary text-secondary"}`}>{cancelled ? <CloseIcon /> : <CheckIcon />}</Slant>
           <h1 className="m-0 mt-[22px] text-[36px] leading-[1.08] font-extrabold tracking-[-0.04em] text-secondary lg:text-[56px]">
-            {cancelled ? "Захиалга цуцлагдсан" : leasing ? "Шимтгэл орлоо, захиалга үүслээ" : "Төлбөр орлоо, баярлалаа"}
+            {cancelled ? "Захиалга цуцлагдсан" : leasing ? "Шимтгэл орлоо, баярлалаа" : "Төлбөр орлоо, баярлалаа"}
           </h1>
-          <p className="tnum mt-3 mb-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-[18px] leading-[1.5] text-ink-2">
-            {cancelled ? (order.refundPayoutOn ? refundPayoutLabel(order.refundPayoutOn, order.refundPaid) : "Асуулт байвал бидэнтэй холбогдоно уу.") : `${money(paid)}.`}
-            <span>Захиалгын код</span> <CopyCode code={order.code} />
+          <p className="tnum mt-3 mb-0 text-[18px] leading-[1.5] text-ink-2">
+            {cancelled ? (order.refundPayoutOn ? refundPayoutLabel(order.refundPayoutOn, order.refundPaid) : "Асуулт байвал бидэнтэй холбогдоно уу.") : `${money(paid)} төлсөн. Бараа тань «Миний захиалга»-д орлоо.`}
           </p>
-          {orders.length > 1 && <p className="tnum mt-1 mb-0 text-[16px] text-ink-2">Тусдаа захиалга: {orders.slice(1).map((row) => row.code).join(", ")}</p>}
+          {!cancelled && <p className="mt-2 mb-0 text-[18px] leading-[1.5] font-semibold">Бараагаа авахдаа утасны дугаар, нэрээ хэлнэ.</p>}
         </div>
 
         {!cancelled && (
@@ -45,14 +43,18 @@ export function PaidOrder({ orders, store }: { orders: PublicOrder[]; store: Sto
               {items.map(({ item, order: row }) => (
                 <Step key={item.id} icon={isReady(item) ? <BoxIcon /> : <TruckIcon />} title={item.name}>{arrivalOf(item, row)}</Step>
               ))}
-              <Step icon={<BellIcon />} title="Ирмэгц мэдэгдэнэ">
+              {items.length > 0 && items.every(({ item }) => isReady(item)) ? (
+                <Step icon={<BellIcon />} title={leasing ? "Барааны үнээ төлнө" : "Авах аргаа сонгоно"}>
+                  {leasing ? "Барааны үнээ бүрэн төлсний дараа авна." : "«Миний захиалга» хэсэгт дэлгүүрээс өөрөө авах, эсвэл хүргүүлэхээ сонгоно."}
+                </Step>
+              ) : <Step icon={<BellIcon />} title="Ирмэгц мэдэгдэнэ">
                 {phoneLabel(order.customer.phone)} дугаарт SMS очно. {leasing ? "Барааны үнээ бүрэн төлсний дараа авна." : "Тэр үед авах аргаа сонгож, каргогоо төлнө."}
-              </Step>
+              </Step>}
             </ul>
           </section>
         )}
         <div className="mt-7 flex flex-wrap gap-2.5 lg:col-start-1 lg:mt-0">
-          <Link href={`/t/${order.code}`} className={`${buttonClass({ size: "lg" })} flex-[1_1_200px] lg:flex-none lg:px-9`}>Захиалгаа харах<LinkPending /></Link>
+          <Link href="/t" className={`${buttonClass({ size: "lg" })} flex-[1_1_200px] lg:flex-none lg:px-9`}>Миний захиалга<LinkPending /></Link>
           <Link href="/" className={`${buttonClass({ variant: "outline", size: "lg" })} flex-[1_1_200px] lg:flex-none lg:px-9`}>Дахин бараа үзэх<LinkPending /></Link>
         </div>
       </div>
@@ -64,7 +66,6 @@ export function PaidOrder({ orders, store }: { orders: PublicOrder[]; store: Sto
           {leasing && !cancelled && order.payPlan && <div className="mt-8"><PaySchedule plan={order.payPlan} /></div>}
         </section>
         <div className="flex flex-col gap-6">
-          {!cancelled && <TrackQr code={order.code} />}
           {contacts.map((row) => <OrderContact key={row.code} order={row} hours={store?.workHours} />)}
         </div>
       </div>
@@ -76,6 +77,7 @@ const isReady = (item: OrderItem) => item.itemStatus === "arrived" || (item.arri
 
 function arrivalOf(item: OrderItem, order: PublicOrder): string {
   if (isReady(item)) return order.isLeasing ? "Бэлэн байна." : "Бэлэн байна. Дэлгүүрээс авах, эсвэл хүргүүлэх боломжтой.";
+  if (item.onTheWay) return `Замд. ${ON_ARRIVAL}.`;
   const from = order.nextAction?.etaFrom ?? item.arriveFrom;
   const to = order.nextAction?.etaTo ?? item.arriveTo ?? from;
   return from && to ? `${rangeLabel(from, to)}-нд ирнэ.` : `${LEAD_TIME} ирнэ.`;
@@ -90,16 +92,3 @@ const Step = ({ icon, title, children }: { icon: ReactNode; title: string; child
     </span>
   </li>
 );
-
-const never = () => () => {};
-
-/** Дэлгүүрт ирэхэд ажилтан уншуулах QR: захиалгын хуудасны хаяг. */
-function TrackQr({ code }: { code: string }) {
-  const origin = useSyncExternalStore(never, () => window.location.origin, () => "");
-  return (
-    <section className="flex flex-wrap items-center gap-5 rounded-[20px] bg-surface p-5">
-      <Qr value={origin ? `${origin}/t/${code}` : code} size={112} />
-      <p className="m-0 min-w-0 flex-[1_1_180px] text-[16px] leading-[1.5] text-ink-2">Бараагаа авахдаа энэ кодыг ажилтанд үзүүлнэ.</p>
-    </section>
-  );
-}

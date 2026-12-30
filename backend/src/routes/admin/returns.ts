@@ -50,12 +50,14 @@ adminReturnsRouter.post(
     body: z.object({
       days: z.array(z.string().trim()).min(1).max(3),
       customerIds: z.array(z.string().trim().min(1)).min(1).max(200),
+      /** Жагсаалтад харагдаж байсан нийт дүн, хэрэглэгч бүрээр. */
+      seen: z.record(z.string().min(1).max(60), z.number().int().min(0)).optional(),
     }),
   }),
   asyncHandler(async (req, res) => {
-    const body = req.body as { days: string[]; customerIds: string[] };
+    const body = req.body as { days: string[]; customerIds: string[]; seen?: Record<string, number> };
     const days = parsePayoutDays(body.days);
-    res.json({ data: await confirmRefundPayouts(days, body.customerIds, actorOf(req)) });
+    res.json({ data: await confirmRefundPayouts(days, body.customerIds, actorOf(req), body.seen) });
   }),
 );
 

@@ -1,6 +1,13 @@
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 import { ZodError, type ZodTypeAny } from 'zod';
 import { badRequest } from '../lib/errors.js';
+import { hasNullCharacter } from '../lib/inputs.js';
+
+/** Санд хадгалагдахгүй, хайлтад 500 өгдөг үл харагдах тэмдэгтийг бүх замд эхэнд нь буцаана. */
+export function rejectNullCharacters(req: Request, _res: Response, next: NextFunction): void {
+  const bad = /%00/.test(req.url) || req.url.includes('\u0000') || hasNullCharacter(req.body);
+  next(bad ? badRequest('Бичвэрт зөвшөөрөгдөөгүй үл харагдах тэмдэгт байна. Арилгаад дахин оролдоно уу.') : undefined);
+}
 
 /** Бүх endpoint дээр zod-оор шалгана. */
 export function validate<TBody extends ZodTypeAny, TQuery extends ZodTypeAny, TParams extends ZodTypeAny>(schemas: {
@@ -23,9 +30,11 @@ export function validate<TBody extends ZodTypeAny, TQuery extends ZodTypeAny, TP
       next();
     } catch (error) {
       if (error instanceof ZodError) {
+        // Талбарын өөрийн монгол тайлбар байвал юуг засахыг нь шууд хэлнэ.
+        const own = error.issues.find((issue) => /[а-яөүё]/i.test(issue.message));
         next(
           badRequest(
-            'Оруулсан утга буруу байна.',
+            own?.message ?? 'Оруулсан утга буруу байна.',
             error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
           ),
         );

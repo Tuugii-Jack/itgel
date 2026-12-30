@@ -34,7 +34,7 @@
 - **Жагсаалт**: компьютерт хүснэгт, утсанд карт. Хажуу тийш гүйлгэдэг хүснэгт утсанд үлдээхгүй.
 - **Шүүлтүүр**: компьютерт таб, утсанд гүйдэг товчнууд, тоо нь хажууд. Сонголт одоогийнх шиг URL-д хадгалагдана.
 - **Баталгаажуулах асуулт**: мөнгө, устгах, SMS үйлдэлд хуудсан дээрээ асууна.
-- **Утасны доод цэс**: дэлгүүр 4, админ 5, лизинг 5 товч.
+- **Утасны доод цэс**: дэлгүүр 4, админ 5, лизинг 5 товч. Тоо нь дугуй тэмдэг: яаралтай нь `danger`, бусад нь `secondary`, 99-өөс их бол «99+».
 
 ## Дарсны дараах хариу — бүх дэлгэцэд нэг дүрэм
 Загвар: `Feel`, `FeelDesk` (`eh/Feel.html`-ийг хөтчөөр нээж товчийг нь дарж болно).
@@ -45,6 +45,7 @@
 - **Хуудас солих:** дарсан холбоос, карт тэр дороо тэмдэглэгдэнэ (`useLinkStatus`). Хуудас бүр өөрийн хэлбэртэй `loading.tsx`-тэй. Ачааллын хэлбэрийн хэмжээ бодит агуулгатай тэнцүү: хуудас үсрэхгүй.
 - **Дахин ачаалах, шүүх, хуудаслах:** хуучин жагсаалт бүдгэрч үлдэнэ, дээд талд нарийн зурвас гүйнэ. Хоосорч анивчихгүй. Ачааллын хэлбэр зөвхөн анх удаа.
 - 0.2 секундээс богино хүлээлтэд эргэлдэгч гаргахгүй. Гарсан бол 0.4 секундээс өмнө алга болгохгүй.
+- **Мэдэгдэл** доорх товчийг халхлахгүй: амжилтынх нь товчгүй зайд дээшилнэ, зай олдохгүй бол товшилт доорх товчиндоо очно. Үйлдэлтэй, алдааны мэдэгдэл дарагдана (`lib/toast.tsx`).
 - 5 секунд өнгөрвөл «Удаж байна. Хүлээгээрэй…», хугацаа дуусвал алдааны төлөв.
 - **Шууд өөрчлөх (сервер хүлээхгүй):** сагсны тоо, шүүлтүүр, таб, нээх хаах. **Сервер баталсны дараа л «Боллоо» гэнэ:** мөнгө, захиалга, SMS, бараа олгох, устгах, эрх.
 - Цонх, цэс, доод хуудас 0.15–0.2 секундэд нээгдэнэ. Зөвхөн `transform`, `opacity`. `prefers-reduced-motion` үед хөдөлгөөнгүй.
@@ -80,7 +81,7 @@
 | MHandList + MHand / AHand | `/workspace/shop/handover` |
 | MDeliver / ADeliver | `/workspace/shop/deliveries` |
 | MReturn / AReturn | `/workspace/shop/returns` |
-| MBatches / ABatches, MBatch / ABatch | `/workspace/shop/batches`, багцын дэлгэрэнгүй |
+| MCargo / ACargo | `/workspace/shop/cargo`: Хэвлэх, Замд, Ирсэн, SMS |
 | MProducts / AProducts, MProductEdit / AProductEdit | `/workspace/shop/products` |
 | MRelease / ARelease | гаргалт үүсгэх, засах |
 | MPre / APre, MReady / AReady | `/workspace/shop/preorders`, `/workspace/shop/ready` |
@@ -91,7 +92,7 @@
 | MArchive / AArchive | `/workspace/shop/archive` |
 | MStore / AStore, MAds / AAds | `/workspace/shop/storefront`, `/workspace/shop/ads` |
 | MSettings / ASettings, MAccount / AAccount | `/workspace/shop/settings`, `/workspace/shop/account` |
-| MMenu | админы утасны «Цэс» |
+| MMenu | админы утасны «Цэс»: `/workspace/shop/menu` |
 | NToday / LToday | `/workspace/leasing/today` |
 | NOrders / ALeasing, NOrder / LOrder | `/workspace/leasing`, захиалгын дэлгэрэнгүй |
 | NCust / LCust, NSms / LSms | `/workspace/leasing/customers`, `/workspace/leasing/sms` |

@@ -18,7 +18,7 @@ export type ArrivalSmsOrder = {
 
 export type ArrivalSmsDecision =
   | { ok: true }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; kind: 'not_arrived' | 'handed_over' | 'closed' };
 
 function itemArrived(item: ArrivalSmsItem): boolean {
   if (item.cancelledAt) return false;
@@ -35,17 +35,17 @@ export function itemsAwaitingHandover(items: ArrivalSmsItem[]): ArrivalSmsItem[]
  * Хэсэгчлэн ирсэн захиалгад зөвхөн ирсэн үлдэгдэлтэй бол зөвшөөрнө.
  */
 export function arrivalSmsEligibility(order: ArrivalSmsOrder): ArrivalSmsDecision {
-  if (order.deletedAt) return { ok: false, reason: 'Устгасан захиалга.' };
-  if (order.status === 'CANCELLED') return { ok: false, reason: 'Цуцлагдсан захиалга.' };
-  if (order.status === 'HANDED_OVER') return { ok: false, reason: 'Барааг хүлээлгэн өгсөн.' };
+  if (order.deletedAt) return { ok: false, reason: 'Устгасан захиалга.', kind: 'closed' };
+  if (order.status === 'CANCELLED') return { ok: false, reason: 'Цуцлагдсан захиалга.', kind: 'closed' };
+  if (order.status === 'HANDED_OVER') return { ok: false, reason: 'Барааг хүлээлгэн өгсөн.', kind: 'handed_over' };
 
   const active = order.items.filter((item) => !item.cancelledAt);
-  if (active.length === 0) return { ok: false, reason: 'Идэвхтэй бараа алга.' };
+  if (active.length === 0) return { ok: false, reason: 'Идэвхтэй бараа алга.', kind: 'closed' };
 
-  if (!active.some(itemArrived)) return { ok: false, reason: 'Бараа ирээгүй.' };
+  if (!active.some(itemArrived)) return { ok: false, reason: 'Бараа ирээгүй.', kind: 'not_arrived' };
 
   const waiting = itemsAwaitingHandover(active);
-  if (waiting.length === 0) return { ok: false, reason: 'Барааг хүлээлгэн өгсөн.' };
+  if (waiting.length === 0) return { ok: false, reason: 'Барааг хүлээлгэн өгсөн.', kind: 'handed_over' };
 
   return { ok: true };
 }

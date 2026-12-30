@@ -1,3 +1,5 @@
+import { orderTitle, TITLE_ITEMS } from '../lib/orderWords.js';
+import { REAL_PAYMENT } from '../lib/realPayment.js';
 import { prisma } from '../prisma.js';
 import { addUbMonths, parseUbDay, startOfUbMonth, ubDateString } from '../lib/date.js';
 import { loadHandoverSales } from '../lib/handoverEvents.js';
@@ -35,6 +37,7 @@ export type HandoverHistoryDay = {
   rows: HandoverHistoryRow[];
   unknownRecords: {
     orderCode: string;
+    title: string;
     customerId: string;
     name: string | null;
     phone: string | null;
@@ -55,6 +58,7 @@ type DayAcc = {
   groups: Map<string, Group>;
   unknown: Map<string, {
     orderCode: string;
+    title: string;
     customerId: string;
     name: string | null;
     phone: string | null;
@@ -104,6 +108,7 @@ export async function handoverHistory(year: number, month: number): Promise<{
     prisma.payment.findMany({
       where: {
         kind: 'PAYMENT',
+        ...REAL_PAYMENT,
         createdAt: { gte: from, lt: to },
         note: { contains: 'Хүлээлгэн өгөх' },
         method: { in: ['CASH', 'CARD', 'BANK_TRANSFER'] },
@@ -206,6 +211,8 @@ export async function handoverHistory(year: number, month: number): Promise<{
       select: {
         id: true,
         code: true,
+        createdAt: true,
+        items: TITLE_ITEMS,
         customer: { select: { id: true, name: true, phone: true } },
       },
     });
@@ -218,6 +225,7 @@ export async function handoverHistory(year: number, month: number): Promise<{
       day.customers.add(order.customer.id);
       day.unknown.set(`${order.id}:${row.at.toISOString()}`, {
         orderCode: order.code,
+        title: orderTitle(order),
         customerId: order.customer.id,
         name: order.customer.name,
         phone: order.customer.phone,

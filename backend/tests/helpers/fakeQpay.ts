@@ -13,6 +13,10 @@ export type FakeInvoice = {
   status: 'OPEN' | 'CANCELLED';
   paidAmount: number;
   paymentId: string | null;
+  /** Банкны хуулгад гарах утга. */
+  description?: string;
+  /** Манай дотоод дугаар: хүнд харагдахгүй. */
+  senderNo?: string;
 };
 type Hook = (invoiceId: string) => void | Promise<void>;
 
@@ -59,10 +63,14 @@ export async function startFakeQpay() {
       if (op === 'create') {
         const id = `fake-${randomUUID()}`;
         await hooks.beforeCreate?.(id);
-        invoices.set(id, { account, amount: Number(body.amount), status: 'OPEN', paidAmount: 0, paymentId: null });
+        invoices.set(id, { account, amount: Number(body.amount), status: 'OPEN', paidAmount: 0, paymentId: null, description: body.invoice_description, senderNo: body.sender_invoice_no });
         calls.push({ op, invoiceId: id, account });
         await hooks.afterCreate?.(id);
         return send(200, { invoice_id: id, qr_text: `qr:${id}`, qr_image: null, urls: [] });
+      }
+      if (path === '/payment/list') {
+        // Жинхэнэ QPay огнооны хязгааргүй хүсэлтийг хүлээж авдаггүй (production дээр 400).
+        return body.start_date && body.end_date ? send(200, { count: 0, rows: [] }) : send(400, { error: 'INVALID_REQUEST', message: 'INVALID_REQUEST' });
       }
       if (op === 'payment' || op === 'refund') {
         // GET /payment/{id}, DELETE /payment/refund|cancel/{id}. Төлбөрийн дугаар нь pay-<нэхэмжлэл>.
@@ -84,7 +92,7 @@ export async function startFakeQpay() {
         return send(200, {
           count: paid > 0 ? 1 : 0,
           paid_amount: paid,
-          rows: paid > 0 ? [{ payment_id: invoice!.paymentId, invoice_id: id }] : [],
+          rows: paid > 0 ? [{ payment_id: invoice!.paymentId, invoice_id: id, payment_status: 'PAID', payment_amount: String(paid), payment_wallet: 'Банк' }] : [],
         });
       }
       const fail = (status: number, code: string) => send(status, { error: code, message: code });
@@ -128,10 +136,11 @@ export async function startFakeQpay() {
       invoices.set(id, { account, amount, status: 'OPEN', paidAmount: 0, paymentId: null });
       return id;
     },
-    pay(invoiceId: string) {
+    /** `amount` — банкнаас орсон нийт дүн: дутуу, илүү төлөлтийг дуурайна. */
+    pay(invoiceId: string, amount?: number) {
       const invoice = invoices.get(invoiceId);
       if (!invoice) throw new Error(`Нэхэмжлэл алга: ${invoiceId}`);
-      invoice.paidAmount = invoice.amount;
+      invoice.paidAmount = amount ?? invoice.amount;
       invoice.paymentId = `pay-${invoiceId}`;
     },
     status: (invoiceId: string) => invoices.get(invoiceId)?.status,

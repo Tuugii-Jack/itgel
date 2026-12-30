@@ -13,7 +13,7 @@ export default function NotFound() {
     <div className="min-h-dvh bg-bg">
       <Link href="/" prefetch={false} className="mx-auto flex max-w-[1200px] items-center gap-2.5 px-4 py-3 text-[23px] font-extrabold tracking-[-0.02em] text-secondary no-underline md:px-6">
         {/* eslint-disable-next-line @next/next/no-img-element -- статик 404: зургийн боловсруулалт хэрэггүй */}
-        <img src="/logo.webp" alt="" width={50} height={34} />
+        <img src="/logo.webp" alt="" width={50} height={34} loading="lazy" />
         Итгэл
       </Link>
       <ShopNotFound />

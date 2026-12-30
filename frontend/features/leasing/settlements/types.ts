@@ -12,8 +12,6 @@ export type SettlementLine = {
   ownerName: string | null;
   orderId: string;
   orderItemId: string | null;
-  orderCode: string;
-  orderCodeSnapshot: string;
   customerId: string;
   customerName: string;
   customerNameSnapshot: string;
@@ -120,7 +118,6 @@ export type SettlementPreview = {
   allocations: {
     settlementId: string;
     orderId: string;
-    orderCode: string;
     productName: string;
     remainingAmount: number;
     amount: number;

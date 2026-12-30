@@ -1,10 +1,8 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { isAppError } from '../../lib/errors.js';
 import { normalizeSelections } from '../../lib/options.js';
 import { asyncHandler, validate } from '../../middleware/validate.js';
-import { checkOrderable, loadCheckout } from '../../modules/orders/checkoutLines.js';
-import { snapshotOrderLines } from '../../modules/orders/lineSnapshots.js';
+import { loadCheckout, quoteLine } from '../../modules/orders/checkoutLines.js';
 import { checkoutLineBody, MAX_CHECKOUT_LINES } from './orders.js';
 
 export const publicCartRouter = Router();
@@ -21,19 +19,7 @@ publicCartRouter.post(
   asyncHandler(async (req, res) => {
     const { items } = req.body as z.infer<typeof quoteBody>;
     const checkout = await loadCheckout(items);
-    const data = items.map((item) => {
-      const line = { productId: item.productId, selections: normalizeSelections(item) };
-      try {
-        const { stock } = checkOrderable(item, checkout);
-        if (stock === null || stock > 0) {
-          const [priced] = snapshotOrderLines([{ ...item, qty: 1 }], checkout.byId);
-          return { ...line, available: true, price: priced!.unitPrice, stock };
-        }
-      } catch (error) {
-        if (!isAppError(error)) throw error;
-      }
-      return { ...line, available: false, price: null, stock: null };
-    });
+    const data = items.map((item) => ({ productId: item.productId, selections: normalizeSelections(item), ...quoteLine(item, checkout) }));
     res.json({ data });
   }),
 );

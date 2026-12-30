@@ -7,9 +7,13 @@ const db = vi.hoisted(() => {
     batch: { findFirst: vi.fn() },
     order: { findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     orderItem: { findMany: vi.fn(), update: vi.fn() },
+    // Хүргэлтийн жагсаалттай уялдахыг secondDelivery.isolated шалгана.
+    delivery: { findMany: vi.fn(async () => []) },
+    deliveryTripItem: { groupBy: vi.fn(async () => []) },
     batchArrivalNote: { create: vi.fn() },
+    productRound: { findMany: vi.fn(async () => [{ id: 'round', cargoFee: 0, cargoFees: [] }]) },
   };
-  return { tx, transaction: vi.fn(), notify: vi.fn(), promote: vi.fn() };
+  return { tx, transaction: vi.fn(), notify: vi.fn(), promote: vi.fn(), record: vi.fn(), release: vi.fn() };
 });
 
 vi.mock('../src/prisma.js', () => ({
@@ -25,6 +29,11 @@ vi.mock('../src/services/orders.js', () => ({
   notifyArrival: db.notify,
   promoteOrdersToArrived: db.promote,
 }));
+
+// Ирэлтийн хуваарилалт, карго, хураамжийн дүнг жинхэнэ сантай arrivalFees.isolated шалгана. Энд ямар тоо дамжсаныг л харна.
+vi.mock('../src/services/arrivals.js', () => ({ recordArrivals: db.record, releaseArrivals: db.release }));
+vi.mock('../src/services/storageFee.js', () => ({ lowerStorageFees: vi.fn() }));
+vi.mock('../src/services/money.js', async (original) => ({ ...(await original<typeof import('../src/services/money.js')>()), recalcOrdersTotals: vi.fn(async () => []) }));
 
 import {
   confirmBatchArrivalAdds,
@@ -54,6 +63,7 @@ function item(id: string, arrivedQty: number, handedOver = false, qty = 1) {
       id: `order-${id}`,
       code: `ORD-${id}`,
       customerId: `customer-${id}`,
+      customer: { name: `Хүн ${id}`, phone: null },
       createdAt: new Date(`2026-08-0${id}T00:00:00Z`),
       status: handedOver ? 'HANDED_OVER' : 'ARRIVED',
       deletedAt: null,
@@ -98,6 +108,7 @@ beforeEach(() => {
     return row;
   });
   db.promote.mockResolvedValue([]);
+  db.record.mockResolvedValue({ groupId: 'group', arrivalIds: [] });
 });
 
 describe('Cumulative batch arrival service', () => {
@@ -125,6 +136,7 @@ describe('Cumulative batch arrival service', () => {
     expect(items.map((row) => row.arrivedQty)).toEqual([1, 1, 0]);
     expect(db.tx.orderItem.update).toHaveBeenCalledTimes(1);
     expect(db.tx.orderItem.update.mock.calls[0]![0].where.id).toBe('2');
+    expect(db.record.mock.calls[0]![1]).toEqual([{ roundId: 'round', selections: {}, cargoFee: 0, allocations: [{ orderItemId: '2', qty: 1 }] }]);
     expect(db.notify).not.toHaveBeenCalled();
   });
 
@@ -156,6 +168,7 @@ describe('Cumulative batch arrival service', () => {
       { reason: 'тоо зассан' },
     );
     expect(result).toMatchObject({ allocated: 0, released: 1 });
+    expect(db.release.mock.calls[0]![1]).toEqual([{ orderItemId: '2', qty: 1 }]);
     expect(items.map((row) => row.arrivedQty)).toEqual([1, 0]);
     expect(items[0]!.handedOverAt).toEqual(arrivedAt);
   });
@@ -292,7 +305,8 @@ describe('Cumulative batch arrival service', () => {
         },
         'test',
       ),
-    ).rejects.toMatchObject({ status: expect.any(Number) });
+      // 2 нэмэхэд захиалснаас илүү гарах ч шалтгаан нь илүү биш: өмнөх нь бүртгэгдсэн байна.
+    ).rejects.toMatchObject({ status: 409, message: 'Энэ хооронд ирэлт бүртгэгдсэн: одоо 2 ирсэн, 1 дутуу байна. Дахин шалгана уу.' });
     expect(items.map((row) => row.arrivedQty)).toEqual([1, 1, 0]);
   });
 

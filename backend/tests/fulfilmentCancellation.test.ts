@@ -5,12 +5,13 @@ const db = vi.hoisted(() => ({
   tx: {
     $queryRaw: vi.fn(),
     $executeRaw: vi.fn(),
-    actorIdempotency: { findUnique: vi.fn(), create: vi.fn(), update: vi.fn() },
+    actorIdempotency: { findUnique: vi.fn(), createMany: vi.fn(), update: vi.fn() },
     order: {
       findFirst: vi.fn(), findUnique: vi.fn(), findUniqueOrThrow: vi.fn(),
       findMany: vi.fn(), update: vi.fn(), updateMany: vi.fn(),
     },
     orderItem: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), update: vi.fn(), count: vi.fn() },
+    deliveryTripItem: { groupBy: vi.fn(async () => []) },
     productRound: {
       update: vi.fn(),
       updateMany: vi.fn(),
@@ -23,7 +24,7 @@ const db = vi.hoisted(() => ({
       })),
     },
     payment: { create: vi.fn(), groupBy: vi.fn(), count: vi.fn() },
-    qpayInvoice: { count: vi.fn(async () => 0) },
+    qpayInvoice: { count: vi.fn(async () => 0), findMany: vi.fn(async () => []) },
     moneyException: { count: vi.fn(async () => 0) },
     auditLog: { findMany: vi.fn() },
   },
@@ -33,6 +34,7 @@ const db = vi.hoisted(() => ({
 vi.mock('../src/prisma.js', () => ({ prisma: { ...db.tx, $transaction: db.transaction } }));
 vi.mock('../src/lib/audit.js', () => ({ audit: vi.fn() }));
 vi.mock('../src/services/cargoFee.js', () => ({ syncOrderCargoFee: vi.fn() }));
+vi.mock('../src/services/settings.js', () => ({ getSettingsCached: vi.fn(async () => ({ storageFeePerDay: 0, storageFreeDays: 0 })) }));
 vi.mock('../src/services/mail.js', () => ({ sendMail: vi.fn(), mailTemplates: {} }));
 vi.mock('../src/services/sms.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/services/sms.js')>();
@@ -64,7 +66,6 @@ let order: {
   id: string; code: string; status: string; deletedAt: null; subtotal: number;
   deliveryFee: number; storageFee: number; cargoFee: number; leasingFee: number;
   paidAmount: number; refundedAmount: number; isLeasing: boolean; fulfilment: null;
-  qpayInvoices: never[];
 };
 let payments: { kind: string; amount: number }[];
 
@@ -75,7 +76,6 @@ beforeEach(() => {
     id: 'order', code: 'TEST-1', status: 'ARRIVED', deletedAt: null, subtotal: 200_000,
     deliveryFee: 0, storageFee: 0, cargoFee: 0, leasingFee: 0,
     paidAmount: 200_000, refundedAmount: 0, isLeasing: false, fulfilment: null,
-    qpayInvoices: [],
   };
   payments = [{ kind: 'PAYMENT', amount: 200_000 }];
   db.transaction.mockImplementation(async (callback) => {
@@ -95,12 +95,10 @@ beforeEach(() => {
     waiting.handedOverAt = new Date();
     return 1;
   });
-  db.tx.actorIdempotency.findUnique.mockResolvedValue(null);
-  db.tx.actorIdempotency.create.mockImplementation(async ({ data }) => ({
-    id: 'idem-1',
-    response: null,
-    ...data,
-  }));
+  db.tx.actorIdempotency.createMany.mockImplementation(async ({ data }) => {
+    db.tx.actorIdempotency.findUnique.mockResolvedValue({ id: 'idem-1', response: null, ...data[0] });
+    return { count: 1 };
+  });
   db.tx.actorIdempotency.update.mockResolvedValue({});
   db.tx.order.findFirst.mockImplementation(async () => ({ ...order }));
   db.tx.order.findUnique.mockImplementation(async () => ({ ...order }));

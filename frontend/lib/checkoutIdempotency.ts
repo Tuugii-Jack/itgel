@@ -25,6 +25,9 @@ export function checkoutIdempotencyKey(): string {
   return created;
 }
 
+/** Хариу нь хүрээгүй хүсэлтийн түлхүүр. Шинээр үүсгэхгүй. */
+export const pendingCheckoutKey = (): string | null => memoryKey ?? storage()?.getItem(STORAGE_KEY) ?? null;
+
 export function clearCheckoutIdempotencyKey(): void {
   memoryKey = null;
   storage()?.removeItem(STORAGE_KEY);

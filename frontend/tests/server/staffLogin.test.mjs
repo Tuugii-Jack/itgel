@@ -1,28 +1,23 @@
 /** Нэвтрээгүй ажилтан хаана очих вэ: горимыг сервер шийднэ. Эхлээд `npm run build`. */
 import assert from "node:assert/strict";
-import { createServer } from "node:http";
 import { after, before, test } from "node:test";
-import { freePort, startNext } from "../helpers/nextServer.mjs";
+import { startApi, startNext } from "../helpers/nextServer.mjs";
 
 const ADMIN = "admin.itgelshop.mn";
-let api, port;
+let api;
 let asked = 0;
 let answer = { customer: "verify", codeFallback: false, operatorFee: 150 };
 
 before(async () => {
-  port = await freePort();
-  api = createServer((req, res) => {
+  api = await startApi((req, res) => {
     if (req.url === "/api/auth/methods") asked += 1;
     if (answer === "hang") return;
     res.writeHead(200, { "content-type": "application/json" });
     res.end(JSON.stringify({ data: answer }));
-  }).listen(port, "127.0.0.1");
+  });
 });
-after(() => {
-  api?.closeAllConnections();
-  api?.close();
-});
-const start = () => startNext({ env: { CATALOG_API_URL: `http://127.0.0.1:${port}/api` } });
+after(() => api?.stop());
+const start = () => startNext({ env: { CATALOG_API_URL: api.url } });
 
 test("with message login staff go to their own page, on both hosts, and the mode is asked once a minute", async () => {
   answer = { customer: "verify", codeFallback: false, operatorFee: 150 };

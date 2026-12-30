@@ -4,10 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { LinkPending } from "@/components/ui";
-import { BagIcon, PhoneIcon, UserIcon } from "@/components/ui/icons";
+import { countText, LinkPending } from "@/components/ui";
+import { BagIcon, PhoneIcon, TruckIcon, UserIcon } from "@/components/ui/icons";
 import type { StoreContact } from "@/features/catalog/sections";
-import { useCart } from "@/lib/cart";
+import { arrivedLabel, useArrivedCount } from "@/lib/arrivedCount";
+import { useCartCount } from "@/lib/cartCount";
 import { phoneLabel } from "@/lib/format";
 import { trimTrailingSlash } from "@/lib/pathname";
 import { useSession } from "@/lib/session";
@@ -19,15 +20,17 @@ const ownMobileBar = (path: string) => /^\/(order|cart|profile|t|p\/.*|t\/.*|suc
 
 export function ShopHeader({ store }: { store: StoreContact | null }) {
   const { me } = useSession();
-  const cart = useCart();
+  const count = useCartCount(), arrived = useArrivedCount();
   const path = trimTrailingSlash(usePathname());
   const phone = store?.phone;
+  /** «Миний захиалга», ирсэн барааны төлбөр. Тэр үед «Сагс» онцлогдохгүй. */
+  const inOrders = path === "/t" || path.startsWith("/t/");
 
   return (
     <header className={`bg-bg md:border-b md:border-line ${ownMobileBar(path) ? "hidden md:block" : ""}`}>
       <div className="mx-auto flex max-w-[1200px] items-center justify-between gap-1 px-4 py-3 md:min-h-[84px] md:justify-start md:px-6 lg:gap-3">
         <Link href="/" className="relative flex min-h-11 shrink-0 items-center gap-2.5 text-secondary no-underline md:mr-2 lg:mr-5">
-          <Image src="/logo.webp" alt="" width={62} height={42} priority className="h-[34px] w-auto md:h-[42px]" />
+          <Image src="/logo.webp" alt="" width={62} height={42} priority unoptimized className="h-[34px] w-auto md:h-[42px]" />
           <span className="text-[23px] font-extrabold tracking-[-0.02em] md:text-[28px]">Итгэл</span>
           <LinkPending />
         </Link>
@@ -47,15 +50,20 @@ export function ShopHeader({ store }: { store: StoreContact | null }) {
               <span className="tnum">{phoneLabel(phone)}</span>
             </a>
           )}
+          <HeaderLink href="/t" prefetch={false} current={inOrders} className="hidden md:flex">
+            <TruckIcon />
+            <span className="max-xl:sr-only">Миний захиалга</span>
+            {arrived > 0 && <span key={arrived} role="img" aria-label={arrivedLabel(arrived)} className="cart-bump tnum min-w-6 rounded-full bg-danger px-1.5 text-center text-[14px] leading-6 text-white">{countText(arrived)}</span>}
+          </HeaderLink>
           <HeaderLink href="/profile" prefetch={false} current={path === "/profile"} className="hidden md:flex">
             <UserIcon />
             <span className="max-w-[84px] truncate lg:max-w-[140px]">{me?.name?.trim() || "Профайл"}</span>
           </HeaderLink>
-          <HeaderLink href="/cart" prefetch={cart.count > 0 ? undefined : false} className="hidden bg-primary-soft md:flex">
+          <HeaderLink href="/cart" prefetch={count > 0 ? undefined : false} current={path === "/cart"} className={`hidden md:flex ${inOrders ? "" : "bg-primary-soft"}`}>
             <BagIcon />
             Сагс
-            {cart.count > 0 && (
-              <span key={cart.count} className="cart-bump tnum min-w-6 rounded-full bg-primary px-1.5 text-center text-[14px] leading-6">{cart.count}</span>
+            {count > 0 && (
+              <span key={count} className="cart-bump tnum min-w-6 rounded-full bg-primary px-1.5 text-center text-[14px] leading-6">{count}</span>
             )}
           </HeaderLink>
         </div>

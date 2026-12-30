@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../../prisma.js';
 import { notFound } from '../../lib/errors.js';
+import { roundUnseen } from '../../lib/roundShop.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 import { publicProduct } from '../../services/serialize.js';
 import { detailRoundInclude, listShopRounds, overlaySellableRounds } from '../../services/shopCatalog.js';
@@ -48,7 +49,7 @@ publicProductsRouter.get(
       include: detailRoundInclude,
     });
 
-    if (!round) throw notFound('Бараа олдсонгүй.');
+    if (!round || roundUnseen(round)) throw notFound('Бараа олдсонгүй.');
     const [sellable] = await overlaySellableRounds([round]);
     res.json({ data: publicProduct(sellable ?? round) });
   }),

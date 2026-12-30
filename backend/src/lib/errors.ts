@@ -47,6 +47,9 @@ export const unauthorized = (message = 'Нэвтрэх шаардлагатай.
 
 export const forbidden = (message = 'Хандах эрхгүй.') => new AppError(403, 'FORBIDDEN', message);
 
+/** Хаасан зам: дахин оролдоод нэмэргүй, өөр газраас хийнэ. */
+export const gone = (message: string) => new AppError(410, 'GONE', message);
+
 export const notFound = (message = 'Олдсонгүй.') => new AppError(404, 'NOT_FOUND', message);
 
 /** Бизнес дүрэм зөрчсөн — буруу төлөв шилжилт, бараатай ангилал устгах гэх мэт. */
@@ -58,6 +61,9 @@ export const tooManyRequests = (message: string, details?: unknown) =>
 
 export const qpayTimeout = (message: string, details?: unknown) =>
   new AppError(504, 'QPAY_TIMEOUT', message, details);
+
+/** Холбогдож чадаагүй: хүсэлт QPay-д хүрээгүй нь тодорхой. */
+export const qpayUnreachable = (message: string) => new AppError(503, 'QPAY_UNREACHABLE', message);
 
 export function isQpayTimeoutError(error: unknown): boolean {
   if (error instanceof AppError && error.code === 'QPAY_TIMEOUT') return true;

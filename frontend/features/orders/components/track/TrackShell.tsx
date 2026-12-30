@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { api } from "@/lib/api";
+import { api, writesSoFar } from "@/lib/api";
 import { useSession } from "@/lib/session";
 import { createTrackedOrderCache, patchMyOrderList } from "@/lib/trackedOrders";
 import type { Me, MyOrder, PublicOrder, Store } from "@/types";
@@ -32,7 +32,7 @@ export function TrackShellProvider({ children }: { children: ReactNode }) {
 function CustomerTrackShell({ children, customer }: { children: ReactNode; customer: Me | null }) {
   const [store, setStore] = useState<Store | null>(null);
   const [myOrders, setMyOrders] = useState<MyOrder[]>([]);
-  const [trackedOrders] = useState(() => createTrackedOrderCache(api.order));
+  const [trackedOrders] = useState(() => createTrackedOrderCache(api.order, writesSoFar));
   const signedIn = Boolean(customer);
 
   const syncOrder = useCallback((order: PublicOrder) => {

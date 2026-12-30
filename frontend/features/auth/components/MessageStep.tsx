@@ -44,7 +44,7 @@ export function MessageStep<T>({ attempt, danger, back, code, small, moved, ...c
       <div className="flex max-w-[560px] flex-col gap-5">
         <StepTitle title="Мессеж ирсэнгүй" small={small} focus>Дараахыг шалгаад дахин илгээнэ үү.</StepTitle>
         <ol className="m-0 flex list-none flex-col gap-3.5 p-0 text-[17px] leading-[1.45]">
-          {[<>{phone} дугаараас илгээсэн үү? Өөр SIM байж болно.</>, <>Мессежийн бичвэр яг таарч байна уу?</>, <>Утсанд {fee}-ийн нэгж байна уу?</>].map((text, i) => (
+          {[<>{phone} дугаараас илгээсэн үү? Өөр SIM байж болно.</>, <>Бичвэр яг таарч байна уу? Эхний үсэг нь ч жижиг.</>, <>Утсанд {fee}-ийн нэгж байна уу?</>].map((text, i) => (
             <li key={i} className="grid grid-cols-[14px_minmax(0,1fr)] gap-3"><span aria-hidden className="slant-mark mt-0.5 h-5 w-3.5 bg-primary" /><span>{text}</span></li>
           ))}
         </ol>
@@ -68,7 +68,7 @@ export function MessageStep<T>({ attempt, danger, back, code, small, moved, ...c
         <dl className="m-0 rounded-[16px] bg-primary-soft px-[18px] py-1">
           <Line label="Энэ дугаараас" value={phoneLabel(attempt.phone)} />
           <Line label="Хэнд" value={attempt.shortcode} copy />
-          <Line label="Мессеж" value={attempt.text} copy />
+          <Line label="Мессеж" value={attempt.text} hint="Гараар бичих бол яг ингэж, жижиг үсгээр." copy />
         </dl>
         <div className="lg:hidden">
           <a href={attempt.smsUri} className={buttonClass({ size: "lg", full: true })}><MessageIcon />Мессеж нээх</a>
@@ -103,7 +103,7 @@ function Status({ phase, note, until, onCheck }: { phase: "waiting" | "verified"
   );
 }
 
-function Line({ label, value, copy }: { label: string; value: string; copy?: boolean }): ReactNode {
+function Line({ label, value, hint, copy }: { label: string; value: string; hint?: string; copy?: boolean }): ReactNode {
   const [done, setDone] = useState(false);
   const onCopy = async () => {
     try {
@@ -120,6 +120,7 @@ function Line({ label, value, copy }: { label: string; value: string; copy?: boo
       <div className="grow basis-0">
         <dt className="text-[15px] text-ink-2">{label}</dt>
         <dd className="tnum m-0 text-[22px] leading-[1.3] font-extrabold tracking-[-0.01em] text-secondary">{value}</dd>
+        {hint && <dd className="m-0 mt-0.5 text-[15px] leading-[1.4] text-ink-2">{hint}</dd>}
       </div>
       {copy && <Button size="sm" variant="outline" aria-label={`${label} хуулах`} onClick={onCopy}>{done ? "Хуулсан" : "Хуулах"}</Button>}
     </div>

@@ -1,10 +1,12 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
-import { shopRoundWhere } from '../lib/roundShop.js';
+import { byName } from '../lib/alphabet.js';
+import { seenRoundWhere, shopRoundWhere } from '../lib/roundShop.js';
 import { publicProduct } from './serialize.js';
 import { districtList, districtNames, getSettingsCached, publicLeasingOf } from './settings.js';
 import { qpayPublicStatus, leasingQpayPublicStatus } from './qpay.js';
 import { hasPublicLeasingContact, publicLeasingContactOf } from '../lib/leasingContact.js';
+import { SKU_STOCKS } from '../lib/skuStock.js';
 import {
   indexExpiredReserved,
   loadExpiredReservedHolds,
@@ -33,6 +35,7 @@ const listProductSelect = {
   name: true,
   categoryId: true,
   images: true,
+  combos: true,
   category: { select: { id: true, name: true } },
   variants: {
     orderBy: { sortOrder: 'asc' as const },
@@ -49,7 +52,7 @@ export function listRoundInclude(type?: 'order' | 'ready'): Prisma.ProductRoundI
     },
     ...(type === 'order'
       ? {}
-      : { skuStocks: { select: { selections: true, stock: true, reserved: true, available: true } } }),
+      : { skuStocks: { ...SKU_STOCKS, select: { selections: true, stock: true, reserved: true, available: true } } }),
   };
 }
 
@@ -62,7 +65,7 @@ export const detailRoundInclude = {
     },
   },
   optionPrices: true,
-  skuStocks: true,
+  skuStocks: SKU_STOCKS,
 } satisfies Prisma.ProductRoundInclude;
 
 export async function listShopRounds(opts: {
@@ -76,7 +79,6 @@ export async function listShopRounds(opts: {
 }) {
   const now = opts.now ?? new Date();
   const where: Prisma.ProductRoundWhereInput = {
-    ...shopRoundWhere(now),
     product: {
       deletedAt: null,
       ...(opts.category ? { categoryId: opts.category } : {}),
@@ -90,6 +92,7 @@ export async function listShopRounds(opts: {
         : {}),
     },
     AND: [
+      shopRoundWhere(now),
       ...(opts.type === 'order' ? [{ closeAt: { not: null } as const }] : []),
       ...(opts.type === 'ready'
         ? [
@@ -119,7 +122,7 @@ export async function listShopRounds(opts: {
           ? { closeAt: 'asc' }
           : { createdAt: 'desc' };
 
-  const [total, rounds] = await Promise.all([
+  const [total, rounds, nextStartAt] = await Promise.all([
     prisma.productRound.count({ where }),
     prisma.productRound.findMany({
       where,
@@ -128,6 +131,7 @@ export async function listShopRounds(opts: {
       take: opts.pageSize,
       include: listRoundInclude(opts.type),
     }),
+    opts.type === 'ready' ? null : nextUnseenStart(now),
   ]);
 
   const sellable = await overlaySellableRounds(rounds as Parameters<typeof overlaySellableOnRound>[0][], now);
@@ -141,8 +145,21 @@ export async function listShopRounds(opts: {
       page: opts.page,
       pageSize: opts.pageSize,
       pages: Math.ceil(total / opts.pageSize),
+      ...(nextStartAt && { nextStartAt: nextStartAt.toISOString() }),
     },
   };
+}
+
+/**
+ * Одоо харагдахгүй байгаа бараанаас хамгийн түрүүнд эхлэх цаг. Барааг нь хэлэхгүй. Кэшлэгдсэн хуудас энэ цаг өнгөрснийг мэдэж
+ * жагсаалтаа нэг удаа шинэчилнэ: эс тэгвэл шинэ бараа хэдэн минут харагдахгүй.
+ */
+async function nextUnseenStart(now: Date): Promise<Date | null> {
+  const { _min } = await prisma.productRound.aggregate({
+    where: { deletedAt: null, status: 'ACTIVE', closeAt: { gt: now }, startAt: { gt: now }, showBeforeStart: false, product: { deletedAt: null } },
+    _min: { startAt: true },
+  });
+  return _min.startAt;
 }
 
 /** Карт дээр хэрэггүй талбарыг хасна — дэлгэрэнгүй `/products/:id` дээр бүрэн ирнэ. */
@@ -158,6 +175,7 @@ export function publicProductListItem(
     sizeChart: [] as typeof full.sizeChart,
     optionPrices: [] as typeof full.optionPrices,
     skuStocks: full.type === 'order' ? [] : full.skuStocks,
+    combos: [] as typeof full.combos,
   };
 }
 
@@ -178,15 +196,15 @@ export async function listShopCategories(now = new Date()) {
                 { closeAt: null, available: { gt: 0 } },
                 { closeAt: null, reserved: { gt: 0 } },
               ],
+              AND: [seenRoundWhere(now)],
             },
           },
         },
       },
     },
-    orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     select: { id: true, name: true, sortOrder: true },
   });
-  return categories.map((c) => ({
+  return categories.sort(byName).map((c) => ({
     id: c.id,
     name: c.name,
     sortOrder: c.sortOrder,
@@ -211,6 +229,8 @@ export async function publicStorePayload() {
     workHours: settings.workHours,
     facebookUrl: settings.facebookUrl,
     deliveryDistricts: districtNames(settings),
+    /** Хүргэлтийн ачаалал ихтэй: сонгохын өмнө анхааруулна. */
+    deliveryBusy: settings.deliveryBusy,
     deliveryFees: districtList(settings),
     bank: null,
     leasingBank: settings.leasingBankAccountNumber

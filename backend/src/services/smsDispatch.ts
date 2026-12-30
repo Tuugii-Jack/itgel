@@ -1,4 +1,5 @@
-import type { SmsDispatch } from '@prisma/client';
+import type { Prisma, SmsDispatch } from '@prisma/client';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
 import { sqlTime } from '../lib/sqlTime.js';
 import { prisma } from '../prisma.js';
 import {
@@ -21,7 +22,7 @@ export type SmsPurpose =
   | 'leasing_schedule'
   | 'leasing_pay';
 
-export type SmsRelatedType = 'phone_otp' | 'order' | 'batch' | 'custom';
+export type SmsRelatedType = 'phone_otp' | 'order' | 'customer' | 'batch' | 'custom';
 
 const OPEN: SmsLifecycleStatus[] = OPEN_SMS_STATUSES;
 const SKIP_WITHOUT_RESEND: SmsLifecycleStatus[] = ['queued', 'pending', 'sent', 'unknown'];
@@ -29,7 +30,7 @@ const SKIP_WITHOUT_RESEND: SmsLifecycleStatus[] = ['queued', 'pending', 'sent', 
 const FINAL: SmsLifecycleStatus[] = ['delivered', 'sent'];
 
 /** Өөр процесс яг одоо илгээж байж болох хугацаа. */
-const IN_FLIGHT_MS = 2 * 60_000;
+export const IN_FLIGHT_MS = 2 * 60_000;
 /** Үүнээс хуучин хариугүй мессежийг дахин асуухгүй: verify.mn түлхүүрийг хэдий хүртэл санахаа заагаагүй. */
 const REPLAY_WINDOW_MS = 24 * 60 * 60_000;
 
@@ -67,7 +68,12 @@ export type DispatchSmsResult = {
   dispatch: SmsDispatch;
   send: SmsSendResult;
   skipped?: boolean;
+  /** Энэ удаагийнх биш, өмнөх мессеж саад болсон: `send` нь тэр өмнөхийнх, шинэ SMS яваагүй. */
+  blockedByEarlier?: boolean;
 };
+
+/** Шинэ сануулга яваагүйг ажилтанд хэлэх шалтгаан. */
+export const EARLIER_SMS_OPEN = 'Өмнөх SMS хүргэгдсэн эсэх тодорхойгүй тул дахин илгээсэнгүй. Залгаж сануулна уу.';
 
 export async function findLatestDispatch(relatedType: string, relatedId: string, purpose: SmsPurpose) {
   return prisma.smsDispatch.findFirst({
@@ -123,6 +129,8 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
   const unfinished = await claimUnfinished(input, provider, phone);
   if (unfinished) return unfinished.mine ? sendClaimed(unfinished.row, input, provider) : skipped(unfinished.row);
 
+  const confirmKey = input.confirmKey?.trim() || null;
+  const confirmIdempotencyKey = confirmKey && `confirm:${input.purpose}:${confirmKey}:${input.relatedId ?? phone}`;
   if (input.relatedType && input.relatedId && !input.resend) {
     const existing = await prisma.smsDispatch.findFirst({
       where: {
@@ -134,13 +142,11 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
       orderBy: { createdAt: 'desc' },
     });
     if (existing) {
-      return skipped(existing);
+      return { ...skipped(existing), blockedByEarlier: existing.idempotencyKey !== confirmIdempotencyKey };
     }
   }
 
-  const confirmKey = input.confirmKey?.trim() || null;
-  if (confirmKey) {
-    const confirmIdempotencyKey = `confirm:${input.purpose}:${confirmKey}:${input.relatedId ?? phone}`;
+  if (confirmIdempotencyKey) {
     const existingConfirm = await prisma.smsDispatch.findUnique({
       where: { idempotencyKey: confirmIdempotencyKey },
     });
@@ -168,9 +174,7 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
   }
 
   const attempt = await nextAttempt(input);
-  const idempotencyKey = confirmKey
-    ? `confirm:${input.purpose}:${confirmKey}:${input.relatedId ?? phone}`
-    : dispatchKey(input, attempt);
+  const idempotencyKey = confirmIdempotencyKey || dispatchKey(input, attempt);
 
   let row: SmsDispatch;
   try {
@@ -201,7 +205,8 @@ export async function dispatchSms(input: DispatchSmsInput): Promise<DispatchSmsR
 }
 
 /** Түлхүүр нь оролдлого бүрд тогтмол: ижил оролдлогыг давтахад ижил, амжилтгүйн дараах шинэ оролдлогод өөр. */
-function messageOf(row: SmsDispatch, input: DispatchSmsInput): SmsMessage {
+type SmsBody = Pick<DispatchSmsInput, 'text' | 'template'>;
+function messageOf(row: SmsDispatch, input: SmsBody): SmsMessage {
   return {
     phone: row.phone,
     text: input.text,
@@ -210,8 +215,11 @@ function messageOf(row: SmsDispatch, input: DispatchSmsInput): SmsMessage {
   };
 }
 
+/** Үйлчилгээ хүлээн авсантай нэг transaction-д хадгалах зүйл. */
+type OnAccepted = (tx: Prisma.TransactionClient) => Promise<void>;
+
 /** Аль хэдийн байсан мөрийг эзэмшсэн илгээлт. Тасарвал pending-д гацаахгүй. */
-async function sendClaimed(row: SmsDispatch, input: DispatchSmsInput, provider: SmsProvider): Promise<DispatchSmsResult> {
+export async function sendClaimed(row: SmsDispatch, input: SmsBody, provider: SmsProvider, onAccepted?: OnAccepted): Promise<DispatchSmsResult> {
   let send: SmsSendResult;
   try {
     send = await provider.send(messageOf(row, input));
@@ -222,11 +230,15 @@ async function sendClaimed(row: SmsDispatch, input: DispatchSmsInput, provider: 
     });
     throw error;
   }
-  return finish(row, provider, send);
+  if (!send.accepted || !onAccepted) return finish(row, provider, send);
+  return lockedTransaction(async (tx) => {
+    await onAccepted(tx);
+    return finish(row, provider, send, tx);
+  });
 }
 
-async function finish(row: SmsDispatch, provider: SmsProvider, send: SmsSendResult): Promise<DispatchSmsResult> {
-  const dispatch = await prisma.smsDispatch.update({
+async function finish(row: SmsDispatch, provider: SmsProvider, send: SmsSendResult, db: Prisma.TransactionClient = prisma): Promise<DispatchSmsResult> {
+  const dispatch = await db.smsDispatch.update({
     where: { id: row.id },
     data: {
       status: send.status,

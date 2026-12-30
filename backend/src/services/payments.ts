@@ -1,5 +1,6 @@
 import type { Payment, PaymentKind, PaymentMethod, Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
+import { beginActorIdempotency, hashActorPayload } from '../lib/actorIdempotency.js';
 import { audit } from '../lib/audit.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { assertRefundable, computeTotals, recalcOrderTotals, type OrderTotals } from './money.js';
@@ -9,6 +10,8 @@ import { assertNoOpenLatePayment, recordLatePaymentAlert } from './paymentAlertK
 import { syncOrderCargoFee } from './cargoFee.js';
 import { lockOrder } from '../lib/orderLock.js';
 import { handedQtyOf } from '../lib/itemQty.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
+import { qtyWithCourier, WITH_COURIER_WORDS } from '../modules/deliveries/withCourier.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -22,6 +25,8 @@ export interface RecordPaymentInput {
   note?: string | null;
   actor: string;
   payeeKind?: 'SHOP' | 'LEASING' | null;
+  /** Залруулж байгаа төлбөр. `kind` нь `REFUND`. */
+  correctsId?: string;
 }
 
 /**
@@ -31,7 +36,7 @@ export interface RecordPaymentInput {
 export async function recordPayment(
   input: RecordPaymentInput,
 ): Promise<{ payment: Payment; totals: OrderTotals }> {
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await lockedTransaction(async (tx) => {
     await lockOrder(tx, input.orderId);
     return recordPaymentWithTotals(tx, input);
   });
@@ -42,17 +47,31 @@ export async function recordPayment(
   return result;
 }
 
-/** Захиалгын хуудаснаас гараар бүртгэх буцаалт. Хоцорсон төлбөр шийдэгдээгүй бол 409. */
+const REFUND_KIND = 'MANUAL_REFUND';
+
+/**
+ * Захиалгын хуудаснаас гараар бүртгэх буцаалт. Хоцорсон төлбөр шийдэгдээгүй бол 409.
+ * `once` — нэг маягтын түлхүүр: хариу нь тасарсны дараа дахин ирсэн хүсэлт хоёр дахь буцаалт бичихгүй, анхныхыг буцаана.
+ */
 export async function recordManualRefund(
   input: Omit<RecordPaymentInput, 'kind'>,
   role?: string,
+  once?: { actorId: string; key: string },
 ): Promise<{ payment: Payment; totals: OrderTotals }> {
   // Түгжээ хүлээж байх хооронд анхааруулга шийдэгдэж болзошгүй тул хүсэлт ИРСЭН мөчид ч шалгана.
   await assertNoOpenLatePayment(prisma, input.orderId, role);
-  return prisma.$transaction(async (tx) => {
+  return lockedTransaction(async (tx) => {
     await lockOrder(tx, input.orderId);
+    const payloadHash = hashActorPayload([input.orderId, input.amount, input.method ?? null, input.reference ?? null, input.note ?? null]);
+    const attempt = once && (await beginActorIdempotency(tx, { kind: REFUND_KIND, ...once, payloadHash }));
+    if (attempt && !attempt.created) {
+      const { paymentId } = attempt.record.response as { paymentId: string };
+      return { payment: await tx.payment.findUniqueOrThrow({ where: { id: paymentId } }), totals: await recalcOrderTotals(tx, input.orderId) };
+    }
     await assertNoOpenLatePayment(tx, input.orderId, role);
-    return recordPaymentWithTotals(tx, { ...input, kind: 'REFUND' });
+    const saved = await recordPaymentWithTotals(tx, { ...input, kind: 'REFUND' });
+    if (attempt) await tx.actorIdempotency.update({ where: { id: attempt.record.id }, data: { response: { paymentId: saved.payment.id } } });
+    return saved;
   });
 }
 
@@ -109,7 +128,9 @@ export async function recordPaymentWithTotals(
       qpayInvoiceId: input.qpayInvoiceId,
       note: input.note ?? null,
       payeeKind: input.payeeKind ?? null,
-      actor: input.actor,
+      correctsId: input.correctsId,
+      // Хэрэглэгчид шилжүүлэх буцаалтын жагсаалт `admin:` мөрүүдээс гардаг: залруулга тэнд орж болохгүй.
+      actor: input.correctsId ? input.actor.replace(/^admin:/, 'correction:') : input.actor,
     },
   });
 
@@ -134,7 +155,7 @@ export async function recordPaymentWithTotals(
   await audit(
     {
       actor: input.actor,
-      action: input.kind === 'PAYMENT' ? 'PAYMENT_RECORDED' : 'REFUND_RECORDED',
+      action: input.correctsId ? 'PAYMENT_CORRECTED' : input.kind === 'PAYMENT' ? 'PAYMENT_RECORDED' : 'REFUND_RECORDED',
       entity: 'Order',
       entityId: order.id,
       after: {
@@ -142,6 +163,7 @@ export async function recordPaymentWithTotals(
         amount: input.amount,
         method: payment.method,
         reference: payment.reference,
+        ...(input.correctsId && { paymentId: input.correctsId, reason: input.note }),
         dueAmount: totals.dueAmount,
       },
     },
@@ -180,7 +202,7 @@ export async function cancelOrderItem(input: {
     ? await prepareOrderCancel(input.orderId, { mode: 'manual' })
     : null;
 
-  const result = await prisma.$transaction(async (tx) => {
+  const result = await lockedTransaction(async (tx) => {
     await lockOrder(tx, input.orderId);
     const order = await tx.order.findFirst({
       where: { id: input.orderId, deletedAt: null },
@@ -200,6 +222,7 @@ export async function cancelOrderItem(input: {
     if (handedQtyOf(item) > 0) {
       throw conflict('Хүлээлгэн өгсөн барааг цуцлах боломжгүй.');
     }
+    if ((await qtyWithCourier(tx, { id: item.id })).size > 0) throw conflict(`Энэ бараа ${WITH_COURIER_WORDS}`, { code: 'WITH_COURIER' });
 
     const lineTotal = item.unitPrice * item.qty;
 
@@ -311,6 +334,7 @@ export function serializePayment(payment: Payment) {
     reference: payment.reference,
     note: payment.note,
     actor: payment.actor,
+    correctsId: payment.correctsId,
     createdAt: payment.createdAt.toISOString(),
   };
 }

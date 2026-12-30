@@ -43,6 +43,7 @@ function row(over: Partial<SmsDispatch> = {}): SmsDispatch {
     errorCode: null,
     relatedType: 'phone_otp',
     relatedId: 'otp-1',
+    covers: null,
     idempotencyKey: 'k1',
     checkCount: 0,
     nextCheckAt: new Date('2026-09-16T00:00:00Z'),

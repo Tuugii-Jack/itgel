@@ -15,10 +15,11 @@ async function fixture() {
   await prisma.productRound.update({ where: { id: shop.round.id }, data: { closeAt: parseUbDay('2028-06-01') } });
   return { shop, lease, admin };
 }
-async function order(f: Awaited<ReturnType<typeof seedCatalog>>, qty = 1, extra: { isLeasing?: boolean; status?: 'NEW' | 'CANCELLED'; deletedAt?: Date; cancelledAt?: Date } = {}) {
+async function order(f: Awaited<ReturnType<typeof seedCatalog>>, qty = 1, extra: { isLeasing?: boolean; status?: 'NEW' | 'CANCELLED'; deletedAt?: Date; cancelledAt?: Date; unpaid?: boolean } = {}) {
   return prisma.order.create({ data: {
     code: 'BP-' + randomUUID().slice(0, 8).toUpperCase(), customerId: f.customer.id,
-    subtotal: qty * 20_000, dueAmount: qty * 20_000 + (extra.isLeasing ? 2000 : 0),
+    subtotal: qty * 20_000, dueAmount: extra.unpaid || extra.isLeasing ? qty * 20_000 + (extra.isLeasing ? 2000 : 0) : 0,
+    paidAmount: extra.unpaid || extra.isLeasing ? 0 : qty * 20_000,
     leasingFee: extra.isLeasing ? 2000 : 0, isLeasing: extra.isLeasing ?? false,
     status: extra.status ?? 'NEW', deletedAt: extra.deletedAt,
     items: { create: { productId: f.product.id, roundId: f.round.id, nameSnapshot: f.product.name, qty, unitPrice: 20_000, costPriceSnapshot: 10_000, cancelledAt: extra.cancelledAt } },
@@ -38,12 +39,18 @@ describe('Бараагаар захиалга — нээгдэх гаргалт 
     await order(f.shop, 3, { status: 'CANCELLED' });
     await order(f.shop, 1, { cancelledAt: new Date() });
     await order(f.shop, 4, { deletedAt: new Date() });
+    // Төлөөгүй нь нийлүүлэгч рүү захиалах тоонд орохгүй, тусдаа харагдана.
+    const cart = await order(f.shop, 6, { unpaid: true });
     const path = '/orders/by-product?closed=all&q=' + encodeURIComponent(f.shop.product.name);
     const list = await get<Row[]>(f.admin.headers, path);
     expect(list.meta!.total).toBe(1); expect(list.data).toHaveLength(1);
-    expect(list.data[0]).toMatchObject({ roundId: f.shop.round.id, qty: 3, revenue: 60_000, orderCount: 1 });
+    expect(list.data[0]).toMatchObject({ roundId: f.shop.round.id, qty: 3, unpaidQty: 6, revenue: 60_000, orderCount: 1 });
     const detail = await get<{ summary: { qty: number; revenue: number; cancelledCount: number }; orders: { orderId: string }[] }>(f.admin.headers, '/rounds/' + f.shop.round.id + '/orders');
-    expect(detail.data.summary).toMatchObject({ qty: 3, revenue: 60_000, cancelledCount: 2 });
+    expect(detail.data.summary).toMatchObject({ qty: 3, unpaidQty: 6, revenue: 60_000, cancelledCount: 2 });
+    // ADMIN дутуу төлбөртэй оруулбал тоонд орно.
+    await prisma.order.update({ where: { id: cart.id }, data: { status: 'CONFIRMED', placedByAdminAt: new Date() } });
+    expect((await get<Row[]>(f.admin.headers, path)).data[0]).toMatchObject({ qty: 9, unpaidQty: 0, orderCount: 2 });
+    await prisma.order.update({ where: { id: cart.id }, data: { status: 'NEW', placedByAdminAt: null } });
     expect(detail.data.orders.some(row => row.orderId === held.id)).toBe(false);
     await prisma.payment.create({ data: { orderId: held.id, kind: 'PAYMENT', amount: 2000, method: 'QPAY', payeeKind: 'LEASING', actor: 'system' } });
     await prisma.order.update({ where: { id: held.id }, data: { status: 'CONFIRMED', paidAmount: 2000, dueAmount: 40_000 } });

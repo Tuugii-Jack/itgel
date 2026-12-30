@@ -556,19 +556,14 @@ const preorder = await req('/api/admin/orders', {
   },
 });
 assert.equal(preorder.status, 201, preorder.text);
-const isoBatch = await req('/api/admin/batches', {
+const shipped = await req('/api/admin/cargo/ship', {
   method: 'POST',
   token: adminToken,
-  body: { name: `ISO-E2E ${phone}` },
+  idempotencyKey: randomUUID(),
+  body: { rounds: [{ roundId: newRound.id, qty: 2, variants: [{ selections: {}, qty: 2 }] }] },
 });
-assert.equal(isoBatch.status, 201, isoBatch.text);
-const isoBatchId = data(isoBatch).id;
-const linked = await req(`/api/admin/batches/${isoBatchId}/products`, {
-  method: 'POST',
-  token: adminToken,
-  body: { roundId: newRound.id },
-});
-assert.ok([200, 201].includes(linked.status), linked.text);
+assert.equal(shipped.status, 201, shipped.text);
+const isoBatchId = sql(`SELECT "batchId" FROM "ProductRound" WHERE id='${newRound.id}'`);
 const wave1 = await req(`/api/admin/batches/${isoBatchId}/arrivals`, {
   method: 'POST',
   token: adminToken,
@@ -590,7 +585,7 @@ const wave2 = await req(`/api/admin/batches/${isoBatchId}/arrivals`, {
 });
 assert.equal(wave2.status, 200, wave2.text);
 assert.equal(data(wave2).allocated, 1);
-pass('batch arrival partial + idempotent + remainder', data(isoBatch).name);
+pass('cargo ship + partial + idempotent + remainder', isoBatchId);
 
 const dupKey = randomUUID();
 const doubleOrder = await Promise.all([

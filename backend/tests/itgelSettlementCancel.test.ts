@@ -29,6 +29,7 @@ vi.mock('../src/prisma.js', () => {
     itgelSettlementPayment: Record<string, unknown>;
     itgelSettlement: Record<string, unknown>;
     moneyException: Record<string, unknown>;
+    $executeRaw: unknown;
     $transaction: (work: (tx: unknown) => Promise<unknown>) => Promise<unknown>;
   } = {
     itgelSettlementPayment: {
@@ -75,7 +76,9 @@ vi.mock('../src/prisma.js', () => {
         return { count };
       }),
     },
+    $executeRaw: vi.fn(async () => 1),
     moneyException: {
+      updateMany: vi.fn(async () => ({ count: 0 })),
       findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) =>
         state.exceptions.find((row) =>
           row.kind === where.kind &&

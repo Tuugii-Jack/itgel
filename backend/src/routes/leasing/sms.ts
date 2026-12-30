@@ -118,6 +118,8 @@ leasingSmsRouter.post(
         text,
         relatedType: 'custom',
         relatedId: phone,
+        // Чөлөөт мессеж бүр өөр бичвэртэй: өмнөх нь хүрээгүй байсан ч шинэ нь явна. Нэг илгээлтийн давхардлыг sendKey хаана.
+        resend: true,
         confirmKey: body.sendKey,
         provider,
       });

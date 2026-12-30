@@ -1,17 +1,21 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
+import { afterCommit } from '../lib/afterCommit.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
 import { conflict, notFound } from '../lib/errors.js';
 import { leasingFeeOf, leasingFeeSnapshot, leasingView } from '../lib/leasing.js';
 import { getSettingsCached, leasingTiersOf } from './settings.js';
 import { lockOrder } from '../lib/orderLock.js';
+import { moneyText } from '../lib/money.js';
+import { FEE_ITEM, orderCargoFee } from '../lib/arrivedParts.js';
 
 /**
  * Захиалгын мөнгөн дүнгийн цорын ганц эх сурвалж.
  *
  * Дүрэм: `Payment` дэвтэр ба идэвхтэй `OrderItem` мөрүүд нь ҮНЭН.
- * `Order` дээрх subtotal/paidAmount/refundedAmount/dueAmount багана нь
+ * `Order` дээрх subtotal/cargoFee/paidAmount/refundedAmount/dueAmount багана нь
  * зөвхөн хайлт, эрэмбэлэлтэд зориулсан КЭШ бөгөөд энэ функцээр л
- * шинэчлэгдэнэ. Мөр цуцлах, төлбөр бүртгэх, карго нэмэх — юу ч
+ * шинэчлэгдэнэ. Мөр цуцлах, төлбөр бүртгэх, ирэлт бүртгэх — юу ч
  * өөрчлөгдсөн бол энэ функцийг дуудна.
  *
  * Хүргэлтийн төлбөрийг дэлгүүр авдаггүй (хүргэлтийн компани өөрөө авна)
@@ -44,43 +48,86 @@ export interface OrderTotals {
 /** Захиалгын дүнг дэвтэр ба мөрүүдээс дахин бодож, кэшийг шинэчилнэ. */
 export async function recalcOrderTotals(tx: Tx, orderId: string): Promise<OrderTotals> {
   if (tx === prisma) {
-    return prisma.$transaction(async (lockedTx) => {
+    return lockedTransaction(async (lockedTx) => {
       await lockOrder(lockedTx, orderId);
       return recalcOrderTotals(lockedTx, orderId);
     });
   }
-  const order = await tx.order.findUnique({
-    where: { id: orderId },
-    select: {
-      id: true,
-      storageFee: true,
-      cargoFee: true,
-      isLeasing: true,
-      leasingFee: true,
-      subtotal: true,
-      writtenOffAmount: true,
-    },
-  });
+  const order = await tx.order.findUnique({ where: { id: orderId }, select: MONEY_ORDER });
   if (!order) throw notFound('Захиалга олдсонгүй.');
 
   const [items, payments] = await Promise.all([
-    tx.orderItem.findMany({
-      where: { orderId, cancelledAt: null },
-      select: { qty: true, unitPrice: true },
-    }),
-    tx.payment.groupBy({
-      by: ['kind', 'payeeKind'],
-      where: { orderId },
-      _sum: { amount: true },
-    }),
+    tx.orderItem.findMany({ where: { orderId, cancelledAt: null }, select: MONEY_ITEM }),
+    tx.payment.groupBy({ by: ['kind', 'payeeKind', 'correctsId'], where: { orderId }, _sum: { amount: true } }),
   ]);
+  const { totals, shopPaidAmount } = await totalsOf(order, items, payments);
+  await tx.order.update({ where: { id: orderId }, data: cacheOf(totals, shopPaidAmount) });
+  // Төлөх дүн нь өөрчлөгдсөн: хуучин дүнгээр гарсан нийтийн QR төлөгдөхөд захиалга бүрийн мөнгө зөрнө.
+  if (totals.dueAmount !== order.dueAmount) afterCommit(tx, closeStaleQr, orderId);
 
+  return totals;
+}
+
+/**
+ * Олон захиалгын дүн, гурван асуулгаар: ирэлт бүртгэх, карго үнэ засахад хэдэн зуун захиалга зэрэг хөдөлнө. Зөвхөн өөрчлөгдсөнийг бичнэ.
+ * Дуудагч бүгдийг нь түгжсэн байна. Буцаах нь: дүн нь өөрчлөгдсөн захиалгууд.
+ */
+export async function recalcOrdersTotals(tx: Prisma.TransactionClient, orderIds: readonly string[]): Promise<string[]> {
+  const stale = await staleTotals(tx, orderIds);
+  for (const { id, next, dueBefore } of stale) {
+    await tx.order.update({ where: { id }, data: next });
+    if (next.dueAmount !== dueBefore) afterCommit(tx, closeStaleQr, id);
+  }
+  return stale.map((row) => row.id);
+}
+
+/** Хадгалсан дүн нь одоогийн бодолтоос зөрсөн захиалгууд. Бичихгүй, түгжихгүй. */
+export async function staleTotals(db: Tx, orderIds: readonly string[]): Promise<{ id: string; dueBefore: number; next: ReturnType<typeof cacheOf> }[]> {
+  const ids = [...new Set(orderIds)];
+  if (ids.length === 0) return [];
+  const [orders, items, payments] = await Promise.all([
+    db.order.findMany({ where: { id: { in: ids } }, select: { ...MONEY_ORDER, paidAmount: true, refundedAmount: true, shopPaidAmount: true } }),
+    db.orderItem.findMany({ where: { orderId: { in: ids }, cancelledAt: null }, select: { orderId: true, ...MONEY_ITEM } }),
+    db.payment.groupBy({ by: ['orderId', 'kind', 'payeeKind', 'correctsId'], where: { orderId: { in: ids } }, _sum: { amount: true } }),
+  ]);
+  const itemsOf = byOrder(items), paymentsOf = byOrder(payments);
+  const rows = await Promise.all(orders.map(async (order) => {
+    const { totals, shopPaidAmount } = await totalsOf(order, itemsOf.get(order.id) ?? [], paymentsOf.get(order.id) ?? []);
+    const next = cacheOf(totals, shopPaidAmount);
+    return (Object.keys(next) as (keyof typeof next)[]).some((key) => next[key] !== order[key]) ? [{ id: order.id, dueBefore: order.dueAmount, next }] : [];
+  }));
+  return rows.flat();
+}
+
+function byOrder<T extends { orderId: string }>(rows: readonly T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = map.get(row.orderId);
+    if (list) list.push(row);
+    else map.set(row.orderId, [row]);
+  }
+  return map;
+}
+
+const MONEY_ORDER = {
+  id: true, status: true, storageFee: true, cargoFee: true, isLeasing: true, leasingFee: true, subtotal: true, writtenOffAmount: true, dueAmount: true,
+} satisfies Prisma.OrderSelect;
+const MONEY_ITEM = { unitPrice: true, ...FEE_ITEM } satisfies Prisma.OrderItemSelect;
+type MoneyOrder = Prisma.OrderGetPayload<{ select: typeof MONEY_ORDER }>;
+type MoneyItem = Prisma.OrderItemGetPayload<{ select: typeof MONEY_ITEM }>;
+/** Залруулга бүр тусдаа бүлэг болно: буцаалт биш, орсон дүнгээс хасагдана. */
+type MoneyRow = { kind: string; payeeKind: string | null; correctsId: string | null; _sum: { amount: number | null } };
+
+/** Олгосон, цуцлагдсан захиалгын карго, хураамж дахин бодогдохгүй. */
+export const feesFrozen = (order: { status: string }): boolean => order.status === 'HANDED_OVER' || order.status === 'CANCELLED';
+
+async function totalsOf(order: MoneyOrder, items: readonly MoneyItem[], payments: readonly MoneyRow[]): Promise<{ totals: OrderTotals; shopPaidAmount: number }> {
   const subtotal = items.reduce((sum, i) => sum + i.unitPrice * i.qty, 0);
   const paidAmount = payments
-    .filter((p) => p.kind === 'PAYMENT')
-    .reduce((sum, p) => sum + (p._sum.amount ?? 0), 0);
+    .filter((p) => p.kind === 'PAYMENT' || p.correctsId)
+    .reduce((sum, p) => sum + (p.correctsId ? -1 : 1) * (p._sum.amount ?? 0), 0);
   const refundedAmount = payments
-    .filter((p) => p.kind === 'REFUND')
+    .filter((p) => p.kind === 'REFUND' && !p.correctsId)
     .reduce((sum, p) => sum + (p._sum.amount ?? 0), 0);
   const shopPaidAmount = Math.max(
     0,
@@ -106,30 +153,32 @@ export async function recalcOrderTotals(tx: Tx, orderId: string): Promise<OrderT
     }
   }
 
-  const totals = computeTotals({
-    subtotal,
-    storageFee: order.storageFee,
-    cargoFee: order.cargoFee,
-    leasingFee,
-    paidAmount,
-    refundedAmount,
-    shopPaidAmount,
-    writtenOffAmount: order.writtenOffAmount,
-  });
+  const money = { subtotal, storageFee: order.storageFee, leasingFee, paidAmount, refundedAmount, shopPaidAmount, writtenOffAmount: order.writtenOffAmount };
+  const cargoFee = feesFrozen(order) ? order.cargoFee : orderCargoFee({ ...money, isLeasing: order.isLeasing }, items);
+  return { totals: computeTotals({ ...money, cargoFee }), shopPaidAmount };
+}
 
-  await tx.order.update({
-    where: { id: orderId },
-    data: {
-      subtotal: totals.subtotal,
-      leasingFee: totals.leasingFee,
-      paidAmount: totals.paidAmount,
-      shopPaidAmount,
-      refundedAmount: totals.refundedAmount,
-      dueAmount: totals.dueAmount,
-    },
-  });
+const cacheOf = (totals: OrderTotals, shopPaidAmount: number) => ({
+  subtotal: totals.subtotal,
+  leasingFee: totals.leasingFee,
+  cargoFee: totals.cargoFee,
+  paidAmount: totals.paidAmount,
+  shopPaidAmount,
+  refundedAmount: totals.refundedAmount,
+  dueAmount: totals.dueAmount,
+});
 
-  return totals;
+const closeStaleQr = async (orderIds: string[]) => (await import('../integrations/qpay/combined.js')).closeStaleCombined({ orderIds });
+
+/**
+ * Нийтийн QR-т орох хэсэг: дэлгүүрийн дансанд төлөх бүтэн үлдэгдэл. Лизингийн захиалгаас зөвхөн карго, хураамж (барааны үнэ нь лизингийн данс).
+ * Лизингийн эзний бэлэн бараа өөр данс тул `null`.
+ */
+export function shopShareOf(order: ShopDueInput & { status: string; dueAmount: number; deletedAt?: Date | null; debtClosedAt?: Date | null }): { amount: number; purpose: 'ORDER' | 'CARGO' } | null {
+  if (order.payeeKind === 'LEASING' && !order.isLeasing) return null;
+  const purpose = order.isLeasing ? 'CARGO' as const : 'ORDER' as const;
+  if (order.status === 'CANCELLED' || order.deletedAt || order.debtClosedAt) return { amount: 0, purpose };
+  return { amount: Math.max(0, order.isLeasing ? shopDueAmount(order) : order.dueAmount), purpose };
 }
 
 /** Цэвэр тооцоо — өгөгдлийн сангаас хамааралгүй тул тестлэхэд хялбар. */
@@ -271,6 +320,23 @@ export function shopDueAmount(input: ShopDueInput): number {
   return Math.max(0, storageFee + cargoFee - shopPaid - leftoverToShop);
 }
 
+/**
+ * Төлөх ёстойгоос илүү орсон дүн. Лизингийн захиалгад дэлгүүрийн данс (карго, хураамж) тусдаа: үндсэн төлбөр
+ * үлдсэн ч карго хоёр төлөгдсөн бол илүү. Хаасан өрийг дараа нь төлсөн нь илүү төлөлт биш.
+ */
+export function overpaidAmount(input: ShopDueInput, payeeKind: 'SHOP' | 'LEASING' | null): number {
+  const total = Math.max(0, -computeTotals({
+    subtotal: input.subtotal,
+    storageFee: input.storageFee ?? 0,
+    cargoFee: input.cargoFee ?? 0,
+    leasingFee: input.leasingFee ?? 0,
+    paidAmount: input.paidAmount,
+    refundedAmount: input.refundedAmount,
+  }).dueAmount);
+  if (!input.isLeasing || payeeKind !== 'SHOP') return total;
+  return Math.max(total, (input.shopPaidAmount ?? 0) - Math.max(0, input.storageFee ?? 0) - Math.max(0, input.cargoFee ?? 0));
+}
+
 /** Лизингийн дансны үлдэгдэл (шимтгэл + үндсэн). Дэлгүүрийн кассанд оруулахгүй. */
 export function leasingAccountDue(input: ShopDueInput): number {
   if (input.payeeKind === 'LEASING' && !Boolean(input.isLeasing) && !(input.leasingFee ?? 0)) {
@@ -305,7 +371,7 @@ export function assertRefundable(totals: OrderTotals, amount: number): void {
   }
   if (amount > totals.netPaid) {
     throw conflict(
-      `Буцаах дүн цэвэр орлогоос хэтэрсэн. Боломжит дээд хэмжээ: ${totals.netPaid}₮.`,
+      `Буцаах дүн цэвэр орлогоос хэтэрсэн. Боломжит дээд хэмжээ: ${moneyText(totals.netPaid)}.`,
       { maxRefundable: totals.netPaid },
     );
   }

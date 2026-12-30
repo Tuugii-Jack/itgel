@@ -1,6 +1,7 @@
 import { prisma } from '../../prisma.js';
 import { conflict, isAppError } from '../../lib/errors.js';
 import { normalizeSelections, selectionsOf } from '../../lib/options.js';
+import { goodsLabel } from '../../lib/orderWords.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
 import type { CheckoutLine } from './checkoutLines.js';
 
@@ -24,14 +25,14 @@ export async function explainOwnHold(
       cancelledAt: null,
       order: { customerId, status: 'NEW', deletedAt: null },
     },
-    select: { selections: true, order: { select: { code: true } } },
+    select: { selections: true, order: { select: { code: true, items: { orderBy: { id: 'asc' }, select: { nameSnapshot: true, cancelledAt: true } } } } },
     orderBy: { order: { createdAt: 'desc' } },
   });
   const wanted = skuKeyOf(normalizeSelections(line));
   const mine = held.find((item) => round.skuStocks.length === 0 || skuKeyOf(selectionsOf(item.selections)) === wanted);
   if (!mine) return refusal;
   const orderCode = mine.order.code;
-  return conflict(`"${round.product.name}" таны төлөөгүй ${orderCode} захиалгад нөөцлөгдсөн байна. Тэр захиалгаа төлнө үү.`, {
+  return conflict(`"${round.product.name}" таны төлөөгүй «${goodsLabel(mine.order.items)}» захиалгад нөөцлөгдсөн байна. Тэр захиалгаа төлнө үү.`, {
     code: 'HELD_BY_OWN_ORDER',
     orderCode,
   });

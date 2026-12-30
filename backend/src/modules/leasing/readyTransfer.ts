@@ -1,6 +1,8 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../prisma.js';
+import { beginActorIdempotency, hashActorPayload, loadActorIdempotency } from '../../lib/actorIdempotency.js';
 import { audit } from '../../lib/audit.js';
+import { combosOf } from '../../lib/combos.js';
 import { conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { leasingFeeSnapshot } from '../../lib/leasing.js';
@@ -8,8 +10,12 @@ import { optionsFromVariants, selectionsOf, sizeColorFromSelections } from '../.
 import { skuKeyOf } from '../../lib/skuStock.js';
 import { recalcOrderTotals } from '../../services/money.js';
 import { assertCancelStillSafe, prepareOrderCancel } from '../orders/cancel.js';
+import { FEE_INCLUDE, orderCargoFee, type FeeItem } from '../../lib/arrivedParts.js';
+import { releaseArrivals } from '../../services/arrivals.js';
 import { syncOrderCargoFee } from '../../services/cargoFee.js';
 import { linkSettlementsToReadyTransfer } from '../../services/itgelSettlement.js';
+import { lockedTransaction } from '../../lib/retryDeadlock.js';
+import { qtyWithCourier, WITH_COURIER_WORDS } from '../deliveries/withCourier.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -79,7 +85,7 @@ export async function loadTransferPreview(
   const order = await prisma.order.findFirst({
     where: { id: orderId, deletedAt: null },
     include: {
-      items: true,
+      items: { include: FEE_INCLUDE },
       payments: { select: { kind: true, amount: true } },
     },
   });
@@ -98,7 +104,9 @@ function buildPreview(
     paidAmount: number;
     refundedAmount: number;
     writtenOffAmount: number;
-    items: {
+    isLeasing: boolean;
+    shopPaidAmount: number;
+    items: (FeeItem & {
       id: string;
       nameSnapshot: string;
       qty: number;
@@ -107,7 +115,7 @@ function buildPreview(
       cancelledAt: Date | null;
       handedOverAt: Date | null;
       transferredAt: Date | null;
-    }[];
+    })[];
   },
   lines: TransferLineInput[],
 ): TransferPreview {
@@ -167,7 +175,13 @@ function buildPreview(
         ? leasingFeeSnapshot({ isLeasing: true, previousSubtotal: order.subtotal,
             previousFee: order.leasingFee, nextSubtotal: remainingSubtotal, fallbackFee: order.leasingFee })
         : order.leasingFee;
-  const remainingCargo = remainingActiveQty <= 0 ? 0 : order.cargoFee;
+  const remainingCargo = remainingActiveQty <= 0 ? 0 : orderCargoFee(
+    { ...order, subtotal: remainingSubtotal, leasingFee: remainingLeasingFee },
+    order.items.flatMap((item) => {
+      const qty = item.qty - (transferQtyByItem.get(item.id) ?? 0);
+      return qty > 0 ? [{ ...item, qty, ...(item.arrivedQty != null && { arrivedQty: Math.min(item.arrivedQty, qty) }) }] : [];
+    }),
+  );
   const dueAfterTransfer =
     remainingSubtotal +
     remainingLeasingFee +
@@ -191,31 +205,63 @@ function buildPreview(
   };
 }
 
-export async function executeReadyTransfer(input: {
+type TransferInput = {
   orderId: string;
   ownerAdminId: string;
   reason: string;
   lines: TransferLineInput[];
   actor: string;
-}): Promise<{ preview: TransferPreview; destRoundIds: string[]; transferId: string }> {
+  /** Нэг баталгаажуулалтын түлхүүр: давтан ирсэн хүсэлт шинэ шилжүүлэг биш, анхны хариугаа авна. */
+  once?: { actorId: string; key: string };
+};
+type TransferResult = { preview: TransferPreview; destRoundIds: string[]; transferId: string };
+
+const ONCE_KIND = 'READY_TRANSFER';
+
+export async function executeReadyTransfer(input: TransferInput): Promise<TransferResult> {
+  const { once } = input;
+  if (!once) return transferOnce(input);
+  const payloadHash = hashActorPayload([input.orderId, input.reason.trim(), input.lines]);
+  const saved = async (): Promise<TransferResult | null> => {
+    const record = await loadActorIdempotency(prisma, { kind: ONCE_KIND, ...once });
+    // Өөр агуулгатай бол түгжээн дотор IDEMPOTENCY_KEY_REUSED өгнө.
+    return record?.response && record.payloadHash === payloadHash ? (record.response as unknown as TransferResult) : null;
+  };
+  try {
+    return (await saved()) ?? (await transferOnce(input, { ...once, payloadHash }));
+  } catch (error) {
+    // Зэрэг ирсэн ижил хүсэлт түрүүлсэн: бараа нь аль хэдийн шилжсэн гэсэн алдааны оронд түүний хариуг өгнө.
+    const done = await saved();
+    if (done) return done;
+    throw error;
+  }
+}
+
+async function transferOnce(
+  input: TransferInput,
+  once?: { actorId: string; key: string; payloadHash: string },
+): Promise<TransferResult> {
   const reason = input.reason.trim();
   if (reason.length < 3) throw conflict('Шилжүүлэх шалтгаанаа бичнэ үү.');
 
+  const seen = new Map((await prisma.orderItem.findMany({ where: { orderId: input.orderId }, select: { id: true, qty: true } })).map((row) => [row.id, row.qty]));
   // Бүх бараа шилжвэл захиалга цуцлагдана — QPay-ийн QR-ыг transaction-аас өмнө хаана.
   const before = await loadTransferPreview(input.orderId, input.lines);
   const closed = before.remainingActiveQty === 0
     ? await prepareOrderCancel(input.orderId, { mode: 'manual' })
     : null;
 
-  return prisma.$transaction(async (tx) => {
+  return lockedTransaction(async (tx) => {
     await lockOrder(tx, input.orderId);
+    const attempt = once && (await beginActorIdempotency(tx, { kind: ONCE_KIND, ...once }));
+    if (attempt && !attempt.created) return attempt.record.response as TransferResult;
     const order = await tx.order.findFirst({
       where: { id: input.orderId, deletedAt: null },
       include: {
         items: {
           include: {
             product: { include: { variants: true, sizeChart: true } },
-            round: true,
+            ...FEE_INCLUDE,
           },
         },
       },
@@ -224,6 +270,12 @@ export async function executeReadyTransfer(input: {
     if (!order.isLeasing) {
       throw conflict('Зөвхөн лизингийн захиалгын барааг бэлэн бараанд шилжүүлнэ.');
     }
+    // Түлхүүргүй хуучин хуудас, эсвэл хоёр ажилтан зэрэг: хүлээж байх хооронд бараа нь шилжсэн бол дахин шилжүүлэхгүй.
+    if (input.lines.some((line) => order.items.find((item) => item.id === line.orderItemId)?.qty !== seen.get(line.orderItemId))) {
+      throw conflict('Энэ бараа энэ хооронд шилжсэн эсвэл өөрчлөгдсөн байна. Захиалгаа шинэчилж шалгаад дахин оролдоно уу.');
+    }
+
+    if ((await qtyWithCourier(tx, { id: { in: input.lines.map((line) => line.orderItemId) } })).size > 0) throw conflict(`Зарим бараа ${WITH_COURIER_WORDS}`, { code: 'WITH_COURIER' });
 
     const preview = buildPreview(order, input.lines);
     const now = new Date();
@@ -368,11 +420,13 @@ export async function executeReadyTransfer(input: {
       tx,
     );
 
-    return {
+    const result: TransferResult = {
       preview: { ...preview, writeOffAmount: dueClosedAmount, closeDebt: wroteOffDebt },
       destRoundIds: [...destByProduct.values()].map((row) => row.destRoundId),
       transferId: transfer.id,
     };
+    if (attempt) await tx.actorIdempotency.update({ where: { id: attempt.record.id }, data: { response: result as unknown as Prisma.InputJsonValue } });
+    return result;
   });
 }
 
@@ -448,6 +502,7 @@ export async function claimTransferQty(
   if (shrink.count !== 1) {
     throw conflict('Энэ бараа аль хэдийн шилжсэн эсвэл төлөв өөрчлөгдсөн байна.');
   }
+  await releaseArrivals(tx, [{ orderItemId: item.id, qty: item.arrivedQty - (item.qty - qty) }], { waiting: false, now });
 
   const selections = selectionsOf(item.selections);
   const { size, color } = sizeColorFromSelections(selections);
@@ -491,7 +546,8 @@ async function ensureDestRound(
       description: string | null;
       categoryId: string;
       images: string[];
-      variants: { kind: string; value: string; sortOrder: number }[];
+      combos: unknown;
+      variants: { kind: string; value: string; sortOrder: number; imageUrl: string | null }[];
       sizeChart: { size: string; heightRange: string; chestCm: string; sortOrder: number }[];
     };
     ownerAdminId: string;
@@ -521,6 +577,8 @@ async function ensureDestRound(
       description: input.sourceProduct.description,
       categoryId: input.sourceProduct.categoryId,
       images: input.sourceProduct.images,
+      // Зөвхөн зураг: шилжсэн бараа гарт байгаа тул «Байхгүй» хуулагдахгүй, лизингийн маягтад арилгах газар ч байхгүй.
+      combos: combosOf(input.sourceProduct.combos).flatMap(({ selections, image }) => (image ? [{ selections, image }] : [])),
       ownerKind: 'LEASING',
       ownerAdminId: input.ownerAdminId,
       variants: {
@@ -528,6 +586,7 @@ async function ensureDestRound(
           kind: row.kind,
           value: row.value,
           sortOrder: row.sortOrder,
+          imageUrl: row.imageUrl,
         })),
       },
       sizeChart: {

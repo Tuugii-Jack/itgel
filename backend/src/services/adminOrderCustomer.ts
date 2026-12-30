@@ -19,7 +19,8 @@ export async function resolveAdminOrderCustomer(input: { email?: string; phone?:
     if (existing) {
       const updated = await tx.customer.update({ where: { id: existing.id }, data: {
         ...(input.email && !existing.email ? { email: input.email, emailVerifiedAt: new Date() } : {}),
-        ...(input.name ? { name: input.name } : {}),
+        // Бүртгэлтэй хүний нэрийг дарж бичихгүй: өмнөх бүх захиалга дээр нь солигдоно. Засах бол «Хэрэглэгч» хуудсанд.
+        ...(input.name && !existing.name ? { name: input.name } : {}),
       } });
       return updated.id;
     }

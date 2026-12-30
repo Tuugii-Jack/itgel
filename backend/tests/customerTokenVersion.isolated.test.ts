@@ -1,9 +1,9 @@
-import { randomInt } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { env } from '../src/env.js';
 import { prisma } from '../src/prisma.js';
 import { randomIp, startApp } from './helpers/httpApp.js';
+import { phonePool } from './helpers/phones.js';
 import { seedAdmin } from './helpers/seedAdmin.js';
 
 const ORIGIN = 'http://localhost:3000';
@@ -31,13 +31,8 @@ async function call(method: string, path: string, opts: { cookie?: string; beare
   return { status: res.status, json: (await res.json()) as any, cookies };
 }
 
-async function freePhone(): Promise<string> {
-  for (;;) {
-    const phone = `9${String(randomInt(0, 10_000_000)).padStart(7, '0')}`;
-    const taken = await prisma.customer.findUnique({ where: { phone }, select: { id: true } });
-    if (!taken && !(await prisma.adminLoginPhone.findUnique({ where: { phone } }))) return phone;
-  }
-}
+const pool = phonePool();
+const freePhone = async () => (await pool)();
 
 /** Нэг төхөөрөмж = нэг OTP нэвтрэлт. */
 async function device(phone: string) {
@@ -86,21 +81,23 @@ describe('хэрэглэгчийн токены хувилбар', () => {
 
     const out = await call('POST', '/api/me/logout-all', { cookie: first.cookie });
     expect(out.status).toBe(200);
-    expect(out.cookies).toMatchObject({ itgel_c: 'itgel_c=', itgel_a: 'itgel_a=' });
+    expect(out.cookies).toMatchObject({ itgel_c: 'itgel_c=' });
+    expect(out.cookies).not.toHaveProperty('itgel_a');
     expect(await me(first.cookie)).toBe(401);
     expect(await me(second.cookie)).toBe(401);
     expect(await me(stranger.cookie)).toBe(200);
     expect(await me((await device(phone)).cookie)).toBe(200);
   });
 
-  it('logout-all энэ төхөөрөмжийн админы сессийг мөн хаана', async () => {
+  it('logout-all хэрэглэгчийн сессүүдийг хаана, админых үлдэнэ', async () => {
     const { admin } = await seedAdmin('ADMIN');
     const { phone } = await prisma.adminLoginPhone.findFirstOrThrow({ where: { adminUserId: admin.id } });
     const session = await device(phone);
     const cookie = `${session.cookie}; ${session.admin}`;
     expect((await call('GET', '/api/admin/auth/me', { cookie })).status).toBe(200);
     expect((await call('POST', '/api/me/logout-all', { cookie })).status).toBe(200);
-    expect((await call('GET', '/api/admin/auth/me', { cookie })).status).toBe(401);
+    expect((await call('GET', '/api/admin/auth/me', { cookie })).status).toBe(200);
+    expect((await call('GET', '/api/me', { cookie })).status).toBe(401);
   });
 
   it('утсаа өөрөө солиход тэр төхөөрөмж үлдэж, бусад нь гарна', async () => {

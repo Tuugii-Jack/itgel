@@ -1,4 +1,5 @@
 import type { BatchStage, InventoryOwnerKind, OrderStatus, PaymentState, ProductStatus } from "./common";
+import type { CargoDay } from "./cargo";
 import type { BankAccount } from "./payments";
 
 export interface Category {
@@ -15,10 +16,15 @@ export interface SizeChartRow {
   chestCm: string;
 }
 
+/** Барааны төрлийн бэлэн жагсаалтын нэг нэр. `id` байхгүй нь үндсэн нэр: хасахгүй. */
+export interface OptionType { id: string | null; name: string }
+
 /** Барааны сонголтын бүлэг — ж: Хэмжээ [S,M,L], Багтаамж [128GB]. */
 export interface ProductOption {
   name: string;
   values: string[];
+  /** Утга → түүний зураг (барааны `images`-ийн нэг). Зурагтай утгагүй бол байхгүй. */
+  images?: Record<string, string>;
 }
 
 export interface OptionPrice {
@@ -31,10 +37,22 @@ export interface OptionPrice {
   costPrice?: number;
 }
 
+/** Хослолын тохиргоо. Зөвхөн бөглөсөн нь ирнэ. */
+export interface ProductCombo {
+  selections: Record<string, string>;
+  /** Шинэ гаргалтад санал болгох үнэ: зөвхөн админд. Гарсан гаргалтын үнэ `optionPrices`-д. */
+  price?: number;
+  image?: string;
+  /** Ийм хослол огт байхгүй. «Дууссан» биш. */
+  unavailable?: boolean;
+}
+
 /** Нэг хослол — ж: Хар + XL + Хөвөн. */
 export interface SkuStock {
   selections: Record<string, string>;
   stock: number;
+  /** Зөвхөн админд: нөөцөлснийг хассан, захиалж болох тоо. Хэрэглэгчид `stock` өөрөө энэ тоо. */
+  available?: number;
 }
 
 /**
@@ -67,12 +85,15 @@ export interface Product {
   type: "order" | "ready";
   status: ProductStatus;
   closeAt: string | null;
+  /** Урьдчилсан захиалга эхлэх цаг. Дэлгүүрт зөвхөн эхлэхээс өмнө ирнэ. Байхгүй бол шууд нээлттэй. */
+  startAt?: string | null;
   leadMinDays: number;
   leadMaxDays: number;
   arriveFrom: string;
   arriveTo: string;
   images: string[];
   options: ProductOption[];
+  combos?: ProductCombo[];
   /** Нийцүүлэлт — options-оос «Хэмжээ»/«Өнгө». */
   sizes: string[];
   colors: string[];
@@ -97,8 +118,12 @@ export interface AdminRound extends Omit<Product, "price"> {
     stage: BatchStage;
     stageLabel: string;
   } | null;
+  /** Эхлэхээс өмнө дэлгүүрт цагтай нь харуулна. */
+  showBeforeStart?: boolean;
   /** Энэ гаргалтыг хэдэн өөр хүн авсан бэ. */
   customerCount: number;
+  /** Захиалсан ч төлөөгүй, хүчинтэй ширхэг. */
+  unpaidQty?: number;
   /** Захиалагдсан нийт ширхэг (цуцлагдсаныг оруулаагүй). */
   orderedQty: number;
   updatedAt: string;
@@ -128,6 +153,8 @@ export interface RoundBuyer {
   unitPrice: number;
   total: number;
   cancelled: boolean;
+  /** Төлсөн, эсвэл ADMIN оруулсан: нийлүүлэгч рүү захиалах тоонд орно. */
+  ordered?: boolean;
   cancelReason: string | null;
 }
 
@@ -153,6 +180,8 @@ export interface RoundOrders {
     revenue: number;
     profit: number;
     unpaidCount: number;
+    /** Төлөөгүй ширхэг. `qty`-д ороогүй. */
+    unpaidQty?: number;
     cancelledCount: number;
     byStatus: Partial<Record<OrderStatus, number>>;
     /** Нийлүүлэгч рүү захиалах жагсаалт — сонголтоор. */
@@ -168,7 +197,17 @@ export interface RoundOrders {
   orders: RoundBuyer[];
 }
 
-/** GET /admin/orders/by-product — захиалгыг бараагаар. */
+/** Дэлгэцэд харагдсан, хэвлэсэн тоо: «Замд болгох»-д зөрвөл сервер юу ч өөрчлөхгүй. */
+export interface SeenRound { roundId: string; qty: number; variants: { selections: Record<string, string>; qty: number }[] }
+/** Хэвлэснээс хойш өөрчлөгдсөн тоо. */
+export interface ShipChange { roundId: string; name: string; label: string; seen: number; now: number }
+
+/** «Бараагаар»-ын хоёр таб. */
+export type ProductTab = "open" | "closed";
+/** GET /admin/orders/by-product/days — `tab` нь холбоосоор нээсэн барааных байж болно. */
+export interface ProductDays { days: CargoDay[]; more: boolean; tab: ProductTab; counts: Record<ProductTab, number> }
+
+/** GET /admin/orders/by-product/goods — захиалгыг бараагаар. */
 export interface OrdersByProductRow {
   roundId: string;
   roundNo: number;
@@ -176,6 +215,9 @@ export interface OrdersByProductRow {
   name: string;
   image: string | null;
   status: ProductStatus;
+  /** Аль хэсэгт байна. `ready` бэлэн бараа, `arrived` бүрэн ирсэн. */
+  state: "open" | "waiting" | "transit" | "ready" | "arrived";
+  arrivedQty: number;
   closed: boolean;
   closeAt: string | null;
   createdAt: string;
@@ -185,6 +227,8 @@ export interface OrdersByProductRow {
   customerCount: number;
   orderCount: number;
   qty: number;
+  /** Төлөөгүй ширхэг. `qty`-д ороогүй. */
+  unpaidQty?: number;
   revenue: number;
   byKind: { kind: string; rows: { value: string; qty: number }[] }[];
   byVariant: {
@@ -214,6 +258,7 @@ export interface AdminProduct {
   category?: { id: string; name: string };
   images: string[];
   options: ProductOption[];
+  combos?: ProductCombo[];
   sizes: string[];
   colors: string[];
   sizeChart: SizeChartRow[];
@@ -234,6 +279,8 @@ export interface Store {
   workHours: string;
   facebookUrl: string;
   deliveryDistricts?: string[];
+  /** Хүргэлтийн ачаалал ихтэй. */
+  deliveryBusy?: boolean;
   deliveryFees: { district: string; fee: number }[];
   bank: BankAccount | null;
   /** QPay — enabled=flag, ready=credential бэлэн (код ирсний дараа). */

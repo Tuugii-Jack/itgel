@@ -2,16 +2,23 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { audit } from '../lib/audit.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
-import { lockOrders } from '../lib/orderLock.js';
+import { lockBatchArrival, lockOrders } from '../lib/orderLock.js';
 import {
   formatSelectionsLabel,
   itemSelections,
   variantKey,
 } from '../lib/options.js';
 import { skuKeyOf } from '../lib/skuStock.js';
-import { isProductPaid } from './money.js';
+import { isOrdered } from '../modules/orders/state.js';
+import { recordArrivals, releaseArrivals, type ArrivalWrite } from './arrivals.js';
+import { unitCargoFee } from './cargoFee.js';
+import { recalcOrdersTotals } from './money.js';
 import { promoteOrdersToArrived } from './orders.js';
-import { arrivedQtyOf, handedQtyOf, accountedQtyOf } from '../lib/itemQty.js';
+import { lowerStorageFees } from './storageFee.js';
+import { syncDeliveriesWithArrivals } from '../lib/itemFulfilment.js';
+import { arrivedQtyOf, handedQtyOf, accountedQtyOf, pickableQtyOf } from '../lib/itemQty.js';
+import { lockedTransaction } from '../lib/retryDeadlock.js';
+import { qtyWithCourier } from '../modules/deliveries/withCourier.js';
 
 export type WaitingLine = {
   id: string;
@@ -106,12 +113,19 @@ export type ArrivalVariant = {
   handedOverQty: number;
 };
 
+/**
+ * Багцад тооцогдох ширхэг: захиалсан (`isOrdered`) бол бүтнээр, төлөөгүй бол ирчихсэн, олгосон хэсэг нь л. Бараагаа үнэтэй сонголтоор сольж
+ * үлдэгдэл үүссэн, ADMIN дутуу төлбөртэй оруулсан захиалга ч ирэлтээ хүлээнэ.
+ */
+function countedQtyOf(item: Parameters<typeof accountedQtyOf>[0] & { order: Parameters<typeof isOrdered>[0] }): number {
+  return handedQtyOf(item) > 0 || isOrdered(item.order) ? item.qty! : accountedQtyOf(item);
+}
+
 function eligibleOrderWhere(): Prisma.OrderWhereInput {
   return {
     deletedAt: null,
     // Хүлээлгэн өгсөн бараа ирсэн НИЙТ тоонд хэвээр орно.
     status: { not: 'CANCELLED' },
-    batchOmittedAt: null,
   };
 }
 
@@ -140,6 +154,7 @@ export async function summarizeRoundArrivals(
       order: {
         select: {
           id: true,
+          status: true,
           customerId: true,
           subtotal: true,
           paidAmount: true,
@@ -161,7 +176,8 @@ export async function summarizeRoundArrivals(
   const byRound = new Map<string, Map<string, Agg>>();
 
   for (const item of items) {
-    if (handedQtyOf(item) === 0 && !isProductPaid(item.order)) continue;
+    const counted = countedQtyOf(item);
+    if (counted === 0) continue;
     const selections = itemSelections(item);
     const key = variantKey(selections);
     let roundMap = byRound.get(item.roundId);
@@ -178,10 +194,10 @@ export async function summarizeRoundArrivals(
         handedOverQty: 0,
         waitingCustomers: new Set<string>(),
       } satisfies Agg);
-    agg.orderedQty += item.qty;
+    agg.orderedQty += counted;
     agg.arrivedQty += accountedQtyOf(item);
     agg.handedOverQty += handedQtyOf(item);
-    if (accountedQtyOf(item) < item.qty) {
+    if (accountedQtyOf(item) < counted) {
       agg.waitingCustomers.add(item.order.customerId);
     }
     roundMap.set(key, agg);
@@ -223,7 +239,8 @@ export type RegisterArrivalResult = {
   ordersReverted: string[];
 };
 
-async function demoteOrdersMissingArrival(
+/** Авах боломжтой нэг ч ширхэгтэй, эсвэл бүтэн ирсэн мөртэй захиалга «Ирсэн» хэвээр. Үгүй бол замдаа буцна. */
+export async function demoteOrdersMissingArrival(
   tx: Prisma.TransactionClient,
   orderIds: string[],
   actor: string,
@@ -241,9 +258,9 @@ async function demoteOrdersMissingArrival(
   for (const order of orders) {
     const items = await tx.orderItem.findMany({
       where: { orderId: order.id, cancelledAt: null },
-      select: { qty: true, arrivedQty: true },
+      select: { qty: true, arrivedQty: true, handedOverQty: true, handedOverAt: true },
     });
-    if (items.some((i) => i.arrivedQty >= i.qty)) continue;
+    if (items.some((i) => i.arrivedQty >= i.qty || pickableQtyOf(i) > 0)) continue;
 
     await tx.order.update({
       where: { id: order.id },
@@ -265,12 +282,10 @@ async function demoteOrdersMissingArrival(
   return demoted;
 }
 
-/**
- * Сонголт бүрийн ирсэн НИЙТ тоог тавина.
- * Үлдсэн ачааны addQty-г агуулах/дууссан шатанд ч нэмнэ; багасгалт нь тусдаа засвар.
- */
 export type RegisterArrivalOpts = {
   expected?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
+  /** Засвар: ажилтны дэлгэц дээр харсан нийт тоо. Өөр хүн энэ хооронд өөрчилсөн бол дарж бичихгүй. */
+  seen?: { roundId: string; selections: Record<string, string>; arrivedQty: number }[];
   reason?: string;
   notes?: ArrivalNoteInput[];
 };
@@ -283,6 +298,241 @@ export type ArrivalNoteInput = {
   note: string;
 };
 
+/** Ирсэн тоог сонголт бүрээр тавих нэг мөр. `cargoFee` өгвөл энэ ирэлт тэр үнээр, үгүй бол гаргалтын сүүлийн үнээр. */
+type ApplyLine = RegisterArrivalLine & { cargoFee?: number };
+type ApplyOpts = Pick<RegisterArrivalOpts, 'expected' | 'notes'> & {
+  actor: string;
+  now: Date;
+  /** Тоо багасгах шалтгаан. Хоосон бол багасгахгүй. */
+  reason?: string;
+  promoteReason: string;
+  demoteReason: string;
+  /** Олон барааг нэг дор бүртгэхэд алдаа нь аль бараа болохыг хэлнэ. */
+  nameOf?: (roundId: string) => string;
+};
+
+/**
+ * Сонголт бүрийн ирсэн нийт тоог тавьж, зөрүүг захиалсан дарааллаар хуваарилна. Дуудагч нь багцын ирэлт (`lockBatchArrival`) ба захиалгуудыг
+ * түгжсэн байна. Нэг мөр нь болохгүй бол алдаа шиднэ: transaction бүтнээрээ буцна.
+ */
+export async function applyArrivals(tx: Prisma.TransactionClient, lines: ApplyLine[], opts: ApplyOpts) {
+  const { actor, now } = opts, roundIds = [...new Set(lines.map((line) => line.roundId))];
+  const labelOf = (line: ApplyLine) => (opts.nameOf ? [`«${opts.nameOf(line.roundId)}»`, ...Object.values(line.selections)].join(' ') : formatSelectionsLabel(line.selections));
+  // Үнийг түгжээний дараа уншина: зэрэг үнэ зассан бол шинэ үнээр нь.
+  const roundOf = new Map((await tx.productRound.findMany({ where: { id: { in: roundIds } }, select: { id: true, cargoFee: true, cargoFees: { select: { skuKey: true, cargoFee: true } } } })).map((round) => [round.id, round]));
+
+  const items = await tx.orderItem.findMany({
+    where: {
+      roundId: { in: lines.map((l) => l.roundId) },
+      cancelledAt: null,
+      order: eligibleOrderWhere(),
+    },
+    select: {
+      id: true,
+      orderId: true,
+      roundId: true,
+      qty: true,
+      arrivedQty: true,
+      arrivedAt: true,
+      handedOverAt: true,
+      handedOverQty: true,
+      selections: true,
+      size: true,
+      color: true,
+      order: {
+        select: {
+          id: true,
+          status: true,
+          code: true,
+          createdAt: true,
+          subtotal: true,
+          paidAmount: true,
+          refundedAmount: true,
+          leasingFee: true,
+          shopPaidAmount: true,
+        },
+      },
+    },
+  });
+
+  type Row = (typeof items)[number];
+  const byVariant = new Map<string, Row[]>();
+  const out = await qtyWithCourier(tx, { roundId: { in: lines.map((line) => line.roundId) } });
+  /** Агуулахаас гарсан: олгосон эсвэл жолоочид байгаа. Ирсэн тоог үүнээс доош буулгахгүй. */
+  const goneQtyOf = (item: Row) => handedQtyOf(item) + (out.get(item.id) ?? 0);
+  for (const row of items) {
+    const counted = countedQtyOf(row);
+    if (counted === 0) continue;
+    const item = { ...row, qty: counted };
+    const key = `${item.roundId}\0${variantKey(itemSelections(item))}`;
+    const list = byVariant.get(key) ?? [];
+    list.push(item);
+    byVariant.set(key, list);
+  }
+
+  const toLine = (row: Row): WaitingLine => ({
+    id: row.id,
+    orderId: row.orderId,
+    orderCode: row.order.code,
+    qty: row.qty,
+    arrivedQty: row.arrivedQty,
+    handedOverQty: goneQtyOf(row),
+    orderCreatedAt: row.order.createdAt,
+  });
+
+  if (opts.expected && opts.expected.length > 0) {
+    for (const line of lines) {
+      const key = `${line.roundId}\0${variantKey(line.selections)}`;
+      const pool = byVariant.get(key) ?? [];
+      const current = pool.reduce((s, i) => s + accountedQtyOf(i), 0);
+      const expected = opts.expected.find(
+        (row) =>
+          row.roundId === line.roundId && variantKey(row.selections) === variantKey(line.selections),
+      );
+      if (!expected || expected.arrivedQty !== current) {
+        throw conflict(`${opts.nameOf ? `${labelOf(line)}: энэ` : 'Энэ'} хооронд ирэлт бүртгэгдсэн: одоо ${current} ирсэн байна. Дахин шалгана уу.`, {
+          code: 'ARRIVAL_CHANGED',
+          roundId: line.roundId,
+          selections: line.selections,
+          expected: expected?.arrivedQty ?? null,
+          current,
+        });
+      }
+    }
+  }
+
+  let allocated = 0;
+  let released = 0;
+  let unused = 0;
+  const arrivedOrderIds = new Set<string>();
+  const maybeDemote = new Set<string>();
+  const waveLines: {
+    roundId: string;
+    selections: Record<string, string>;
+    addQty: number;
+    arrivedQty: number;
+  }[] = [];
+  const writes: ArrivalWrite[] = [];
+  const releases: { orderItemId: string; qty: number }[] = [];
+  const waveAllocations: { orderCode: string; add: number; selections: Record<string, string> }[] = [];
+
+  for (const line of lines) {
+    const key = `${line.roundId}\0${variantKey(line.selections)}`;
+    const pool = byVariant.get(key) ?? [];
+    const ordered = pool.reduce((s, i) => s + i.qty, 0);
+    const current = pool.reduce((s, i) => s + accountedQtyOf(i), 0);
+    const locked = pool.reduce((s, i) => s + goneQtyOf(i), 0);
+    if (line.arrivedQty < locked) {
+      throw conflict(
+        `${labelOf(line)}: ${locked} ш хүлээлгэн өгсөн эсвэл жолоочид өгсөн тул ${line.arrivedQty} болгож болохгүй.`,
+      );
+    }
+    if (line.arrivedQty > ordered) {
+      const extra = line.arrivedQty - ordered;
+      const noted = (opts.notes ?? [])
+        .filter(
+          (note) =>
+            note.kind === 'EXCESS' &&
+            note.roundId === line.roundId &&
+            variantKey(note.selections) === variantKey(line.selections),
+        )
+        .reduce((sum, note) => sum + note.qty, 0);
+      if (noted < extra) {
+        throw badRequest(
+          opts.nameOf
+            ? `${labelOf(line)}: захиалснаас ${extra} ш илүү байна. Илүү ирснийг барааны «…» дотор тэмдэглэнэ.`
+            : `${labelOf(line)}: захиалснаас ${extra} ш илүү. Илүү тоо борлуулах үлдэгдэлд нэмэгдэхгүй — зөрүүгээр бүртгэнэ.`,
+        );
+      }
+    }
+    const target = Math.min(ordered, line.arrivedQty);
+    if (line.arrivedQty > ordered) unused += line.arrivedQty - ordered;
+    const delta = target - current;
+    if (delta !== 0) {
+      waveLines.push({
+        roundId: line.roundId,
+        selections: line.selections,
+        addQty: delta,
+        arrivedQty: target,
+      });
+    }
+    if (delta === 0) continue;
+    if (delta < 0 && !opts.reason?.trim()) {
+      throw badRequest('Ирсэн тоог багасгахдаа шалтгаан бичнэ.');
+    }
+
+    if (delta > 0) {
+      const waiting = pool.filter((i) => accountedQtyOf(i) < i.qty).map(toLine);
+      const { allocations, unused: leftover } = allocateFifo(waiting, delta);
+      unused += leftover;
+      writes.push({
+        roundId: line.roundId, selections: line.selections, cargoFee: line.cargoFee ?? unitCargoFee(roundOf.get(line.roundId), line.selections),
+        allocations: allocations.map((row) => ({ orderItemId: row.id, qty: row.add })),
+      });
+      for (const row of allocations) {
+        allocated += row.add;
+        const item = pool.find((p) => p.id === row.id);
+        if (item) item.arrivedQty += row.add;
+        await tx.orderItem.update({
+          where: { id: row.id },
+          data: {
+            arrivedQty: item?.arrivedQty ?? row.add,
+            ...(row.fullyArrived ? { arrivedAt: now } : {}),
+          },
+        });
+        arrivedOrderIds.add(row.orderId);
+        waveAllocations.push({
+          orderCode: row.orderCode ?? row.orderId,
+          add: row.add,
+          selections: line.selections,
+        });
+      }
+    } else {
+      const unlocked = pool.filter((i) => arrivedQtyOf(i) > goneQtyOf(i)).map(toLine);
+      const { changes, shortfall } = deallocateLifo(unlocked, -delta);
+      if (shortfall > 0) {
+        throw conflict(
+          `${labelOf(line)}: ${shortfall} ш аль хэдийн өгсөн тул багасгах боломжгүй.`,
+        );
+      }
+      for (const row of changes) {
+        released += -row.add;
+        releases.push({ orderItemId: row.id, qty: -row.add });
+        const item = pool.find((p) => p.id === row.id);
+        if (item) item.arrivedQty += row.add;
+        const nextQty = item?.arrivedQty ?? 0;
+        await tx.orderItem.update({
+          where: { id: row.id },
+          data: {
+            arrivedQty: nextQty,
+            arrivedAt: row.fullyArrived ? item?.arrivedAt ?? now : null,
+          },
+        });
+        maybeDemote.add(row.orderId);
+      }
+    }
+  }
+
+  const { groupId } = await recordArrivals(tx, writes, { actor, now });
+  await releaseArrivals(tx, releases, { waiting: true, now, undoneBy: actor });
+  // Багцаас хассан байсан захиалганд бараа нь ирлээ: цаашид бусадтай ижил.
+  if (arrivedOrderIds.size > 0) await tx.order.updateMany({ where: { id: { in: [...arrivedOrderIds] }, batchOmittedAt: { not: null } }, data: { batchOmittedAt: null } });
+
+  const promoted = await promoteOrdersToArrived(tx, [...arrivedOrderIds], actor, opts.promoteReason, now);
+  const reverted = await demoteOrdersMissingArrival(tx, [...maybeDemote], actor, opts.demoteReason);
+  await settleArrivals(tx, [...arrivedOrderIds], [...maybeDemote], now);
+
+  return { groupId, allocated, released, unused, ordersArrived: promoted, ordersReverted: reverted, orderIds: [...arrivedOrderIds], lines: waveLines, allocations: waveAllocations };
+}
+
+/** Ирсэн тоо нь хөдөлсөн захиалгуудын хүргэлт, хураамж, дүн. Карго ирсэн ширхгээр нэмэгдэж, буцаасан ширхгийнх хасагдана. */
+export async function settleArrivals(tx: Prisma.TransactionClient, added: string[], lowered: string[], now: Date): Promise<void> {
+  const touched = [...new Set([...added, ...lowered])];
+  await syncDeliveriesWithArrivals(tx, touched);
+  await lowerStorageFees(tx, lowered, now);
+  await recalcOrdersTotals(tx, touched);
+}
+
 export async function registerBatchArrivals(
   batchId: string,
   lines: RegisterArrivalLine[],
@@ -292,229 +542,42 @@ export async function registerBatchArrivals(
 ): Promise<RegisterArrivalResult> {
   if (lines.length === 0) throw badRequest('Ирсэн тоо оруулна уу.');
 
-  const result = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`batch-arrival:${batchId}`}))`;
+  return lockedTransaction(async (tx) => {
+    await lockBatchArrival(tx, batchId);
     const batch = await tx.batch.findFirst({
       where: { id: batchId, deletedAt: null },
       include: { rounds: { where: { deletedAt: null }, select: { id: true } } },
     });
-    if (!batch) throw notFound('Багц олдсонгүй.');
+    if (!batch) throw notFound('Ачаа олдсонгүй.');
     if (batch.rounds.length === 0) {
       throw conflict('Холбоос дутуу. Тойрог холбохгүйгээр ирэлт бүртгэхгүй.');
     }
-    const addWave = Boolean(opts.expected && opts.expected.length > 0);
-    if (!addWave && batch.stage === 'DONE') {
-      throw conflict('Дууссан багцад нийт тоо засагдахгүй.');
-    }
-    if (!addWave && batch.stage !== 'IN_TRANSIT' && batch.stage !== 'AT_WAREHOUSE') {
-      throw conflict('Ирсэн тоог засах боломжгүй шат.');
-    }
-
     const roundIds = new Set(batch.rounds.map((r) => r.id));
     for (const line of lines) {
       if (!roundIds.has(line.roundId)) {
-        throw badRequest('Энэ багцад байхгүй бараа байна.', { roundId: line.roundId });
+        throw badRequest('Ачаанд байхгүй бараа байна.', { roundId: line.roundId });
       }
       if (line.arrivedQty < 0) throw badRequest('Ирсэн тоо сөрөг байж болохгүй.');
     }
 
+    if (opts.seen?.length) {
+      const totals = await summarizeRoundArrivals(tx, [...new Set(opts.seen.map((row) => row.roundId))]);
+      for (const row of opts.seen) {
+        const current = totals.get(row.roundId)?.find((variant) => variant.key === variantKey(row.selections))?.arrivedQty ?? 0;
+        if (current !== row.arrivedQty) {
+          throw conflict(`Өөр ажилтан энэ хооронд тоог өөрчилсөн: одоо ${current} ирсэн байна. Шалгаад дахин хадгална уу.`, {
+            code: 'ARRIVAL_CHANGED', roundId: row.roundId, selections: row.selections, seen: row.arrivedQty, current,
+          });
+        }
+      }
+    }
+
     // Хүлээлгэн өгөх/цуцлахтай зэрэгцвэл шинэ төлөвийг нь уншиж тооцно.
-    const participatingOrders = await tx.order.findMany({
-      where: { items: { some: { roundId: { in: lines.map((line) => line.roundId) } } } },
-      select: { id: true },
+    await lockOrdersOfRounds(tx, lines.map((line) => line.roundId));
+    const { allocated, released, unused, ordersArrived, ordersReverted, lines: waveLines, allocations } = await applyArrivals(tx, lines, {
+      actor, now, expected: opts.expected, notes: opts.notes, reason: opts.reason,
+      promoteReason: 'Ирсэн бараа бүртгэв', demoteReason: 'Ирсэн тоог зассан',
     });
-    await lockOrders(tx, participatingOrders.map((order) => order.id));
-
-    const items = await tx.orderItem.findMany({
-      where: {
-        roundId: { in: lines.map((l) => l.roundId) },
-        cancelledAt: null,
-        order: eligibleOrderWhere(),
-      },
-      select: {
-        id: true,
-        orderId: true,
-        roundId: true,
-        qty: true,
-        arrivedQty: true,
-        arrivedAt: true,
-        handedOverAt: true,
-        handedOverQty: true,
-        selections: true,
-        size: true,
-        color: true,
-        order: {
-          select: {
-            id: true,
-            code: true,
-            createdAt: true,
-            subtotal: true,
-            paidAmount: true,
-            refundedAmount: true,
-            leasingFee: true,
-            shopPaidAmount: true,
-          },
-        },
-      },
-    });
-
-    type Row = (typeof items)[number];
-    const byVariant = new Map<string, Row[]>();
-    for (const item of items) {
-      if (handedQtyOf(item) === 0 && !isProductPaid(item.order)) continue;
-      const key = `${item.roundId}\0${variantKey(itemSelections(item))}`;
-      const list = byVariant.get(key) ?? [];
-      list.push(item);
-      byVariant.set(key, list);
-    }
-
-    const toLine = (row: Row): WaitingLine => ({
-      id: row.id,
-      orderId: row.orderId,
-      orderCode: row.order.code,
-      qty: row.qty,
-      arrivedQty: row.arrivedQty,
-      handedOverQty: handedQtyOf(row),
-      orderCreatedAt: row.order.createdAt,
-    });
-
-    if (opts.expected && opts.expected.length > 0) {
-      for (const line of lines) {
-        const key = `${line.roundId}\0${variantKey(line.selections)}`;
-        const pool = byVariant.get(key) ?? [];
-        const current = pool.reduce((s, i) => s + accountedQtyOf(i), 0);
-        const expected = opts.expected.find(
-          (row) =>
-            row.roundId === line.roundId && variantKey(row.selections) === variantKey(line.selections),
-        );
-        if (!expected || expected.arrivedQty !== current) {
-          throw conflict('Preview-ийн дараа өгөгдөл өөрчлөгдсөн. Дахин шалгана уу.', {
-            roundId: line.roundId,
-            selections: line.selections,
-            expected: expected?.arrivedQty ?? null,
-            current,
-          });
-        }
-      }
-    }
-
-    let allocated = 0;
-    let released = 0;
-    let unused = 0;
-    const arrivedOrderIds = new Set<string>();
-    const maybeDemote = new Set<string>();
-    const waveLines: {
-      roundId: string;
-      selections: Record<string, string>;
-      addQty: number;
-      arrivedQty: number;
-    }[] = [];
-    const waveAllocations: { orderCode: string; add: number; selections: Record<string, string> }[] = [];
-
-    for (const line of lines) {
-      const key = `${line.roundId}\0${variantKey(line.selections)}`;
-      const pool = byVariant.get(key) ?? [];
-      const ordered = pool.reduce((s, i) => s + i.qty, 0);
-      const current = pool.reduce((s, i) => s + accountedQtyOf(i), 0);
-      const locked = pool.reduce((s, i) => s + handedQtyOf(i), 0);
-      if (line.arrivedQty < locked) {
-        throw conflict(
-          `${formatSelectionsLabel(line.selections)}: ${locked} ш хүлээлгэн өгсөн тул ${line.arrivedQty} болгож болохгүй.`,
-        );
-      }
-      if (line.arrivedQty > ordered) {
-        const extra = line.arrivedQty - ordered;
-        const noted = (opts.notes ?? [])
-          .filter(
-            (note) =>
-              note.kind === 'EXCESS' &&
-              note.roundId === line.roundId &&
-              variantKey(note.selections) === variantKey(line.selections),
-          )
-          .reduce((sum, note) => sum + note.qty, 0);
-        if (noted < extra) {
-          throw badRequest(
-            `${formatSelectionsLabel(line.selections)}: захиалснаас ${extra} ш илүү. Илүү тоо борлуулах үлдэгдэлд нэмэгдэхгүй — зөрүүгээр бүртгэнэ.`,
-          );
-        }
-      }
-      const target = Math.min(ordered, line.arrivedQty);
-      if (line.arrivedQty > ordered) unused += line.arrivedQty - ordered;
-      const delta = target - current;
-      if (delta !== 0) {
-        waveLines.push({
-          roundId: line.roundId,
-          selections: line.selections,
-          addQty: delta,
-          arrivedQty: target,
-        });
-      }
-      if (delta === 0) continue;
-      if (delta < 0 && !opts.reason?.trim()) {
-        throw badRequest('Ирсэн тоог багасгахдаа шалтгаан бичнэ.');
-      }
-
-      if (delta > 0) {
-        const waiting = pool.filter((i) => accountedQtyOf(i) < i.qty).map(toLine);
-        const { allocations, unused: leftover } = allocateFifo(waiting, delta);
-        unused += leftover;
-        for (const row of allocations) {
-          allocated += row.add;
-          const item = pool.find((p) => p.id === row.id);
-          if (item) item.arrivedQty += row.add;
-          await tx.orderItem.update({
-            where: { id: row.id },
-            data: {
-              arrivedQty: item?.arrivedQty ?? row.add,
-              ...(row.fullyArrived ? { arrivedAt: now } : {}),
-            },
-          });
-          arrivedOrderIds.add(row.orderId);
-          waveAllocations.push({
-            orderCode: row.orderCode ?? row.orderId,
-            add: row.add,
-            selections: line.selections,
-          });
-        }
-      } else {
-        const unlocked = pool.filter((i) => arrivedQtyOf(i) > handedQtyOf(i)).map(toLine);
-        const { changes, shortfall } = deallocateLifo(unlocked, -delta);
-        if (shortfall > 0) {
-          throw conflict(
-            `${formatSelectionsLabel(line.selections)}: ${shortfall} ш аль хэдийн өгсөн тул багасгах боломжгүй.`,
-          );
-        }
-        for (const row of changes) {
-          released += -row.add;
-          const item = pool.find((p) => p.id === row.id);
-          if (item) item.arrivedQty += row.add;
-          const nextQty = item?.arrivedQty ?? 0;
-          await tx.orderItem.update({
-            where: { id: row.id },
-            data: {
-              arrivedQty: nextQty,
-              arrivedAt: row.fullyArrived ? item?.arrivedAt ?? now : null,
-            },
-          });
-          maybeDemote.add(row.orderId);
-        }
-      }
-    }
-
-    const promoted = await promoteOrdersToArrived(
-      tx,
-      [...arrivedOrderIds],
-      actor,
-      `Багц "${batch.name}" — ирсэн бараа бүртгэв`,
-      now,
-    );
-
-    const reverted = await demoteOrdersMissingArrival(
-      tx,
-      [...maybeDemote],
-      actor,
-      `Багц "${batch.name}" — ирсэн тоо зассан`,
-    );
 
     await writeArrivalNotes(tx, batch.id, actor, opts.notes);
 
@@ -525,13 +588,13 @@ export async function registerBatchArrivals(
         entity: 'Batch',
         entityId: batch.id,
         after: {
-          mode: addWave ? 'add' : released > 0 ? 'correct' : 'add',
+          mode: opts.expected?.length ? 'add' : released > 0 ? 'correct' : 'add',
           allocated,
           released,
           unused,
           reason: opts.reason ?? null,
-          ordersArrived: promoted.length,
-          ordersReverted: reverted.length,
+          ordersArrived: ordersArrived.length,
+          ordersReverted: ordersReverted.length,
           lines: waveLines.length
             ? waveLines
             : lines.map((l) => ({
@@ -540,16 +603,20 @@ export async function registerBatchArrivals(
                 addQty: 0,
                 arrivedQty: l.arrivedQty,
               })),
-          allocations: waveAllocations,
+          allocations,
         },
       },
       tx,
     );
 
-    return { allocated, released, unused, ordersArrived: promoted, ordersReverted: reverted };
+    return { allocated, released, unused, ordersArrived, ordersReverted };
   });
+}
 
-  return result;
+/** Гаргалтуудын бүх захиалга. Багцын ирэлтийн түгжээний дараа, гаргалтынхаас өмнө. */
+export async function lockOrdersOfRounds(tx: Prisma.TransactionClient, roundIds: string[]): Promise<void> {
+  const orders = await tx.order.findMany({ where: { items: { some: { roundId: { in: roundIds } } } }, select: { id: true } });
+  await lockOrders(tx, orders.map((order) => order.id));
 }
 
 async function writeArrivalNotes(
@@ -588,6 +655,8 @@ export type ArrivalAddLine = {
 export type ArrivalPreviewOrder = {
   orderId: string;
   code: string;
+  /** Хүний нэр: дэлгэцэд кодын оронд гарна. */
+  name: string;
   add: number;
   remainingAfter: number;
   fullyArrived: boolean;
@@ -601,22 +670,25 @@ export type ArrivalPreviewLine = {
   orderedQty: number;
   addQty: number;
   allocations: ArrivalPreviewOrder[];
-  stillWaiting: { orderId: string; code: string; remaining: number }[];
+  stillWaiting: { orderId: string; code: string; name: string; remaining: number }[];
 };
 
-export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAddLine[]) {
+type ArrivedCount = { roundId: string; selections: Record<string, string>; arrivedQty: number };
+
+/** `seen` — ажилтны баталсан хуваарилалтын тоо. Зөрвөл хариу нь тасарсан хүсэлт, эсвэл өөр ажилтан түрүүлж бүртгэсэн. */
+export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAddLine[], seen: ArrivedCount[] = []) {
   if (lines.length === 0) throw badRequest('Энэ удаа ирсэн тоо оруулна уу.');
   const batch = await prisma.batch.findFirst({
     where: { id: batchId, deletedAt: null },
     include: { rounds: { where: { deletedAt: null }, select: { id: true } } },
   });
-  if (!batch) throw notFound('Багц олдсонгүй.');
+  if (!batch) throw notFound('Ачаа олдсонгүй.');
   if (batch.rounds.length === 0) {
     throw conflict('Холбоос дутуу. Тойрог холбохгүйгээр ирэлт бүртгэхгүй.');
   }
   const roundIds = new Set(batch.rounds.map((r) => r.id));
   for (const line of lines) {
-    if (!roundIds.has(line.roundId)) throw badRequest('Энэ багцад байхгүй бараа байна.');
+    if (!roundIds.has(line.roundId)) throw badRequest('Ачаанд байхгүй бараа байна.');
     if (!Number.isInteger(line.addQty) || line.addQty < 0) {
       throw badRequest('Энэ удаа ирсэн тоо сөрөг байж болохгүй.');
     }
@@ -641,6 +713,7 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
       order: {
         select: {
           id: true,
+          status: true,
           code: true,
           createdAt: true,
           subtotal: true,
@@ -648,28 +721,32 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
           refundedAmount: true,
           leasingFee: true,
           shopPaidAmount: true,
+          customer: { select: { name: true, phone: true } },
         },
       },
     },
   });
 
   const preview: ArrivalPreviewLine[] = [];
-  const expected: { roundId: string; selections: Record<string, string>; arrivedQty: number }[] = [];
+  const expected: ArrivedCount[] = [];
 
   for (const line of lines) {
     if (line.addQty === 0) continue;
-    const pool = items.filter(
-      (item) =>
-        item.roundId === line.roundId &&
-        variantKey(itemSelections(item)) === variantKey(line.selections) &&
-        (handedQtyOf(item) > 0 || isProductPaid(item.order)),
-    );
+    const pool = items
+      .filter((item) => item.roundId === line.roundId && variantKey(itemSelections(item)) === variantKey(line.selections) && countedQtyOf(item) > 0)
+      .map((item) => ({ ...item, qty: countedQtyOf(item) }));
     const orderedQty = pool.reduce((s, i) => s + i.qty, 0);
     const currentArrived = pool.reduce((s, i) => s + accountedQtyOf(i), 0);
-    if (currentArrived + line.addQty > orderedQty) {
-      throw badRequest(
-        `${formatSelectionsLabel(line.selections)}: захиалснаас илүү тоо хуваарилагдахгүй.`,
-      );
+    const missing = Math.max(0, orderedQty - currentArrived);
+    const before = seen.find((row) => row.roundId === line.roundId && variantKey(row.selections) === variantKey(line.selections));
+    if (before && before.arrivedQty !== currentArrived) {
+      throw conflict(`Энэ хооронд ирэлт бүртгэгдсэн: одоо ${currentArrived} ирсэн, ${missing} дутуу байна. Дахин шалгана уу.`, {
+        code: 'ARRIVAL_CHANGED', roundId: line.roundId, selections: line.selections, seen: before.arrivedQty, current: currentArrived,
+      });
+    }
+    if (line.addQty > missing) {
+      const label = Object.keys(line.selections).length > 0 ? `${formatSelectionsLabel(line.selections)}: ` : '';
+      throw badRequest(`${label}захиалснаас илүү тоо хуваарилагдахгүй. Одоо ${missing} ш дутуу байна.`);
     }
     const waiting = pool
       .filter((i) => accountedQtyOf(i) < i.qty)
@@ -682,6 +759,8 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
         orderCreatedAt: i.order.createdAt,
       }));
     const { allocations } = allocateFifo(waiting, line.addQty);
+    /** Хэнд очихыг нэрээр нь: дотоод код гарахгүй. */
+    const nameOf = new Map(pool.map((i) => [i.order.id, i.order.customer.name?.trim() || i.order.customer.phone || 'Нэргүй']));
     const remainingById = new Map(waiting.map((w) => [w.orderId, w.qty - w.arrivedQty]));
     for (const row of allocations) {
       remainingById.set(row.orderId, (remainingById.get(row.orderId) ?? 0) - row.add);
@@ -696,6 +775,7 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
       allocations: allocations.map((row) => ({
         orderId: row.orderId,
         code: row.orderCode ?? row.orderId,
+        name: nameOf.get(row.orderId) ?? 'Нэргүй',
         add: row.add,
         remainingAfter: remainingById.get(row.orderId) ?? 0,
         fullyArrived: row.fullyArrived,
@@ -704,7 +784,7 @@ export async function previewBatchArrivalAdds(batchId: string, lines: ArrivalAdd
         .filter(([, remaining]) => remaining > 0)
         .map(([orderId, remaining]) => {
           const item = waiting.find((w) => w.orderId === orderId);
-          return { orderId, code: item?.orderCode ?? orderId, remaining };
+          return { orderId, code: item?.orderCode ?? orderId, name: nameOf.get(orderId) ?? 'Нэргүй', remaining };
         }),
     });
     expected.push({ roundId: line.roundId, selections: line.selections, arrivedQty: currentArrived });
@@ -726,7 +806,7 @@ export async function confirmBatchArrivalAdds(
   },
   actor: string,
 ) {
-  const preview = await previewBatchArrivalAdds(batchId, input.lines);
+  const preview = await previewBatchArrivalAdds(batchId, input.lines, input.expected);
   const setLines: RegisterArrivalLine[] = preview.lines.map((line) => ({
     roundId: line.roundId,
     selections: line.selections,

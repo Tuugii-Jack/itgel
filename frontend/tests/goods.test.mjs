@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import "./helpers/tsImports.mjs";
+
+const { balanceText, deliveryLine, GOODS_STEPS, GOODS_TABS, goodsLine, goodsTabOf } = await import("../features/orders/lib/goods.ts");
+const { stepOf } = await import("../features/orders/lib/states.ts");
+
+const row = (state, stateLabel, extra = {}) => ({ state, stateLabel, states: [{ state, qty: 1 }], at: "2026-12-27T04:00:00.000Z", refundPayoutOn: null, refundPaid: false, ...extra });
+
+test("дөрвөн нүд: танихгүй утга «Бүгд»", () => {
+  assert.deepEqual(GOODS_TABS.map((tab) => tab.label), ["Бүгд", "Захиалсан", "Ирсэн", "Авсан"]);
+  assert.deepEqual(["ordered", "arrived", "taken", "all", "", "цуцлагдсан"].map(goodsTabOf), ["ordered", "arrived", "taken", "all", "all", "all"]);
+  assert.deepEqual([...GOODS_STEPS], ["Захиалсан", "Замд", "Ирсэн", "Авсан"]);
+});
+
+test("төлөв, огноо нэг мөрөнд; замд яваа бараанд ирэх өдөр хэлэхгүй", () => {
+  assert.deepEqual(goodsLine(row("ORDERED", "Захиалсан")), { tone: "info", text: "Захиалсан, 12-р сарын 27" });
+  assert.deepEqual(goodsLine(row("ON_THE_WAY", "Замд", { eta: { from: "2027-01-05T04:00:00.000Z", to: null } })), { tone: "info", text: "Замд. Ирэхэд SMS очно" });
+  assert.equal(goodsLine(row("ARRIVED", "Ирсэн", { at: null })).text, "Ирсэн");
+  assert.equal(goodsLine(row("TAKEN", "Авсан")).text, "Авсан, 12-р сарын 27");
+  // Ширхэг нь өөр төлөвтэй бол нэг огноо бүгдэд хамаарахгүй.
+  assert.equal(goodsLine(row("ON_THE_WAY", "2 нь ирсэн, 1 нь замд", { states: [{ state: "ARRIVED", qty: 2 }, { state: "ON_THE_WAY", qty: 1 }] })).text, "2 нь ирсэн, 1 нь замд");
+  assert.equal(goodsLine(row("CANCELLED", "Цуцлагдсан")).tone, "neutral");
+  assert.equal(goodsLine(row("CANCELLED", "Цуцлагдсан", { refundPayoutOn: "2026-12-30", refundPaid: true })).tone, "ok");
+});
+
+test("хүргэлт: бэлдэж байгаа, жолоочид өгсөн, холимог", () => {
+  assert.deepEqual([null, { qty: 2, out: 0 }, { qty: 2, out: 2 }, { qty: 3, out: 1 }].map((delivery) => deliveryLine({ delivery })), [null, "Хүргэлтэд бэлдэж байна", "Жолоочид өгсөн", "1 нь жолоочид өгсөн, 2 нь бэлдэгдэж байна"]);
+});
+
+test("үлдэгдэл: барааны зөрүү, лизингийн төлөлт", () => {
+  const due = (extra) => balanceText({ orderCode: "A", name: "Ширээ", kind: "GOODS", amount: 6000, late: false, dueDay: null, ...extra });
+  assert.deepEqual(due(), { title: "Төлөх үлдэгдэл", amount: "6,000₮" });
+  assert.equal(due({ kind: "CARGO" }).title, "Карго, хураамж");
+  assert.equal(due({ kind: "CARGO", atStore: true }).title, "Карго, дэлгүүрт төлнө");
+  assert.equal(due({ kind: "LEASING", dueDay: "2027-01-05" }).title, "Лизингийн төлөлт, 1-р сарын 5");
+  assert.equal(due({ kind: "LEASING", late: true }).title, "Лизингийн төлөлт, хугацаа хэтэрсэн");
+});
+
+test("явцын зурвас хамгийн хоцорсон ширхгээр", () => {
+  assert.deepEqual([[], [["UNPAID", 1]], [["ARRIVED", 2], ["ON_THE_WAY", 1]], [["TAKEN", 1]], [["CANCELLED", 1]]].map((states) => stepOf(states.map(([state, qty]) => ({ state, qty })))), [0, 0, 2, 4, -1]);
+});

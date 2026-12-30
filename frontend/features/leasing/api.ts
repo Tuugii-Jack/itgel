@@ -7,6 +7,7 @@ import type {
   AdminProduct,
   AdminRound,
   AdminCategory,
+  OptionType,
   LeasingSettings,
   OrderTotals,
   Payment,
@@ -14,6 +15,7 @@ import type {
   PaymentMethod,
   QpayCheckResult,
   QpayPaymentRow,
+  OrderStatus,
 } from "@/types";
 
 /** Лизингийн админ — зөвхөн /leasing/* URL, admin JWT. */
@@ -42,18 +44,18 @@ export const leasingApi = {
       body: { status, reason, force },
     }).then((r) => r.data),
 
-  revertOrderStatus: (id: string, reason?: string) =>
+  revertOrderStatus: (id: string, from: OrderStatus) =>
     request<AdminOrderDetail>(`/leasing/orders/${id}/status/revert`, {
       ...adminAuth,
       method: "POST",
-      body: reason ? { reason } : {},
+      body: { from },
     }).then((r) => r.data),
 
   bulkOrderStatus: (ids: string[], status: string, force?: boolean) =>
     request<{
       requested: number;
       succeeded: number;
-      failed: { id: string; code?: string; message: string }[];
+      failed: { id: string; name?: string | null; title?: string; message: string }[];
       status: string;
     }>("/leasing/orders/bulk-status", {
       ...adminAuth,
@@ -88,10 +90,11 @@ export const leasingApi = {
       reference?: string;
       note?: string;
     },
+    idempotencyKey: string,
   ) =>
     request<{ payment: Payment; totals: OrderTotals }>(
       `/leasing/orders/${orderId}/payments/refunds`,
-      { ...adminAuth, method: "POST", body },
+      { ...adminAuth, method: "POST", body, headers: { "Idempotency-Key": idempotencyKey } },
     ).then((r) => r.data),
 
   cancelOrderItem: (
@@ -251,9 +254,9 @@ export const leasingApi = {
   ) =>
     request<{
       sender: string | null;
-      recipients: { orderId: string; code: string; name: string | null; phone: string; text: string; chars: number; segments: number }[];
-      skipped: { orderId: string; code: string; reason: string }[];
-      failed: { orderId: string; code: string; error: string }[];
+      recipients: { orderId: string; name: string | null; title: string; phone: string; text: string; chars: number; segments: number }[];
+      skipped: { orderId: string; name: string | null; title: string; reason: string }[];
+      failed: { orderId: string; name: string | null; title: string; error: string }[];
       previewToken: string;
     }>("/leasing/orders/sms-reminders/preview", {
       ...adminAuth,
@@ -280,7 +283,7 @@ export const leasingApi = {
       pending?: number;
       delivered?: number;
       unknown?: number;
-      failed: { orderId: string; code: string; error: string }[];
+      failed: { orderId: string; name: string | null; title: string; error: string }[];
     }>("/leasing/orders/sms-reminders", {
       ...adminAuth,
       method: "POST",
@@ -303,7 +306,7 @@ export const leasingApi = {
   todayWorkRows: (query: { card: string; day?: string; page?: number; ownerAdminId?: string }) =>
     request<{
       id: string;
-      code?: string;
+      title?: string;
       amount?: number;
       label?: string;
       href?: string;
@@ -387,6 +390,8 @@ export const leasingApi = {
 
   categories: () =>
     request<AdminCategory[]>("/leasing/products/categories", adminAuth).then((r) => r.data),
+
+  optionTypes: () => request<OptionType[]>("/leasing/products/option-types", adminAuth).then((r) => r.data),
 
   uploadImage: (id: string, file: Blob) =>
     uploadBinary<{ publicUrl: string; key: string }>(
@@ -472,6 +477,7 @@ export const leasingApi = {
       reason: string;
       lines: { orderItemId: string; qty: number; resaleUnitPrice: number }[];
     },
+    idempotencyKey: string,
   ) =>
     request<{
       transferId: string;
@@ -481,6 +487,7 @@ export const leasingApi = {
       ...adminAuth,
       method: "POST",
       body,
+      headers: { "Idempotency-Key": idempotencyKey },
     }).then((r) => r.data),
 
   readyStock: () =>

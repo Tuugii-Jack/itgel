@@ -1,19 +1,23 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { BackLink } from "@/components/layout/BackBar";
-import { Button, buttonClass, ChoiceGroup, ErrorNote, LinkPending, Notice, Skeleton, Stepper } from "@/components/ui";
+import { Button, buttonClass, ChoiceGroup, ErrorNote, LinkButton, LinkPending, Notice, Skeleton, Stepper } from "@/components/ui";
 import { BagIcon, BoxIcon, ClockIcon, TruckIcon } from "@/components/ui/icons";
-import { useCart } from "@/lib/cart";
+import { useCartCount } from "@/lib/cartCount";
 import { closingClock } from "@/lib/closing";
 import { money, rangeLabel } from "@/lib/format";
-import { optionValueSoldOut, priceLabel, selectedSkuStock } from "@/lib/options";
+import { comboOf, optionValueMissing, optionValueSoldOut, priceLabel, selectedSkuStock, selectionImage, selectionValues } from "@/lib/options";
 import { LEAD_TIME, REFUND_DAYS } from "@/lib/shopFacts";
+import { serverNow } from "@/lib/serverTime";
+import { startClock } from "@/lib/starting";
 import { useClosing } from "@/lib/useClosing";
+import { useStartsText } from "@/lib/useStarting";
 import type { Product } from "@/types";
 import { useProductDetail } from "../../hooks/useProductDetail";
 import { ShopError, ShopNotFound } from "../ShopStates";
+import { ImageChoices } from "./ImageChoices";
 import { ProductGallery } from "./ProductGallery";
 
 const WRAP = "mx-auto w-full max-w-[1200px] lg:px-6";
@@ -21,15 +25,28 @@ const COLUMNS = "lg:grid lg:grid-cols-[1.1fr_1fr] lg:items-start lg:gap-14";
 
 export function ProductDetail({ id, initial }: { id: string; initial: Product | null }) {
   const {
-    product, selections, setSelections, qty, setQty, error, retry, notice, setNotice, addToCart,
-    isOrder, closed, blocked, options, missingOpt, unitPrice, cannotBuy, qtyMax, total, lineStock,
+    product, selections, setSelections, resetSelections, qty, setQty, error, retry, notice, setNotice, addToCart,
+    isOrder, soldOut, waiting, closed, blocked, options, missingOpt, unitPrice, cannotBuy, qtyMax, total, lineStock,
   } = useProductDetail(id, initial);
+  /** Сүүлд дарсан утгын зураг. Дарах бүрд шинэ объект: гүйлгэж явсны дараа дахин дарахад ч буцаж гарна. */
+  const [wanted, setWanted] = useState<{ url: string } | null>(null);
+
+  /** Энэ утгыг одоогийн сонголттой хамт авч болох уу: хослол нь огт байхгүй, эсвэл үлдэгдэл нь дууссан. */
+  const goneOf = (kind: string, value: string, picked: Record<string, string>) => {
+    if (!product) return null;
+    if (optionValueMissing(product, picked, kind, value)) return "Байхгүй" as const;
+    return !isOrder && optionValueSoldOut(product.skuStocks, picked, kind, value) ? "Дууссан" as const : null;
+  };
 
   if (error === "missing") return <ShopNotFound />;
   if (error) return <ShopError detail={error} onRetry={retry} />;
   if (!product) return <ProductSkeleton />;
 
-  const buy = cannotBuy ? (
+  /** Өмнөх сонголтоос л болж дарагдахгүй байгаа утга бий: болиулах арга заавал байна, эс тэгвэл хэрэглэгч гацна. */
+  const stuck = options.some((option) => option.values.some((value) => goneOf(option.name, value, selections) !== null && goneOf(option.name, value, {}) === null));
+
+  const starts = waiting && !blocked && product.startAt;
+  const buy = starts ? <StartsAt startAt={starts} /> : cannotBuy ? (
     <Link href={isOrder ? "/order" : "/"} className={`${buttonClass({ variant: "outline", size: "bar" })} flex-1`}>
       Бусад бараа үзэх
       <LinkPending />
@@ -39,7 +56,7 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
   );
   const sum = (
     <div>
-      <div className="text-[13px] text-ink-2 lg:text-[14px]">Нийт</div>
+      <div className="text-[14px] text-ink-2">Нийт</div>
       <div className="tnum text-[20px] leading-[1.2] font-extrabold lg:text-[24px]">{money(total)}</div>
     </div>
   );
@@ -58,7 +75,7 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
 
       <div className={`${WRAP} ${COLUMNS} lg:pt-[22px] lg:pb-14`}>
         <div className="relative">
-          <ProductGallery images={product.images} alt={product.name} />
+          <ProductGallery images={product.images} alt={product.name} wanted={wanted} />
           <BackLink href={isOrder ? "/order" : "/"} className="absolute! top-3 left-3 border border-line bg-bg md:hidden" />
           <CartLink />
         </div>
@@ -76,7 +93,12 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
           </div>
 
           {/* Утсанд хугацаа нь зургийн яг доор, компьютерт үнийн доор. */}
-          {isOrder && !closed && product.closeAt && (
+          {starts ? (
+            <div className="order-first flex min-h-[54px] flex-wrap items-center justify-between gap-x-4 bg-secondary px-4 py-3 text-white lg:order-none lg:mt-6 lg:rounded-t-[18px] lg:px-5">
+              <span className="flex items-center gap-2.5 text-[15px] font-semibold lg:text-[16px]"><ClockIcon />Захиалга эхлэхэд</span>
+              <StartClock startAt={starts} />
+            </div>
+          ) : isOrder && !closed && product.closeAt && (
             <div className="order-first flex min-h-[54px] flex-wrap items-center justify-between gap-x-4 bg-warn-bg px-4 py-3 text-warn lg:order-none lg:mt-6 lg:rounded-t-[18px] lg:px-5">
               <span className="flex items-center gap-2.5 text-[15px] font-semibold lg:text-[16px]"><ClockIcon />Захиалга хаагдахад</span>
               <CloseClock closeAt={product.closeAt} />
@@ -105,27 +127,37 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
             {!closed && options.map((option) => {
               const selected = selections[option.name] ?? null;
               const missing = notice?.option === option.name;
+              const gone = (value: string) => goneOf(option.name, value, selections);
+              const choose = (value: string) => {
+                const next = { ...selections, [option.name]: value };
+                setSelections(next);
+                setNotice(null);
+                // Хослолын зураг, эс бөгөөс дарсан утгынх. Хослолын зурагтай бараанд өмнөх хослолын зураг үлдэхгүй.
+                const url = comboOf(product, next)?.image ?? option.images?.[value] ?? (product.combos?.some((combo) => combo.image) ? selectionImage(product, next) : null);
+                if (url) setWanted({ url });
+                const cap = selectedSkuStock(product.skuStocks, next, options);
+                if (cap != null && qty > cap) setQty(Math.max(1, cap));
+              };
               return (
                 <OptionGroup key={option.name} name={option.name} selected={selected} error={missing ? notice.message : null}>
-                  <ChoiceGroup
-                    options={option.values.map((value) => {
-                      const gone = !isOrder && optionValueSoldOut(product.skuStocks, selections, option.name, value);
-                      return { value, label: value, disabled: gone, note: gone ? "Дууссан" : undefined };
-                    })}
-                    value={selected}
-                    onChange={(value) => {
-                      const next = { ...selections, [option.name]: value };
-                      setSelections(next);
-                      setNotice(null);
-                      const cap = selectedSkuStock(product.skuStocks, next, options);
-                      if (cap != null && qty > cap) setQty(Math.max(1, cap));
-                    }}
-                  />
+                  {option.images ? (
+                    <ImageChoices options={option.values.map((value) => ({ value, image: option.images?.[value] ?? null, gone: gone(value) }))} value={selected} onChange={choose} />
+                  ) : (
+                    <ChoiceGroup
+                      options={option.values.map((value) => { const note = gone(value); return note ? { value, label: value, disabled: true, note, quiet: note === "Байхгүй" } : { value, label: value }; })}
+                      value={selected}
+                      onChange={choose}
+                    />
+                  )}
                 </OptionGroup>
               );
             })}
 
-            {!cannotBuy && (
+            {!closed && !soldOut && stuck && (
+              <p className="m-0 text-[15px] leading-[1.45] text-ink-2">Саарал нь «{selectionValues(selections)}» сонголттой хамт байхгүй{isOrder ? "" : " эсвэл дууссан"}. <LinkButton className="text-[15px]" onClick={() => { resetSelections(); setNotice(null); }}>Дахин сонгох</LinkButton></p>
+            )}
+
+            {!cannotBuy && !starts && (
               <div className="flex items-center justify-between gap-4 lg:hidden">
                 <span className="text-[16px] font-bold">Тоо ширхэг</span>
                 <Stepper qty={qty} max={qtyMax || 1} onChange={setQty} />
@@ -135,8 +167,8 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
             {cannotBuy && !blocked && <ErrorNote>Энэ сонголт дууссан эсвэл өөр захиалгад түр нөөцлөгдсөн.</ErrorNote>}
 
             <div className="hidden flex-wrap items-center gap-5 border-t border-line pt-6 lg:flex">
-              {!cannotBuy && <Stepper qty={qty} max={qtyMax || 1} onChange={setQty} />}
-              {!cannotBuy && <div className="min-w-[120px] flex-1">{sum}</div>}
+              {!cannotBuy && !starts && <Stepper qty={qty} max={qtyMax || 1} onChange={setQty} />}
+              {!cannotBuy && !starts && <div className="min-w-[120px] flex-1">{sum}</div>}
               {buy}
             </div>
           </div>
@@ -166,7 +198,7 @@ export function ProductDetail({ id, initial }: { id: string; initial: Product | 
         data-bottom-bar
         className="page-bar fixed inset-x-0 bottom-0 z-20 flex items-center gap-4 border-t border-line bg-bg px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] lg:hidden"
       >
-        {!cannotBuy && sum}
+        {!cannotBuy && !starts && sum}
         {buy}
       </div>
     </article>
@@ -178,8 +210,19 @@ function CloseClock({ closeAt }: { closeAt: string }) {
   return <span className="tnum text-[19px] font-extrabold lg:text-[22px]">{useClosing(closeAt, closingClock, "")}</span>;
 }
 
+const clock = (startAt: string): string => { const now = serverNow(); return now === null ? "" : startClock(startAt, now); };
+const StartClock = ({ startAt }: { startAt: string }) => <span className="tnum text-[19px] font-extrabold lg:text-[22px]">{useClosing(startAt, clock, "")}</span>;
+
+/** «Сагсанд хийх» товчны оронд. Цаг нь болоход товч өөрөө гарна. */
+const StartsAt = ({ startAt }: { startAt: string }) => (
+  <div role="status" className="flex min-h-[54px] flex-1 flex-col justify-center">
+    <span className="tnum text-[18px] leading-[1.3] font-bold text-secondary lg:text-[22px]">{useStartsText(startAt)}</span>
+    <span className="text-[14px] leading-[1.4] text-ink-2 lg:text-[15px]">Цаг болоход «Сагсанд хийх» товч өөрөө гарна.</span>
+  </div>
+);
+
 function CartLink() {
-  const { count } = useCart();
+  const count = useCartCount();
   return (
     <Link href="/cart" prefetch={false} aria-label={count > 0 ? `Сагс, ${count} бараа` : "Сагс"} className="press absolute top-3 right-3 grid size-11 place-items-center rounded-full border border-line bg-bg text-secondary md:hidden">
       <BagIcon />

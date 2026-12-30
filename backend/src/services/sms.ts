@@ -7,6 +7,7 @@ import { VERIFY_BASE_URL, VerifySmsProvider } from './verifyMn.js';
 /** verify.mn-ийн бэлэн загвар. Чөлөөт бичвэр авдаг үйлчилгээ үүнийг үл тооно. */
 export type SmsTemplate =
   | { type: 'otp.login' | 'otp.signup'; data: { code: string; minutes: number } }
+  /** `orderId`: латин үсэг, тоо, зураас, 16 хүртэл. Хүний 8 оронтой утас ордог: дотоод захиалгын код биш. */
   | { type: 'order.ready'; data: { orderId: string } };
 
 export interface SmsMessage {
@@ -551,13 +552,11 @@ export function smsProviderForRow(row: { channel: string; provider: string }): S
 
 export const smsTemplates = {
   otp: (code: string) => `itgel нэвтрэх код ${code}. 5 мин.`,
-  orderCreated: (code: string, amount: number) =>
-    `itgel: Захиалга ${code} бүртгэгдлээ. Төлөх дүн ${amount.toLocaleString('mn-MN')}₮.`,
-  arrived: (code: string) => `itgel ${code} бараа ирлээ.`,
-  /** verify.mn-ийн order.ready загварын бичвэр. Эхэнд нь төслийн SMS-ийн нэр нэмэгдэнэ. */
-  arrivedTemplate: (code: string) => `Tany ${code} dugaartai zahialga belen bolloo.`,
-  leasingPay: (code: string, amount: number) =>
-    `itgel ${code} төлөх ${amount.toLocaleString('mn-MN')}₮.`,
+  arrived: (phone: string) => `itgel ${phone} бараа ирлээ.`,
+  /** verify.mn-ийн order.ready загварын бичвэр: `orderId`-д нь хүний утас. Эхэнд нь төслийн SMS-ийн нэр нэмэгдэнэ. */
+  arrivedTemplate: (phone: string) => `Tany ${phone} dugaartai zahialga belen bolloo.`,
+  leasingPay: (phone: string, amount: number) =>
+    `itgel ${phone} төлөх ${amount.toLocaleString('mn-MN')}₮.`,
   leasingDueToday: (name: string, amount: number, date: string) =>
     fillLeasingSmsTemplate(DEFAULT_LEASING_SMS_TEMPLATES.dueToday, {
       ner: name,

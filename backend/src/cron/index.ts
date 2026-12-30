@@ -1,6 +1,7 @@
 import cron, { type ScheduledTask } from 'node-cron';
 import { env } from '../env.js';
 import { prisma } from '../prisma.js';
+import { returnToCart } from '../modules/orders/cartLines.js';
 import { audit } from '../lib/audit.js';
 import { sweepAll } from '../lib/rateLimit.js';
 import { addDays, startOfUbDay, ubDateString, UB_TZ } from '../lib/date.js';
@@ -14,6 +15,9 @@ import {
 import { confirmPaidOrders } from '../modules/orders/autoConfirm.js';
 import { closeCancelledOrderInvoices } from '../modules/orders/cancel.js';
 import { getSettings } from '../services/settings.js';
+import { releaseFinishedSettlementLocks } from '../services/itgelSettlementPay.js';
+import { reconcileCombined } from '../integrations/qpay/combined.js';
+import { syncAllCargoFees } from '../services/cargoFee.js';
 import { syncAllStorageFees } from '../services/storageFee.js';
 import { DELETED_RETENTION_MS, MONEY_TRAIL_WHERE } from '../lib/orderRetention.js';
 import { unpaidAutoDeleteWhere } from '../lib/unpaidCancel.js';
@@ -47,7 +51,7 @@ export async function closeExpiredProducts(
   const closed: typeof expired = [];
   for (const round of expired) {
     try {
-      // Төлөгдөөгүйг цуцлаад, төлснийг «Зам дээр» болгоно.
+      // Төлөгдөөгүйг цуцална. Төлсөн нь ачааны багцад орох хүртлээ «Захиалсан» хэвээр.
       if (settings.autoCloseOnDeadline) await finalize(round.id, 'system', run);
       const claimed = await prisma.productRound.updateMany({
         where: { id: round.id, status: 'ACTIVE' },
@@ -140,6 +144,7 @@ export async function cancelUnpaidOrders(
         now,
         cancelMode: 'auto',
         cancelRun: run,
+        whenCancelled: (tx) => returnToCart(tx, order.id),
       });
       await prisma.order.update({
         where: { id: order.id },
@@ -276,11 +281,16 @@ export async function reportStaleOrders(now = new Date()): Promise<StaleOrderRep
 }
 
 /**
- * Агуулахын хадгалалтын хураамж — ирснээс хойш үнэгүй хоногоос хэтэрсэн бараанд.
- * Цаг тутам ажиллана; захиалга нээхэд ч sync хийнэ.
+ * Агуулахын хадгалалтын хураамж — ирснээс хойш үнэгүй хоногоос хэтэрсэн бараанд. Дараа нь зөрсөн карго, дүнг засна.
+ * Өдөр тутам ажиллана; захиалга нээхэд ч sync хийнэ.
  */
 export async function accrueStorageFees(now = new Date()): Promise<number> {
   const updated = await syncAllStorageFees(now);
+  const cargo = await syncAllCargoFees();
+  if (cargo > 0) {
+    await audit({ actor: 'system', action: 'CARGO_FEE_SYNCED', entity: 'Order', entityId: ubDateString(now), after: { updated: cargo } });
+    console.info(`[cron] ${cargo} захиалгын карго шинэчлэгдлээ.`);
+  }
   if (updated > 0) {
     await audit({
       actor: 'system',
@@ -313,7 +323,7 @@ export function startCron(): void {
   tasks.push(
     cron.schedule(
       '15 * * * *',
-      () => void cancelUnpaidOrders().then(() => confirmPaidOrders()).then(() => closeCancelledOrderInvoices()).catch(console.error),
+      () => void cancelUnpaidOrders().then(() => confirmPaidOrders()).then(() => closeCancelledOrderInvoices()).then(() => reconcileCombined()).then(() => releaseFinishedSettlementLocks()).catch(console.error),
       options,
     ),
   );

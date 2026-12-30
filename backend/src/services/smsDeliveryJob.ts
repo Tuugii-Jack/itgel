@@ -66,10 +66,14 @@ const REFRESH_BUDGET_MS = 4_000;
  * Админ самбараа нээхэд хүлээгдэж буй verify.mn мессежийн төлөвийг асууна: cron өдөрт нэг л удаа ажилладаг.
  * Cron-ы оролдлогын тоог хөндөхгүй. Амжаагүйг дараагийн удаа, эсвэл cron шалгана.
  */
-export async function refreshQueuedSms(orderIds: string[]): Promise<void> {
+export async function refreshQueuedSms(orders: readonly { id: string; customerId: string }[]): Promise<void> {
   const rows = await prisma.smsDispatch.findMany({
     where: {
-      provider: 'verify', purpose: 'arrival', relatedType: 'order', relatedId: { in: orderIds },
+      provider: 'verify', purpose: 'arrival',
+      OR: [
+        { relatedType: 'customer', relatedId: { in: [...new Set(orders.map((order) => order.customerId))] } },
+        { relatedType: 'order', relatedId: { in: orders.map((order) => order.id) } },
+      ],
       status: { in: ['queued', 'pending'] }, providerMessageId: { not: null },
     },
     // Удаан гацсан мессеж шинээ шалгуулахад саад болохгүй.

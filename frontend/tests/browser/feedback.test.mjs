@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
-import { ADMIN, adminOrder, cartOf, CUP, myOrder, products, shopApi, SHOPPER } from "./shop.mjs";
+import { ADMIN, adminOrder, cartOf, orderServer, CUP, myOrder, products, shopApi, SHOPPER } from "./shop.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -47,15 +47,14 @@ async function waitsUntil(target, waiting) {
 }
 
 test("захиалга үүссэн ч төлбөрийн хуудас нээгдтэл дарсан товч хүлээнэ", async () => {
-  await open("/cart", {
-    storage: { ...SHOPPER, ...cartOf(products[1]) },
-    routes: { "POST /orders": () => ({ delay: 300, body: { data: { code: "PH-NEW111", splitOrders: [] } } }) },
-  });
-  await page.text("Захиалаад төлөх");
+  const server = orderServer();
+  server.delay = 300;
+  await open("/cart", { storage: { ...SHOPPER, ...cartOf(products[1]) }, routes: { ...server.routes, dynamic: server.dynamic } });
+  await page.text("QPay-ээр төлөх");
   page.slowPages = 1_500;
-  await page.press("Захиалаад төлөх", 5);
-  await waitsUntil("/success/PH-NEW111", "Захиалга үүсгэж байна…");
-  assert.deepEqual(writes(), ["POST /orders"]);
+  await page.press("QPay-ээр төлөх", 5);
+  await waitsUntil("/success/PH-NEW1", "Төлбөр рүү орж байна…");
+  assert.deepEqual(writes().filter((row) => row === "POST /orders"), ["POST /orders"]);
 });
 
 test("захиалга үүсээгүй бол товч идэвхжиж, алдаа нэг л удаа харагдана", async () => {
@@ -63,47 +62,14 @@ test("захиалга үүсээгүй бол товч идэвхжиж, алд
     storage: { ...SHOPPER, ...cartOf(products[1]) },
     routes: { "POST /orders": () => ({ status: 409, body: { error: { code: "CONFLICT", message: "Аяга дууссан байна." } } }) },
   });
-  await page.press("Захиалаад төлөх");
+  await page.press("QPay-ээр төлөх");
   await page.text("Аяга дууссан байна.");
-  await page.waitFor("товч буцаж идэвхжих", () => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "Захиалаад төлөх" && !e.disabled && !e.getAttribute("aria-busy")));
+  await page.waitFor("товч буцаж идэвхжих", () => [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "QPay-ээр төлөх" && !e.disabled && !e.getAttribute("aria-busy")));
   assert.equal(await page.eval(() => document.body.innerText.split("Аяга дууссан байна.").length - 1), 1);
-  await page.press("Захиалаад төлөх");
-  await sleep(200);
+  await page.press("QPay-ээр төлөх");
+  await page.sends("POST", "/orders", 2);
+  await page.settled();
   assert.equal(writes().length, 2);
-});
-
-test("JS ачаалахаас өмнө бичсэн захиалгын код алга болохгүй", async () => {
-  page = await chrome.newPage({ origin: web.origin, api: shopApi(), storage: SHOPPER });
-  page.slowScripts = 900;
-  await page.goto("/t");
-  await page.waitFor("талбар", () => !!document.querySelector("input"));
-  await page.eval(() => document.querySelector("input").select());
-  await page.type("PH-AAA111");
-  await page.text("Миний захиалга");
-  await sleep(300);
-  assert.equal(await page.eval(() => document.querySelector("input").value), "PH-AAA111");
-});
-
-test("захиалгын код үсэг үсгээр зөв бичигдэж, Enter хайна", async () => {
-  await open("/t", { storage: SHOPPER, routes: { "GET /orders/PH-AAA111": () => ({ body: { data: myOrder("PH-AAA111") } }) } });
-  await page.text("Миний захиалга");
-  await page.eval(() => { const field = document.querySelector("input"); field.setSelectionRange(0, 0); field.focus(); });
-  await sleep(60);
-  for (const letter of "aaa111") await page.type(letter);
-  assert.equal(await page.eval(() => document.querySelector("input").value), "PH-AAA111");
-  await page.key("Enter");
-  await page.waitFor("захиалга", () => location.pathname === "/t/PH-AAA111");
-});
-
-test("захиалга хайх товч захиалга нээгдтэл хүлээнэ", async () => {
-  await open("/t", { storage: SHOPPER, routes: { "GET /orders/PH-AAA111": () => ({ body: { data: myOrder("PH-AAA111") } }) } });
-  await page.waitFor("талбар", () => !!document.querySelector("input"));
-  await page.eval(() => document.querySelector("input").focus());
-  // «PH-» бэлэн байгаа талбарт SMS-ээс бүтэн кодоо хуулж тавина.
-  await page.type("PH-AAA111");
-  page.slowPages = 1_500;
-  await page.press("Хайх");
-  await waitsUntil("/t/PH-AAA111", "Хайж байна…");
 });
 
 test("мэдэгдэл доод самбарын дээр гарч, товчийг нь халхлахгүй", async () => {
@@ -148,6 +114,7 @@ test("үйлдэл явж байхад асуулт хаагдахгүй", async
     ...ADMIN, width: 1280, height: 900,
     routes: { "DELETE /admin/orders/order1/qpay/invoice": () => ({ delay: 1_200, body: { data: { ok: true } } }) },
   });
+  await page.waitFor("нэхэмжлэлийн хэсэг", () => { const found = document.querySelector("details summary"); found?.click(); return Boolean(found); });
   await page.press("Нэхэмжлэл цуцлах");
   await page.press("Тийм, цуцлах");
   await page.text("Цуцалж байна…");
@@ -192,3 +159,23 @@ test("явцын зурвас нарийн баганад шатны нэрий�
   assert.deepEqual(overlaps, []);
   assert.ok((await page.eval(() => document.body.innerText)).includes("Замд"), "одоогийн шатны нэр харагдана");
 });
+
+for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
+  test(`и-мэйлийн код илгээгдээгүй бол шалтгааныг монголоор хэлнэ, бичсэн хаяг хэвээр: ${size.width}`, async () => {
+    const down = "И-мэйл илгээх үйлчилгээ түр ажиллахгүй байна. Дараа дахин оролдоно уу.";
+    let fails = true;
+    await open("/profile?section=info", { storage: SHOPPER, ...size, routes: { "POST /me/email/change": () => (fails ? { status: 400, body: { error: { code: "BAD_REQUEST", message: down } } } : { body: { data: { email: "new@example.test", expiresInSec: 600, resendAfterSec: 60 } } }) } });
+    const field = () => page.waitFor("и-мэйлийн нүд", () => { const e = [...document.querySelectorAll('input[type="email"]')].find((input) => input.getClientRects().length); e?.focus(); return Boolean(e); });
+    await field();
+    await page.type("new@example.test");
+    await page.press("Код илгээх");
+    await page.text(down);
+    assert.equal(await page.eval(() => document.querySelector('input[type="email"]').value), "new@example.test");
+    assert.ok(!(await page.eval(() => document.body.innerText)).includes("Баталгаажуулах код илгээлээ"));
+    fails = false;
+    await page.ready("Код илгээх");
+    await page.press("Код илгээх");
+    await page.text("Баталгаажуулах код илгээлээ.");
+    assert.deepEqual(writes(), ["POST /me/email/change", "POST /me/email/change"]);
+  });
+}

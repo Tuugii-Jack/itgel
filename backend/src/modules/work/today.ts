@@ -1,3 +1,5 @@
+import { goodsLabel, orderTitle, TITLE_ITEMS } from '../../lib/orderWords.js';
+import { REAL_PAYMENT } from '../../lib/realPayment.js';
 import { Prisma } from '@prisma/client';
 import { prisma } from '../../prisma.js';
 import { endOfUbDay, parseUbDay, startOfUbDay, ubDateString } from '../../lib/date.js';
@@ -7,11 +9,15 @@ import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
 import { buildLeasingPayPlan } from '../../lib/leasing.js';
 import { leasingVisibleOrderWhere, type LeasingAuth } from '../../lib/leasingAccess.js';
 import { pickableQtyOf } from '../../lib/itemQty.js';
-import { qtyByBatchIds } from '../batches/list.js';
+import { shortGoods } from '../cargo/goods.js';
 import { daySummary } from '../../services/itgelSettlement.js';
 import { currentLeasingPayGaps } from '../../services/settings.js';
 import { alertLabel } from '../../services/paymentAlertKinds.js';
 import { isVerifyBlocked, VERIFY_BLOCKED_CODES, verifyErrorText } from '../../services/verifyMn.js';
+
+/** Мөрийг хүн, бараагаар нь нэрлэнэ: дотоод код гарахгүй. */
+const ROW_ORDER = { id: true, createdAt: true, items: TITLE_ITEMS, customer: { select: { name: true, phone: true } } } as const;
+const personName = (customer: { name: string | null; phone: string | null }) => customer.name?.trim() || customer.phone || 'Нэргүй';
 
 export type TodayCardKey =
   | 'due_today'
@@ -19,7 +25,6 @@ export type TodayCardKey =
   | 'unpaid_itgel'
   | 'arrived_unhanded'
   | 'short_cargo'
-  | 'unlinked_batch'
   | 'money_exception'
   | 'sms_blocked'
   | 'sms_failed'
@@ -264,6 +269,7 @@ export async function loadTodayWork(input: {
         const agg = await prisma.payment.aggregate({
           where: {
             kind: 'PAYMENT',
+            ...REAL_PAYMENT,
             createdAt: { gte: from, lte: to },
             ...payee,
             ...(leasingOrderWhere ? { order: leasingOrderWhere } : {}),
@@ -310,7 +316,7 @@ export async function loadTodayWork(input: {
             order: { deletedAt: null, status: { not: 'CANCELLED' }, ...SHOP_STAFF_ORDER_WHERE },
           },
           select: {
-            orderId: true,
+            order: { select: { customerId: true } },
             qty: true,
             arrivedQty: true,
             handedOverQty: true,
@@ -319,12 +325,12 @@ export async function loadTodayWork(input: {
           },
         });
         const pickable = items.filter((item) => pickableQtyOf(item) > 0);
-        const orderIds = new Set(pickable.map((item) => item.orderId));
+        const people = new Set(pickable.map((item) => item.order.customerId));
         const pieceCount = pickable.reduce((sum, item) => sum + pickableQtyOf(item), 0);
         return {
           key: 'arrived_unhanded' as const,
           label: 'Ирсэн, олгоогүй',
-          count: orderIds.size,
+          count: people.size,
           amount: pieceCount,
           href: '/workspace/shop/handover',
         };
@@ -334,33 +340,7 @@ export async function loadTodayWork(input: {
 
   const batchCards: TodayCard[] = [];
   if (shop && (canWriteShop(input.role) || input.role === 'OWNER')) {
-    const batches = await prisma.batch.findMany({
-      where: { deletedAt: null },
-      select: { id: true },
-    });
-    const qty = await qtyByBatchIds(batches.map((b) => b.id));
-    let short = 0;
-    let unlinked = 0;
-    for (const row of qty.values()) {
-      if (row.linkedQty - row.arrivedQty > 0) short += 1;
-      if (row.unlinkedQty > 0) unlinked += 1;
-    }
-    batchCards.push(
-      {
-        key: 'short_cargo',
-        label: 'Дутуу ачаа',
-        count: short,
-        amount: null,
-        href: '/workspace/shop/batches?progress=mismatch',
-      },
-      {
-        key: 'unlinked_batch',
-        label: 'Холбоос дутуу багц',
-        count: unlinked,
-        amount: null,
-        href: '/workspace/shop/batches?progress=mismatch',
-      },
-    );
+    batchCards.push({ key: 'short_cargo', label: 'Дутуу ирсэн бараа', count: (await shortGoods()).length, amount: null, href: '/workspace/shop/cargo?stage=transit' });
   }
 
   if (canViewAllSettlements(input.role) || input.role === 'LEASING') {
@@ -561,46 +541,34 @@ export async function loadTodayCardRows(input: {
         arrivedQty: { gt: 0 },
         order: { deletedAt: null, status: { not: 'CANCELLED' }, ...SHOP_STAFF_ORDER_WHERE },
       },
+      orderBy: { id: 'asc' },
       select: {
-        orderId: true,
         qty: true,
         arrivedQty: true,
         handedOverQty: true,
         handedOverAt: true,
         cancelledAt: true,
-        order: { select: { id: true, code: true, status: true, arrivedAt: true } },
+        nameSnapshot: true,
+        order: { select: { arrivedAt: true, customerId: true, customer: { select: { name: true, phone: true } } } },
       },
     });
-    const byOrder = new Map<string, { id: string; code: string; status: string; at: string | null; pieces: number }>();
+    // Нэг хүн нэг мөр: олголтын жагсаалт, цэсний тоотой ижил.
+    const people = new Map<string, { title: string; at: Date | null; pieces: number; items: { nameSnapshot: string }[] }>();
     for (const item of items) {
       const pieces = pickableQtyOf(item);
       if (pieces <= 0) continue;
-      const current = byOrder.get(item.orderId);
-      if (current) current.pieces += pieces;
-      else {
-        byOrder.set(item.orderId, {
-          id: item.order.id,
-          code: item.order.code,
-          status: item.order.status,
-          at: item.order.arrivedAt?.toISOString() ?? null,
-          pieces,
-        });
-      }
+      const { customerId, customer, arrivedAt } = item.order, row = people.get(customerId) ?? { title: personName(customer), at: arrivedAt, pieces: 0, items: [] };
+      row.pieces += pieces;
+      row.items.push(item);
+      if (arrivedAt && (!row.at || arrivedAt < row.at)) row.at = arrivedAt;
+      people.set(customerId, row);
     }
-    // A DB scan without ordering can change between page requests. Keep a
-    // stable order so every pickable order is returned exactly once.
-    const matched = [...byOrder.values()].sort((a, b) => a.id.localeCompare(b.id));
+    // Хуудас солиход дараалал хэвээр: удаан хүлээсэн нь дээрээ.
+    const matched = [...people].sort(([a, x], [b, y]) => (x.at?.getTime() ?? 0) - (y.at?.getTime() ?? 0) || a.localeCompare(b));
     return {
       card: input.card,
       meta: pageMeta(matched.length, page, pageSize),
-      data: matched.slice(skip, skip + pageSize).map((row) => ({
-        id: row.id,
-        code: row.code,
-        status: row.status,
-        amount: row.pieces,
-        at: row.at,
-        href: `/workspace/shop/handover?code=${row.code}`,
-      })),
+      data: matched.slice(skip, skip + pageSize).map(([id, row]) => ({ id, title: row.title, label: goodsLabel(row.items), amount: row.pieces, at: row.at?.toISOString() ?? null, href: `/workspace/shop/handover?person=${id}` })),
     };
   }
 
@@ -615,8 +583,9 @@ export async function loadTodayCardRows(input: {
       },
       select: {
         id: true,
-        code: true,
         createdAt: true,
+        items: TITLE_ITEMS,
+        customer: { select: { name: true, phone: true } },
         subtotal: true,
         leasingFee: true,
         paidAmount: true,
@@ -633,7 +602,8 @@ export async function loadTodayCardRows(input: {
       if (steps.length === 0) return [];
       return [{
         id: order.id,
-        code: order.code,
+        title: personName(order.customer),
+        label: orderTitle(order),
         amount: steps.reduce((sum, step) => sum + step.amount, 0),
         paidAmount: steps.reduce((sum, step) => sum + step.paidAmount, 0),
         remainingAmount: steps.reduce((sum, step) => sum + step.remaining, 0),
@@ -654,6 +624,7 @@ export async function loadTodayCardRows(input: {
         : { OR: [{ payeeKind: 'SHOP' as const }, { payeeKind: null }] };
     const where = {
       kind: 'PAYMENT' as const,
+      ...REAL_PAYMENT,
       createdAt: { gte: from, lte: to },
       ...payee,
       ...(leasingOrderWhere ? { order: leasingOrderWhere } : {}),
@@ -669,7 +640,7 @@ export async function loadTodayCardRows(input: {
           id: true,
           amount: true,
           createdAt: true,
-          order: { select: { id: true, code: true } },
+          order: { select: ROW_ORDER },
         },
       }),
     ]);
@@ -678,11 +649,12 @@ export async function loadTodayCardRows(input: {
       meta: pageMeta(total, page, pageSize),
       data: rows.map((row) => ({
         id: row.id,
-        code: row.order.code,
+        title: personName(row.order.customer),
+        label: orderTitle(row.order),
         amount: row.amount,
         at: row.createdAt.toISOString(),
         href: shop
-          ? `/workspace/shop?q=${row.order.code}`
+          ? `/workspace/shop?order=${row.order.id}`
           : `/workspace/leasing?order=${row.order.id}`,
       })),
     };
@@ -702,7 +674,7 @@ export async function loadTodayCardRows(input: {
         take: pageSize,
         select: {
           id: true,
-          sourceOrderCode: true,
+          customerName: true,
           remainingAmount: true,
           productName: true,
         },
@@ -713,7 +685,7 @@ export async function loadTodayCardRows(input: {
       meta: pageMeta(total, page, pageSize),
       data: rows.map((row) => ({
         id: row.id,
-        code: row.sourceOrderCode,
+        title: row.customerName.trim() || 'Нэргүй',
         amount: row.remainingAmount,
         label: row.productName,
         href: '/workspace/shop/leasing-settlements?remaining=1',
@@ -722,36 +694,14 @@ export async function loadTodayCardRows(input: {
   }
 
   if (
-    (input.card === 'short_cargo' || input.card === 'unlinked_batch') &&
+    input.card === 'short_cargo' &&
     (canWriteShop(input.role) || input.role === 'OWNER')
   ) {
-    const batches = await prisma.batch.findMany({
-      where: { deletedAt: null },
-      select: { id: true, name: true },
-      orderBy: { createdAt: 'desc' },
-    });
-    const qty = await qtyByBatchIds(batches.map((b) => b.id));
-    const matched = batches.flatMap((batch) => {
-      const row = qty.get(batch.id);
-      if (!row) return [];
-      const ok =
-        input.card === 'short_cargo'
-          ? row.linkedQty - row.arrivedQty > 0
-          : row.unlinkedQty > 0;
-      if (!ok) return [];
-      return [
-        {
-          id: batch.id,
-          code: batch.name,
-          amount: input.card === 'short_cargo' ? row.linkedQty - row.arrivedQty : row.unlinkedQty,
-          href: `/workspace/shop/batches/${batch.id}`,
-        },
-      ];
-    });
+    const goods = await shortGoods();
     return {
       card: input.card,
-      meta: pageMeta(matched.length, page, pageSize),
-      data: matched.slice(skip, skip + pageSize),
+      meta: pageMeta(goods.length, page, pageSize),
+      data: goods.slice(skip, skip + pageSize).map((good) => ({ id: good.id, title: good.name, amount: good.waiting, href: `/workspace/shop/cargo?stage=transit&good=${good.id}` })),
     };
   }
 
@@ -772,7 +722,7 @@ export async function loadTodayCardRows(input: {
           kind: true,
           amount: true,
           createdAt: true,
-          order: { select: { id: true, code: true } },
+          order: { select: ROW_ORDER },
         },
       }),
     ]);
@@ -781,9 +731,9 @@ export async function loadTodayCardRows(input: {
       meta: pageMeta(total, page, pageSize),
       data: rows.map((row) => ({
         id: row.id,
-        code: row.order?.code,
+        title: row.order ? personName(row.order.customer) : alertLabel(row.kind),
         amount: row.amount,
-        label: alertLabel(row.kind),
+        label: row.order ? `${alertLabel(row.kind)}, ${orderTitle(row.order)}` : undefined,
         at: row.createdAt.toISOString(),
         href: row.order && opensPaymentAlerts(input) ? `/workspace/shop?order=${row.order.id}` : alertsHref(input),
       })),

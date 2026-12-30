@@ -129,7 +129,7 @@ function AdBannerCarousel({
 
             {/* Counter */}
             <div className='pointer-events-none absolute inset-x-0 top-3 flex justify-end px-3'>
-              <span className='tnum rounded-full bg-black/40 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm'>
+              <span className='tnum rounded-full bg-black/40 px-2.5 py-1 text-[14px] font-medium text-white backdrop-blur-sm'>
                 {index + 1}/{ads.length}
               </span>
             </div>
@@ -150,6 +150,7 @@ function Slide({ ad, eager }: { ad: Ad; eager: boolean }) {
       src={ad.imageUrl}
       alt={ad.title || "Зар"}
       eager={eager}
+      sizes='(min-width: 1200px) 1152px, 100vw'
       className='aspect-[2/1] w-full shrink-0 snap-center sm:aspect-[2.4/1] lg:aspect-[3/1]'
     />
   );

@@ -359,15 +359,15 @@ export function leasingStepWhen(step: LeasingPlanStep): string {
   }
   if (step.status === "due_today") return "Өнөөдөр";
   if (step.status === "overdue") {
-    return step.daysFromStart > 0 ? `${step.daysFromStart} хоногийн хуваарь · хоцорсон` : "Хоцорсон";
+    return step.daysFromStart > 0 ? `${step.daysFromStart} хоногийн хуваарь, хоцорсон` : "Хоцорсон";
   }
-  if (step.isLast) return `${step.daysFromStart} хоногийн дараа · бараа ирэх үе`;
+  if (step.isLast) return `${step.daysFromStart} хоногийн дараа, бараа ирэх үе`;
   return `${step.daysFromStart} хоногийн дараа`;
 }
 
 export function leasingStepTitle(step: LeasingPlanStep, totalInstallments: number): string {
   if (step.kind === "FEE") return "Лизингийн шимтгэл";
-  if (step.isLast) return `Сүүлийн төлөлт · үндсэн ${step.index}/${totalInstallments}`;
+  if (step.isLast) return `Сүүлийн төлөлт, үндсэн ${step.index}/${totalInstallments}`;
   return `Үндсэн ${step.index}/${totalInstallments}`;
 }
 
