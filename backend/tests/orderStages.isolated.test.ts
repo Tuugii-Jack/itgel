@@ -93,7 +93,14 @@ describe('мөр, дэлгэрэнгүй', () => {
     expect((await row(await order([{ cancelled: true }], { status: 'CANCELLED', paid: 0 }))).completion).toBeNull();
     // Дууссан нь сүүлд авсан нь дээрээ.
     const late = await order([{ handed: 1, at: ago(0.01) }], { status: 'HANDED_OVER', handedOverAt: ago(0.01) }), early = await order([{ handed: 1, at: ago(30) }], { status: 'HANDED_OVER', handedOverAt: ago(30) });
-    const codes = (await get('/admin/orders?stage=done&pageSize=100')).data.map((entry: any) => entry.code);
+    // Нэг санд бусад тестийн дууссан захиалга ч бий: бүх хуудсыг дараалуулж уншина.
+    const codes: string[] = [];
+    for (let page = 1, pages = 1; page <= pages; page += 1) {
+      const { data, meta } = await get(`/admin/orders?stage=done&pageSize=100&page=${page}`);
+      codes.push(...data.map((entry: any) => entry.code));
+      pages = meta.pages;
+    }
+    expect(codes).toContain(early.code);
     expect(codes.indexOf(late.code)).toBeLessThan(codes.indexOf(picked.code));
     expect(codes.indexOf(picked.code)).toBeLessThan(codes.indexOf(early.code));
   });

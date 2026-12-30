@@ -34,6 +34,7 @@ const db = vi.hoisted(() => ({
 vi.mock('../src/prisma.js', () => ({ prisma: { ...db.tx, $transaction: db.transaction } }));
 vi.mock('../src/lib/audit.js', () => ({ audit: vi.fn() }));
 vi.mock('../src/services/cargoFee.js', () => ({ syncOrderCargoFee: vi.fn() }));
+vi.mock('../src/services/settings.js', () => ({ getSettingsCached: vi.fn(async () => ({ storageFeePerDay: 0, storageFreeDays: 0 })) }));
 vi.mock('../src/services/mail.js', () => ({ sendMail: vi.fn(), mailTemplates: {} }));
 vi.mock('../src/services/sms.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../src/services/sms.js')>();

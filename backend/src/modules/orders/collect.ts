@@ -2,18 +2,18 @@ import type { Prisma } from '@prisma/client';
 import { notFound } from '../../lib/errors.js';
 import { pickableQtyOf } from '../../lib/itemQty.js';
 import { leasingHoldsGoods } from '../../lib/leasing.js';
-import { itemSelections } from '../../lib/options.js';
 import { prisma } from '../../prisma.js';
-import { lineCargoFee } from '../../services/cargoFee.js';
+import { FEE_INCLUDE, storedCargo } from '../../lib/arrivedParts.js';
 import { shopShareOf } from '../../services/money.js';
+import { currentFees } from '../../services/orderFees.js';
 import { LINE_PRODUCT, publicOrderItem } from '../../services/serialize.js';
 import { getSettingsCached } from '../../services/settings.js';
-import { computeStorageFee, peekStorageFee } from '../../services/storageFee.js';
+import { computeStorageFee } from '../../services/storageFee.js';
 import { qtyWithCourier, toPrepare } from '../deliveries/withCourier.js';
 
 type Method = 'PICKUP' | 'DELIVERY';
 type Place = { district: string; khoroo: string | null; addressText: string | null };
-const ORDER = { delivery: true, items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: { include: { cargoFees: true } } } } } satisfies Prisma.OrderInclude;
+const ORDER = { delivery: true, items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, ...FEE_INCLUDE } } } satisfies Prisma.OrderInclude;
 type Row = Prisma.OrderGetPayload<{ include: typeof ORDER }>;
 
 /** Авах аргаа сонгосон, дэлгүүрт бэлэн, жолоочид өгөөгүй мөр: сонголтыг нь сольж болно. */
@@ -28,7 +28,7 @@ export const collectDue = (order: ShareInput): number => shopShareOf(order)?.amo
 
 /**
  * «Бүгдийг нэг дор авах» хуудас: ирсэн, аваагүй бараа захиалга захиалгаар. Авах аргаа сонгосон ч жолоочид өгөөгүй нь `method`-той гарна.
- * `due` — захиалгын эдгээр мөрийг бүгдийг нь тэр аргаар авбал төлөх дүн: карго, хураамж, барааны үлдэгдэл. Карго захиалгаар бүтнээрээ төлөгддөг.
+ * `due` — захиалгын эдгээр мөрийг бүгдийг нь тэр аргаар авбал төлөх дүн: ирсэн ширхгийн карго, хураамж, барааны үлдэгдэл. Захиалгын ирсэн бүх барааны карго нэг дор төлөгддөг.
  * `code` — зөвхөн нэг захиалга, өөрийнх нь хуудаснаас.
  */
 export async function arrivedGoods(customerId: string, code?: string) {
@@ -46,11 +46,10 @@ export async function arrivedGoods(customerId: string, code?: string) {
     const lines = order.items.filter((item) => !item.cancelledAt && pickableQtyOf(item) > 0 && (item.fulfilment === null || canRechoose(item, out)));
     if (lines.length === 0) return [];
     const ids = new Set(lines.map((item) => item.id));
-    const cargoFee = order.items.filter((item) => !item.cancelledAt).reduce((sum, item) => sum + lineCargoFee(item.qty, item.round, itemSelections(item)), 0);
     const due = (method: Method): number => {
       const items = order.items.map((item) => (ids.has(item.id) ? { ...item, fulfilment: method } : item));
-      const { fee: storageFee } = peekStorageFee({ ...order, items }, settings, now);
-      return collectDue({ ...order, cargoFee, storageFee, dueAmount: order.dueAmount - order.cargoFee - order.storageFee + cargoFee + storageFee });
+      const { cargoFee, storageFee, dueAmount } = currentFees(order, settings, now, items);
+      return collectDue({ ...order, cargoFee, storageFee, dueAmount });
     };
     return [{
       code: order.code, createdAt: order.createdAt.toISOString(), account: accountOf(order),
@@ -63,9 +62,9 @@ export async function arrivedGoods(customerId: string, code?: string) {
       /** Хүргэлтэд бэлдэж байгаа, гараагүй бараа: энэ захиалгад шинэ хаяг бичвэл тийш хамт очно. */
       preparing: toPrepare(order, out).map(({ item }) => ({ id: item.id, name: item.nameSnapshot })),
       lines: lines.map((item) => {
-        const { id, name, image, selections, size, color, qty, arrivedQty, pickableQty, cargoFee: cargo, fulfilment: method } = publicOrderItem(item);
+        const { id, name, image, selections, size, color, qty, arrivedQty, pickableQty, fulfilment: method } = publicOrderItem(item);
         /** `storage` — өөрөө авбал энэ мөрийн агуулахын хураамж. */
-        return { id, name, image, selections, size, color, qty, arrivedQty, pickableQty, cargo, storage: fees([{ ...item, fulfilment: null }]).fee, method };
+        return { id, name, image, selections, size, color, qty, arrivedQty, pickableQty, cargo: storedCargo(item), storage: fees([{ ...item, fulfilment: null }]).fee, method };
       }),
     }];
   });

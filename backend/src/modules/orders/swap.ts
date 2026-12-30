@@ -17,6 +17,8 @@ import { setItemHold } from '../../services/stockHold.js';
 import { pickSelections } from './checkoutLines.js';
 import { isReady, swapBlock, type EditableOrder } from './editRules.js';
 import { snapshotOrderLines } from './lineSnapshots.js';
+import { FEE_INCLUDE, lineCargoWorth, unitCargoFee } from '../../lib/arrivedParts.js';
+import { recordArrivals, releaseArrivals } from '../../services/arrivals.js';
 
 type Tx = Prisma.TransactionClient;
 export type SwapInput = {
@@ -122,8 +124,9 @@ export async function planSwap(tx: Tx, order: EditableOrder, input: SwapInput, o
 }
 
 /** Гаргалтууд түгжигдсэн үед. Үлдэгдэл, мөрүүдийг бичнэ. */
-export async function writeSwap(tx: Tx, order: EditableOrder, plan: SwapPlan, paid: boolean, now: Date): Promise<OrderItem> {
+export async function writeSwap(tx: Tx, order: EditableOrder, plan: SwapPlan, paid: boolean, { actor, now }: { actor: string; now: Date }): Promise<OrderItem> {
   const { item, round, selections, qty, movedArrived, dest, facts } = plan;
+  const feeItem = (id: string) => tx.orderItem.findUniqueOrThrow({ where: { id }, include: FEE_INCLUDE }), worth = lineCargoWorth(await feeItem(item.id));
   const own = selectionsFromItem(item), hold = paid ? 'CONSUMED' : 'RESERVED';
   if (isReady(item)) {
     const source = await tx.productRound.findUniqueOrThrow({ where: { id: item.roundId }, include: SWAP_ROUND });
@@ -140,18 +143,29 @@ export async function writeSwap(tx: Tx, order: EditableOrder, plan: SwapPlan, pa
     arrivedQty: here ? qty : 0, arrivedAt: here ? now : null,
     // Ирсэн хэвээр бол хүргэлтдээ үлдэнэ. Дараа ирэх бол ирэхэд нь хэрэглэгч дахин сонгоно.
     fulfilment: here ? item.fulfilment : null, deliveryChosenAt: here ? item.deliveryChosenAt : null,
-    stockHold: 'NONE', stockShortfall: false,
+    stockHold: 'NONE', stockShortfall: false, cargoUnitFee: null, cargoPrepaid: 0, storageSettled: 0,
   };
   // Мөр бүрд авах арга сонгодоггүй байсан хуучин захиалга: үлдсэн нь хүргэлтээрээ, дараа ирэх нь дахин сонгогдоно.
   if (!here && order.fulfilment && order.items.every((row) => row.cancelledAt || row.fulfilment === null)) {
     await tx.orderItem.updateMany({ where: { orderId: order.id, cancelledAt: null, ...(rest === 0 && { id: { not: item.id } }) }, data: { fulfilment: order.fulfilment } });
   }
+  // Солигдсон ширхгийн ирэлтийн хуваарилалт хуучин мөрөөс хасагдана.
+  await releaseArrivals(tx, [{ orderItemId: item.id, qty: movedArrived }], { waiting: false, now });
   let row: OrderItem;
   if (rest === 0) row = await tx.orderItem.update({ where: { id: item.id }, data });
   else {
     const left = arrivedQtyOf(item) - movedArrived;
     await tx.orderItem.update({ where: { id: item.id }, data: { qty: rest, arrivedQty: Math.max(0, left), arrivedAt: left >= rest ? (item.arrivedAt ?? now) : null } });
     row = await tx.orderItem.create({ data: { ...data, orderId: order.id } });
+  }
+  if (here && round.closeAt !== null) {
+    const { cargoFee, cargoFees } = await tx.productRound.findUniqueOrThrow({ where: { id: round.id }, include: { cargoFees: true } });
+    await recordArrivals(tx, [{ roundId: round.id, selections, cargoFee: unitCargoFee({ cargoFee, cargoFees }, selections), allocations: [{ orderItemId: row.id, qty }] }], { actor, now, source: 'SWAP' });
+  }
+  // Дараа ирэх бол хуучин барааных нь төлчихсөн карго шинийнх нь ирэлтэд тооцогдоно.
+  if (!here) {
+    const moved = worth - (rest === 0 ? 0 : lineCargoWorth(await feeItem(item.id)));
+    if (moved > 0) row = await tx.orderItem.update({ where: { id: row.id }, data: { cargoPrepaid: moved } });
   }
   if (round.closeAt === null) {
     await (paid ? consumeReadyStock : reserveReadyStock)(tx, round, qty, selections);

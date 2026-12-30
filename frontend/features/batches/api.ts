@@ -199,7 +199,7 @@ export const adminBatchesApi = {
       body,
     }).then((r) => r.data),
 
-  /** Багцын барааны нэгж карго үнийг хадгална — сонголт тус бүрээр. */
+  /** Нэгж карго үнэ, сонголт бүрээр. Каргогоо төлөөгүй хүнд л үйлчилнэ: `changed` нь өөрчлөгдсөн, `kept` нь хуучнаараа үлдсэн хүний тоо. */
   saveBatchCargoFees: (
     batchId: string,
     items: {
@@ -209,7 +209,7 @@ export const adminBatchesApi = {
       variants?: { selections: Record<string, string>; cargoFee: number; seen?: number }[];
     }[],
   ) =>
-    request<{ saved: number; ordersUpdated: number }>(
+    request<{ saved: number; ordersUpdated: number; changed: number; kept: number; qrLeft: number }>(
       `/admin/batches/${batchId}/cargo-fees`,
       { ...adminAuth, method: "POST", body: { items } },
     ).then((r) => r.data),

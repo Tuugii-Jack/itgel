@@ -15,6 +15,9 @@ import {
 import { isOrdered } from '../modules/orders/state.js';
 import { syncTransit } from '../modules/orders/transit.js';
 import { lockedTransaction } from '../lib/retryDeadlock.js';
+import { releaseArrivals } from './arrivals.js';
+import { recalcOrdersTotals } from './money.js';
+import { lowerStorageFees } from './storageFee.js';
 import { lockOrders, lockRounds } from '../lib/orderLock.js';
 import { qtyWithCourier, WITH_COURIER_WORDS } from '../modules/deliveries/withCourier.js';
 
@@ -558,7 +561,7 @@ export async function revertBatch(batchId: string, actor: string, from?: BatchSt
         moved = movable.length;
       }
 
-      await tx.orderItem.updateMany({
+      const back = await tx.orderItem.findMany({
         where: {
           cancelledAt: null,
           handedOverAt: null,
@@ -568,8 +571,13 @@ export async function revertBatch(batchId: string, actor: string, from?: BatchSt
             status: { notIn: FROZEN_ORDER_STATUSES },
           },
         },
-        data: { arrivedAt: null, arrivedQty: 0 },
+        select: { id: true, orderId: true, arrivedQty: true },
       });
+      const now = new Date(), touched = [...new Set(back.map((item) => item.orderId))];
+      await tx.orderItem.updateMany({ where: { id: { in: back.map((item) => item.id) } }, data: { arrivedAt: null, arrivedQty: 0 } });
+      await releaseArrivals(tx, back.map((item) => ({ orderItemId: item.id, qty: item.arrivedQty })), { waiting: true, now, undoneBy: actor });
+      await lowerStorageFees(tx, touched, now);
+      await recalcOrdersTotals(tx, touched);
     } else {
       skipped = orders.length;
     }

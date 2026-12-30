@@ -34,12 +34,13 @@ import { customerTimeline } from '../../modules/orders/timeline.js';
 import { batchSummary, CUSTOMER_REFUNDS, LINE_PRODUCT, publicDelivery, publicOrderItem, customerFacingStatusLabel, paidDaysOf, refundPayoutDatesFor, refundPayoutStatus } from '../../services/serialize.js';
 import { paidRefundIds } from '../../services/returns.js';
 import { computeTotals, paymentState, recalcOrderTotals, shopShareOf } from '../../services/money.js';
-import { syncOrderCargoFee, lineCargoFee } from '../../services/cargoFee.js';
+import { syncOrderCargoFee } from '../../services/cargoFee.js';
+import { currentFees } from '../../services/orderFees.js';
+import { FEE_INCLUDE } from '../../lib/arrivedParts.js';
 import { getSettingsCached, leasingFeeFromSettings, leasingTiersOf, leasingPayGapsOf } from '../../services/settings.js';
 import { snapshotLeasingOperatorAdminId } from '../../services/itgelSettlement.js';
-import { peekStorageFee, syncOrderStorageFee } from '../../services/storageFee.js';
+import { syncOrderStorageFee } from '../../services/storageFee.js';
 import { orderCanChooseFulfilment } from '../../lib/itemFulfilment.js';
-import { itemSelections } from '../../lib/options.js';
 import { leasingFlagOf, serializeLeasing } from '../../lib/leasing.js';
 import {
   orderContactKindOf,
@@ -292,7 +293,7 @@ publicOrdersRouter.get(
     const order = await prisma.order.findFirst({
       where: { code, deletedAt: null, customerId: req.auth!.sub },
       include: {
-        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: { include: { cargoFees: true } } } },
+        items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, ...FEE_INCLUDE } },
         batch: true,
         delivery: true,
         customer: true,
@@ -305,16 +306,7 @@ publicOrdersRouter.get(
     // Хариуг одоогийн мөрөөс бодно. Хадгалсан дүн зөрсөн бол хариунаас ӨМНӨ бичнэ: төлөх дүн өөрчлөгддөг
     // тул Vercel дээр тасарч болох арын ажил болгохгүй. Бичиж чадаагүй ч хариу зөв дүнтэй гарна.
     const settings = await getSettingsCached();
-    const storage = peekStorageFee(order, settings);
-    const expectedCargo = order.items
-      .filter((item) => item.cancelledAt == null)
-      .reduce(
-        (sum, item) => sum + lineCargoFee(item.qty, item.round, itemSelections(item)),
-        0,
-      );
-    const frozen = order.status === 'HANDED_OVER' || order.status === 'CANCELLED';
-    const cargoFee = frozen ? order.cargoFee : expectedCargo;
-    const storageFee = storage.fee;
+    const { cargoFee, storageFee, storage } = currentFees(order, settings);
     const paidAmount = order.paidAmount;
     const refundedAmount = order.refundedAmount;
     const subtotal = order.subtotal;
@@ -334,7 +326,7 @@ publicOrdersRouter.get(
     );
 
     const persistStorage = storageFee !== order.storageFee;
-    const persistCargo = !frozen && expectedCargo !== order.cargoFee;
+    const persistCargo = cargoFee !== order.cargoFee;
     if (persistStorage || persistCargo) {
       await persistPublicOrderFees(order.id, {
         storage: persistStorage,

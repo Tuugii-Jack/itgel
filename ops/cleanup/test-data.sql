@@ -2,7 +2,7 @@
 -- `apply` = DELETE биш бол бүгдийг хийж үзээд БУЦААНА: юу ч өөрчлөгдөхгүй, тоо л гарна.
 --   Үлдэнэ:  бараа, зураг, ангилал, зар, тохиргоо, админ, ажилтан, нэвтрэх дугаар, гаргалт (үнэ, сонголттойгоо), үйлдлийн түүх
 --            хүргэгч ба дүүрэг, барааны төрлийн жагсаалт
---   Устана:  хэрэглэгч ба сагс, захиалга, төлбөр, QR, багц, хүргэлт, лизингийн тооцоо, SMS, нэвтрэх код, анхааруулга, буцаалт
+--   Устана:  хэрэглэгч ба сагс, захиалга, төлбөр, QR, багц, ирэлт, хүргэлт, лизингийн тооцоо, SMS, нэвтрэх код, анхааруулга, буцаалт
 -- Шинэ хүснэгт нэмбэл доорх `gone` эсвэл `kept`-ийн аль нэгд заавал бичнэ: `backend/tests/cleanupTables.isolated.test.ts` шалгана.
 \set ON_ERROR_STOP on
 \pset footer off
@@ -34,7 +34,7 @@ CREATE FUNCTION pg_temp.rows_of(names text[]) RETURNS TABLE (tab text, n bigint)
 DECLARE t text; BEGIN FOREACH t IN ARRAY names LOOP tab := t; EXECUTE format('SELECT count(*) FROM %I', t) INTO n; RETURN NEXT; END LOOP; END $$;
 CREATE TEMP TABLE gone (tab text) ON COMMIT DROP;
 INSERT INTO gone VALUES ('MoneyException'), ('ItgelSettlementPaymentLine'), ('ItgelSettlement'), ('Payment'), ('QpayInvoiceShare'), ('QpayInvoice'), ('ItgelSettlementPayment'), ('RefundPayout'),
-  ('DeliveryTripItem'), ('DeliveryTrip'), ('Delivery'), ('OrderItem'), ('ReadyStockTransferLine'), ('ReadyStockTransfer'), ('Order'), ('BatchArrivalNote'), ('BatchShipment'), ('Batch'),
+  ('DeliveryTripItem'), ('DeliveryTrip'), ('Delivery'), ('ArrivalAllocation'), ('Arrival'), ('OrderItem'), ('ReadyStockTransferLine'), ('ReadyStockTransfer'), ('Order'), ('BatchArrivalNote'), ('BatchShipment'), ('Batch'),
   ('PhoneOtp'), ('EmailOtp'), ('PhoneVerification'), ('CheckoutIdempotency'), ('ActorIdempotency'), ('SmsDispatch'), ('CartLine'), ('Customer');
 CREATE TEMP TABLE kept (tab text) ON COMMIT DROP;
 INSERT INTO kept VALUES ('Category'), ('OptionType'), ('Product'), ('ProductRound'), ('RoundOptionPrice'), ('RoundSkuStock'), ('RoundCargoFee'), ('ProductVariant'), ('SizeChartRow'),
@@ -71,6 +71,8 @@ DELETE FROM "Delivery";
 UPDATE "OrderItem" SET "readyTransferId" = NULL WHERE "readyTransferId" IS NOT NULL;
 DELETE FROM "ReadyStockTransferLine";
 DELETE FROM "ReadyStockTransfer";
+DELETE FROM "ArrivalAllocation";
+DELETE FROM "Arrival";
 DELETE FROM "OrderItem";
 DELETE FROM "Order";
 UPDATE "ProductRound" SET "batchId" = NULL WHERE "batchId" IS NOT NULL;

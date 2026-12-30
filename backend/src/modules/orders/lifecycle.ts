@@ -13,7 +13,9 @@ import { conflict, forbidden } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { canTransition, ORDER_STATUS_LABEL, previousInFlow, stepsToStatus } from '../../lib/orderStatus.js';
 import { handedQtyOf, isFullyHanded } from '../../lib/itemQty.js';
-import { isProductPaid } from '../../services/money.js';
+import { isProductPaid, recalcOrderTotals } from '../../services/money.js';
+import { releaseArrivals } from '../../services/arrivals.js';
+import { lowerStorageFees } from '../../services/storageFee.js';
 import { releaseOrderReadyStock, reholdOrderReadyStock } from '../../services/stockHold.js';
 import { notifyOrderPlaced } from './notify.js';
 import { freshOrder, syncTransit } from './transit.js';
@@ -461,6 +463,9 @@ export async function revertOrderStatusInTx(
       where: { orderId, cancelledAt: null, handedOverQty: 0, handedOverAt: null },
       data: { arrivedAt: null, arrivedQty: 0 },
     });
+    const now = new Date();
+    await releaseArrivals(tx, qtyBefore.map((item) => ({ orderItemId: item.id, qty: item.arrivedQty })), { waiting: true, now, undoneBy: options.actor });
+    await lowerStorageFees(tx, [orderId], now);
     data.arrivalNotifiedAt = null;
   }
   if (from === 'CONFIRMED' && to === 'NEW') {
@@ -487,7 +492,9 @@ export async function revertOrderStatusInTx(
     await takeBackFromCart(tx, orderId);
   }
 
-  const next = await tx.order.update({ where: { id: orderId }, data });
+  await tx.order.update({ where: { id: orderId }, data });
+  await recalcOrderTotals(tx, orderId);
+  const next = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
 
   const qtyAfter = await tx.orderItem.findMany({
     where: { orderId, cancelledAt: null },
@@ -615,35 +622,6 @@ export async function markReadyItemsArrived(
     },
     now,
   );
-}
-
-/**
- * Багцын тойргийн бүх мөрийг бүтнээр ирсэн гэж тэмдэглэнэ.
- * Нөлөөлсөн захиалгын id-уудыг буцаана.
- */
-export async function markItemsArrivedForBatch(
-  tx: Prisma.TransactionClient,
-  batchId: string,
-  now = new Date(),
-): Promise<string[]> {
-  const items = await tx.orderItem.findMany({
-    where: {
-      cancelledAt: null,
-      arrivedAt: null,
-      round: { batchId },
-    },
-    select: { id: true, orderId: true, qty: true },
-  });
-  if (items.length === 0) return [];
-
-  for (const item of items) {
-    await tx.orderItem.update({
-      where: { id: item.id },
-      data: { arrivedAt: now, arrivedQty: item.qty },
-    });
-  }
-
-  return [...new Set(items.map((i) => i.orderId))];
 }
 
 /**
