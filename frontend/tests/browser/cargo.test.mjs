@@ -340,6 +340,8 @@ test("SMS жагсаалт: шүүлт, хайлт нэр, утас, бараа�
   await search("");
   await page.waitFor("чип", () => { const e = [...document.querySelectorAll("main nav button")].find((b) => b.innerText.startsWith("Агуулахын мөнгөтэй")); e?.click(); return Boolean(e); });
   await query("?stage=sms&filter=storage");
+  // Хаяг түрүүлж солигдоно: шүүсэн жагсаалт зурагдсаны дараа өдрийг нээнэ.
+  await page.waitFor("шүүсэн нэг өдөр", () => document.querySelectorAll("main li button[aria-expanded]").length === 1);
   await day((await days())[0].split(" 1 хүн")[0]);
   await only("Д. Номин");
   assert.deepEqual(await names(), ["Д. Номин"]);

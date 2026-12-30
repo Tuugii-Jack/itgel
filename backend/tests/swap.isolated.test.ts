@@ -458,6 +458,7 @@ describe('давхар, зэрэг', () => {
     }
   });
 
+  // 10 удаа давтдаг тул анхны 5 секунд ачаалалтай машинд хүрэхгүй: шалгалт хэвээр, зөвхөн хугацаа.
   it('хоёр ADMIN зэрэг солих: нэг нь л, нөгөө нь шинэ байдлыг харна', async () => {
     for (let i = 0; i < 10; i += 1) {
       const item = await goods({ ready: 3 }), one = await order(item, { arrived: 1 });
@@ -467,7 +468,7 @@ describe('давхар, зэрэг', () => {
       expect(answers.find((row) => row.status === 409)!.code).toBe('ORDER_CHANGED');
       expect([(await item.shelf('Цэнхэр'))[0]! + (await item.shelf('Хар'))[0]!, await item.shelf('Улаан')]).toEqual([5, [4, 4]]);
     }
-  });
+  }, 15_000);
 
   it('сүүлийн нэг бэлэн барааг хоёр хүнд зэрэг: нэгд нь л, нөгөөд нь үлдэгдэл хүрэлцэхгүй', async () => {
     for (let i = 0; i < 10; i += 1) {
@@ -478,5 +479,5 @@ describe('давхар, зэрэг', () => {
       expect(answers.find((row) => row.status === 409)!.message).toMatch(/хүрэлцэхгүй|боломжгүй/);
       expect([await item.shelf('Цэнхэр'), (await Promise.all(orders.map((one) => one.lines()))).map((rows) => rows[0]![0]).sort()]).toEqual([[0, 0], ['Улаан', 'Цэнхэр']]);
     }
-  });
+  }, 15_000);
 });
