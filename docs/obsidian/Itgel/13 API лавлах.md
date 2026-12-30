@@ -67,13 +67,13 @@
 | POST | `/api/admin/deliveries/give` | `backend/src/routes/admin/deliveries.ts:200` |
 | GET | `/api/admin/deliveries/history` | `backend/src/routes/admin/deliveries.ts:226` |
 | POST | `/api/admin/deliveries/trips/:id/returned` | `backend/src/routes/admin/deliveries.ts:220` |
-| POST | `/api/admin/handover/:orderId/complete` | `backend/src/routes/admin/handover.ts:372` |
-| GET | `/api/admin/handover/cashbox` | `backend/src/routes/admin/handover.ts:367` |
+| POST | `/api/admin/handover/:orderId/complete` | `backend/src/routes/admin/handover.ts:368` |
+| GET | `/api/admin/handover/cashbox` | `backend/src/routes/admin/handover.ts:363` |
 | GET | `/api/admin/handover/customer` | `backend/src/routes/admin/handover.ts:139` |
 | GET | `/api/admin/handover/history` | `backend/src/routes/admin/handover.ts:47` |
 | GET | `/api/admin/handover/lookup` | `backend/src/routes/admin/handover.ts:62` |
-| POST | `/api/admin/handover/partial` | `backend/src/routes/admin/handover.ts:278` |
-| POST | `/api/admin/handover/pay` | `backend/src/routes/admin/handover.ts:344` |
+| POST | `/api/admin/handover/partial` | `backend/src/routes/admin/handover.ts:274` |
+| POST | `/api/admin/handover/pay` | `backend/src/routes/admin/handover.ts:340` |
 | POST | `/api/admin/leasing-settlements/bank-payment` | `backend/src/routes/admin/settlements.ts:33` |
 | GET | `/api/admin/leasing-settlements/exceptions` | `backend/src/routes/admin/settlements.ts:208` |
 | GET | `/api/admin/leasing-settlements/missing-owners` | `backend/src/routes/admin/settlements.ts:45` |

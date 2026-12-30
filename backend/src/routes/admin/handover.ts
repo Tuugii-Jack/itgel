@@ -6,14 +6,14 @@ import { conflict, notFound } from '../../lib/errors.js';
 import { orderParts, partsText } from '../../modules/orders/state.js';
 import { parsePickupLookup } from '../../lib/pickupQr.js';
 import { isLeasingResale } from '../../lib/inventoryOwner.js';
-import { leasingFeeHold, leasingHoldsGoods, leasingView, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
+import { leasingFeeHold, leasingHoldsGoods, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
 import { itemPickableAtStore } from '../../lib/itemFulfilment.js';
 import { handedQtyOf, pickableQtyOf } from '../../lib/itemQty.js';
 import { readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { handOverItems, HANDOVER_MONEY_SELECT } from '../../services/orders.js';
-import { isProductPaid, shopDueAmount } from '../../services/money.js';
+import { isProductPaid, leasingAccountDue, shopDueAmount } from '../../services/money.js';
 import { handoverHistory } from '../../services/handoverHistory.js';
 import { todayCashbox } from '../../services/cashbox.js';
 import { COUNTER_METHODS, payAndHandOver, type CounterMethod } from '../../modules/orders/counterPayment.js';
@@ -191,30 +191,26 @@ adminHandoverRouter.get(
 
     res.json({
       data: refreshed.map((customer) => {
-        const orderDues = customer.orders.map((order) => {
-          const view = leasingView(order);
-          return {
-            orderId: order.id,
-            code: order.code,
-            title: orderTitle(order),
-            status: order.status,
-            statusLabel: partsText(orderParts(order)),
-            subtotal: order.subtotal,
-            deliveryFee: order.deliveryFee,
-            storageFee: order.storageFee,
-            cargoFee: order.cargoFee,
-            paidAmount: order.paidAmount,
-            dueAmount: order.dueAmount,
-            isLeasing: view.isLeasing,
-            shopDueAmount: shopDueAmount(order),
-            leasingDueAmount: view.feeDue + view.principalDue,
-          };
-        });
+        const orderDues = customer.orders.map((order) => ({
+          orderId: order.id,
+          code: order.code,
+          title: orderTitle(order),
+          status: order.status,
+          statusLabel: partsText(orderParts(order)),
+          subtotal: order.subtotal,
+          deliveryFee: order.deliveryFee,
+          storageFee: order.storageFee,
+          cargoFee: order.cargoFee,
+          paidAmount: order.paidAmount,
+          dueAmount: order.dueAmount,
+          isLeasing: order.isLeasing,
+          shopDueAmount: shopDueAmount(order),
+          leasingDueAmount: leasingAccountDue(order),
+        }));
 
         const lines = customer.orders.flatMap((order) => {
-          const view = leasingView(order);
           const shopDue = shopDueAmount(order);
-          const leasingDue = view.feeDue + view.principalDue;
+          const leasingDue = leasingAccountDue(order);
           const leasingHeld = leasingHoldsGoods(order);
           return order.items.map((item) => {
             const pub = publicOrderItem(item);
@@ -228,7 +224,7 @@ adminHandoverRouter.get(
               dueAmount: order.dueAmount,
               shopDueAmount: shopDue,
               leasingDueAmount: leasingDue,
-              isLeasing: view.isLeasing,
+              isLeasing: order.isLeasing,
               storageFee: order.storageFee,
               deliveryFee: order.deliveryFee,
               paidAmount: order.paidAmount,
