@@ -6,6 +6,7 @@ import { publicProduct } from './serialize.js';
 import { districtList, districtNames, getSettingsCached, publicLeasingOf } from './settings.js';
 import { qpayPublicStatus, leasingQpayPublicStatus } from './qpay.js';
 import { hasPublicLeasingContact, publicLeasingContactOf } from '../lib/leasingContact.js';
+import { SKU_STOCKS } from '../lib/skuStock.js';
 import {
   indexExpiredReserved,
   loadExpiredReservedHolds,
@@ -51,7 +52,7 @@ export function listRoundInclude(type?: 'order' | 'ready'): Prisma.ProductRoundI
     },
     ...(type === 'order'
       ? {}
-      : { skuStocks: { select: { selections: true, stock: true, reserved: true, available: true } } }),
+      : { skuStocks: { ...SKU_STOCKS, select: { selections: true, stock: true, reserved: true, available: true } } }),
   };
 }
 
@@ -64,7 +65,7 @@ export const detailRoundInclude = {
     },
   },
   optionPrices: true,
-  skuStocks: true,
+  skuStocks: SKU_STOCKS,
 } satisfies Prisma.ProductRoundInclude;
 
 export async function listShopRounds(opts: {

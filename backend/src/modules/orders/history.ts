@@ -18,7 +18,7 @@ const LOGGED = ['CREATE', 'STATUS_CHANGE', 'STATUS_REVERT', 'ORDER_EDIT', 'ORDER
 
 type Line = NonNullable<EditChange['from']>;
 const lineWords = (line: Line) => [line.name, ...Object.values(line.selections ?? {}), `${line.qty} ширхэг`].filter(Boolean).join(', ');
-const changeWords = ({ from, to }: EditChange) => (from ? `${lineWords(from)} → ${to.map(lineWords).join(' + ')}` : `Нэмсэн: ${to.map(lineWords).join(' + ')}`);
+export const changeWords = ({ from, to }: EditChange) => (from ? `${lineWords(from)} → ${to.map(lineWords).join(' + ')}` : `Нэмсэн: ${to.map(lineWords).join(' + ')}`);
 
 function payment(row: Payment): Pick<HistoryEvent, 'title' | 'detail'> {
   const what = row.correctsId ? 'Буруу бүртгэснийг залруулсан' : row.kind === 'PAYMENT' ? 'Төлбөр' : 'Буцаалт';

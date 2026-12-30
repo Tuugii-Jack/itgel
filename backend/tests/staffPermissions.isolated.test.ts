@@ -114,8 +114,6 @@ const STAFF_REQUESTS: Record<string, () => string[]> = {
   '/orders/:id/qpay': () => [`/orders/${fx.open.id}/qpay`],
   '/orders/:id/qpay/payments': () => [`/orders/${fx.open.id}/qpay/payments`],
   '/batches': () => ['/batches?pageSize=100'],
-  '/batches/eligible-months': () => ['/batches/eligible-months'],
-  '/batches/eligible-rounds': () => [`/batches/eligible-rounds?${ym}`],
   '/batches/:id': () => [`/batches/${fx.batch.id}`, `/batches/${fx.batch.id}?slim=1`],
   '/batches/:id/arrival-sms/preview': () => [`/batches/${fx.batch.id}/arrival-sms/preview`],
   '/batches/:id/audit': () => [`/batches/${fx.batch.id}/audit`],
@@ -133,7 +131,7 @@ const STAFF_REQUESTS: Record<string, () => string[]> = {
   '/customers/:id': () => [`/customers/${fx.customerId}`],
   '/work/today': () => [
     '/work/today',
-    ...['due_today', 'collected_today', 'unpaid_itgel', 'arrived_unhanded', 'short_cargo', 'unlinked_batch', 'money_exception', 'sms_failed', 'sms_unknown']
+    ...['due_today', 'collected_today', 'unpaid_itgel', 'arrived_unhanded', 'short_cargo', 'money_exception', 'sms_failed', 'sms_unknown']
       .map((card) => `/work/today?card=${card}`),
   ],
 };

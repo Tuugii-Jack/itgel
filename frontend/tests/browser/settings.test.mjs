@@ -359,12 +359,12 @@ test("дэлгүүрийн нүүр: чагт нэг хүсэлт, сервер 
   assert.equal(asked("/admin/products"), 1, "чагт жагсаалтыг дахин татахгүй");
 });
 
-test("дэлгүүрийн нүүр: хугацаа нь дууссан бараанд чагт биш, дахин гаргах холбоос", async () => {
+test("дэлгүүрийн нүүр: хугацаа нь дууссан бараанд чагт биш, ачаа руу очих холбоос", async () => {
   await open(settingsServer(), "/storefront");
   await page.waitFor("карт", (s) => !!document.querySelector(s), shelf("r5"));
-  const [text, box, link] = await page.eval((s) => { const e = document.querySelector(s); return [e.innerText, Boolean(e.querySelector("[role=checkbox]")), e.querySelector('a[href="/workspace/shop/batches"]')?.innerText.trim()]; }, shelf("r5"));
+  const [text, box, link] = await page.eval((s) => { const e = document.querySelector(s); return [e.innerText, Boolean(e.querySelector("[role=checkbox]")), e.querySelector('a[href="/workspace/shop/cargo"]')?.innerText.trim()]; }, shelf("r5"));
   assert.ok(text.includes("Хаагдсан"));
-  assert.deepEqual([box, link], [false, "Багцад дахин гаргах"]);
+  assert.deepEqual([box, link], [false, "Ачаа руу очих"]);
 });
 
 test("дэлгүүрийн нүүр: хайлт URL-д, хоцорсон хариу дарахгүй, хуучин мөрийг дарж болохгүй", async () => {
@@ -418,7 +418,7 @@ test("дэлгүүрийн нүүр: үнэ огноо, нэр зураг, хэ�
   await page.waitFor("зарын чагт", () => { const box = document.querySelector('[data-ad="Өвлийн хямдрал"] [role=checkbox]'); box?.click(); return Boolean(box); });
   await page.waitFor("нуугдсан", () => document.querySelector('[data-ad="Өвлийн хямдрал"] [role=checkbox]').getAttribute("aria-checked") === "false");
   assert.deepEqual(writes().map((r) => [r.path, r.body]), [["/admin/ads/ad0", { isActive: false }]]);
-  for (const href of ["/workspace/shop/preorders", "/workspace/shop/products", "/workspace/shop/batches", "/workspace/shop/ads"]) assert.ok(await page.eval((h) => Boolean(document.querySelector(`main a[href="${h}"]`)), href), href);
+  for (const href of ["/workspace/shop/preorders", "/workspace/shop/products", "/workspace/shop/cargo", "/workspace/shop/ads"]) assert.ok(await page.eval((h) => Boolean(document.querySelector(`main a[href="${h}"]`)), href), href);
 });
 
 test("дэлгүүрийн нүүр: 300 карттай ч хурдан, 100-аас олон бараатай бол хэлнэ", async () => {

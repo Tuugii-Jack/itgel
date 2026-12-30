@@ -81,7 +81,7 @@
 | MHandList + MHand / AHand | `/workspace/shop/handover` |
 | MDeliver / ADeliver | `/workspace/shop/deliveries` |
 | MReturn / AReturn | `/workspace/shop/returns` |
-| MBatches / ABatches, MBatch / ABatch | `/workspace/shop/batches`, багцын дэлгэрэнгүй |
+| MCargo / ACargo | `/workspace/shop/cargo`: Хэвлэх, Замд, Ирсэн, SMS |
 | MProducts / AProducts, MProductEdit / AProductEdit | `/workspace/shop/products` |
 | MRelease / ARelease | гаргалт үүсгэх, засах |
 | MPre / APre, MReady / AReady | `/workspace/shop/preorders`, `/workspace/shop/ready` |

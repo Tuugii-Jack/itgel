@@ -181,7 +181,7 @@ for (const size of SCREENS) {
     await open(server, "", size);
     await only("Б. Болор", "Ч. Мишээл");
     await page.press("Бусад захиалга, үйлдэл");
-    await has("Төлөөгүй", "Цуцлагдсан", "Устсан", "Excel", "Хэвлэх", "Олноор цуцлах, багцлах");
+    await has("Төлөөгүй", "Цуцлагдсан", "Устсан", "Excel", "Хэвлэх", "Олноор цуцлах");
     await flat();
     await shot(`people-more-${size.width}`);
     await press("Төлөөгүй");

@@ -70,6 +70,12 @@ export function publicSkuStocks(
   });
 }
 
+/**
+ * Сонголтын үлдэгдлийг үүсгэсэн дарааллаар нь уншина. Эрэмбэгүй бол нэг сонголт зарагдахад сан мөрийг нь
+ * сүүл рүү шилжүүлж болно: жагсаалт ч, захиалгад түрүүлж сонгогдох сонголт ч солигдоно.
+ */
+export const SKU_STOCKS = { orderBy: { id: 'asc' } } as const;
+
 export type SeenStock = { stock: number; skuStocks?: SkuStockRow[] };
 
 /**

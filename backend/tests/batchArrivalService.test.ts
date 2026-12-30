@@ -108,6 +108,7 @@ beforeEach(() => {
     return row;
   });
   db.promote.mockResolvedValue([]);
+  db.record.mockResolvedValue({ groupId: 'group', arrivalIds: [] });
 });
 
 describe('Cumulative batch arrival service', () => {

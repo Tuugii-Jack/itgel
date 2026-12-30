@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomIp, startApp } from './helpers/httpApp.js';
+import { shipGoods } from './helpers/shipGoods.js';
 import { seedAdmin, seedCatalog } from './helpers/seedAdmin.js';
 import { prisma } from '../src/prisma.js';
 
@@ -46,8 +47,8 @@ async function order(one: Person, list: Goods[], { paid = true, qty = 1 } = {}) 
 /** Хаагдаж, ачаанд орсон. */
 async function ship(item: Goods) {
   await prisma.productRound.update({ where: { id: item.id }, data: { status: 'CLOSED', closeAt: new Date(Date.now() - HOUR) } });
-  const batch = (await send('ADMIN', 'POST', '/batches', { name: `Б ${randomUUID().slice(0, 6)}` })).data.id as string;
-  expect((await send('ADMIN', 'POST', `/batches/${batch}/products`, { roundId: item.id })).message).toBe('');
+  expect((await shipGoods((method, path, body) => send('ADMIN', method, path, body), [item.id])).message).toBe('');
+  const batch = (await prisma.productRound.findUniqueOrThrow({ where: { id: item.id } })).batchId!;
   return { arrive: async (arrivedQty: number) => expect((await send('ADMIN', 'POST', `/batches/${batch}/arrivals`, { lines: [{ roundId: item.id, selections: {}, arrivedQty }] })).message).toBe('') };
 }
 const hand = (itemId: string, qty = 1) => send('STAFF', 'POST', '/handover/partial', { items: [{ itemId, qty, expectedHandedQty: 0 }] });

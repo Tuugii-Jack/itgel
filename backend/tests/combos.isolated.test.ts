@@ -127,6 +127,24 @@ describe('гаргалтын үнэ', () => {
       expect([shop.price, shop.priceMax, shop.stock, shop.skuStocks.map((row: { stock: number }) => row.stock)]).toEqual([20_000, 40_000, 9, [0, 2, 3, 4]]);
     }
   });
+
+  it('нэг сонголт зарагдсан ч сонголтын дараалал солигдохгүй: дэлгүүр, жагсаалт, админ', async () => {
+    const name = `Гутал ${randomIp()}`;
+    const p = await start([], { name });
+    const { id } = (await p.release({ closeAt: null, skuStocks: ALL.map((selections) => ({ selections, stock: 5 })) })).data.currentRound;
+    // Зарагдахад сан мөрийг өөр байранд бичиж болно (хуудас нь дүүрсэн үед). Тэр нүүлтийг давтана: мөр яг хэвээрээ, байр нь сүүлд.
+    for (const at of [0, 2]) {
+      const row = await prisma.roundSkuStock.delete({ where: { roundId_skuKey: { roundId: id, skuKey: skuKeyOf(ALL[at]!) } } });
+      await prisma.roundSkuStock.create({ data: { ...row, selections: ALL[at]!, reserved: 1, available: 4 } });
+    }
+    const seen = [
+      (await send({}, 'GET', `/products/${id}`)).data,
+      (await send({}, 'GET', `/products?type=ready&q=${encodeURIComponent(name)}`)).data.find((row: { id: string }) => row.id === id),
+      (await send(p.headers, 'GET', `/admin/products/${p.id}`)).data.rounds[0],
+      (await send(p.headers, 'GET', `/admin/rounds/${id}`)).data,
+    ];
+    for (const round of seen) expect(round.skuStocks.map((row: { selections: unknown }) => row.selections)).toEqual(ALL);
+  });
 });
 
 describe('байхгүй хослолыг авахгүй', () => {

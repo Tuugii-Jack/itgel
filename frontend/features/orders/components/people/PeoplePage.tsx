@@ -64,7 +64,7 @@ export function PeoplePage({ filters, search, people, onOpen }: { filters: Peopl
           {canViewReports(user?.role) && other("claimed=1", "Төлбөр шалгах")}
           {other("stage=cancelled", "Цуцлагдсан")}
           {other("deleted=1", "Устсан")}
-          {other("list=1", canWrite ? "Олноор цуцлах, багцлах" : "Бүх захиалга")}
+          {other("list=1", canWrite ? "Олноор цуцлах" : "Бүх захиалга")}
           <Button size="sm" variant={exporting === "excel" ? "primary" : "outline"} aria-expanded={exporting === "excel"} onClick={() => show("excel")}>Excel</Button>
           <Button size="sm" variant={exporting === "print" ? "primary" : "outline"} aria-expanded={exporting === "print"} onClick={() => show("print")}>Хэвлэх</Button>
         </div>
