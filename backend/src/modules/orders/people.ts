@@ -2,10 +2,10 @@ import { Prisma } from '@prisma/client';
 import { toIso } from '../../lib/date.js';
 import { notFound } from '../../lib/errors.js';
 import { pickableQtyOf } from '../../lib/itemQty.js';
-import { leasingFeeHold, leasingView, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
+import { leasingFeeHold, SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
 import { goodsLabel, orderTitle } from '../../lib/orderWords.js';
 import { prisma } from '../../prisma.js';
-import { shopDueAmount } from '../../services/money.js';
+import { leasingAccountDue, shopDueAmount } from '../../services/money.js';
 import { LINE_PRODUCT, publicOrderItem } from '../../services/serialize.js';
 import { qtyWithCourier } from '../deliveries/withCourier.js';
 import { swapBlock } from './editRules.js';
@@ -97,8 +97,8 @@ export async function listPeople(input: { tab: PeopleTab; sub?: PeopleSub; q?: s
   const dues = new Map<string, { due: number; shop: number; leasing: number }>();
   for (const order of owing) {
     if (leasingFeeHold(order) || owedOf(order) === 0) continue;
-    const { feeDue, principalDue } = leasingView(order), sum = dues.get(order.customerId) ?? { due: 0, shop: 0, leasing: 0 };
-    dues.set(order.customerId, { due: sum.due + owedOf(order), shop: sum.shop + shopDueAmount(order), leasing: sum.leasing + feeDue + principalDue });
+    const sum = dues.get(order.customerId) ?? { due: 0, shop: 0, leasing: 0 };
+    dues.set(order.customerId, { due: sum.due + owedOf(order), shop: sum.shop + shopDueAmount(order), leasing: sum.leasing + leasingAccountDue(order) });
   }
   const people = new Map(customers.map((row) => [row.id, row])), goods = new Map(items.map((row) => [row.id, row]));
   const countOf = (key: PeopleTab, part: string | null) => counted.find((row) => row.tab === key && row.sub === part)?.people ?? 0;

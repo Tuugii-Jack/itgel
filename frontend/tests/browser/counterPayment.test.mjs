@@ -229,3 +229,29 @@ test("STAFF: карт, бэлэн л; зөвхөн өөрийн касс. OWNER:
   await page.text("Лизингийн үлдэгдэл");
   assert.deepEqual(await ways(), []);
 });
+
+for (const size of SCREENS) {
+  test(`${size.width}: лизинггүй хүнд «Лизингийн үлдэгдэл» гарахгүй, лизингтэйд зөвхөн лизингийнх нь`, async () => {
+    // Нэг хүний төлсөн, карго дутуу, лизинг гурван захиалга.
+    const server = stockServer(), mixed = stockServer(), both = { id: "both", name: "Б. Хоёулаа", phone: "99112233", email: null };
+    mixed.orders.slice(1, 4).forEach((order) => { order.customer = both; });
+    const due = () => page.eval(() => document.querySelector('section[aria-label="Төлбөр"]')?.innerText ?? "");
+    await open(server, "?person=c0", size);
+    await page.text("Төлбөр бүрэн төлөгдсөн");
+    assert.ok(!(await body()).includes("Лизингийн үлдэгдэл"));
+    await flat();
+    await shot(`due-paid-${size.width}`);
+    await page.goto("/workspace/shop/handover?person=c1");
+    await page.text("Эхлээд төлөх ёстой");
+    assert.ok((await due()).includes("18,000₮") && !(await due()).includes("Лизинг"));
+    await flat();
+    await shot(`due-cargo-${size.width}`);
+    await page.close();
+    await open(mixed, "?person=both", size);
+    await page.text("Лизингийн үлдэгдэл");
+    assert.match(await due(), /Эхлээд төлөх ёстой\s+18,000₮[\s\S]*Лизингийн үлдэгдэл\s+60,000₮/);
+    await flat();
+    await shot(`due-mixed-${size.width}`);
+    assert.deepEqual(page.errors, []);
+  });
+}
