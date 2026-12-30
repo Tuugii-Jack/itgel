@@ -337,40 +337,24 @@ test("олголтын хариу хожуу ирэхэд энэ хооронд 
 
 /* ---------- Бараагаар ---------- */
 
-test("бараагаар: «Хэн авсныг харах» дарахад л худалдан авагчид татагдана, бүтнээр нь нээхэд дахин татахгүй", async () => {
-  await open(stockServer(), "/orders/by-product", PHONE);
-  await page.text("Хувцасны өлгүүр тавиур");
-  assert.deepEqual(asked(), ["/admin/orders/by-product"], "огноог нээхэд л татна");
-  const text = await body();
-  assert.ok(text.includes("46 ш") && text.includes("38 хүн") && text.includes("160 см"), "өнгө, хэмжээ дарж нээхгүйгээр харагдана");
-  assert.ok(await flat());
-  await page.eval(() => [...document.querySelectorAll("main button")].find((e) => e.innerText.trim() === "Хэн авсныг харах").click());
-  await page.text("Бүх 38 хүн");
-  assert.equal(page.requests.filter((r) => r.path.endsWith("/orders") && r.path.includes("rounds")).length, 1);
-  await page.press("Бүх 38 хүн");
-  await page.text("Үлдэгдэлтэй");
-  assert.match(await page.eval(() => location.search), /round=k0/);
-  assert.equal(page.requests.filter((r) => r.path.includes("rounds")).length, 1);
-  assert.ok(await flat());
-  await page.eval(() => history.back());
-  await page.text("Үүдний өлгүүртэй гутлын шүүгээ");
-  assert.equal(sent("GET", "/admin/orders/by-product").length, 1, "буцахад жагсаалт дахин татахгүй");
-});
-
-test("бараагаар: шүүлт солигдож байхад хуучин жагсаалтыг хэвлэх, татах боломжгүй", async () => {
+test("бараагаар: шүүлт солигдож байхад хуучин жагсаалтыг сонгох, хэвлэх, татах боломжгүй", async () => {
   const server = stockServer({ rounds: 230 });
-  await open(server, "/orders/by-product");
-  await page.text("Хувцасны өлгүүр тавиур");
+  await open(server, "/orders/by-product?state=closed");
+  await page.text("хаагдсан");
+  const every = (on) => page.waitFor(`«Бүгдийг сонгох» ${on ? "нээлттэй" : "түгжээтэй"}`, (want) => document.querySelector('main input[aria-label="Бүгдийг сонгох"]')?.disabled === !want, on);
+  await every(true);
+  await click('main input[aria-label="Бүгдийг сонгох"]');
   assert.equal(await button("Excel"), "on");
   server.delay = 900;
   await tab("Гаргалтын шүүлт", "Захиалга авч байгаа");
-  await page.waitFor("Excel түгжигдсэн", () => [...document.querySelectorAll("button")].find((e) => e.innerText.trim() === "Excel").disabled);
-  assert.ok((await body()).includes("Хувцасны өлгүүр тавиур"), "хуучин жагсаалт харагдсаар");
-  assert.equal(await button("Хэвлэх"), "off");
-  await page.text("Охидын ягаан куртик");
-  await page.waitFor("шинэ", () => !document.body.innerText.includes("Хувцасны өлгүүр тавиур"));
-  assert.match(await page.eval(() => location.search), /state=open/);
-  assert.equal(await button("Excel"), "on");
+  await every(false);
+  assert.ok((await body()).includes("хаагдсан"), "хуучин жагсаалт харагдсаар");
+  assert.deepEqual([await button("Хэвлэх"), await button("Excel")], ["off", "off"], "өөр табын сонголт үлдэхгүй");
+  await page.text("хаагдана");
+  await page.waitFor("шинэ", () => !document.body.innerText.includes("-нд хаагдсан"));
+  assert.equal(await page.eval(() => location.search), "");
+  await every(true);
+  await click('main input[aria-label="Бүгдийг сонгох"]');
   await page.press("Excel");
   await page.text("Худалдан авагчид");
   assert.equal(await button("Excel татах"), "on");
@@ -394,8 +378,8 @@ test("STAFF: барааг олгоно, хүргэлт, буцаалтыг зө�
   await page.text("148,500₮");
   await hidesOffice("буцаалт");
   assert.equal(await page.eval(() => document.querySelectorAll('main input[type="checkbox"]').length), 0);
-  await page.goto(`${SHOP}/orders/by-product`);
-  await page.text("Хувцасны өлгүүр тавиур");
+  await page.goto(`${SHOP}/orders/by-product?state=closed&good=k0`);
+  await page.text("Төлбөр, цуцалсныг харах");
   await hidesOffice("бараагаар");
   await page.goto(`${SHOP}/cargo`);
   await page.waitFor("буцаагдсан", () => !location.pathname.endsWith("/cargo"));
@@ -407,7 +391,7 @@ test("360px: бүх жагсаалт карт, хажуу тийш гүйхгү�
   const server = stockServer({ arrivedCount: 60, deliveries: 60, payouts: 60 });
   const size = { width: 360, height: 780 };
   await open(server, "/handover", size);
-  for (const [path, text] of [["/handover", "Хүлээж байгаа"], ["/handover?code=PH-001ABC", "Одоо өгөх бараа"], ["/handover?tab=done", "О. Сувд"], ["/deliveries", "Хүннү хотхон"], ["/deliveries?tab=history", "Тавиур 000DEL"], [`/returns?month=${month}&days=${month}-20`, "148,500₮"], ["/orders/by-product", "46 ш"], ["/orders/by-product?round=k0", "Үлдэгдэлтэй"]]) {
+  for (const [path, text] of [["/handover", "Хүлээж байгаа"], ["/handover?code=PH-001ABC", "Одоо өгөх бараа"], ["/handover?tab=done", "О. Сувд"], ["/deliveries", "Хүннү хотхон"], ["/deliveries?tab=history", "Тавиур 000DEL"], [`/returns?month=${month}&days=${month}-20`, "148,500₮"], ["/orders/by-product?state=closed&good=k0", "Төлбөр, цуцалсныг харах"], ["/orders/by-product?round=k0", "Үлдэгдэлтэй"]]) {
     await page.goto(SHOP + path);
     await page.text(text);
     assert.ok(await flat(), path);
@@ -423,7 +407,7 @@ test("360px: хуваагдах зайгүй урт нэр, бараа, хаяг
     ["/handover", "Хүлээж байгаа"], ["/handover?code=PH-001ABC", "Одоо өгөх бараа"], ["/handover?q=9910", "хэрэглэгч олдлоо"], ["/handover?tab=done", "О. Сувд"],
     ["/deliveries", LONG.product, async () => { await page.press("Хэвлээд жолоочид өгөх (4)"); await page.text("өгсөн үү?"); await sleep(750); await page.press("Тийм, өгсөн"); }], ["/deliveries?stage=out", LONG.product, async () => { await page.eval(() => [...document.querySelectorAll("main article button")].find((e) => e.innerText.trim() === "Буцаж ирсэн").click()); await page.text("ирсэн үү?"); }], ["/deliveries?tab=history", LONG.product],
     [`/returns?month=${month}&days=${month}-20`, "148,500₮", async () => { await click('li input[type="checkbox"]'); await page.press("Шилжүүлсэн гэж тэмдэглэх"); }], [`/returns?month=${month}&days=${month}-20&tab=goods`, "297,000₮"],
-    ["/orders/by-product", "46 ш", async () => { await page.press("Хэн авсныг харах"); await page.text("Бүх 38 хүн"); }], ["/orders/by-product?round=k0", "Үлдэгдэлтэй"],
+    ["/orders/by-product?state=closed&good=k0", "Төлбөр, цуцалсныг харах"], ["/orders/by-product?round=k0", "Үлдэгдэлтэй"],
   ]) {
     await page.goto(SHOP + path);
     await page.text(text);

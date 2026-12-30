@@ -179,10 +179,11 @@ for (const size of [PHONE, WIDE]) {
 test("Бараагаар, хэвлэх, Excel: код тусдаа баганад, ширхэгтэйгээ", async () => {
   const server = stockServer({ rounds: 2 });
   server.rounds[0].byVariant = [{ selections: { Код: "A-12", Өнгө: "Хар" }, size: null, color: "Хар", qty: 30 }, { selections: CODE, size: null, color: "Хар", qty: 16 }];
-  await open(server, "/orders/by-product");
+  await open(server, "/orders/by-product?state=closed&good=k0");
   await page.text("B-07, Хар");
   await shot("code-by-product-1280");
   await page.eval(() => { window.files = []; URL.createObjectURL = (blob) => { blob.text().then((text) => window.files.push(text)); return "about:blank"; }; window.open = () => ({ focus() {}, print() {}, close() {}, addEventListener() {}, document: { readyState: "complete" } }); const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (!this.download) click.call(this); }; });
+  await page.eval(() => document.querySelector('main input[aria-label="Бүгдийг сонгох"]').click());
   await page.press("Хэвлэх");
   await page.press("Сонгосныг хэвлэх");
   const paper = await page.waitFor("хэвлэсэн", () => window.files[0]);

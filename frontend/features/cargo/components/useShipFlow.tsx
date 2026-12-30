@@ -25,7 +25,7 @@ const AGAIN: Record<ShipPlan["how"], { label: string; busy: string; then: string
  * Хэвлэсний дараах «Замд» болгох уу?» асуулт, хариу, буцаах. «Ачаа», «Бараагаар» хоёр нэгийг нь хуваалцана. Сервер хэвлэснээс хойш тоо өөрчлөгдсөнийг
  * шалгана: зөрвөл юу ч өөрчлөхгүй, юу зөрснийг хэлнэ. `onAgain` — тэр барааг шинээр нь татаад дахин хэвлэнэ.
  */
-export function useShipFlow({ onChanged, onAgain }: { onChanged: () => unknown; onAgain: (plan: ShipPlan) => Promise<unknown> }): { start: (plan: ShipPlan) => void; node: ReactNode } {
+export function useShipFlow({ onChanged, onAgain }: { onChanged: () => unknown; onAgain: (plan: ShipPlan) => Promise<unknown> }): { start: (plan: ShipPlan) => void; /** Асуулт нээлттэй. */ asking: boolean; node: ReactNode } {
   const toast = useToast();
   const [plan, setPlan] = useState<ShipPlan | null>(null);
   const [changes, setChanges] = useState<ShipChange[] | null>(null);
@@ -95,5 +95,5 @@ export function useShipFlow({ onChanged, onAgain }: { onChanged: () => unknown; 
       </div>
     </Ahead>
   ) : null;
-  return { start, node };
+  return { start, asking: plan !== null, node };
 }

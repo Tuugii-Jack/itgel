@@ -13,8 +13,8 @@ import { useCargoList } from "../hooks/useCargoList";
 import { countText } from "../lib/cargo";
 import { byVariant, feeKey, feeOf, goodFee, lineKey, NO_DRAFT, qtyOf, receivePlan, withFee, withLine, type GoodDraft, type ReceiveDraft } from "../lib/receive";
 import { CountField } from "./CountField";
-import { DayList } from "./DayList";
-import { Ahead, GoodRow, SelectBar, Variants } from "./parts";
+import { CargoDays } from "./DayList";
+import { Ahead, GoodRow, PeopleLink, SelectBar, Variants } from "./parts";
 
 const VARIANT = (selections: Record<string, string>) => selectionValues(selections) || "Сонголтгүй";
 const fieldId = (key: string) => `cargo-fee-${key.replace(/[^\p{L}\p{N}]+/gu, "-")}`;
@@ -99,9 +99,9 @@ export function TransitStage({ q, good, refresh, onMore, onReceived }: { q: stri
           </section>
         )}
       </div>
-      <DayList stage="transit" list={list} good={good} empty="Замд яваа бараа алга."
-        row={(row, id, focus) => <GoodRow key={id} name={row.name} image={row.image} roundId={row.roundId} picked={list.picks.has(id)} locked={!list.fresh} focus={focus} onPick={(on) => edit(() => list.pick([{ id, qty: row.waiting }], on))}
-          note={row.arrived > 0 && `${row.ordered} ширхгээс ${row.arrived} нь ирсэн`} variants={<Variants rows={row.variants.filter((variant) => variant.waiting > 0).map((variant) => ({ selections: variant.selections, qty: variant.waiting }))} />} qty={`${row.waiting} ш`} people={row.people} onMore={() => onMore(row.roundId)} />} />
+      <CargoDays stage="transit" list={list} good={good} empty="Замд яваа бараа алга."
+        row={(row, id, focus) => <GoodRow key={id} name={row.name} image={row.image} picked={list.picks.has(id)} locked={!list.fresh} focus={focus} onPick={(on) => edit(() => list.pick([{ id, qty: row.waiting }], on))}
+          note={row.arrived > 0 && `${row.ordered} ширхгээс ${row.arrived} нь ирсэн`} variants={<Variants rows={row.variants.filter((variant) => variant.waiting > 0).map((variant) => ({ selections: variant.selections, qty: variant.waiting }))} />} qty={`${row.waiting} ш`} people={<PeopleLink roundId={row.roundId} name={row.name} people={row.people} />} onMore={() => onMore(row.roundId)} />} />
       <span className="sr-only" role="status">{list.chosen.length > 0 ? countText(list.chosen) : ""}</span>
     </>
   );

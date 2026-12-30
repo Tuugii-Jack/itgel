@@ -7,6 +7,9 @@ export const CARGO_TABS: readonly { id: CargoTab; label: string }[] = [{ id: "pr
 export const cargoTabOf = (raw: string): CargoTab => CARGO_TABS.find((tab) => tab.id === raw)?.id ?? "print";
 export const cargoHref = (stage: CargoTab, roundId?: string): string => `/workspace/shop/cargo?stage=${stage}${roundId ? `&good=${encodeURIComponent(roundId)}` : ""}`;
 
+/** «Бараагаар»-т тэр бараа, захиалсан хүмүүс нь нээлттэй. */
+export const productHref = (roundId: string): string => `/workspace/shop/orders/by-product?state=closed&good=${encodeURIComponent(roundId)}`;
+
 const noon = (day: string) => new Date(`${day}T12:00:00+08:00`);
 const DONE: Record<CargoTab, string> = { print: "хаагдсан", transit: "гарсан", arrived: "ирсэн", sms: "ирсэн" };
 /** «Өчигдөр хаагдсан», «12-р сарын 9-нд хаагдсан». Замд яваа нь хоногоороо: «15 хоносон». */
