@@ -32,6 +32,8 @@ import { pickSelections } from './checkoutLines.js';
 import { addBlock, editVersion, isReady, lineEditBlock, orderEditBlock, swapBlock } from './editRules.js';
 import { advanceOrderInTx, batchForOrder, markReadyItemsArrived } from './lifecycle.js';
 import { snapshotOrderLines } from './lineSnapshots.js';
+import { roundNotStarted } from '../../lib/roundShop.js';
+import { holdRounds, notStartedError } from './roundStart.js';
 import { planSwap, readyPlace, SWAP_ROUND, writeSwap, type SwapFacts, type SwapInput } from './swap.js';
 import { qtyWithCourier } from '../deliveries/withCourier.js';
 
@@ -79,6 +81,7 @@ function assertSellable(round: Round): void {
   if (isLeasingOwned(round.ownerKind)) throw conflict(`"${name}" нь лизингийн эзэмшлийн бараа. Дэлгүүрийн захиалгад оруулах боломжгүй.`);
   const open = round.status === 'ACTIVE' || round.status === 'CLOSED' || (round.closeAt === null && round.status === 'SOLD_OUT');
   if (!open) throw conflict(`"${name}" одоогоор захиалах боломжгүй байна.`);
+  if (roundNotStarted(round)) throw notStartedError(round);
 }
 
 type Step =
@@ -185,6 +188,7 @@ async function applyEdit(tx: Tx, input: EditRequest, actor: string, now: Date): 
 
   const roundIds = [...new Set(input.lines.flatMap((line) => [line.productId, items.find((item) => item.id === line.itemId)?.roundId]).filter((id): id is string => Boolean(id)))];
   const readRounds = async (ids: string[]) => new Map((await tx.productRound.findMany({ where: { id: { in: ids }, deletedAt: null, product: { deletedAt: null } }, include: ROUND })).map((round) => [round.id, round]));
+  await holdRounds(tx, roundIds);
   const steps = planSteps(items, input.lines, await readRounds(roundIds), addBlock(order, out), out);
   if (steps.length === 0) throw badRequest('Өөрчилсөн зүйл алга.');
 

@@ -12,6 +12,7 @@ import { ownMade, returnToCart, savedLines, type ConsumedLine } from './cartLine
 import { loadCheckout, quoteLine } from './checkoutLines.js';
 import type { StatusChangeOptions } from './lifecycle.js';
 import { isOrdered, orderedWhere } from './state.js';
+import { roundNotStarted, startText } from '../../lib/roundShop.js';
 
 /**
  * Сагсны серверийн тал: хэрэглэгчийн төлөөгүй захиалгууд. Сагсаас үүссэн ч, админ шивсэн ч, ямар ч төхөөрөмжөөс нэвтэрсэн ч ижил.
@@ -33,10 +34,20 @@ const roundClosed = (order: Closable, now = new Date()): boolean =>
 
 const CLOSED_TEXT = 'Захиалга авах хугацаа дууссан тул төлөх боломжгүй. Сагснаас хасна уу.';
 
+type Waiting = { paidAmount: number; refundedAmount: number; items: { cancelledAt: Date | null; round: { startAt: Date | null } }[] };
+/** Захиалга нь эхлээгүй бараатай. Захиалга үүсэхэд ч шалгадаг: энд зөвхөн цуцлаад дараа нь сэргээсэн захиалга хүрнэ. */
+function waitsUntil(order: Waiting, now = new Date()): string | null {
+  const starts = netPaid(order) > 0 ? [] : order.items.flatMap(({ cancelledAt, round }) => (!cancelledAt && roundNotStarted(round, now) ? [round.startAt!.getTime()] : []));
+  return starts.length > 0 ? `Захиалга ${startText(new Date(Math.max(...starts)), now)} эхэлнэ. Тэр болтол төлөх боломжгүй.` : null;
+}
+
 /** QR гаргахын өмнө. Хэрэглэгчийн өөрөө үүсгэсэн, хугацаа нь дууссан захиалгад шинэ QR гаргахгүй; өмнөх QR-аар орсон мөнгө бүртгэгдсээр. */
 export async function assertCartPayable(orderId: string): Promise<void> {
-  const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { round: { select: { closeAt: true, status: true } } } } } });
-  if (order.status !== 'NEW' || isOrdered(order) || !roundClosed(order)) return;
+  const order = await prisma.order.findUniqueOrThrow({ where: { id: orderId }, include: { items: { include: { round: { select: { closeAt: true, status: true, startAt: true } } } } } });
+  if (order.status !== 'NEW' || isOrdered(order)) return;
+  const waits = waitsUntil(order);
+  if (waits) throw conflict(waits, { code: 'ROUND_NOT_STARTED' });
+  if (!roundClosed(order)) return;
   if ((await ownMade([orderId])).has(orderId)) throw conflict(CLOSED_TEXT, { code: 'ROUND_CLOSED' });
 }
 
@@ -57,7 +68,7 @@ function cartOrder(order: CartOrder, mine: boolean, gaps: number[] | null, stock
     payeeKind: order.payeeKind,
     /** QPay, лизинг хоёрын хооронд сольж болно. */
     canSwitch: netPaid(order) <= 0 && (order.payeeKind !== 'LEASING' || order.isLeasing),
-    blocked: mine && roundClosed(order) ? CLOSED_TEXT : null,
+    blocked: waitsUntil(order) ?? (mine && roundClosed(order) ? CLOSED_TEXT : null),
     /** Мөнгө огт ороогүй. */
     removable: order.paidAmount === 0,
     /** Өөрийн үүсгэсэн, мөнгө огт ороогүй: барааг нь нэг нэгээр хасах, тоог нь солих. */

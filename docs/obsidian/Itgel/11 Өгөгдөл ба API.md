@@ -11,7 +11,7 @@ Schema: `backend/prisma/schema.prisma`. Route: `backend/src/routes`. Үндсэ�
 | Лизинг | ItgelSettlement, ItgelSettlementPayment, allocation, ready-transfer |
 | Гаднын үйлчилгээ | SmsDispatch, MoneyException, AuditLog, Setting |
 
-Public: `/products`, `/categories`, `/home`, `/store`, `/auth`, `/me`, `/orders`, `/qpay`.
+Public: `/products`, `/categories`, `/home`, `/store`, `/time`, `/auth`, `/me`, `/orders`, `/qpay`.
 Admin: `/admin/orders`, `/products`, `/rounds`, `/cargo`, `/batches`, `/handover`, `/deliveries`,
 `/returns`, `/customers`, `/reports`, `/settings`, `/staff`, `/leasing-settlements`,
 `/payment-alerts`, `/work`.

@@ -85,6 +85,8 @@ export interface Product {
   type: "order" | "ready";
   status: ProductStatus;
   closeAt: string | null;
+  /** Урьдчилсан захиалга эхлэх цаг. Дэлгүүрт зөвхөн эхлэхээс өмнө ирнэ. Байхгүй бол шууд нээлттэй. */
+  startAt?: string | null;
   leadMinDays: number;
   leadMaxDays: number;
   arriveFrom: string;
@@ -116,8 +118,12 @@ export interface AdminRound extends Omit<Product, "price"> {
     stage: BatchStage;
     stageLabel: string;
   } | null;
+  /** Эхлэхээс өмнө дэлгүүрт цагтай нь харуулна. */
+  showBeforeStart?: boolean;
   /** Энэ гаргалтыг хэдэн өөр хүн авсан бэ. */
   customerCount: number;
+  /** Захиалсан ч төлөөгүй, хүчинтэй ширхэг. */
+  unpaidQty?: number;
   /** Захиалагдсан нийт ширхэг (цуцлагдсаныг оруулаагүй). */
   orderedQty: number;
   updatedAt: string;

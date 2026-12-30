@@ -19,6 +19,8 @@ import { diffUbDays } from '../../lib/date.js';
 import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
 import { productStatus, roundFields } from '../../modules/catalog/productFields.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
+import { roundNotStarted } from '../../lib/roundShop.js';
+import { assertMayDelay, assertStartAt, MAX_START_ROUNDS, startRounds } from '../../modules/catalog/roundStart.js';
 
 /**
  * Барааны тойрог — үнэ, хаах огноо, үлдэгдэл, төлөв нь энд байна.
@@ -174,6 +176,8 @@ const patchBody = z
     sellPrice: roundFields.sellPrice.optional(),
     stock: z.coerce.number().int().min(0).max(MAX_INT, 'Үлдэгдэл хэт их байна.').optional(),
     closeAt: roundFields.closeAt,
+    startAt: roundFields.startAt,
+    showBeforeStart: roundFields.showBeforeStart,
     leadMinDays: roundFields.leadMinDays,
     leadMaxDays: roundFields.leadMaxDays,
     status: productStatus.optional(),
@@ -211,6 +215,10 @@ adminRoundsRouter.patch(
     // Огноогоо хамт сунгаж байгаа бол зөвшөөрнө.
     const nextStatus = body.status ?? before.status;
     const nextCloseAt = body.closeAt === undefined ? before.closeAt : body.closeAt;
+    // Бэлэн бараа болговол эхлэх цаг нь хамт арилна. Хаах цагийг нь урагшлуулахад ч эхлэх цаг өмнө нь үлдэнэ.
+    const startAt = nextCloseAt === null && !body.startAt ? null : body.startAt;
+    if (startAt?.getTime() !== before.startAt?.getTime()) assertStartAt(startAt, nextCloseAt);
+    if (startAt === undefined && nextCloseAt !== null && before.startAt && nextCloseAt <= before.startAt) throw badRequest('Хаагдах цаг эхлэх цагаас хойш байх ёстой.');
     if (nextStatus === 'ACTIVE' && nextCloseAt !== null && nextCloseAt <= new Date()) {
       throw conflict(
         'Хаагдах хугацаа нь өнгөрсөн тойргийг дахин нээх боломжгүй. ' +
@@ -228,6 +236,10 @@ adminRoundsRouter.patch(
         const current = await tx.productRound.findUniqueOrThrow({ where: { id: before.id }, select: { stock: true, skuStocks: true } });
         ({ stock, skuStocks } = keepSoldStock(current, { stock, skuStocks }, body.seen));
       }
+      if (startAt && roundNotStarted({ startAt })) {
+        await lockRounds(tx, [before.id]);
+        await assertMayDelay(tx, before.id);
+      }
       const updated = await tx.productRound.update({
         where: { id: before.id },
         data: {
@@ -235,6 +247,8 @@ adminRoundsRouter.patch(
           sellPrice: body.sellPrice,
           stock: skuStockSum(skuStocks) ?? stock,
           closeAt: body.closeAt === undefined ? undefined : body.closeAt,
+          startAt,
+          showBeforeStart: body.showBeforeStart,
           leadMinDays: body.leadMinDays,
           leadMaxDays: body.leadMaxDays,
           status: body.status,
@@ -271,6 +285,16 @@ adminRoundsRouter.patch(
     }
 
     res.json({ data: adminRound(after) });
+  }),
+);
+
+/** POST /start — олон урьдчилсан захиалгыг нэг дор эхлүүлэх (`startAt: null`), эсвэл эхлэх цагийг нь тавих. */
+adminRoundsRouter.post(
+  '/start',
+  validate({ body: z.object({ ids: z.array(z.string().min(1)).min(1).max(MAX_START_ROUNDS), startAt: roundFields.startAt.unwrap(), showBeforeStart: roundFields.showBeforeStart }) }),
+  asyncHandler(async (req, res) => {
+    const { ids, ...input } = req.body as { ids: string[]; startAt: Date | null; showBeforeStart?: boolean };
+    res.json({ data: await startRounds(ids, input, actorOf(req)) });
   }),
 );
 

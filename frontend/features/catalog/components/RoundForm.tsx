@@ -11,8 +11,10 @@ import type { AdminProduct, AdminRound, ProductStatus } from "@/types";
 import { createRoundOnce, REPLY_LOST, replyLost } from "../createOnce";
 import { changedOf, countedBySku, draftProblem, rebaseStock, roundAmounts, seedDraft, seenAfter, seenStock, shownPrice, unknownOptions, unpriced, type SeenStock } from "../roundDraft";
 import { FormHead, KindSwitch } from "./FormParts";
+import { canDelay } from "../releases";
 import { NOTE_MAX, NoteField } from "./ReleaseForm";
 import { CLOSE_TIME, CloseSection, closeText, joinClose, PriceSection, ProductSummary, ShopPreview, StockSection, stockTotal, type CloseAt } from "./RoundFields";
+import { startAtOf, startDraft, startProblem, StartSection } from "./StartFields";
 
 const STATUSES: { value: ProductStatus; label: string }[] = [
   { value: "DRAFT", label: "Ноорог" },
@@ -45,6 +47,7 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
   const [status, setStatus] = useState<ProductStatus>(round?.status ?? "ACTIVE");
   const [note, setNote] = useState(round?.note ?? "");
   const [touched, setTouched] = useState(false);
+  const [start, setStart] = useState(() => startDraft(round));
   const [saving, setSaving] = useState(false);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -55,20 +58,24 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
   const edit = <T,>(set: (value: T) => void) => (value: T) => { setTouched(true); setError(null); setAsking(false); set(value); };
   const hasOptions = product.options.length > 0;
   const [bySku, setBySku] = useState(() => countedBySku(product.options, round));
-  const amounts = roundAmounts(draft, ready, hasOptions, bySku);
+  const startAt = ready ? null : startAtOf(start);
+  // Шинэ гаргалтад цаг тавиагүй бол илгээхгүй: сервер шууд нээнэ.
+  const amounts = { ...roundAmounts(draft, ready, hasOptions, bySku), ...((round || startAt) && { startAt, showBeforeStart: start.show }) };
   const closeLocal = ready ? "" : joinClose(close);
   const closeAt = closeLocal ? fromDatetimeLocal(closeLocal) : null;
   const total = stockTotal(draft, bySku);
   const missing = amounts.sellPrice <= 0 ? "Зарах үнээ бичнэ үү." : unpriced(draft, hasOptions) ?? (!ready && !closeAt ? "Захиалга хаах өдрөө сонгоно уу." : null);
   /** Маягт нээгдэх үеийн утгууд: хадгалахад эндээс өөрчлөгдсөн нь л явна. */
   const [opened] = useState(() => ({ ...amounts, closeAt, status, note: note.trim() || null }));
+  // Хөндөөгүй эхлэх цаг маягт нээлттэй байхад өнгөрвөл бусад засварыг нь хаахгүй: тэр нь илгээгдэхгүй.
+  const early = ready ? null : startProblem(start, closeAt, round && startAt === opened.startAt ? 0 : undefined);
   const sent = useRef(new Set<string>());
   const closing = round !== null && status === "CLOSED" && round.status !== "CLOSED" && !ready;
 
   const unlock = () => { locked.current = false; setSaving(false); };
   const save = async () => {
     if (locked.current || missing) return;
-    const problem = draftProblem(draft, ready, hasOptions, bySku) ?? (note.trim().length > NOTE_MAX ? `Тэмдэглэл ${NOTE_MAX} тэмдэгтээс урт байна.` : null);
+    const problem = draftProblem(draft, ready, hasOptions, bySku) ?? early ?? (note.trim().length > NOTE_MAX ? `Тэмдэглэл ${NOTE_MAX} тэмдэгтээс урт байна.` : null);
     if (problem) return setError(problem);
     locked.current = true;
     setSaving(true);
@@ -141,6 +148,7 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
             <label className="flex max-w-[320px] flex-col gap-1.5"><span className="sr-only">Гаргалтын төлөв</span><Select value={status} onChange={(value) => edit(setStatus)(value as ProductStatus)} options={STATUSES} className="h-[52px]! w-full text-[16px]!" /></label>
             {revive && <p className="mt-3 mb-0 text-[15px] text-warn">{revive} <LinkButton className="text-[15px]" onClick={() => edit(setStatus)("ACTIVE")}>Идэвхтэй болгох</LinkButton></p>}
           </Section>
+          {!ready && <StartSection value={start} onChange={edit(setStart)} taken={round !== null && !canDelay(round) && !start.on} />}
           <NoteField value={note} onChange={edit(setNote)} />
         </fieldset>
         <Section title="Дэлгүүрт ингэж харагдана" className="lg:sticky lg:top-[95px]">
@@ -150,9 +158,9 @@ export function RoundForm({ product, round, backLabel = "Буцах", onClose, o
           {asking ? (
             <Confirm question="Захиалга авахаа зогсоох уу?" yes="Тийм, хаах" busyText="Хааж байна…" onNo={() => setAsking(false)} onYes={save}>Төлөөгүй захиалга цуцлагдана. Төлсөн нь «Замд» болох хүртлээ «Захиалсан» хэвээр.</Confirm>
           ) : (
-            <Button size="bar" full disabled={Boolean(missing) || saving} busyText="Хадгалж байна…" onClick={() => (closing ? setAsking(true) : save())}>{round ? "Хадгалах" : "Гаргах"}</Button>
+            <Button size="bar" full disabled={Boolean(missing ?? early) || saving} busyText="Хадгалж байна…" onClick={() => (closing ? setAsking(true) : save())}>{round ? "Хадгалах" : "Гаргах"}</Button>
           )}
-          {missing && <p className="mt-2 mb-0 text-center text-[15px] text-ink-2">{missing}</p>}
+          {(missing ?? early) && <p className="mt-2 mb-0 text-center text-[15px] text-ink-2">{missing ?? early}</p>}
           {round && !asking && (
             <div className="mt-2 flex justify-center"><AskButton size="sm" variant="ghost" className="text-danger!" disabled={saving} question="Энэ гаргалтыг устгах уу?" detail="Захиалгагүй гаргалтыг л устгана. Захиалгатай бол төлвийг нь «Архивласан» болгоно." yes="Тийм, устгах" danger busyText="Устгаж байна…" onYes={remove}>Гаргалт устгах</AskButton></div>
           )}

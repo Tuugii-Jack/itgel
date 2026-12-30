@@ -171,6 +171,10 @@ model ProductRound {
   /// Зарагдах боломжтой = stock − reserved. Жагсаалтын шүүлтэнд.
   available Int           @default(0)
   closeAt   DateTime? // null бол бэлэн бараа
+  /// Урьдчилсан захиалга эхлэх цаг. null бол шууд нээлттэй. Цаг болоход төлөв солих ажил байхгүй: уншихдаа шалгана.
+  startAt   DateTime?
+  /// Эхлэхээс өмнө дэлгүүрт сагсны товчгүй харуулна. Үгүй бол хаана ч гарахгүй.
+  showBeforeStart Boolean @default(false)
   leadMinDays Int         @default(7)
   leadMaxDays Int         @default(14)
   status    ProductStatus @default(DRAFT)
@@ -199,6 +203,7 @@ model ProductRound {
   @@unique([productId, roundNo])
   @@index([status])
   @@index([closeAt])
+  @@index([startAt])
   @@index([productId, createdAt])
   @@index([batchId])
   @@index([deletedAt, status, closeAt])

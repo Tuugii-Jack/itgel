@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { byName } from '../lib/alphabet.js';
-import { shopRoundWhere } from '../lib/roundShop.js';
+import { seenRoundWhere, shopRoundWhere } from '../lib/roundShop.js';
 import { publicProduct } from './serialize.js';
 import { districtList, districtNames, getSettingsCached, publicLeasingOf } from './settings.js';
 import { qpayPublicStatus, leasingQpayPublicStatus } from './qpay.js';
@@ -79,7 +79,6 @@ export async function listShopRounds(opts: {
 }) {
   const now = opts.now ?? new Date();
   const where: Prisma.ProductRoundWhereInput = {
-    ...shopRoundWhere(now),
     product: {
       deletedAt: null,
       ...(opts.category ? { categoryId: opts.category } : {}),
@@ -93,6 +92,7 @@ export async function listShopRounds(opts: {
         : {}),
     },
     AND: [
+      shopRoundWhere(now),
       ...(opts.type === 'order' ? [{ closeAt: { not: null } as const }] : []),
       ...(opts.type === 'ready'
         ? [
@@ -122,7 +122,7 @@ export async function listShopRounds(opts: {
           ? { closeAt: 'asc' }
           : { createdAt: 'desc' };
 
-  const [total, rounds] = await Promise.all([
+  const [total, rounds, nextStartAt] = await Promise.all([
     prisma.productRound.count({ where }),
     prisma.productRound.findMany({
       where,
@@ -131,6 +131,7 @@ export async function listShopRounds(opts: {
       take: opts.pageSize,
       include: listRoundInclude(opts.type),
     }),
+    opts.type === 'ready' ? null : nextUnseenStart(now),
   ]);
 
   const sellable = await overlaySellableRounds(rounds as Parameters<typeof overlaySellableOnRound>[0][], now);
@@ -144,8 +145,21 @@ export async function listShopRounds(opts: {
       page: opts.page,
       pageSize: opts.pageSize,
       pages: Math.ceil(total / opts.pageSize),
+      ...(nextStartAt && { nextStartAt: nextStartAt.toISOString() }),
     },
   };
+}
+
+/**
+ * Одоо харагдахгүй байгаа бараанаас хамгийн түрүүнд эхлэх цаг. Барааг нь хэлэхгүй. Кэшлэгдсэн хуудас энэ цаг өнгөрснийг мэдэж
+ * жагсаалтаа нэг удаа шинэчилнэ: эс тэгвэл шинэ бараа хэдэн минут харагдахгүй.
+ */
+async function nextUnseenStart(now: Date): Promise<Date | null> {
+  const { _min } = await prisma.productRound.aggregate({
+    where: { deletedAt: null, status: 'ACTIVE', closeAt: { gt: now }, startAt: { gt: now }, showBeforeStart: false, product: { deletedAt: null } },
+    _min: { startAt: true },
+  });
+  return _min.startAt;
 }
 
 /** Карт дээр хэрэггүй талбарыг хасна — дэлгэрэнгүй `/products/:id` дээр бүрэн ирнэ. */
@@ -182,6 +196,7 @@ export async function listShopCategories(now = new Date()) {
                 { closeAt: null, available: { gt: 0 } },
                 { closeAt: null, reserved: { gt: 0 } },
               ],
+              AND: [seenRoundWhere(now)],
             },
           },
         },

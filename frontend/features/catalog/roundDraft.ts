@@ -134,16 +134,16 @@ export function reseedStock(options: ProductOption[], rows: StockRow[], saved?: 
 }
 
 /** Дэлгүүрт харагдах үнэ: backend/src/services/serialize.ts `publicProduct`-тай ижил. Байхгүй хослолын үнэ орохгүй. */
-export function shownPrice({ sellPrice, optionPrices }: Pick<ReturnType<typeof roundAmounts>, "sellPrice" | "optionPrices">, draft?: RoundDraft): { price: number; priceMax: number } {
+export function shownPrice({ sellPrice, optionPrices, startAt }: Pick<ReturnType<typeof roundAmounts>, "sellPrice" | "optionPrices"> & { startAt?: string | null }, draft?: RoundDraft): { price: number; priceMax: number; startAt?: string | null } {
   const off = new Set(draft?.prices.filter((row) => row.off).map((row) => row.key)), shown = optionPrices.filter((row) => !off.has(skuKeyOf(row.selections)));
   const all = shown.length ? shown.map((row) => row.sellPrice) : [sellPrice];
-  return { price: Math.min(...all), priceMax: Math.max(...all) };
+  return { price: Math.min(...all), priceMax: Math.max(...all), ...(startAt && { startAt }) };
 }
 
 /** «3 урт, 2 өнгө», «Сонголтгүй». */
 export const optionCounts = (options: ProductOption[] | undefined): string => (options ?? []).map((option) => `${option.values.length} ${option.name.toLocaleLowerCase("mn")}`).join(", ") || "Сонголтгүй";
 
-type RoundBody = ReturnType<typeof roundAmounts> & { closeAt: string | null; status: string; note: string | null };
+type RoundBody = ReturnType<typeof roundAmounts> & { startAt?: string | null; showBeforeStart?: boolean } & { closeAt: string | null; status: string; note: string | null };
 /** Хамт утгатай талбарууд: нэг нь өөрчлөгдвөл хоёулаа явна. */
 const TOGETHER: (keyof RoundBody)[][] = [["sellPrice", "optionPrices"], ["stock", "skuStocks"]];
 

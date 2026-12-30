@@ -17,6 +17,7 @@ import { setItemHold } from '../../services/stockHold.js';
 import { pickSelections } from './checkoutLines.js';
 import { isReady, swapBlock, type EditableOrder } from './editRules.js';
 import { snapshotOrderLines } from './lineSnapshots.js';
+import { holdRounds } from './roundStart.js';
 import { FEE_INCLUDE, lineCargoWorth, unitCargoFee } from '../../lib/arrivedParts.js';
 import { recordArrivals, releaseArrivals } from '../../services/arrivals.js';
 
@@ -90,6 +91,7 @@ export async function planSwap(tx: Tx, order: EditableOrder, input: SwapInput, o
   const { qty, reason, arrival } = input;
   if (qty > item.qty) throw badRequest(`Энэ мөрд ${item.qty} ширхэг байна.`);
 
+  if (input.roundId) await holdRounds(tx, [input.roundId]);
   const round = await tx.productRound.findFirst({ where: { id: input.roundId ?? item.roundId, deletedAt: null, product: { deletedAt: null } }, include: SWAP_ROUND });
   if (!round) throw conflict('Сонгосон бараа олдсонгүй.');
   if (round.id !== item.roundId) assertSellable(round);

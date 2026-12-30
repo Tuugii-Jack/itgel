@@ -10,7 +10,7 @@ const PUBLIC: readonly ProductStatus[] = ["ACTIVE", "CLOSED", "SOLD_OUT"];
 /** Хугацаа нь дууссан, эсвэл зарагдаж дууссан: дахин нээхгүй, шинээр гаргана. */
 export const isExpired = (round: AdminRound) => productClosed(round) || round.status === "SOLD_OUT";
 /** Яг одоо дэлгүүрт харагдаж байгаа эсэх. Хугацаа нь дууссан захиалгын барааг дэлгүүр өөрөө нуудаг. */
-export const isLive = (round: AdminRound) => PUBLIC.includes(round.status) && !productClosed(round);
+export const isLive = (round: AdminRound, waiting = false) => PUBLIC.includes(round.status) && !productClosed(round) && (!waiting || Boolean(round.showBeforeStart));
 /** Чагтаар шууд гаргаж болох нуусан бараа. */
 export const isHidden = (round: AdminRound) => !isExpired(round) && round.status !== "ACTIVE";
 

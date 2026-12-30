@@ -13,6 +13,7 @@ import { draftProblem, roundAmounts, seedDraft, shownPrice, unpriced } from "../
 import { FormHead, KindSwitch } from "./FormParts";
 import { ProductPicker } from "./ProductPicker";
 import { CLOSE_TIME, CloseSection, closeText, joinClose, PriceSection, ProductSummary, ShopPreview, StockSection, stockTotal, type CloseAt } from "./RoundFields";
+import { startAtOf, startDraft, startProblem, StartSection } from "./StartFields";
 
 export type ReleaseKind = "preorder" | "ready";
 /** Сервер тэмдэглэлийг 300 тэмдэгтээр хязгаарладаг. */
@@ -34,6 +35,7 @@ export function ReleaseForm({ kind, initialProductId, backLabel = "Буцах", 
   const [draft, setDraft] = useState(() => seedDraft(undefined, null, false));
   const [close, setClose] = useState<CloseAt>({ day: "", time: CLOSE_TIME });
   const [note, setNote] = useState("");
+  const [start, setStart] = useState(() => startDraft());
   const [touched, setTouched] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -62,10 +64,11 @@ export function ReleaseForm({ kind, initialProductId, backLabel = "Буцах", 
 
   const edit = <T,>(set: (value: T) => void) => (value: T) => { setTouched(true); setError(null); set(value); };
   const hasOptions = (product?.options.length ?? 0) > 0;
-  const amounts = roundAmounts(draft, ready, hasOptions);
+  const startAt = ready ? null : startAtOf(start);
+  const amounts = { ...roundAmounts(draft, ready, hasOptions), ...(startAt && { startAt, showBeforeStart: start.show }) };
   const closeLocal = ready ? "" : joinClose(close);
   const closeAt = closeLocal ? fromDatetimeLocal(closeLocal) : null;
-  const missing = !product || picking ? "Бараагаа сонгоно уу." : amounts.sellPrice <= 0 ? "Зарах үнээ бичнэ үү." : unpriced(draft, hasOptions) ?? (!ready && !closeAt ? "Захиалга хаах өдрөө сонгоно уу." : null);
+  const missing = !product || picking ? "Бараагаа сонгоно уу." : amounts.sellPrice <= 0 ? "Зарах үнээ бичнэ үү." : unpriced(draft, hasOptions) ?? (ready ? null : closeAt ? startProblem(start, closeAt) : "Захиалга хаах өдрөө сонгоно уу.");
 
   const unlock = () => { locked.current = false; setSaving(false); };
   const save = async (status: "ACTIVE" | "DRAFT" | "HIDDEN") => {
@@ -84,7 +87,7 @@ export function ReleaseForm({ kind, initialProductId, backLabel = "Буцах", 
         setError(`Өмнөх даралтаар ${result.other}-р гаргалт аль хэдийн үүссэн байна. Түүнийг жагсаалтаас засна уу. Дахин дарвал өөр нэг гаргалт үүснэ.`);
         return unlock();
       }
-      toast.success(status !== "ACTIVE" ? "Хадгаллаа. Дэлгүүрт харагдахгүй." : ready ? "Бэлэн бараа гарлаа." : "Урьдчилсан захиалга үүслээ.");
+      toast.success(status !== "ACTIVE" ? "Хадгаллаа. Дэлгүүрт харагдахгүй." : ready ? "Бэлэн бараа гарлаа." : startAt ? "Урьдчилсан захиалга үүслээ. Цагтаа өөрөө эхэлнэ." : "Урьдчилсан захиалга үүслээ.");
       // Амжилттай бол түгжээг тайлахгүй: маягт хаагдах хооронд дахин дарсан нь хоёр дахь гаргалт үүсгэнэ.
       await onSaved(ready ? "ready" : "preorder");
       return;
@@ -108,6 +111,7 @@ export function ReleaseForm({ kind, initialProductId, backLabel = "Буцах", 
           </Section>
           <PriceSection product={product ?? { options: [] }} draft={draft} onChange={edit(setDraft)} />
           {ready ? <StockSection product={product ?? { options: [] }} draft={draft} onChange={edit(setDraft)} /> : <CloseSection value={close} onChange={edit(setClose)} closeAt={closeAt} />}
+          {!ready && <StartSection value={start} onChange={edit(setStart)} />}
           <NoteField value={note} onChange={edit(setNote)} />
         </fieldset>
         <Section title="Дэлгүүрт ингэж харагдана" className="lg:sticky lg:top-[95px]">

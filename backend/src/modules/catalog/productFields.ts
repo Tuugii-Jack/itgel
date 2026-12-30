@@ -85,6 +85,9 @@ export const roundFields = {
   sellPrice: priceInput('Үнэ'),
   stock: z.coerce.number().int().min(0).max(MAX_INT, 'Үлдэгдэл хэт их байна.').default(0),
   closeAt: dateInput.nullable().optional(),
+  /** null — шууд нээлттэй. */
+  startAt: dateInput.nullable().optional(),
+  showBeforeStart: z.boolean().optional(),
   leadMinDays: z.coerce.number().int().min(0).max(365).optional(),
   leadMaxDays: z.coerce.number().int().min(0).max(365).optional(),
   status: productStatus.default('DRAFT'),

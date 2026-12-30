@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { appendPage, recallList, rememberList } from "../listMemory";
 import { toSection, type SectionData } from "../sections";
+import { useAtStart } from "@/lib/useStarting";
 
 const messageOf = (error: unknown) => (error instanceof ApiError ? error.message : "Бараа ачаалж чадсангүй.");
 
@@ -24,9 +25,9 @@ export function useProductList({ type, category, pageSize, initial }: {
   const [failed, setFailed] = useState<{ key: string; message: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  const fetchPage = async (page: number) =>
+  const fetchPage = async (page: number, since?: string) =>
     toSection(
-      await api.products({ type, category: category ?? undefined, page, pageSize, sort: type === "order" ? "closing" : undefined }),
+      await api.products({ type, category: category ?? undefined, page, pageSize, sort: type === "order" ? "closing" : undefined, since }),
       page,
     );
 
@@ -63,6 +64,13 @@ export function useProductList({ type, category, pageSize, initial }: {
       setFailed({ key, message: messageOf(failure) });
     }
   };
+  // Нуугдмал бараа эхлэх мөчид: нээсэн бүх хуудсыг нь шинэчилнэ, байрлал хэвээр.
+  useAtStart(current ? shown.data.nextStartAt : null, async (since) => {
+    const pages = await Promise.all(Array.from({ length: shown?.data.page ?? 1 }, (_, i) => fetchPage(i + 1, since)));
+    const data = pages.reduce(appendPage);
+    rememberList(key, data);
+    setShown((prev) => (prev?.key === key ? { key, data } : prev));
+  });
   const retry = () => {
     setFailed(null);
     setAttempt((n) => n + 1);

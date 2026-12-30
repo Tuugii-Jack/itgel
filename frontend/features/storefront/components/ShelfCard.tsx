@@ -13,6 +13,7 @@ import { arrivalLabel } from "@/lib/format";
 import { priceLabel } from "@/lib/options";
 import { useToast } from "@/lib/toast";
 import { useClosing } from "@/lib/useClosing";
+import { useStartsText, useWaiting } from "@/lib/useStarting";
 import type { AdminRound } from "@/types";
 import { isExpired, isLive, type ShelfItem } from "../shelf";
 
@@ -26,8 +27,9 @@ export const ShelfCard = memo(function ShelfCard({ round, product, onChanged, on
   const preorder = round.type === "order";
   const left = useClosing(round.closeAt, closingLabel, "");
   const expired = isExpired(round);
+  const waiting = useWaiting(round.startAt), starts = useStartsText(round.startAt ?? "");
   const soldOut = round.status === "SOLD_OUT" || (!preorder && round.stock <= 0);
-  const [tag, tone] = expired && round.status !== "SOLD_OUT" ? ["Хаагдсан", "bg-surface-2 text-ink-2"] : soldOut ? ["Дууссан", "bg-danger-bg text-danger"] : [preorder ? left : `${round.stock} ширхэг`, "bg-warn-bg text-warn"];
+  const [tag, tone] = expired && round.status !== "SOLD_OUT" ? ["Хаагдсан", "bg-surface-2 text-ink-2"] : soldOut ? ["Дууссан", "bg-danger-bg text-danger"] : waiting ? [starts, "bg-secondary text-white"] : [preorder ? left : `${round.stock} ширхэг`, "bg-warn-bg text-warn"];
   const visible = round.status === "ACTIVE";
   const toggle = async () => {
     setError(null);
@@ -47,7 +49,7 @@ export const ShelfCard = memo(function ShelfCard({ round, product, onChanged, on
   ].filter(Boolean);
   return (
     <article data-round={round.id} aria-label={product.name} className="flex min-w-0 flex-col overflow-hidden rounded-[14px] border border-line bg-bg">
-      <div className={`relative ${isLive(round) ? "" : "opacity-45"}`}>
+      <div className={`relative ${isLive(round, waiting) ? "" : "opacity-45"}`}>
         <ProductImage src={product.images[0]} alt="" className="aspect-square w-full" />
         {tag && <span className={`slant-end absolute bottom-0 left-0 max-w-full py-1.5 pr-[18px] pl-2.5 text-[14px] leading-[1.4] font-semibold ${tone}`}>{tag}</span>}
       </div>
@@ -58,7 +60,7 @@ export const ShelfCard = memo(function ShelfCard({ round, product, onChanged, on
         <div className="mt-2 border-t border-line pt-1.5">
           {expired
             ? <Link href="/workspace/shop/cargo" prefetch={false} className={`${buttonClass({ variant: "outline", size: "sm", full: true })} mt-1`}>Ачаа руу очих<LinkPending /></Link>
-            : <VisibleCheck checked={visible} label={visible ? "Харагдаж байна" : "Нуусан"} onChange={toggle} />}
+            : <VisibleCheck checked={visible} label={!visible ? "Нуусан" : waiting && !round.showBeforeStart ? "Цагтаа гарна" : "Харагдаж байна"} onChange={toggle} />}
           {error && <div className="mt-1.5"><ErrorNote>{error}</ErrorNote></div>}
           <Pressable aria-expanded={open} onClick={() => setOpen(!open)} className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-[10px] text-left text-[15px] font-semibold text-secondary">Засах, харах<ChevronDown className={`size-[18px] shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden /></Pressable>
           {open && (
