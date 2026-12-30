@@ -1,7 +1,9 @@
 -- Нээлтийн өмнөх туршилтын өгөгдлийг цэвэрлэнэ. Дангаараа ажиллуулахгүй: ops/cleanup/test-data.sh дуудна.
 -- `apply` = DELETE биш бол бүгдийг хийж үзээд БУЦААНА: юу ч өөрчлөгдөхгүй, тоо л гарна.
 --   Үлдэнэ:  бараа, зураг, ангилал, зар, тохиргоо, админ, ажилтан, нэвтрэх дугаар, гаргалт (үнэ, сонголттойгоо), үйлдлийн түүх
---   Устана:  хэрэглэгч, захиалга, төлбөр, QR, багц, хүргэлт, лизингийн тооцоо, SMS, нэвтрэх код, анхааруулга, буцаалт
+--            хүргэгч ба дүүрэг, барааны төрлийн жагсаалт
+--   Устана:  хэрэглэгч ба сагс, захиалга, төлбөр, QR, багц, хүргэлт, лизингийн тооцоо, SMS, нэвтрэх код, анхааруулга, буцаалт
+-- Шинэ хүснэгт нэмбэл доорх `gone` эсвэл `kept`-ийн аль нэгд заавал бичнэ: `backend/tests/cleanupTables.isolated.test.ts` шалгана.
 \set ON_ERROR_STOP on
 \pset footer off
 \pset null '-'
@@ -31,9 +33,18 @@ END $$;
 CREATE FUNCTION pg_temp.rows_of(names text[]) RETURNS TABLE (tab text, n bigint) LANGUAGE plpgsql AS $$
 DECLARE t text; BEGIN FOREACH t IN ARRAY names LOOP tab := t; EXECUTE format('SELECT count(*) FROM %I', t) INTO n; RETURN NEXT; END LOOP; END $$;
 CREATE TEMP TABLE gone (tab text) ON COMMIT DROP;
-INSERT INTO gone VALUES ('MoneyException'), ('ItgelSettlementPaymentLine'), ('ItgelSettlement'), ('Payment'), ('QpayInvoice'), ('ItgelSettlementPayment'), ('RefundPayout'), ('Delivery'),
-  ('OrderItem'), ('ReadyStockTransferLine'), ('ReadyStockTransfer'), ('Order'), ('BatchArrivalNote'), ('Batch'), ('PhoneOtp'), ('EmailOtp'), ('PhoneVerification'),
-  ('CheckoutIdempotency'), ('ActorIdempotency'), ('SmsDispatch'), ('Customer');
+INSERT INTO gone VALUES ('MoneyException'), ('ItgelSettlementPaymentLine'), ('ItgelSettlement'), ('Payment'), ('QpayInvoiceShare'), ('QpayInvoice'), ('ItgelSettlementPayment'), ('RefundPayout'),
+  ('DeliveryTripItem'), ('DeliveryTrip'), ('Delivery'), ('OrderItem'), ('ReadyStockTransferLine'), ('ReadyStockTransfer'), ('Order'), ('BatchArrivalNote'), ('BatchShipment'), ('Batch'),
+  ('PhoneOtp'), ('EmailOtp'), ('PhoneVerification'), ('CheckoutIdempotency'), ('ActorIdempotency'), ('SmsDispatch'), ('CartLine'), ('Customer');
+CREATE TEMP TABLE kept (tab text) ON COMMIT DROP;
+INSERT INTO kept VALUES ('Category'), ('OptionType'), ('Product'), ('ProductRound'), ('RoundOptionPrice'), ('RoundSkuStock'), ('RoundCargoFee'), ('ProductVariant'), ('SizeChartRow'),
+  ('AdminUser'), ('AdminLoginPhone'), ('Courier'), ('CourierArea'), ('Ad'), ('Setting'), ('AuditLog');
+-- Үлдэх, устах нь шийдэгдээгүй хүснэгттэй бол эхлэхгүй.
+DO $$ DECLARE bad text; BEGIN
+  SELECT string_agg(c.relname, ', ' ORDER BY c.relname) INTO bad FROM pg_class c WHERE c.relkind IN ('r', 'p') AND c.relnamespace = 'public'::regnamespace AND c.relname NOT LIKE '\_prisma%'
+    AND c.relname::text NOT IN (SELECT tab FROM gone UNION ALL SELECT tab FROM kept);
+  IF bad IS NOT NULL THEN RAISE EXCEPTION 'Үлдэх, устах нь ангилагдаагүй хүснэгт: %. Юу ч өөрчлөөгүй.', bad; END IF;
+END $$;
 CREATE TEMP TABLE kept_before ON COMMIT DROP AS SELECT c.relname::text AS tab, r.n FROM pg_class c, LATERAL pg_temp.rows_of(ARRAY[c.relname::text]) r
   WHERE c.relkind = 'r' AND c.relnamespace = 'public'::regnamespace AND c.relname::text NOT IN (SELECT tab FROM gone);
 -- Гаргалтын үнэ, төлөв, үлдэгдэл өөрчлөгдөхгүй: зөвхөн устсан багцын холбоос, захиалгын барьсан тоо арилна.
@@ -50,9 +61,12 @@ DELETE FROM "MoneyException";
 DELETE FROM "ItgelSettlementPaymentLine";
 DELETE FROM "ItgelSettlement";
 DELETE FROM "Payment";
+DELETE FROM "QpayInvoiceShare";
 DELETE FROM "QpayInvoice";
 DELETE FROM "ItgelSettlementPayment";
 DELETE FROM "RefundPayout";
+DELETE FROM "DeliveryTripItem";
+DELETE FROM "DeliveryTrip";
 DELETE FROM "Delivery";
 UPDATE "OrderItem" SET "readyTransferId" = NULL WHERE "readyTransferId" IS NOT NULL;
 DELETE FROM "ReadyStockTransferLine";
@@ -61,6 +75,7 @@ DELETE FROM "OrderItem";
 DELETE FROM "Order";
 UPDATE "ProductRound" SET "batchId" = NULL WHERE "batchId" IS NOT NULL;
 DELETE FROM "BatchArrivalNote";
+DELETE FROM "BatchShipment";
 DELETE FROM "Batch";
 DELETE FROM "PhoneOtp";
 DELETE FROM "EmailOtp";
@@ -68,6 +83,7 @@ DELETE FROM "PhoneVerification";
 DELETE FROM "CheckoutIdempotency";
 DELETE FROM "ActorIdempotency";
 DELETE FROM "SmsDispatch";
+DELETE FROM "CartLine";
 DELETE FROM "Customer";
 UPDATE "ProductRound" SET reserved = 0, available = stock WHERE "closeAt" IS NULL AND (reserved <> 0 OR available <> stock);
 UPDATE "RoundSkuStock" SET reserved = 0, available = stock WHERE reserved <> 0 OR available <> stock;
