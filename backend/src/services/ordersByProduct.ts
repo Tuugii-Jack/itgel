@@ -158,37 +158,14 @@ export interface OrdersByProductRow {
   byVariant: VariantTally[];
 }
 
-export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
-  rows: OrdersByProductRow[];
-  total: number;
-  page: number;
-  pageSize: number;
-  counts: Record<RoundState, number>;
-}> {
-  const now = new Date();
-  const where = roundListWhere(q, now);
+const ROW_ROUND = {
+  product: { select: { id: true, name: true, images: true } },
+  batch: { select: { id: true, name: true, etaFrom: true, etaTo: true } },
+} satisfies Prisma.ProductRoundInclude;
+type RowRound = Prisma.ProductRoundGetPayload<{ include: typeof ROW_ROUND }>;
 
-  const countOf = (state: RoundState) => prisma.productRound.count({ where: roundListWhere({ ...q, closed: 'all', state }, now) });
-  const [open, waiting, transit, total, rounds] = await Promise.all([
-    countOf('open'), countOf('waiting'), countOf('transit'),
-    prisma.productRound.count({ where }),
-    prisma.productRound.findMany({
-      where,
-      orderBy: [{ closeAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
-      skip: (q.page - 1) * q.pageSize,
-      take: q.pageSize,
-      include: {
-        product: { select: { id: true, name: true, images: true } },
-        batch: { select: { id: true, name: true, etaFrom: true, etaTo: true } },
-      },
-    }),
-  ]);
-  const shown = rounds.map((round) => round.id);
-  const idsIn = async (state: RoundState) => new Set((shown.length === 0 ? [] : await prisma.productRound.findMany({ where: { id: { in: shown }, ...roundStateWhere(state, now) }, select: { id: true } })).map((row) => row.id));
-  const [isOpen, isWaiting, isTransit] = q.state ? [] : await Promise.all(ROUND_STATES.map(idsIn));
-  const stateOf = (round: (typeof rounds)[number]): OrdersByProductRow['state'] =>
-    q.state ?? (round.closeAt === null ? 'ready' : isOpen!.has(round.id) ? 'open' : isWaiting!.has(round.id) ? 'waiting' : isTransit!.has(round.id) ? 'transit' : 'arrived');
-
+/** Гаргалтуудын захиалсан тоо, сонголт бүрээр. */
+async function rowsOf(rounds: RowRound[], stateOf: (round: RowRound) => OrdersByProductRow['state'], now: Date): Promise<OrdersByProductRow[]> {
   const items =
     rounds.length === 0
       ? []
@@ -260,7 +237,7 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
     });
   }
 
-  const rows: OrdersByProductRow[] = rounds.map((round) => {
+  return rounds.map((round) => {
     const stats = byRound.get(round.id);
     const tallied = tallyVariants(stats?.lines ?? []);
     const closed =
@@ -294,7 +271,44 @@ export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
       byVariant: tallied.byVariant,
     };
   });
+}
 
+/** Сонгосон гаргалтууд, өгсөн дарааллаар: «Ачаа»-гийн «Хэвлэх» хэсэг өдрөө нээх, хэвлэхэд. Хаагдсан, замд гараагүй нь л. */
+export async function waitingRowsOf(ids: string[]): Promise<OrdersByProductRow[]> {
+  const now = new Date(), rounds = await prisma.productRound.findMany({ where: { id: { in: ids }, deletedAt: null, ownerKind: 'SHOP', ...roundStateWhere('waiting', now) }, include: ROW_ROUND });
+  const place = new Map(ids.map((id, index) => [id, index]));
+  return (await rowsOf(rounds, () => 'waiting', now)).sort((a, b) => place.get(a.roundId)! - place.get(b.roundId)!);
+}
+
+export async function listOrdersByProduct(q: OrdersByProductQuery): Promise<{
+  rows: OrdersByProductRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  counts: Record<RoundState, number>;
+}> {
+  const now = new Date();
+  const where = roundListWhere(q, now);
+
+  const countOf = (state: RoundState) => prisma.productRound.count({ where: roundListWhere({ ...q, closed: 'all', state }, now) });
+  const [open, waiting, transit, total, rounds] = await Promise.all([
+    countOf('open'), countOf('waiting'), countOf('transit'),
+    prisma.productRound.count({ where }),
+    prisma.productRound.findMany({
+      where,
+      orderBy: [{ closeAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      skip: (q.page - 1) * q.pageSize,
+      take: q.pageSize,
+      include: ROW_ROUND,
+    }),
+  ]);
+  const shown = rounds.map((round) => round.id);
+  const idsIn = async (state: RoundState) => new Set((shown.length === 0 ? [] : await prisma.productRound.findMany({ where: { id: { in: shown }, ...roundStateWhere(state, now) }, select: { id: true } })).map((row) => row.id));
+  const [isOpen, isWaiting, isTransit] = q.state ? [] : await Promise.all(ROUND_STATES.map(idsIn));
+  const stateOf = (round: RowRound): OrdersByProductRow['state'] =>
+    q.state ?? (round.closeAt === null ? 'ready' : isOpen!.has(round.id) ? 'open' : isWaiting!.has(round.id) ? 'waiting' : isTransit!.has(round.id) ? 'transit' : 'arrived');
+
+  const rows = await rowsOf(rounds, stateOf, now);
   return { rows, total, page: q.page, pageSize: q.pageSize, counts: { open, waiting, transit } };
 }
 

@@ -1,7 +1,5 @@
-import { LowBalance } from "@/components/admin/LowBalance";
 import { money } from "@/lib/format";
-import { countSkipped, countSms, smsCost, type SmsOutcome } from "@/lib/smsCount";
-import type { ArrivalSmsPreview } from "@/types";
+import { smsCost, type SmsOutcome } from "@/lib/smsCount";
 
 function Numbers({ label, items }: { label: string; items: { name: string; value: string; tone?: string }[] }) {
   return (
@@ -13,27 +11,6 @@ function Numbers({ label, items }: { label: string; items: { name: string; value
         </div>
       ))}
     </dl>
-  );
-}
-
-/** Илгээх товч дарахаас өмнө: хэдэн хүнд, хэдэн SMS, хэдэн төгрөг, хэнийг яагаад алгасах. */
-export function SmsPlan({ preview }: { preview: ArrivalSmsPreview }) {
-  const { people, phones, sms } = countSms(preview.recipients, preview.template), skipped = countSkipped(preview.skipped);
-  const cost = smsCost(sms, preview.priceEach);
-  return (
-    <div className="flex flex-col gap-3 p-4 lg:px-6">
-      {preview.lowBalance && <LowBalance />}
-      {preview.recipients.length > 0 && (
-        <>
-          <Numbers label="Илгээх SMS" items={[
-            { name: "Хүн", value: String(people) }, { name: "Дугаар", value: String(phones) }, { name: "SMS", value: String(sms) },
-            { name: "Нэг SMS", value: preview.priceEach ? money(preview.priceEach) : "Үнэ мэдэгдэхгүй" }, ...(cost !== null ? [{ name: "Нийт дүн", value: money(cost), tone: "text-secondary" }] : []),
-          ]} />
-          {cost !== null ? <p className="m-0 text-[14px] leading-[1.45] text-ink-2">Ойролцоо дүн, НӨАТ ороогүй.</p> : <p className="m-0 text-[14px] leading-[1.45] text-ink-2">SMS үйлчилгээний үнэ манай системд бүртгэлгүй тул дүнг бодоогүй.</p>}
-        </>
-      )}
-      {skipped.people > 0 && <p className="tnum m-0 text-[15px] leading-[1.5]"><strong>Алгасах {skipped.people} хүн:</strong> {skipped.reasons.map((row) => `${row.label} ${row.people}`).join(", ")}.</p>}
-    </div>
   );
 }
 

@@ -10,13 +10,14 @@ import { adminApi, ApiError } from "@/lib/api";
 import { customerNameLabel, dayLabel, money } from "@/lib/format";
 import { orderAttempts, orderReplyLost } from "@/lib/orderAttempt";
 import { useToast } from "@/lib/toast";
-import type { AdminBatchDetail, AdminProduct, BatchArrivalVariant, BatchProduct, WrongColourCandidate, WrongColourPreview, WrongColourResult } from "@/types";
-import { variantName } from "../arrivals";
+import type { AdminProduct, WrongColourCandidate, WrongColourPreview, WrongColourResult } from "@/types";
 
+/** Аль бараа, аль сонголт нь буруу ирсэн. */
+export type WrongTarget = { batchId: string; product: { roundId: string; productId: string; name: string }; variant: { selections: Record<string, string>; label: string; remainingQty: number } };
 const messageOf = (error: unknown) => (error instanceof ApiError ? error.message : "Гүйцэтгэж чадсангүй.");
 
 /** «Өөр өнгө ирсэн»: аль өнгө, хэдэн ширхэг ирснийг бичээд, хэний барааг солихоо сонгоно. Захиалга бүр тусдаа хадгалагдана. Зөвхөн ADMIN. */
-export function WrongColour({ batch, product, variant, onClose, onSaved }: { batch: AdminBatchDetail; product: BatchProduct; variant: BatchArrivalVariant; onClose: () => void; onSaved: () => Promise<unknown> }) {
+export function WrongColour({ target: { batchId, product, variant }, onClose, onSaved }: { target: WrongTarget; onClose: () => void; onSaved: () => unknown }) {
   const toast = useToast();
   const [goods, setGoods] = useState<AdminProduct | null>(null);
   const [list, setList] = useState<WrongColourCandidate[] | null>(null);
@@ -32,17 +33,17 @@ export function WrongColour({ batch, product, variant, onClose, onSaved }: { bat
   const [error, setError] = useState<string | null>(null);
   const [attempts] = useState(orderAttempts);
   const top = useRef<HTMLDivElement>(null), reviewing = preview !== null;
-  // Багцын толгой доор нээгддэг: утсан дээр алхам бүр дээрээсээ харагдана.
+  // Утсан дээр алхам бүр дээрээсээ харагдана.
   useEffect(() => { top.current?.scrollIntoView(); }, [reviewing]);
   const line = { roundId: product.roundId, selections: variant.selections };
   useEffect(() => {
     let active = true;
-    Promise.all([adminApi.product(product.productId), adminApi.wrongColourCandidates(batch.id, { roundId: product.roundId, selections: variant.selections })]).then(
+    Promise.all([adminApi.product(product.productId), adminApi.wrongColourCandidates(batchId, { roundId: product.roundId, selections: variant.selections })]).then(
       ([next, rows]) => { if (active) { setGoods(next); setList(rows); setPicked((now) => new Set(rows.filter((row) => now.has(row.itemId) && !row.blocked).map((row) => row.itemId))); setLoadError(null); } },
       (e) => { if (active) setLoadError(messageOf(e)); },
     );
     return () => { active = false; };
-  }, [batch.id, product.productId, product.roundId, variant.selections, attempt]);
+  }, [batchId, product.productId, product.roundId, variant.selections, attempt]);
 
   const round = goods?.rounds.find((one) => one.id === product.roundId);
   const current = goods && round ? priceIn({ product: goods, round }, to) : null;
@@ -61,7 +62,7 @@ export function WrongColour({ batch, product, variant, onClose, onSaved }: { bat
   const check = async () => {
     setError(null);
     setFailed([]);
-    try { setPreview(await adminApi.previewWrongColour(batch.id, { ...line, to, picks })); } catch (e) { setError(messageOf(e)); }
+    try { setPreview(await adminApi.previewWrongColour(batchId, { ...line, to, picks })); } catch (e) { setError(messageOf(e)); }
   };
   const save = async () => {
     if (!preview) return;
@@ -69,7 +70,7 @@ export function WrongColour({ batch, product, variant, onClose, onSaved }: { bat
     const ready = preview.rows.map(({ itemId, outcome }) => ({ ...picks.find((pick) => pick.itemId === itemId)!, expected: { total: outcome.after.total, dueAmount: outcome.after.dueAmount, waiting: outcome.swap.waiting.length } }));
     const full = { ...line, to, note: note.trim() || undefined, picks: ready };
     try {
-      const result = await adminApi.saveWrongColour(batch.id, full, attempts.keyFor(full));
+      const result = await adminApi.saveWrongColour(batchId, full, attempts.keyFor(full));
       if (result.done.length > 0) toast.success(`${result.done.length} захиалгын барааг солилоо.`);
       await onSaved();
       const problems = [...preview.failed, ...result.failed];
@@ -84,7 +85,7 @@ export function WrongColour({ batch, product, variant, onClose, onSaved }: { bat
   const problems = (rows: WrongColourResult["failed"]) => rows.length > 0 && (
     <Notice tone="danger" title={`${rows.length} захиалга солигдсонгүй`}><ul className="tnum m-0 list-none p-0">{rows.map((row) => <li key={row.itemId}>{[row.name, row.message].filter(Boolean).join(": ")}</li>)}</ul></Notice>
   );
-  const title = `${product.name}, ${variantName(variant)}`;
+  const title = `${product.name}, ${variant.label || "Сонголтгүй"}`;
 
   if (preview) {
     const waiting = preview.rows[0]?.outcome.swap.waiting ?? [];
@@ -118,7 +119,7 @@ export function WrongColour({ batch, product, variant, onClose, onSaved }: { bat
   }
   return (
     <div ref={top} className="scroll-mt-24">
-      <PageHead title="Өөр өнгө ирсэн" back={{ label: "Хүлээн авах", onClick: onClose }} hint={`${title}. Дутуу ${variant.remainingQty} ширхэг.`} />
+      <PageHead title="Өөр өнгө ирсэн" back={{ label: "Ачаа", onClick: onClose }} hint={`${title}. Дутуу ${variant.remainingQty} ширхэг.`} />
       <div className="flex flex-col gap-4">
         {problems(failed)}
         {loadError && <ErrorNote onRetry={() => setAttempt(attempt + 1)}>{loadError}</ErrorNote>}

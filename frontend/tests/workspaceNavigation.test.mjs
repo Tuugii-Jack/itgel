@@ -86,9 +86,8 @@ test("detail links preserve other filters, encode identifiers and remove cleared
   assert.equal(workspaceHref("/workspace/shop?q=x", { q: "" }), "/workspace/shop");
 });
 
-test("today's old batch links open the actual batch detail route", () => {
-  assert.equal(normalizeWorkHref("/workspace/shop/batches/batch-1"), "/workspace/shop/batches?batch=batch-1");
-  assert.equal(normalizeWorkHref("/workspace/shop/batches/a%20b"), "/workspace/shop/batches?batch=a+b");
-  assert.equal(normalizeWorkHref("/workspace/shop/batches/%ZZ"), "/workspace/shop/batches");
+test("today's old batch links open the cargo page", () => {
+  for (const old of ["/workspace/shop/batches", "/workspace/shop/batches/batch-1", "/workspace/shop/batches?batch=b1&tab=receive", "/workspace/shop/batches/%ZZ"]) assert.equal(normalizeWorkHref(old), "/workspace/shop/cargo", old);
+  assert.equal(normalizeWorkHref("/workspace/shop/cargo?stage=transit&good=r1"), "/workspace/shop/cargo?stage=transit&good=r1");
   assert.equal(normalizeWorkHref("/workspace/leasing?goods=arrived_unpaid"), "/workspace/leasing?goods=arrived_unpaid");
 });

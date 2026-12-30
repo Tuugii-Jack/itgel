@@ -38,7 +38,6 @@ export const adminCatalogApi = {
       leadMaxDays?: number;
       status?: string;
       note?: string;
-      batchId?: string | null;
       optionPrices?: {
         kind?: string;
         value?: string;
@@ -69,7 +68,6 @@ export const adminCatalogApi = {
       leadMaxDays: number;
       status: string;
       note: string | null;
-      batchId: string | null;
       optionPrices: {
         kind?: string;
         value?: string;

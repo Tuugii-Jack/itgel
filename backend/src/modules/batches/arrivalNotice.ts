@@ -43,6 +43,16 @@ export async function arrivalDispatches(db: Db, orders: readonly { id: string; c
   });
 }
 
+/** Хүн бүрийн мөрүүд: олон зуун хүний жагсаалтад захиалга бүр бүх мөрийг дахин гүйхгүй. */
+export function byCustomer(orders: readonly { id: string; customerId: string }[], rows: Row[]): Map<string, Row[]> {
+  const owner = new Map(orders.map((order) => [order.id, order.customerId])), out = new Map<string, Row[]>();
+  for (const row of rows) {
+    const id = row.relatedType === 'order' ? owner.get(row.relatedId!) : row.relatedId;
+    if (id) out.set(id, [...(out.get(id) ?? []), row]);
+  }
+  return out;
+}
+
 /** Энэ захиалгын сүүлийн SMS. */
 export const lastArrivalSms = (rows: readonly Row[], orderId: string): Row | undefined => rows.find((row) => about(row, orderId));
 

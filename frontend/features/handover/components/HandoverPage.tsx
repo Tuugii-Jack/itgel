@@ -1,11 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { QrCode } from "lucide-react";
 import { SearchField } from "@/components/admin/SearchField";
 import { CallButton, PageHead, Panel } from "@/components/admin/shared";
-import { Button, Empty, ErrorNote, Notice, Skeleton, Stale, Tabs } from "@/components/ui";
+import { Button, buttonClass, Empty, ErrorNote, LinkPending, Notice, Skeleton, Stale, Tabs } from "@/components/ui";
+import { cargoHref } from "@/features/cargo/lib/cargo";
 import { useAdminSession } from "@/lib/admin-session";
 import { handoverSearchKind } from "@/lib/adminWorkflow";
 import { api } from "@/lib/api";
@@ -41,6 +43,9 @@ function useReceiptStore(needed: boolean) {
 export function HandoverPage() {
   const toast = useToast();
   const [tab, setTab] = useWorkspaceQuery("tab");
+  /** «Ачаа»-гийн SMS жагсаалтаас нээсэн: олгосны дараа тийшээ буцна. Дараагийн хүн нээхэд ч хэвээр. */
+  const [from] = useWorkspaceQuery("from");
+  const cargo = from === "cargo" ? { label: "SMS жагсаалт", href: cargoHref("sms") } : null;
   const { user } = useAdminSession();
   const history = tab === "done", cash = tab === "cash";
   const page = useHandover(!history && !cash);
@@ -92,7 +97,7 @@ export function HandoverPage() {
   if (!wide && !history && !cash && (target || ((page.code || page.scan || page.person) && looking))) {
     return (
       <>
-        <PageHead title={target ? customerNameLabel(target.name) : "Уншиж байна"} hint={target && <TargetFacts target={target} />} back={{ label: "Хүлээлгэн өгөх", onClick: () => openTarget({}) }} actions={target && <CallButton name={target.name} phone={target.phone} className="size-[52px]" />} />
+        <PageHead title={target ? customerNameLabel(target.name) : "Уншиж байна"} hint={target && <TargetFacts target={target} />} back={cargo ?? { label: "Хүлээлгэн өгөх", onClick: () => openTarget({}) }} actions={target && <CallButton name={target.name} phone={target.phone} className="size-[52px]" />} />
         {detail ?? <HandoverDetailSkeleton />}
       </>
     );
@@ -100,12 +105,12 @@ export function HandoverPage() {
 
   return (
     <div>
-      <PageHead title="Хүлээлгэн өгөх" back={{ label: "Өнөөдрийн ажил", href: "/workspace/shop/today", phone: true }} />
+      <PageHead title="Хүлээлгэн өгөх" back={cargo ?? { label: "Өнөөдрийн ажил", href: "/workspace/shop/today", phone: true }} />
       <Tabs className="mb-3.5 lg:mb-5 lg:rounded-[14px] lg:border lg:bg-bg lg:px-3" label="Олголтын хэсэг" items={[{ id: "", label: "Олгох", count: pending?.total }, { id: "done", label: "Өгсөн түүх" }, ...(seesCashbox(user?.role) || cash ? [{ id: "cash", label: "Өнөөдрийн касс" }] : [])]} value={history ? "done" : cash ? "cash" : ""} onChange={(next) => { setGiven(null); setTab(next); }} />
       {history ? <HistoryPanel store={store} /> : cash ? <CashboxPanel /> : (
         <div className="lg:grid lg:grid-cols-[minmax(340px,466fr)_minmax(0,636fr)] lg:items-start lg:gap-5">
           <div>
-            {given && <div role="status" className="mb-3.5"><Notice tone="ok" title={given}>Жагсаалт шинэчлэгдсэн.</Notice></div>}
+            {given && <div role="status" className="mb-3.5"><Notice tone="ok" title={given} action={cargo && <Link href={cargo.href} prefetch={false} className={buttonClass({ size: "sm" })}>{cargo.label} руу буцах<LinkPending /></Link>}>Жагсаалт шинэчлэгдсэн.</Notice></div>}
             <Panel className="overflow-clip">
               <form className="flex flex-col gap-2.5 p-3.5 lg:p-5" onSubmit={(event) => { event.preventDefault(); void search(); }}>
                 <div className="flex gap-2">

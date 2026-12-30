@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startFakeQpay } from './helpers/fakeQpay.js';
+import { shipGoods } from './helpers/shipGoods.js';
 
 /** Барааны төлөв, «Захиалсан» болох дүрэм, сагсны төлөөгүй захиалга, «Миний захиалга»-ын жагсаалт. QPay нь хуурамч. */
 let bank: Awaited<ReturnType<typeof startFakeQpay>>;
@@ -84,12 +85,13 @@ const cash = async (order: Tracked, amount: number) => send(who.ADMIN, 'POST', `
 const place = (order: Tracked, by: Headers = who.ADMIN, force = true) => send(by, 'PATCH', `/admin/orders/${order.id}/status`, { status: 'CONFIRMED', force, reason: 'Дараа төлнө' });
 async function batchWith(item: Goods) {
   await item.close();
-  const batch = (await send(who.ADMIN, 'POST', '/admin/batches', { name: `Б ${randomUUID().slice(0, 6)}` })).data.id as string;
-  expect((await send(who.ADMIN, 'POST', `/admin/batches/${batch}/products`, { roundId: item.id })).message).toBe('');
+  const done = await shipGoods((method, path, body) => send(who.ADMIN, method, `/admin${path}`, body), [item.id]);
+  expect(done.message).toBe('');
+  const batch = (await prisma.productRound.findUniqueOrThrow({ where: { id: item.id } })).batchId!;
   return {
     id: batch,
     arrive: async (arrivedQty: number) => expect((await send(who.ADMIN, 'POST', `/admin/batches/${batch}/arrivals`, { lines: [{ roundId: item.id, selections: {}, arrivedQty }] })).message).toBe(''),
-    unlink: () => send(who.ADMIN, 'DELETE', `/admin/batches/${batch}/products/${item.id}`),
+    unlink: () => send(who.ADMIN, 'POST', `/admin/cargo/shipments/${done.data.shipmentId}/undo`),
     ordered: async () => { const { summarizeRoundArrivals } = await import('../src/services/batchArrival.js'); return (await summarizeRoundArrivals(prisma, [item.id])).get(item.id)?.reduce((sum, row) => sum + row.orderedQty, 0) ?? 0; },
   };
 }

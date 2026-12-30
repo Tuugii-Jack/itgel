@@ -143,16 +143,16 @@ export function shownPrice({ sellPrice, optionPrices }: Pick<ReturnType<typeof r
 /** «3 урт, 2 өнгө», «Сонголтгүй». */
 export const optionCounts = (options: ProductOption[] | undefined): string => (options ?? []).map((option) => `${option.values.length} ${option.name.toLocaleLowerCase("mn")}`).join(", ") || "Сонголтгүй";
 
-type RoundBody = ReturnType<typeof roundAmounts> & { closeAt: string | null; status: string; note: string | null; batchId?: string | null };
+type RoundBody = ReturnType<typeof roundAmounts> & { closeAt: string | null; status: string; note: string | null };
 /** Хамт утгатай талбарууд: нэг нь өөрчлөгдвөл хоёулаа явна. */
 const TOGETHER: (keyof RoundBody)[][] = [["sellPrice", "optionPrices"], ["stock", "skuStocks"]];
 
 /**
- * Гаргалт засахад зөвхөн өөрчилсөн талбар явна: маягт нээлттэй байхад өөр ажилтны сольсон үнэ, төлөв, багцыг хуучнаар нь
+ * Гаргалт засахад зөвхөн өөрчилсөн талбар явна: маягт нээлттэй байхад өөр ажилтны сольсон үнэ, төлөвийг хуучнаар нь
  * дарахгүй. Бэлэн барааны үлдэгдэл үргэлж явна: сервер түүнийг `seen`-тэй тулгаж, зарагдсан тоог хэвээр үлдээнэ.
  * `sent` — энэ маягтаас өмнө нь илгээсэн талбарууд: хариу нь тасарсан ч хадгалагдсан байж болох тул буцаасан утга нь ч явна.
  */
-export function changedOf<T extends RoundBody>(opened: T, body: Omit<T, "batchId"> & { batchId?: string | null }, ready: boolean, sent: ReadonlySet<string> = new Set()): Partial<T> {
+export function changedOf<T extends RoundBody>(opened: T, body: T, ready: boolean, sent: ReadonlySet<string> = new Set()): Partial<T> {
   const same = (key: keyof RoundBody) => JSON.stringify(opened[key]) === JSON.stringify((body as RoundBody)[key]);
   const keys = new Set((Object.keys(body) as (keyof RoundBody)[]).filter((key) => key !== "costPrice" && (!same(key) || sent.has(key))));
   for (const group of TOGETHER) if (group.some((key) => keys.has(key))) for (const key of group) keys.add(key);

@@ -47,6 +47,9 @@ export const unauthorized = (message = 'Нэвтрэх шаардлагатай.
 
 export const forbidden = (message = 'Хандах эрхгүй.') => new AppError(403, 'FORBIDDEN', message);
 
+/** Хаасан зам: дахин оролдоод нэмэргүй, өөр газраас хийнэ. */
+export const gone = (message: string) => new AppError(410, 'GONE', message);
+
 export const notFound = (message = 'Олдсонгүй.') => new AppError(404, 'NOT_FOUND', message);
 
 /** Бизнес дүрэм зөрчсөн — буруу төлөв шилжилт, бараатай ангилал устгах гэх мэт. */

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 
 let app: { url: string; close: () => Promise<void> };
@@ -10,7 +11,7 @@ beforeAll(async () => {
 });
 afterAll(() => app?.close());
 
-it('хоёр ажилтан нэг гаргалтыг хоёр багцад зэрэг холбоход нэг нь л болж, захиалга нь тэр багцдаа орно', async () => {
+it('хоёр ажилтан нэг гаргалтыг хоёр ачаанд зэрэг замд болгоход нэг нь л болж, захиалга нь тэр ачаандаа орно', async () => {
   const { headers } = await seed.seedAdmin('ADMIN');
   for (let round = 0; round < 6; round += 1) {
     const goods = await seed.seedCatalog();
@@ -22,7 +23,7 @@ it('хоёр ажилтан нэг гаргалтыг хоёр багцад зэ
     } });
     const batches = await Promise.all(['А', 'Б'].map((name) => prisma.batch.create({ data: { name: `${name} ${goods.t}` } })));
     const results = await Promise.all(batches.map(async (batch) => {
-      const response = await fetch(`${app.url}/api/admin/batches/${batch.id}/products`, { method: 'POST', headers, body: JSON.stringify({ roundId: goods.round.id }) });
+      const response = await fetch(`${app.url}/api/admin/batches/ship`, { method: 'POST', headers: { ...headers, 'Idempotency-Key': randomUUID() }, body: JSON.stringify({ batchId: batch.id, rounds: [{ roundId: goods.round.id, qty: 1, variants: [{ selections: {}, qty: 1 }] }] }) });
       return { ok: response.ok, status: response.status, id: batch.id };
     }));
     const won = results.filter((row) => row.ok);

@@ -3,6 +3,7 @@ export type * from "./leasing";
 export type * from "./payments";
 export type * from "./catalog";
 export type * from "./batches";
+export type * from "./cargo";
 export type * from "./orders";
 export type * from "./fulfilment";
 export type * from "./auth";

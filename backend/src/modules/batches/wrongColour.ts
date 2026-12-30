@@ -22,7 +22,7 @@ function assertAdmin(role: string | undefined): void {
   if (role !== 'ADMIN') throw forbidden('Барааг зөвхөн үндсэн ADMIN солино.');
 }
 async function assertInBatch(batchId: string, roundId: string): Promise<void> {
-  if (!(await prisma.productRound.count({ where: { id: roundId, batchId, deletedAt: null, batch: { deletedAt: null } } }))) throw notFound('Энэ багцад байхгүй бараа байна.');
+  if (!(await prisma.productRound.count({ where: { id: roundId, batchId, deletedAt: null, batch: { deletedAt: null } } }))) throw notFound('Энэ бараа ачаанд алга.');
 }
 
 /** Дутуу сонголтыг хүлээж байгаа захиалгууд, захиалсан дарааллаар: ирэлтийн хуваарилалттай ижил дараалал. */

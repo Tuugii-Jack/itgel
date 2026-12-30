@@ -9,7 +9,7 @@ import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
 import { buildLeasingPayPlan } from '../../lib/leasing.js';
 import { leasingVisibleOrderWhere, type LeasingAuth } from '../../lib/leasingAccess.js';
 import { pickableQtyOf } from '../../lib/itemQty.js';
-import { qtyByBatchIds } from '../batches/list.js';
+import { shortGoods } from '../cargo/goods.js';
 import { daySummary } from '../../services/itgelSettlement.js';
 import { currentLeasingPayGaps } from '../../services/settings.js';
 import { alertLabel } from '../../services/paymentAlertKinds.js';
@@ -25,7 +25,6 @@ export type TodayCardKey =
   | 'unpaid_itgel'
   | 'arrived_unhanded'
   | 'short_cargo'
-  | 'unlinked_batch'
   | 'money_exception'
   | 'sms_blocked'
   | 'sms_failed'
@@ -341,33 +340,7 @@ export async function loadTodayWork(input: {
 
   const batchCards: TodayCard[] = [];
   if (shop && (canWriteShop(input.role) || input.role === 'OWNER')) {
-    const batches = await prisma.batch.findMany({
-      where: { deletedAt: null },
-      select: { id: true },
-    });
-    const qty = await qtyByBatchIds(batches.map((b) => b.id));
-    let short = 0;
-    let unlinked = 0;
-    for (const row of qty.values()) {
-      if (row.linkedQty - row.arrivedQty > 0) short += 1;
-      if (row.unlinkedQty > 0) unlinked += 1;
-    }
-    batchCards.push(
-      {
-        key: 'short_cargo',
-        label: 'Дутуу ачаа',
-        count: short,
-        amount: null,
-        href: '/workspace/shop/batches?progress=mismatch',
-      },
-      {
-        key: 'unlinked_batch',
-        label: 'Холбоос дутуу багц',
-        count: unlinked,
-        amount: null,
-        href: '/workspace/shop/batches?progress=mismatch',
-      },
-    );
+    batchCards.push({ key: 'short_cargo', label: 'Дутуу ирсэн бараа', count: (await shortGoods()).length, amount: null, href: '/workspace/shop/cargo?stage=transit' });
   }
 
   if (canViewAllSettlements(input.role) || input.role === 'LEASING') {
@@ -721,36 +694,14 @@ export async function loadTodayCardRows(input: {
   }
 
   if (
-    (input.card === 'short_cargo' || input.card === 'unlinked_batch') &&
+    input.card === 'short_cargo' &&
     (canWriteShop(input.role) || input.role === 'OWNER')
   ) {
-    const batches = await prisma.batch.findMany({
-      where: { deletedAt: null },
-      select: { id: true, name: true },
-      orderBy: { createdAt: 'desc' },
-    });
-    const qty = await qtyByBatchIds(batches.map((b) => b.id));
-    const matched = batches.flatMap((batch) => {
-      const row = qty.get(batch.id);
-      if (!row) return [];
-      const ok =
-        input.card === 'short_cargo'
-          ? row.linkedQty - row.arrivedQty > 0
-          : row.unlinkedQty > 0;
-      if (!ok) return [];
-      return [
-        {
-          id: batch.id,
-          title: batch.name,
-          amount: input.card === 'short_cargo' ? row.linkedQty - row.arrivedQty : row.unlinkedQty,
-          href: `/workspace/shop/batches/${batch.id}`,
-        },
-      ];
-    });
+    const goods = await shortGoods();
     return {
       card: input.card,
-      meta: pageMeta(matched.length, page, pageSize),
-      data: matched.slice(skip, skip + pageSize),
+      meta: pageMeta(goods.length, page, pageSize),
+      data: goods.slice(skip, skip + pageSize).map((good) => ({ id: good.id, title: good.name, amount: good.waiting, href: `/workspace/shop/cargo?stage=transit&good=${good.id}` })),
     };
   }
 

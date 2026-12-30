@@ -35,12 +35,12 @@ export async function recordArrivals(tx: Tx, writes: ArrivalWrite[], opts: { act
  * үлдсэн нь бүртгэлгүй хуучин ширхэг.
  *
  * `waiting` — захиалгадаа үлдэж, дахин ирэлтээ хүлээнэ: төлчихсөн карго нь илүү төлөлт болохгүй. `undoneBy` — ирэлт өөрөө буруу байсан:
- * ширхэг үлдээгүй ирэлт буцаагдсан болно.
+ * ширхэг үлдээгүй ирэлт буцаагдсан болно. `only` — зөвхөн эдгээр ирэлтээс, өмнөх ба дараагийнхад хүрэхгүй.
  */
-export async function releaseArrivals(tx: Tx, releases: { orderItemId: string; qty: number }[], opts: { waiting: boolean; now: Date; undoneBy?: string }): Promise<void> {
+export async function releaseArrivals(tx: Tx, releases: { orderItemId: string; qty: number }[], opts: { waiting: boolean; now: Date; undoneBy?: string; only?: string[] }): Promise<void> {
   const left = new Map(releases.filter((row) => row.qty > 0).map((row) => [row.orderItemId, row.qty]));
   if (left.size === 0) return;
-  const rows = await tx.arrivalAllocation.findMany({ where: { orderItemId: { in: [...left.keys()] } }, orderBy: [{ arrivedAt: 'desc' }, { id: 'desc' }] });
+  const rows = await tx.arrivalAllocation.findMany({ where: { orderItemId: { in: [...left.keys()] }, ...(opts.only && { arrivalId: { in: opts.only } }) }, orderBy: [{ arrivedAt: 'desc' }, { id: 'desc' }] });
   const gone: string[] = [], arrivals = new Set<string>(), prepaid = new Map<string, number>();
   for (const row of rows) {
     const take = Math.min(row.qty, left.get(row.orderItemId)!);

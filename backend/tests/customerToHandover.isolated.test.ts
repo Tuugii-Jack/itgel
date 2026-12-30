@@ -5,6 +5,7 @@ import { signCustomerToken } from '../src/lib/jwt.js';
 import { getSettings, invalidateSettingsCache } from '../src/services/settings.js';
 import { seedAdmin, seedCatalog } from './helpers/seedAdmin.js';
 import { startApp } from './helpers/httpApp.js';
+import { shipGoods } from './helpers/shipGoods.js';
 
 // Only the bank transport is simulated; orders, balances, stock and permissions use real HTTP + Postgres.
 const bank = vi.hoisted(() => ({ invoices: new Map<string, { amount: number; kind: string; paid: boolean }>() }));
@@ -61,13 +62,12 @@ async function customerPay(seed: Awaited<ReturnType<typeof fixture>>, body: unkn
 async function arrival(seed: Awaited<ReturnType<typeof fixture>>, cargoFee = 0) {
   await prisma.productRound.update({ where: { id: seed.round.id }, data: { closeAt: new Date(Date.now() - 1000) } });
   await request(seed.admin, `/admin/rounds/${seed.round.id}`, 'PATCH', { status: 'CLOSED' });
-  const batch = await request<{ id: string }>(seed.admin, '/admin/batches', 'POST', { name: `Flow ${seed.t}`, orderIds: [seed.order.id] }, 201);
-  await request(seed.admin, `/admin/batches/${batch.id}/products`, 'POST', { roundId: seed.round.id }, 201);
+  const keyed = { headers: { ...seed.admin.headers, 'Idempotency-Key': randomUUID() } };
+  await shipGoods(async (method, path, body) => ({ status: 200, message: '', data: await request(keyed, `/admin${path}`, method, body, method === 'POST' ? 201 : 200) }), [seed.round.id]);
+  const batch = { id: (await prisma.productRound.findUniqueOrThrow({ where: { id: seed.round.id } })).batchId! };
   await request(seed.admin, `/admin/batches/${batch.id}/cargo-fees`, 'POST', { items: [{ roundId: seed.round.id, cargoFee }] });
   await request(seed.admin, `/admin/batches/${batch.id}/arrivals/preview`, 'POST', { lines: [{ roundId: seed.round.id, selections: {}, addQty: 2 }] });
   await request(seed.admin, `/admin/batches/${batch.id}/arrivals`, 'POST', { lines: [{ roundId: seed.round.id, selections: {}, arrivedQty: 2 }] });
-  await request(seed.admin, `/admin/batches/${batch.id}/advance`, 'POST', {});
-  return batch;
 }
 
 describe('худалдан авагч → дэлгүүр → лизинг → бараа авах бүтэн урсгал', () => {

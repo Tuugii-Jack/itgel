@@ -33,7 +33,7 @@ export async function loadBatchDetail(id: string, opts: { includeOrders?: boolea
       },
     },
   });
-  if (!batch) throw notFound('Багц олдсонгүй.');
+  if (!batch) throw notFound('Ачаа олдсонгүй.');
 
   // Зам дээр байхад тойрогт захиалсан ч batchId-гүй захиалгыг хавсаргана.
   if (canEditBatchComposition(batch.stage) && batch.rounds.length > 0) {

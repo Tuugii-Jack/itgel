@@ -7,6 +7,7 @@ import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { ADMIN, adminServer } from "./admin.mjs";
+import { cargoServer } from "./cargo.mjs";
 import { leasingServer } from "./leasingMoney.mjs";
 import { cartOf, collectApi, myOrder, products, shopApi, SHOPPER, store } from "./shop.mjs";
 import { stockServer, ubDay } from "./stock.mjs";
@@ -42,7 +43,6 @@ const body = () => page.eval(() => document.body.innerText.replace(/\s+/g, " "))
 const count = (method, path) => page.requests.filter((r) => r.method === method && r.path === path).length;
 const click = (selector) => page.waitFor(selector, (s) => { const e = document.querySelector(s); if (!e || e.disabled) return false; e.click(); return true; }, selector);
 const tab = (nav, name) => page.waitFor(`таб «${name}»`, ([label, start]) => { const found = [...document.querySelectorAll(`nav[aria-label="${label}"] button`)].find((e) => e.innerText.replace(/\s+/g, " ").trim().startsWith(start)); found?.click(); return Boolean(found); }, [nav, name]);
-const row = (code, button) => page.waitFor(`${code}: ${button}`, ([c, b]) => { const found = [...(([...document.querySelectorAll("tbody tr")].find((e) => e.innerText.includes(c)))?.querySelectorAll("button") ?? [])].find((e) => e.innerText.trim() === b && !e.disabled); found?.click(); return Boolean(found); }, [code, button]);
 
 test("захиалга: төлбөр бүртгэсний дараа QPay хэсэг хуучин нэхэмжлэлээ харуулахгүй", async () => {
   const server = adminServer(), QPAY = "/admin/orders/o1/qpay";
@@ -203,31 +203,32 @@ test("буцаалт: сарын хуанли хоцорсон ч шилжүүл
   assert.ok(text.includes("Орсон") && text.includes("2 хүн үлдсэн"));
 });
 
-test("багц: захиалга хассаны дараах шинэчлэлт явж байхад шат ахиулбал шинэ шат нь гарна", async () => {
-  const server = stockServer(), BATCH = "/admin/batches/b1";
-  await staff(late(server.api, BATCH, 2), "/shop/batches?batch=b1&tab=orders");
-  await row("Тавиур 001ABC", "Хасах");
-  await page.press("Тийм, хасах");
-  await page.sends("GET", BATCH, 2);
-  await page.press("«Агуулахад» болгох");
-  await page.press("Тийм, шилжүүлэх");
-  await page.text("Шат буцаах");
+test("ачаа: ирсэн болгосны дараах шинэчлэлт явж байхад буцаавал бараа «Замд»-даа харагдана", async () => {
+  const server = cargoServer(), DAYS = "/admin/cargo/days";
+  await staff(late(server.api, DAYS, 2), "/shop/cargo?stage=transit");
+  await page.text("15 хоносон");
+  await click('main li input[type="checkbox"][aria-label^="15 хоносон"]');
+  await page.press("Ирсэн болгох, 8 ширхэг");
+  await page.sends("GET", DAYS, 2);
+  await sleep(750);
+  await page.press("Буцаах");
+  await page.text("Буцаалаа. 8 ширхэг «Замд» боллоо.");
+  await sleep(LATE);
   await page.settled();
-  const text = await body();
-  assert.ok(text.includes("Шат буцаах") && text.includes("Хассан захиалга"));
-  assert.ok(!text.includes("«Агуулахад» болгох"));
+  assert.match(await body(), /15 хоносон .*1 бараа, 8 ш/, "хоцорсон хуучин хариу дарж бичихгүй");
 });
 
-test("багц: захиалгын жагсаалт ачаалж байхад шат ахиулсан ч жагсаалт гарч ирнэ", async () => {
-  const server = stockServer(), BATCH = "/admin/batches/b1";
-  await staff(late(server.api, BATCH, 2), "/shop/batches?batch=b1");
-  await page.text("«Агуулахад» болгох");
-  await tab("Ачааны ажлууд", "Захиалга");
-  await page.sends("GET", BATCH, 2);
-  await page.press("«Агуулахад» болгох");
-  await page.press("Тийм, шилжүүлэх");
-  await page.text("Шат буцаах");
-  await page.text("Тавиур 001ABC");
+test("ачаа: нэг хэсэг ачаалж байхад нөгөө рүү орвол тэр хэсгийнх нь гарна, хоцорсон хариу дарахгүй", async () => {
+  const server = cargoServer();
+  await staff(late(server.api, "/admin/cargo/days"), "/shop/cargo");
+  await tab("Ачааны алхам", "2 Замд");
+  await page.text("15 хоносон");
+  await sleep(LATE);
+  await page.settled();
+  const text = await body();
+  assert.ok(text.includes("15 хоносон") && !text.includes("Өчигдөр хаагдсан"));
+  await tab("Ачааны алхам", "1 Хэвлэх");
+  await page.text("Өчигдөр хаагдсан");
 });
 
 const PENDING = "/leasing/finance/itgel/pending";

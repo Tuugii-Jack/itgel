@@ -10,9 +10,7 @@ const { currentPayoutDay, groupReturns, maskAccount } = await import("../feature
 const { areasText, courierKey, groupByCourier, NO_COURIER } = await import("../features/deliveries/utils.ts");
 const { ageOf, ageText, asPrintable, findDeliveries, givable, giveBody, hoursSince, leftOutText, reprintTitle, stillOut, tripGroups } = await import("../features/deliveries/stages.ts");
 const { deliveriesHtml } = await import("../lib/printing/printDeliveries.ts");
-const { addedLines, correctedLines, draftKey, draftValid, fullDraft } = await import("../features/batches/arrivals.ts");
 const { createReadGuard } = await import("../lib/readGuard.ts");
-const { progressLine, smsStage, unpaidQty } = await import("../features/batches/stage.ts");
 const { closingText } = await import("../features/orders/productOrderView.ts");
 const { counterWays, duesOf, payableLines, seesCashbox } = await import("../features/handover/counter.ts");
 const { customerTarget, dueParts, orderTarget } = await import("../features/handover/target.ts");
@@ -129,31 +127,6 @@ test("хүргэлт хайх: код, нэр, утас, хаяг, хүргэг�
   for (const [q, ids] of [["", "ab"], ["ph-A", "a"], ["оюун", "b"], ["8800", "b"], ["НАРНЫ", "b"], ["дорж", "b"], ["сандал", "ab"], ["байхгүй", ""]]) assert.equal(findDeliveries(rows, q).map((row) => row.id).join(""), ids, q);
 });
 
-test("ирэлт: зөвхөн бичсэн мөр явна, бутархайг чимээгүй хаяхгүй, багасгасныг мэднэ", () => {
-  const variant = (key, orderedQty, arrivedQty) => ({ key, label: key, selections: { Өнгө: key }, orderedQty, arrivedQty, remainingQty: orderedQty - arrivedQty });
-  const product = { roundId: "r1", variants: [variant("хар", 12, 8), variant("цагаан", 5, 5)] };
-  const batch = { products: [product] };
-  const black = draftKey(product, product.variants[0]), white = draftKey(product, product.variants[1]);
-  assert.deepEqual(addedLines(batch, { [black]: "3", [white]: "0" }), [{ roundId: "r1", selections: { Өнгө: "хар" }, addQty: 3 }]);
-  assert.deepEqual(fullDraft(batch), { [black]: "4" });
-  assert.equal(draftValid({ [black]: "3.5" }), false);
-  assert.equal(draftValid({ [black]: "" }), true);
-  assert.deepEqual(correctedLines(batch, { [black]: "8" }), { lines: [], seen: [], less: false });
-  assert.equal(correctedLines(batch, { [black]: "9" }).less, false);
-  // `seen` — дэлгэц дээр харсан тоо: өөр ажилтан өөрчилсөн бол сервер татгалзана.
-  assert.deepEqual(correctedLines(batch, { [white]: "4" }), { lines: [{ roundId: "r1", selections: { Өнгө: "цагаан" }, arrivedQty: 4 }], seen: [{ roundId: "r1", selections: { Өнгө: "цагаан" }, arrivedQty: 5 }], less: true });
-  // Хоосолсон нүд 0 биш: ирсэн барааг андуурч буцаахгүй.
-  assert.deepEqual(correctedLines(batch, { [white]: "" }).lines, []);
-});
-
-test("багцын байдал нэг үгээр", () => {
-  assert.deepEqual(progressLine({ progress: "partial", remainingQty: 23 }), { text: "23 ш дутуу", tone: "warn" });
-  assert.deepEqual(progressLine({ progress: "mismatch", unlinkedQty: 3 }), { text: "Зөрүүтэй, 3 ш холбоогүй", tone: "danger" });
-  assert.equal(progressLine({ progress: "complete" }).text, "Бүрэн ирсэн");
-  // Хуучин «Цуглуулж байна» шаттай багцад сервер SMS-ийн жагсаалт өгөхгүй: асуух ч хэрэггүй.
-  assert.deepEqual(["COLLECTING", "IN_TRANSIT", "AT_WAREHOUSE", "DONE"].map(smsStage), [false, false, true, true]);
-});
-
 test("бараа хэзээ хаагдахыг өдөр, цагаар", () => {
   const now = new Date("2026-12-24T00:00:00Z"), label = () => "12-р сарын 20";
   assert.equal(closingText({ closed: true, closeAt: "2026-12-20T00:00:00Z" }, label, now), "12-р сарын 20-нд хаагдсан");
@@ -209,9 +182,4 @@ test("шинэ агуулга гармагц дарагдсан давхар д�
   assert.ok(!guard.ready());
   now += 1;
   assert.ok(guard.ready());
-});
-
-test("төлбөр дутуу тул багцад ороогүй ширхэг", () => {
-  const batch = (...unpaid) => ({ products: unpaid.map((unpaidQty) => ({ unpaidQty })) });
-  assert.deepEqual([unpaidQty(batch(6)), unpaidQty(batch(1, 2)), unpaidQty(batch(0)), unpaidQty({ products: [{}] })], [6, 3, 0, 0]);
 });

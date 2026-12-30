@@ -349,6 +349,11 @@ describe('түүх', () => {
     expect(edit).toMatchObject({ by: who.ADMIN.name, reason: 'Утсаар хүссэн', changes: [{ from: { selections: color('Улаан'), qty: 1 }, to: [{ selections: color('Цэнхэр'), qty: 1 }] }], swap: { reason: 'REQUEST', arrival: 'HERE', old: 'READY', oldArrived: 1, price: null } });
     const logs = (await send(who.STAFF.headers, 'GET', `/admin/batches/${item.batchId}/audit`)).data;
     expect(logs[0]).toMatchObject({ action: 'ORDER_SWAP', after: { orderCode: one.code, note: 'Утсаар хүссэн', swap: { old: 'READY' }, changes: edit.changes } });
+    // «Ачаа» цэсний барааны «…» дотор мөн харагдана: хүн, бараагаар нь нэрлэж, дотоод кодгүй.
+    const [change] = (await send(who.ADMIN.headers, 'GET', `/admin/cargo/goods/${item.roundId}`)).data.changes;
+    expect(change).toMatchObject({ title: 'Бараа сольсон', by: who.ADMIN.name });
+    expect(change.lines.join(' | ')).toContain('Утсаар хүссэн');
+    expect(JSON.stringify(change)).not.toContain(one.code);
     for (const path of [`/orders/${one.code}`, '/me/orders', '/me/orders?pageSize=50']) {
       const { text, status } = await send(one.buyer, 'GET', path);
       expect(status).toBe(200);

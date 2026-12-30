@@ -6,7 +6,7 @@ import { shopOrdersApi } from "@/features/orders/shop-api";
 import { adminOrdersApi } from "@/features/orders/admin-api";
 import { shopProfileApi } from "@/features/profile/api";
 import { adminPaymentsApi } from "@/features/payments/admin-api";
-import { adminBatchesApi } from "@/features/batches/api";
+import { adminCargoApi } from "@/features/cargo/api";
 import { adminHandoverApi } from "@/features/handover/api";
 import { adminDeliveriesApi } from "@/features/deliveries/api";
 import { adminReturnsApi } from "@/features/returns/api";
@@ -38,7 +38,7 @@ export const adminApi = {
   ...adminCatalogApi,
   ...adminOrdersApi,
   ...adminPaymentsApi,
-  ...adminBatchesApi,
+  ...adminCargoApi,
   ...adminHandoverApi,
   ...adminDeliveriesApi,
   ...adminReturnsApi,

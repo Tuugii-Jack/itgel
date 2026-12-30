@@ -25,7 +25,7 @@ const SHOP: WorkspaceLink[] = [
   { href: "/workspace/shop/handover", label: "Хүлээлгэн өгөх", group: "Ажил", icon: "handover", keywords: "olgolт huleelgen uguh handover qr", staff: true, count: "handover", tab: "Олгох" },
   { href: "/workspace/shop/deliveries", label: "Хүргэлт", group: "Ажил", icon: "truck", keywords: "hur gelt delivery driver", staff: true, count: "deliveries", tab: "Хүргэлт" },
   { href: "/workspace/shop/returns", label: "Буцаалт", group: "Ажил", icon: "return", keywords: "butsaalt refund", staff: true },
-  { href: "/workspace/shop/batches", label: "Ачааны багц", group: "Бараа ба агуулах", icon: "batch", keywords: "achaa bagts cargo" },
+  { href: "/workspace/shop/cargo", label: "Ачаа", group: "Бараа ба агуулах", icon: "batch", keywords: "achaa bagts cargo hevleh zamd irsen sms багц хэвлэх замд ирсэн" },
   { href: "/workspace/shop/products", label: "Бараа", group: "Бараа ба агуулах", icon: "products", keywords: "baraa product catalog" },
   { href: "/workspace/shop/preorders", label: "Урьдчилсан захиалга", group: "Бараа ба агуулах", icon: "calendar", keywords: "uridchilsan preorder" },
   { href: "/workspace/shop/ready", label: "Бэлэн бараа", group: "Бараа ба агуулах", icon: "stock", keywords: "belen stock aguu lah" },
@@ -79,9 +79,5 @@ export function workspaceHref(path: string, params: Record<string, string | null
   return `${pathname}${search.size ? `?${search}` : ""}${hash !== undefined ? `#${hash}` : ""}`;
 }
 
-export function normalizeWorkHref(href: string): string {
-  const batch = /^\/workspace\/shop\/batches\/([^/?#]+)$/.exec(href);
-  if (!batch) return href;
-  try { return workspaceHref("/workspace/shop/batches", { batch: decodeURIComponent(batch[1]!) }); }
-  catch { return "/workspace/shop/batches"; }
-}
+/** Хуучин «Ачааны багц»-ын холбоос «Ачаа» руу. */
+export const normalizeWorkHref = (href: string): string => (/^\/workspace\/shop\/batches(?:[/?#]|$)/.test(href) ? "/workspace/shop/cargo" : href);

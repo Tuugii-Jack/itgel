@@ -60,7 +60,7 @@ export function Shipped({ result, onUndone, onClose }: { result: ShipResult; onU
   return (
     <div role="status" className="mb-3.5 lg:mb-5">
       <Notice tone="ok" title={`${result.rounds} бараа «Замд» боллоо`} action={<span className="flex flex-wrap items-center gap-3"><Button size="sm" variant="outline" busyText="Буцааж байна…" onClick={undo}>Буцаах</Button><LinkButton onClick={onClose}>Хаах</LinkButton></span>}>
-        <span className="tnum">{result.pieces} ширхэг, <Link href={`/workspace/shop/batches?batch=${encodeURIComponent(result.batch.id)}`} prefetch={false} className="relative font-semibold wrap-anywhere">{result.batch.name}<LinkPending /></Link></span>
+        <span className="tnum">{result.pieces} ширхэг, <Link href="/workspace/shop/cargo?stage=transit" prefetch={false} className="relative font-semibold">Ачаанд харах<LinkPending /></Link></span>
         {error && <span className="mt-2 block"><ErrorNote>{error}</ErrorNote></span>}
       </Notice>
     </div>

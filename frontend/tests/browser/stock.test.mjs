@@ -1,11 +1,10 @@
-/** Олголт, хүргэлт, буцаалт, багц, бараагаар: ADMIN, STAFF хоёр эрхээр. Сервер хуурамч. Эхлээд `npm run build`. */
+/** Олголт, хүргэлт, буцаалт, бараагаар: ADMIN, STAFF хоёр эрхээр. Сервер хуурамч. Эхлээд `npm run build`. */
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
 import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { ADMIN, LONG, row } from "./admin.mjs";
-import { smsToken, stockServer, ubDay } from "./stock.mjs";
+import { stockServer, ubDay } from "./stock.mjs";
 
 let build, web, chrome, page;
 before(async () => {
@@ -35,16 +34,8 @@ const nearby = (text) => page.waitFor(`«${text}» алдаа`, (t) => [...docum
 const click = (selector) => page.waitFor(selector, (s) => { const e = document.querySelector(s); if (!e || e.disabled) return false; e.click(); return true; }, selector);
 /** Товчны төлөв: "off" дарж болохгүй, "on" болно, null байхгүй. */
 const button = (name) => page.eval((n) => { const e = [...document.querySelectorAll("button")].find((b) => b.getClientRects().length && (b.innerText.trim().startsWith(n) || b.getAttribute("aria-label")?.startsWith(n))); return e ? (e.disabled ? "off" : "on") : null; }, name);
-const set = (selector, value) => page.waitFor(selector, ([s, text]) => {
-  const field = document.querySelector(s);
-  if (!field || field.disabled) return false;
-  Object.getOwnPropertyDescriptor(field.constructor.prototype, "value").set.call(field, text);
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-  return true;
-}, [selector, value]);
 /** Таб: «Бараа 3» гэж тоотой нь эсвэл эхний үгээр нь. */
 const tab = (nav, name) => page.waitFor(`таб «${name}»`, ([label, start]) => { const found = [...document.querySelectorAll(`nav[aria-label="${label}"] button`)].find((e) => e.innerText.replace(/\s+/g, " ").trim().startsWith(start)); found?.click(); return Boolean(found); }, [nav, name]);
-const valueOf = (selector) => page.eval((s) => document.querySelector(s)?.value, selector);
 /** Утсан дээр хүснэгтгүй, хуудас яг дэлгэцийн өргөнтэй. `innerWidth`-тэй харьцуулахгүй: агуулга дагаж томордог. */
 let screen = 0;
 const flat = async () => {
@@ -52,15 +43,6 @@ const flat = async () => {
   if (width !== screen || tables > 0) console.log(`# өргөн ${width} / ${screen}, хүснэгт ${tables}`);
   return width === screen && tables === 0;
 };
-/** Хуудсан дотроо: товч гарч ирмэгц хагас секунд тасралтгүй дарна. Удаан машин дээр ч давхар даралтыг яг дуурайна. */
-const hammer = (name) => page.eval((n) => new Promise((done) => {
-  let seen = 0;
-  const timer = setInterval(() => {
-    const found = [...document.querySelectorAll("button")].find((e) => e.getClientRects().length && e.innerText.trim() === n);
-    if (found) { seen ||= Date.now(); found.click(); }
-    if (seen && Date.now() - seen > 500) { clearInterval(timer); done(true); }
-  }, 15);
-}), name);
 const refused = { status: 409, body: { error: { code: "CONFLICT", message: "Төлөв өөрчлөгдсөн байна." } } };
 const HIDDEN = ["Шалгах төлбөр", "Тайлан", "Данс руу", "5012344417", "Хаан банк", "Захиалга оруулах", "Ачааны багц", "Тохиргоо"];
 const hidesOffice = async (where) => { const text = await body(); for (const word of HIDDEN) assert.ok(!text.includes(word), `${where}: ${word}`); };
@@ -338,221 +320,6 @@ test("буцаалт: сар, өдөр, таб URL-д; нээхэд хоёр х�
   assert.match(decodeURIComponent(sent("GET", "/admin/returns").at(-1).query), /days=2026-03-10,2026-03-20/);
 });
 
-/* ---------- Багц ---------- */
-
-test("багцын жагсаалт: шүүлт, хуудас URL-д; нэг багцыг шууд нээхэд жагсаалт татахгүй, буцахад дахин татахгүй", async () => {
-  await open(stockServer({ batches: 30 }), "/batches?batch=b2");
-  await page.text("Энэ удаа ирсэн тоо");
-  assert.deepEqual(asked(), ["/admin/batches/b2"]);
-  await page.press("Ачааны багц", 1);
-  await page.text("23 ш дутуу");
-  assert.ok(await page.eval(() => document.querySelector('nav[aria-label="Ирэлт"]').innerText.replace(/\s+/g, " ").includes("Бүгд 34")));
-  const lists = () => sent("GET", "/admin/batches").length;
-  assert.equal(lists(), 1);
-  await page.press("Дараах");
-  await page.waitFor("2-р хуудас", () => new URLSearchParams(location.search).get("page") === "2");
-  await tab("Ирэлт", "Замд яваа 1");
-  await page.text("12-р сарын 3-р ачаа");
-  await gone("12-р сарын 1-р ачаа");
-  assert.equal(await page.eval(() => location.search), "?progress=in_transit", "шүүлт солиход эхний хуудас");
-  const before = lists();
-  await page.eval(() => [...document.querySelectorAll("main a, main button")].find((e) => e.innerText.trim() === "Нээх").click());
-  await page.text("Энэ удаа ирсэн тоо");
-  await page.eval(() => history.back());
-  await page.text("12-р сарын 3-р ачаа");
-  await sleep(200);
-  assert.equal(lists(), before);
-});
-
-test("ачаа хүлээн авах: хуваарилалтыг харсны дараа л бүртгэнэ, тоо солибол дахин шалгуулна, 5 даралт нэг хүсэлт", async () => {
-  const server = stockServer();
-  await open(server, "/batches?batch=b2", PHONE);
-  await page.text("Энэ удаа ирсэн тоо");
-  assert.ok(!(await body()).includes("120 см, цагаан\n5 захиалсан\n−"), "бүрэн ирсэн мөр тоолууртай биш");
-  await set('input[aria-label="Хувцасны өлгүүр тавиур 160 см, хар энэ удаа ирсэн"]', "3");
-  await page.press("Хэнд оногдохыг харах", 5);
-  await page.text("Д. Номин");
-  assert.equal(sent("POST", "/admin/batches/b2/arrivals/preview").length, 1);
-  await click('[role="group"][aria-label="Хувцасны өлгүүр тавиур 160 см, хар"] [aria-label="Нэмэх"]');
-  assert.notEqual(await button("Хүлээн авах, "), "on", "тоо солигдсон: хуучин хуваарилалтаар бүртгэхгүй");
-  // Давхар даралтын хоёр дахь нь: товч яг тэр байрлалдаа солигдсон, хуваарилалтыг хараахан уншаагүй.
-  const twice = hammer("Хүлээн авах, 4 ш");
-  await page.press("Хэнд оногдохыг харах");
-  await twice;
-  await sleep(500);
-  assert.deepEqual(sent("POST", "/admin/batches/b2/arrivals"), []);
-  server.fail = { status: 500, body: { error: { code: "INTERNAL", message: "Сервер завгүй байна." } } };
-  server.delay = 250;
-  await page.press("Хүлээн авах, 4 ш", 5);
-  await nearby("Сервер завгүй байна.");
-  assert.equal(await valueOf('input[aria-label="Хувцасны өлгүүр тавиур 160 см, хар энэ удаа ирсэн"]'), "4");
-  server.fail = null;
-  await page.press("Хүлээн авах, 4 ш", 5);
-  await page.waitFor("ирсэн", () => /Ирсэн\s*45 ш/.test(document.body.innerText));
-  const saved = sent("POST", "/admin/batches/b2/arrivals");
-  assert.equal(saved.length, 2);
-  assert.deepEqual(saved[1].body, { lines: [{ roundId: "g1", selections: { Сонголт: "160 см, хар" }, addQty: 4 }], expected: [{ roundId: "g1", selections: { Сонголт: "160 см, хар" }, arrivedQty: 8 }], notes: [] });
-});
-
-test("хариу ирсэн ч дэлгэц шинэчлэгдээгүй агшинд дарсан хоёр дахь даралт үйлдлийг давтахгүй", async () => {
-  const server = stockServer();
-  await open(server, "/batches?batch=b2", PHONE);
-  await page.text("Энэ удаа ирсэн тоо");
-  await set('input[aria-label="Хувцасны өлгүүр тавиур 160 см, хар энэ удаа ирсэн"]', "3");
-  // Удаан утас: React хариуг авсан ч зурах ажил нь хоцорно (scheduler MessageChannel-аар дарааллаа авдаг).
-  await page.eval(() => {
-    const send = MessagePort.prototype.postMessage;
-    MessagePort.prototype.postMessage = function (...args) { setTimeout(() => send.apply(this, args), 600); };
-  });
-  const previews = () => sent("POST", "/admin/batches/b2/arrivals/preview").length;
-  await page.press("Хэнд оногдохыг харах");
-  await sleep(250);
-  await page.sends("POST", "/admin/batches/b2/arrivals/preview");
-  assert.equal(previews(), 1);
-  await page.press("Хэнд оногдохыг харах");
-  await page.text("Д. Номин");
-  assert.equal(previews(), 1);
-});
-
-test("дутууг бүгдийг бөглөх, цэвэрлэх, нийт тоог шалтгаантай засах үйлдлүүд байсаар", async () => {
-  const server = stockServer();
-  await open(server, "/batches?batch=b2");
-  await page.text("Энэ удаа ирсэн тоо");
-  await page.press("Дутууг бүгдийг бөглөх");
-  await page.text("Нийт авах");
-  assert.ok(/Нийт авах\s*23 ш/.test(await body()));
-  await page.press("Цэвэрлэх");
-  assert.ok(/Нийт авах\s*0 ш/.test(await body()));
-  await page.press("Нийт тоог засах");
-  await set('input[aria-label="Хувцасны өлгүүр тавиур 160 см, хар нийт ирсэн"]', "7");
-  await page.press("Засвар хадгалах");
-  await nearby("шалтгаан");
-  assert.deepEqual(writes(), []);
-  await set('input[aria-label="Засварлах шалтгаан"]', "Буруу тоолсон");
-  await page.press("Засвар хадгалах", 5);
-  await page.waitFor("засагдсан", () => /Ирсэн\s*40 ш/.test(document.body.innerText));
-  assert.deepEqual(writes().map((r) => r.body), [{ lines: [{ roundId: "g1", selections: { Сонголт: "160 см, хар" }, arrivedQty: 7 }], seen: [{ roundId: "g1", selections: { Сонголт: "160 см, хар" }, arrivedQty: 8 }], reason: "Буруу тоолсон", notes: [] }]);
-});
-
-test("нийт тоог өөр ажилтан түрүүлж зассан бол шинэ тоог харуулна, бичсэн нь хэвээр", async () => {
-  const server = stockServer();
-  await open(server, "/batches?batch=b2");
-  await page.press("Нийт тоог засах");
-  const field = 'input[aria-label="Хувцасны өлгүүр тавиур 160 см, хар нийт ирсэн"]';
-  await set(field, "7");
-  await set('input[aria-label="Засварлах шалтгаан"]', "Буруу тоолсон");
-  server.batches.find((batch) => batch.id === "b2").products[0].variants[0].arrivedQty = 10;
-  await page.press("Засвар хадгалах");
-  await nearby("одоо 10");
-  assert.equal(await page.eval((selector) => document.querySelector(selector).value, field), "7");
-  await page.waitFor("шинэ тоо мөрөндөө", () => [...document.querySelectorAll("tbody tr")].some((e) => /160 см, хар/.test(e.innerText) && e.cells[2]?.innerText === "10"));
-  await page.press("Засвар хадгалах");
-  await page.waitFor("засагдсан", () => !document.body.innerText.includes("Нийт ирсэн тоог засах"));
-  assert.deepEqual(writes().map((r) => r.body.seen[0].arrivedQty), [8, 10]);
-});
-
-test("0 карготой сонголт эхний сонголтын үнээр харагдахгүй; зөвхөн өөрчилсөн барааг илгээнэ; хадгалаагүй үнэтэй багц шилжихгүй", async () => {
-  const server = stockServer();
-  const { products } = server.batches.find((batch) => batch.id === "b1");
-  products[0].variants[1].cargoFee = 0;
-  await open(server, "/batches?batch=b1&tab=cargo", PHONE);
-  const field = 'input[aria-label="Модон ор 160 × 200 нэгж карго"]';
-  await page.waitFor("карго маягт", (selector) => Boolean(document.querySelector(selector)), field);
-  assert.deepEqual([await valueOf(field), await valueOf(`input[aria-label="Модон ор ${products[0].variants[1].label} нэгж карго"]`)], ["5000", ""]);
-  await set(field, "7500");
-  await page.press("«Агуулахад» болгох");
-  await page.press("Тийм, шилжүүлэх");
-  await page.text("Карго үнийг бичсэн ч хадгалаагүй байна");
-  await gone("шат руу шилжүүлэх үү?");
-  assert.deepEqual(writes(), []);
-  await page.press("Карго хадгалах");
-  await page.press("Тийм, хадгалах", 5);
-  await gone("Карго үнийг хадгалах уу?");
-  await gone("Карго үнийг бичсэн ч хадгалаагүй байна");
-  const items = sent("POST", "/admin/batches/b1/cargo-fees")[0].body.items;
-  assert.deepEqual(items.map((item) => item.roundId), [products[0].roundId]);
-  assert.deepEqual(items[0].variants.slice(0, 2).map((v) => [v.cargoFee, v.seen]), [[7500, 5000], [0, 0]]);
-});
-
-test("карго хадгалах нь мөнгөний өөрчлөлт: асууна, алдаа дэргэд, таб солиход бичсэн нь хэвээр", async () => {
-  const server = stockServer();
-  await open(server, "/batches?batch=b1&tab=cargo", PHONE);
-  const field = 'input[aria-label="Модон ор 160 × 200 нэгж карго"]';
-  await set(field, "7500");
-  await tab("Ачааны ажлууд", "Бараа 1");
-  await tab("Ачааны ажлууд", "Карго");
-  // Хоёр таб дараалан дарахад сүүлчийнх нь үлдэнэ: хаяг нь зурагдсаны дараа тогтдог.
-  await page.waitFor("карго таб", () => location.search.includes("tab=cargo") && [...document.querySelectorAll("button")].some((e) => e.innerText.trim() === "Карго хадгалах" && e.getClientRects().length > 0));
-  assert.equal(await valueOf(field), "7500");
-  assert.ok(await flat());
-  await page.press("Карго хадгалах");
-  await page.text("460,000₮");
-  assert.deepEqual(writes(), []);
-  server.fail = refused;
-  server.delay = 250;
-  await page.press("Тийм, хадгалах", 5);
-  await nearby("Төлөв өөрчлөгдсөн байна.");
-  assert.equal(await valueOf(field), "7500");
-  server.fail = null;
-  await page.press("Тийм, хадгалах", 5);
-  await gone("Карго үнийг хадгалах уу?");
-  assert.equal(sent("POST", "/admin/batches/b1/cargo-fees").length, 2);
-  assert.deepEqual(sent("POST", "/admin/batches/b1/cargo-fees")[1].body.items[0].variants.map((v) => v.cargoFee), [7500, 5000]);
-});
-
-test("багцын шат солих, бараа салгах, захиалга хасах бүгд асууна", async () => {
-  const server = stockServer();
-  await open(server, "/batches?batch=b1");
-  await page.press("«Агуулахад» болгох");
-  await page.text("Агуулахад» шат руу шилжүүлэх үү?");
-  await page.press("Үгүй");
-  await tab("Ачааны ажлууд", "Бараа 1");
-  await page.press("Хасах");
-  await page.text("«Модон ор» барааг багцаас хасах уу?");
-  await page.press("Үгүй");
-  await tab("Ачааны ажлууд", "Захиалга");
-  await page.text("Тавиур 001ABC");
-  await page.eval(() => [...document.querySelectorAll("tbody tr")].find((e) => e.innerText.includes("Тавиур 001ABC")).querySelectorAll("button").forEach((e) => e.innerText.trim() === "Хасах" && e.click()));
-  await page.text(": багцаас хасах уу?");
-  assert.match(await body(), /Э\. Анужин, Тавиур 001ABC, \d+-р сарын \d+: багцаас хасах уу\?/);
-  assert.deepEqual(writes(), []);
-  server.delay = 200;
-  await page.press("Тийм, хасах", 5);
-  await page.text("Хассан захиалга");
-  assert.deepEqual(writes().map((r) => r.path), ["/admin/batches/b1/orders/o1/omit"]);
-  await page.press("«Агуулахад» болгох");
-  await page.press("Тийм, шилжүүлэх", 5);
-  await page.text("Шат буцаах");
-  assert.equal(sent("POST", "/admin/batches/b1/advance").length, 1);
-});
-
-test("багцын шат: бичигдсэн ч хариу нь тасарвал шинэ шатыг харуулна, хоёр шат алгасахгүй", async () => {
-  const server = stockServer();
-  await open(server, "/batches?batch=b1");
-  await page.press("«Агуулахад» болгох");
-  server.lose = 1;
-  await page.press("Тийм, шилжүүлэх", 5);
-  await page.text("Багцыг дахин уншлаа");
-  await page.text("«Дууссан» болгох");
-  assert.equal(server.batches.find((batch) => batch.id === "b1").stage, "AT_WAREHOUSE");
-  assert.deepEqual(sent("POST", "/admin/batches/b1/advance").map((r) => r.body), [{ from: "IN_TRANSIT" }]);
-});
-
-test("багц үүсгэсэн ч хариу нь тасарвал дахин дарахад хоёр дахь хоосон багц үүсэхгүй", async () => {
-  const server = stockServer();
-  await open(server, "/batches");
-  await page.text("Шинэ багц үүсгэх");
-  await page.eval(() => [...document.querySelectorAll("summary")].find((e) => e.innerText.includes("Шинэ багц үүсгэх")).click());
-  await set('input[placeholder^="Жишээ: 1-р сарын"]', "Шинэ ачаа");
-  server.lose = 1;
-  await page.press("Үүсгэх", 5);
-  await page.text("Дахин дарахад давхар үүсэхгүй");
-  await page.press("Үүсгэх", 3);
-  await page.waitFor("багц нээгдсэн", () => location.search.includes("batch="));
-  assert.equal(sent("POST", "/admin/batches").length, 1);
-  assert.equal(server.batches.filter((batch) => batch.name === "Шинэ ачаа").length, 1);
-});
-
 test("олголтын хариу хожуу ирэхэд энэ хооронд нээсэн дараагийн хүн хаагдахгүй", async () => {
   const server = stockServer();
   await open(server, "/handover?code=PH-000ABC");
@@ -566,119 +333,6 @@ test("олголтын хариу хожуу ирэхэд энэ хооронд 
   await sleep(1_100);
   assert.equal(await page.eval(() => new URLSearchParams(location.search).get("code")), "PH-002ABC");
   await page.text("Одоо өгөх бараа");
-});
-
-test("бөөн SMS: асуухад харсан хүмүүст л явна. Жагсаалт өөрчлөгдсөн бол илгээхгүй, дахин шалгуулна", async () => {
-  const server = stockServer();
-  await open(server, "/batches?batch=b2&tab=orders");
-  await page.press("Бүгдэд илгээх, 12 SMS");
-  await page.text("12 хүнд 12 SMS илгээх үү?");
-  assert.ok((await body()).includes("660₮"));
-  server.smsExtra = 3;
-  await hammer("Тийм, илгээх");
-  await nearby("Жагсаалт өөрчлөгдсөн");
-  assert.deepEqual(sent("POST", "/admin/batches/b2/arrival-sms"), [], "асуугаагүй 3 хүнд явах байсан");
-  await page.text("15 хүнд 15 SMS илгээх үү?");
-  await sleep(1_100);
-  server.delay = 150;
-  await page.press("Тийм, илгээх", 5);
-  await gone("SMS илгээх үү?");
-  const sends = sent("POST", "/admin/batches/b2/arrival-sms");
-  assert.deepEqual(sends.map((r) => r.body.orderIds.length), [8, 7], "багцаар, хүн бүрд нэг удаа");
-  assert.equal(new Set(sends.flatMap((r) => r.body.orderIds)).size, 15);
-  assert.equal(new Set(sends.map((r) => r.body.sendKey)).size, 1);
-  assert.equal(sends[0].body.previewToken.length, smsToken([]).length);
-});
-
-const numbers = (label) => page.waitFor(label, (name) => { const list = document.querySelector(`dl[aria-label="${name}"]`); return list && [...list.children].map((e) => `${e.querySelector("dt").innerText} ${e.querySelector("dd").innerText}`); }, label);
-/** Нэг хүн гурван захиалгатай ч нэг мөр; утасгүй, өмнө илгээсэн, бараа нь ирээгүй хүн. Сервер хүнээр нэгтгэнэ. */
-const mixed = (extra) => (draft) => ({
-  ...draft, template: true, priceEach: 70, ...extra,
-  recipients: [{ ...draft.recipients[0], customerId: "same", name: "Б. Давхар", phone: "99887766", orders: ["Модон ор", "Ширээ ба 1 бараа", "Модон ор"].map((goods, i) => ({ id: `s${i}`, goods, orderedAt: "2026-12-20T04:00:00.000Z" })) }, ...draft.recipients.slice(3)],
-  skipped: [["no_phone", "k1", "Утас алга"], ["already_sent", "k2", "Аль хэдийн илгээсэн"], ["not_arrived", "k3", "Бараа ирээгүй"]].map(([kind, customerId, reason], i) => ({ orderId: `z${i}`, customerId, name: `Алгассан ${i}`, phone: i ? "99001122" : null, orders: [{ id: `z${i}`, goods: "Аяга", orderedAt: "2026-12-20T04:00:00.000Z" }], kind, reason, status: null, error: null })),
-});
-
-test("бараа ирсэн SMS: илгээхээс өмнө хүн, дугаар, SMS, үнэ, дүн, алгасах шалтгаан; гурван захиалгатай хүнд нэг SMS; өргөн бүрт", async () => {
-  for (const width of [320, 390, 1280]) {
-    const server = stockServer();
-    server.smsDraft = mixed();
-    await open(server, "/batches?batch=b2&tab=orders", { width, height: 900 });
-    assert.deepEqual(await numbers("Илгээх SMS"), ["Хүн 10", "Дугаар 10", "SMS 10", "Нэг SMS 70₮", "Нийт дүн 700₮"]);
-    const text = await body();
-    for (const part of ["НӨАТ ороогүй", "3 захиалга: Модон ор, Ширээ ба 1 бараа", "Алгасах 3 хүн:", "утасгүй 1", "өмнө илгээсэн 1", "бараа ирээгүй 1"]) assert.ok(text.includes(part), part);
-    assert.ok(!text.includes("үлдэгдэл дууссан"));
-    assert.ok(!text.includes("нэгээс олон SMS"));
-    await page.press("Бүгдэд илгээх, 10 SMS");
-    await page.text("10 хүнд 10 SMS илгээх үү?");
-    await page.text("10 SMS, ойролцоогоор 700₮");
-    assert.ok(!(await page.eval(() => [...document.querySelectorAll("section")].find((e) => e.innerText.startsWith("Бараа ирсэн SMS")).innerText)).includes("PH-"));
-    if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/sms-${width}.png`, await page.screenshot());
-    assert.equal(await page.eval(() => document.documentElement.scrollWidth), width);
-    assert.deepEqual(writes(), []);
-    await page.close();
-    page = undefined;
-  }
-});
-
-test("бараа ирсэн SMS: үнэ мэдэгдэхгүй бол дүн зохиохгүй, урт бичвэр хоёр SMS", async () => {
-  const server = stockServer();
-  server.smsDraft = (draft) => ({ ...draft, priceEach: null, recipients: draft.recipients.map((row) => ({ ...row, segments: 2 })) });
-  server.smsReply = () => ({ spent: null });
-  await open(server, "/batches?batch=b2&tab=orders", PHONE);
-  assert.deepEqual(await numbers("Илгээх SMS"), ["Хүн 12", "Дугаар 12", "SMS 24", "Нэг SMS Үнэ мэдэгдэхгүй"]);
-  await page.press("Бүгдэд илгээх, 24 SMS");
-  await page.text("24 SMS. Үнэ нь мэдэгдэхгүй.");
-  await page.press("Тийм, илгээх");
-  assert.deepEqual(await numbers("Үр дүн"), ["Явсан 12", "Яваагүй 0", "Тодорхойгүй 0"]);
-  await page.text("зарцуулсан дүнг бичээгүй");
-});
-
-test("бараа ирсэн SMS: дууссаны дараа явсан, яваагүй, тодорхойгүй, зарцуулсан; үлдэгдэл дуусвал улаан анхааруулга", async () => {
-  const server = stockServer();
-  server.smsDraft = mixed();
-  // Эхний хэсэгт нэг яваагүй, хоёр нь хариугүй. Хоёр дахь хэсэгт үлдэгдэл дуусаж зогсоно.
-  let part = 0;
-  server.smsReply = (go) => ((part += 1) === 1 ? { sent: 5, pending: 5, unknown: 2, failed: [{ orderId: go[0].orderId, name: go[0].name, phone: go[0].phone, error: "Дугаар буруу" }], spent: 350 } : { sent: 1, pending: 1, unsent: 1, spent: 70, stopped: "verify.mn-ийн үлдэгдэл дууссан." });
-  await open(server, "/batches?batch=b2&tab=orders", PHONE);
-  await page.press("Бүгдэд илгээх, 10 SMS");
-  server.smsDraft = mixed();
-  await page.press("Тийм, илгээх");
-  assert.deepEqual(await numbers("Үр дүн"), ["Явсан 6", "Яваагүй 2", "Тодорхойгүй 2", "Зарцуулсан 420₮"]);
-  await page.text("явсан байж болно, тэгвэл 140₮ хүртэл нэмж хасагдана");
-  await nearby("үлдэгдэл дууссан");
-  await page.close();
-
-  const poor = stockServer();
-  poor.smsDraft = mixed({ lowBalance: true });
-  await open(poor, "/batches?batch=b2&tab=orders", PHONE);
-  await nearby("verify.mn-ийн үлдэгдэл дууссан байна");
-  assert.equal(await page.eval(() => document.querySelector('[role="alert"] a').href), "https://verify.mn/");
-  await page.press("Бүгдэд илгээх, 10 SMS");
-  await page.text("10 хүнд 10 SMS илгээх үү?");
-  await nearby("verify.mn-ийн үлдэгдэл дууссан байна");
-});
-
-test("бараа ирсэн SMS: хариу тасарвал явсан гэж ч, яваагүй гэж ч хэлэхгүй", async () => {
-  const server = stockServer();
-  server.smsDraft = mixed();
-  const { api } = server;
-  let chunk = 0;
-  server.api = (entry) => { const reply = api(entry); return entry.path.endsWith("/arrival-sms") && (chunk += 1) === 2 ? { drop: true } : reply; };
-  await open(server, "/batches?batch=b2&tab=orders", PHONE);
-  await page.press("Бүгдэд илгээх, 10 SMS");
-  await page.press("Тийм, илгээх");
-  assert.deepEqual(await numbers("Үр дүн"), ["Явсан 8", "Яваагүй 0", "Тодорхойгүй 2", "Зарцуулсан 440₮"]);
-  await nearby("8 / 10 дугаарын хүсэлт дууссан");
-});
-
-test("багцын дэлгэц утсанд: таб бүр хажуу тийш гүйхгүй, 240 захиалгатай ч нээгдэнэ", async () => {
-  await open(stockServer({ riders: 240 }), "/batches?batch=b1", { width: 360, height: 780 });
-  await page.text("Энэ удаа ирсэн тоо");
-  for (const [name, text] of [["Карго", "Карго хадгалах"], ["Бараа 1", "Бараа нэмэх"], ["Захиалга", "Тавиур 239ABC"], ["Түүх", "Ирэлт бүртгэсэн"]]) {
-    await tab("Ачааны ажлууд", name);
-    await page.text(text);
-    assert.ok(await flat(), name);
-  }
 });
 
 /* ---------- Бараагаар ---------- */
@@ -724,7 +378,7 @@ test("бараагаар: шүүлт солигдож байхад хуучин 
 
 /* ---------- Эрх ---------- */
 
-test("STAFF: барааг олгоно, хүргэлт, буцаалтыг зөвхөн харна; данс, тайлан, багц гарахгүй", async () => {
+test("STAFF: барааг олгоно, хүргэлт, буцаалтыг зөвхөн харна; данс, тайлан, ачаа гарахгүй", async () => {
   const server = stockServer({ role: "STAFF" });
   await open(server, "/handover?code=PH-000ABC");
   await page.text("Хүлээлгэн өгөх, 4 ш");
@@ -743,24 +397,24 @@ test("STAFF: барааг олгоно, хүргэлт, буцаалтыг зө�
   await page.goto(`${SHOP}/orders/by-product`);
   await page.text("Хувцасны өлгүүр тавиур");
   await hidesOffice("бараагаар");
-  await page.goto(`${SHOP}/batches`);
-  await page.waitFor("буцаагдсан", () => !location.pathname.endsWith("/batches"));
-  assert.deepEqual(page.requests.filter((r) => r.path.startsWith("/admin/batches")), []);
+  await page.goto(`${SHOP}/cargo`);
+  await page.waitFor("буцаагдсан", () => !location.pathname.endsWith("/cargo"));
+  assert.deepEqual(page.requests.filter((r) => /^\/admin\/(batches|cargo)/.test(r.path)), []);
   assert.equal(writes().length, 1);
 });
 
 test("360px: бүх жагсаалт карт, хажуу тийш гүйхгүй", async () => {
-  const server = stockServer({ arrivedCount: 60, deliveries: 60, payouts: 60, batches: 12 });
+  const server = stockServer({ arrivedCount: 60, deliveries: 60, payouts: 60 });
   const size = { width: 360, height: 780 };
   await open(server, "/handover", size);
-  for (const [path, text] of [["/handover", "Хүлээж байгаа"], ["/handover?code=PH-001ABC", "Одоо өгөх бараа"], ["/handover?tab=done", "О. Сувд"], ["/deliveries", "Хүннү хотхон"], ["/deliveries?tab=history", "Тавиур 000DEL"], [`/returns?month=${month}&days=${month}-20`, "148,500₮"], ["/batches", "23 ш дутуу"], ["/orders/by-product", "46 ш"], ["/orders/by-product?round=k0", "Үлдэгдэлтэй"]]) {
+  for (const [path, text] of [["/handover", "Хүлээж байгаа"], ["/handover?code=PH-001ABC", "Одоо өгөх бараа"], ["/handover?tab=done", "О. Сувд"], ["/deliveries", "Хүннү хотхон"], ["/deliveries?tab=history", "Тавиур 000DEL"], [`/returns?month=${month}&days=${month}-20`, "148,500₮"], ["/orders/by-product", "46 ш"], ["/orders/by-product?round=k0", "Үлдэгдэлтэй"]]) {
     await page.goto(SHOP + path);
     await page.text(text);
     assert.ok(await flat(), path);
   }
 });
 
-test("360px: хуваагдах зайгүй урт нэр, багц, бараа, хаягтай ч хуудас яг дэлгэцийн өргөнтэй", async () => {
+test("360px: хуваагдах зайгүй урт нэр, бараа, хаягтай ч хуудас яг дэлгэцийн өргөнтэй", async () => {
   const server = stockServer({ long: true });
   const wide = [];
   const check = async (name) => { await sleep(120); if (!(await flat())) wide.push(name); };
@@ -769,8 +423,6 @@ test("360px: хуваагдах зайгүй урт нэр, багц, бараа
     ["/handover", "Хүлээж байгаа"], ["/handover?code=PH-001ABC", "Одоо өгөх бараа"], ["/handover?q=9910", "хэрэглэгч олдлоо"], ["/handover?tab=done", "О. Сувд"],
     ["/deliveries", LONG.product, async () => { await page.press("Хэвлээд жолоочид өгөх (4)"); await page.text("өгсөн үү?"); await sleep(750); await page.press("Тийм, өгсөн"); }], ["/deliveries?stage=out", LONG.product, async () => { await page.eval(() => [...document.querySelectorAll("main article button")].find((e) => e.innerText.trim() === "Буцаж ирсэн").click()); await page.text("ирсэн үү?"); }], ["/deliveries?tab=history", LONG.product],
     [`/returns?month=${month}&days=${month}-20`, "148,500₮", async () => { await click('li input[type="checkbox"]'); await page.press("Шилжүүлсэн гэж тэмдэглэх"); }], [`/returns?month=${month}&days=${month}-20&tab=goods`, "297,000₮"],
-    ["/batches", "23 ш дутуу"], ["/batches?batch=b2", "Энэ удаа ирсэн", async () => { await page.press("Бүгдийг бөглөх"); await page.press("Хэнд оногдохыг харах"); await page.text("Э. Анужин"); }],
-    ["/batches?batch=b1&tab=cargo", "Карго хадгалах"], ["/batches?batch=b1&tab=products", "Бараа нэмэх", async () => { await page.press("Хасах"); }], ["/batches?batch=b2&tab=orders", "Тавиур 001ABC", async () => { await page.press("Бүгдэд илгээх, 12 SMS"); }], ["/batches?batch=b2&tab=history", "Ирэлт бүртгэсэн"],
     ["/orders/by-product", "46 ш", async () => { await page.press("Хэн авсныг харах"); await page.text("Бүх 38 хүн"); }], ["/orders/by-product?round=k0", "Үлдэгдэлтэй"],
   ]) {
     await page.goto(SHOP + path);

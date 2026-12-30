@@ -43,7 +43,6 @@ export const ShelfCard = memo(function ShelfCard({ round, product, onChanged, on
   const facts = [
     product.roundCount > 1 && `${round.roundNo}-р гаргалт`,
     !visible && round.status !== "HIDDEN" && PRODUCT_STATUS_LABEL[round.status],
-    round.batch?.name,
     !preorder && `Гарт очих: ${arrivalLabel(round)}`,
   ].filter(Boolean);
   return (
@@ -58,7 +57,7 @@ export const ShelfCard = memo(function ShelfCard({ round, product, onChanged, on
         <div className="tnum mt-0.5 text-[14px] text-ink-2">{round.customerCount > 0 ? `${round.customerCount} хүн, ${round.orderedQty} ш авсан` : "Захиалга алга"}</div>
         <div className="mt-2 border-t border-line pt-1.5">
           {expired
-            ? <Link href="/workspace/shop/batches" prefetch={false} className={`${buttonClass({ variant: "outline", size: "sm", full: true })} mt-1`}>Багцад дахин гаргах<LinkPending /></Link>
+            ? <Link href="/workspace/shop/cargo" prefetch={false} className={`${buttonClass({ variant: "outline", size: "sm", full: true })} mt-1`}>Ачаа руу очих<LinkPending /></Link>
             : <VisibleCheck checked={visible} label={visible ? "Харагдаж байна" : "Нуусан"} onChange={toggle} />}
           {error && <div className="mt-1.5"><ErrorNote>{error}</ErrorNote></div>}
           <Pressable aria-expanded={open} onClick={() => setOpen(!open)} className="mt-1 flex min-h-11 w-full items-center justify-between gap-2 rounded-[10px] text-left text-[15px] font-semibold text-secondary">Засах, харах<ChevronDown className={`size-[18px] shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden /></Pressable>

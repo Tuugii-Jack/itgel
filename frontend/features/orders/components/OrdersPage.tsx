@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Download, MoreHorizontal, Plus, Printer, Trash2 } from "lucide-react";
 import { OrderExportPanel } from "@/components/admin/OrderExportPanel";
 import { SearchField } from "@/components/admin/SearchField";
-import { ORDER_STATUS_LABEL, PageHead, Select } from "@/components/admin/shared";
+import { ORDER_STATUS_LABEL, PageHead } from "@/components/admin/shared";
 import { Button, buttonClass, Confirm, Empty, ErrorNote, IconButton, LinkPending, Skeleton, Stale, Tabs, type TabItem } from "@/components/ui";
 import { canViewReports, isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
@@ -77,7 +77,7 @@ function useOrdersState(visible: boolean) {
   return { ...data, filters, search, role: user?.role, canWrite: isFullAdmin(user?.role), full: canViewReports(user?.role), markChanged: useDeferredReload(data.reload, visible) };
 }
 
-function List({ plain, list, loading, fresh, moreLoading, error, summary, batches, selected, pick, toggle, load, reload, loadMore, filters, search, role, canWrite, full, onOpen, onPeopleChanged }: ReturnType<typeof useOrdersState> & { /** «Төлөөгүй», «Цуцлагдсан»: таб, шүүлт, олноор үйлдэлгүй. */ plain: boolean; onOpen: (id: string) => void; onPeopleChanged: () => void }) {
+function List({ plain, list, loading, fresh, moreLoading, error, summary, selected, pick, toggle, load, reload, loadMore, filters, search, role, canWrite, full, onOpen, onPeopleChanged }: ReturnType<typeof useOrdersState> & { /** «Төлөөгүй», «Цуцлагдсан»: таб, шүүлт, олноор үйлдэлгүй. */ plain: boolean; onOpen: (id: string) => void; onPeopleChanged: () => void }) {
   const toast = useToast();
   const [exportOpen, setExportOpen] = useState<ExportMode | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -129,7 +129,6 @@ function List({ plain, list, loading, fresh, moreLoading, error, summary, batche
   );
   const toolbar = (
     <>
-      {!deleted && <Select value={filters.batch} onChange={(value) => updateWorkspaceQuery({ ...STAY, batch: value || null })} placeholder="Бүх багц" options={batches.map((row) => ({ value: row.id, label: row.name }))} className="max-lg:basis-full lg:max-w-[180px] lg:border-[#d6d3d1] lg:font-semibold" />}
       <Button size="sm" variant={deleted ? "primary" : "outline"} aria-pressed={deleted} onClick={() => updateWorkspaceQuery({ ...STAY, ...CLEAR, batch: null, deleted: deleted ? null : "1" })}><Trash2 className="size-[18px]" aria-hidden />Устсан</Button>
       {files}
     </>
@@ -168,7 +167,7 @@ function List({ plain, list, loading, fresh, moreLoading, error, summary, batche
             <Button size="sm" variant="ghost" onClick={() => updateWorkspaceQuery({ ...STAY, q: null, batch: null })}>Шүүлт цэвэрлэх</Button>
           </div>
         )}
-        {!plain && canWrite && !deleted && <BulkBar rows={rows} selected={selected} fresh={fresh} batches={batches} pick={pick} reload={() => { onPeopleChanged(); return reload(); }} />}
+        {!plain && canWrite && !deleted && <BulkBar rows={rows} selected={selected} fresh={fresh} pick={pick} reload={() => { onPeopleChanged(); return reload(); }} />}
         {error && <div className="mb-3 lg:m-4"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
         <Stale busy={list !== null && (loading || !fresh) && !error}>
           {list === null ? !error && <div aria-hidden className="flex flex-col gap-2.5 lg:gap-0">{Array.from({ length: 8 }, (_, i) => <Skeleton key={i} className="h-[131px] rounded-[14px] lg:m-3 lg:h-[53px]" />)}</div>
@@ -182,7 +181,7 @@ function List({ plain, list, loading, fresh, moreLoading, error, summary, batche
 }
 
 /** Сонгосон захиалгуудын үйлдэл. Шүүлт солигдмогц сонголт хоосорч самбар алга болно. */
-function BulkBar({ rows, selected, fresh, batches, pick, reload }: Pick<ReturnType<typeof useOrdersState>, "selected" | "fresh" | "batches" | "pick" | "reload"> & { rows: AdminOrderRow[] }) {
+function BulkBar({ rows, selected, fresh, pick, reload }: Pick<ReturnType<typeof useOrdersState>, "selected" | "fresh" | "pick" | "reload"> & { rows: AdminOrderRow[] }) {
   const toast = useToast();
   /** Асуулт яг энэ сонголтод хамаарна: сонголт солигдвол өөрөө хаагдана. */
   const [askingFor, setAskingFor] = useState<string | null>(null);
@@ -220,11 +219,6 @@ function BulkBar({ rows, selected, fresh, batches, pick, reload }: Pick<ReturnTy
     if (result.failed.length > 0) setError(result.failed.map((row) => `${[row.name && customerNameLabel(row.name), row.title ?? "Захиалга"].filter(Boolean).join(", ")}: ${row.message}`).join(" "));
     return result.failed.map((row) => row.id);
   });
-  const addToBatch = (batchId: string) => run(async () => {
-    await adminApi.updateBatchOrders(batchId, { add: ids });
-    toast.success(`${ids.length} захиалга багцад нэмэгдлээ.`);
-    return [];
-  });
 
   if (selected.size === 0 && !running) return error ? <div className="mb-3 lg:m-4"><ErrorNote>{error}</ErrorNote></div> : null;
   return (
@@ -236,7 +230,6 @@ function BulkBar({ rows, selected, fresh, batches, pick, reload }: Pick<ReturnTy
         </Confirm>
       ) : (
         <>
-          <Select value="" onChange={(id) => { if (id) void addToBatch(id); }} disabled={running > 0} placeholder="Багцад нэмэх" options={batches.filter((row) => row.stage === "IN_TRANSIT").map((row) => ({ value: row.id, label: row.name }))} className="border-[#d6d3d1] font-semibold" />
           <Button size="sm" variant="danger" disabled={running > 0} onClick={() => setAskingFor(chosen)}>Цуцлах</Button>
           <Button size="sm" variant="ghost" disabled={running > 0} onClick={() => { setError(null); pick(() => new Set()); }}>Болих</Button>
         </>

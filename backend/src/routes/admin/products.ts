@@ -7,7 +7,7 @@ import { closeExpiredIfDue } from '../../cron/index.js';
 import { byName } from '../../lib/alphabet.js';
 import { combosOf, savedCombos } from '../../lib/combos.js';
 import { audit } from '../../lib/audit.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, gone, notFound } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, query, validate } from '../../middleware/validate.js';
 import { replaceRoundOptionPrices, type OptionPriceRow } from '../../lib/optionPrices.js';
@@ -315,13 +315,7 @@ adminProductsRouter.post(
       throw badRequest('Өмнөх гаргалт байхгүй тул үнийг заавал өгнө үү.');
     }
 
-    let batchId: string | null = body.batchId === undefined ? null : body.batchId;
-    if (batchId) {
-      const batch = await prisma.batch.findFirst({
-        where: { id: batchId, deletedAt: null, stage: 'IN_TRANSIT' },
-      });
-      if (!batch) throw badRequest('Багц олдсонгүй, эсвэл захиалга авах шатнаас гарсан.');
-    }
+    if (body.batchId) throw gone('Барааг ачаанд эндээс холбохгүй болсон. Хаагдсаны дараа «Ачаа» цэсээс «Замд болгох» дарна уу.');
 
     // Дугаарыг зөвхөн өсгөнө — устгасан тойргийн дугаарыг дахин ашиглахгүй.
     const maxNo = await prisma.productRound.aggregate({
@@ -340,7 +334,6 @@ adminProductsRouter.post(
       const created = await tx.productRound.create({
         data: {
           productId: product.id,
-          batchId,
           roundNo: (maxNo._max.roundNo ?? 0) + 1,
           costPrice,
           sellPrice,
@@ -374,7 +367,6 @@ adminProductsRouter.post(
         roundNo: round.roundNo,
         sellPrice,
         closeAt: round.closeAt,
-        batchId,
       },
     });
 

@@ -72,7 +72,7 @@ export const ORDER_EXPORT_COLUMNS: OrderExportColumn[] = [
   { key: "createdAt", label: "Огноо", group: "order" },
   { key: "statusLabel", label: "Төлөв", group: "order" },
   { key: "paymentLabel", label: "Төлбөр", group: "order" },
-  { key: "batchName", label: "Багц", group: "order" },
+  { key: "batchName", label: "Ачаа", group: "order" },
   { key: "note", label: "Тэмдэглэл", group: "order" },
   { key: "customerName", label: "Нэр", group: "customer" },
   { key: "customerPhone", label: "Утас", group: "customer" },
@@ -362,7 +362,7 @@ export function printOrders(
         );
       }
       if (on("batchName") && order.batch) {
-        customerBits.push(`<div>Багц: ${escHtml(order.batch.name)}</div>`);
+        customerBits.push(`<div>Ачаа: ${escHtml(order.batch.name)}</div>`);
       }
       const addr = deliveryAddress(order);
       if (on("deliveryAddress") && addr) {

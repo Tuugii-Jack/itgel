@@ -119,7 +119,7 @@ export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
     if (own) return own;
     if (path === "/admin/work/today" && !query.includes("card=")) return { delay: server.delay, body: { data: { day: new Date(Date.now() + 8 * 3_600_000).toISOString().slice(0, 10), cards: [
       card("collected_today", "Өнөөдөр орсон төлбөр", 9, 1284000), card("arrived_unhanded", "Ирсэн, олгоогүй", 14, 19, "/workspace/shop/handover"),
-      ...(full ? [card("money_exception", "Шалгах төлбөр", server.alerts.length, null, "/workspace/shop/payment-alerts"), card("short_cargo", "Дутуу ачаа", 1, null, "/workspace/shop/batches?progress=mismatch"), card("unlinked_batch", "Холбоос дутуу багц", 0), card("unpaid_itgel", "Итгэлд төлөөгүй тооцоо", 0, 0)] : []),
+      ...(full ? [card("money_exception", "Шалгах төлбөр", server.alerts.length, null, "/workspace/shop/payment-alerts"), card("short_cargo", "Дутуу ирсэн бараа", 1, null, "/workspace/shop/cargo?stage=transit"), card("unpaid_itgel", "Итгэлд төлөөгүй тооцоо", 0, 0)] : []),
       card("sms_failed", "Амжилтгүй SMS", 3), card("sms_unknown", "Төлөв тодорхойгүй SMS", 0),
     ] } } };
     if (path === "/admin/work/today") return { delay: server.delay, body: { data: server.orders.slice(0, 5).map((order) => ({ id: order.customer.id, title: order.customer.name, amount: 2, label: goodsName(order.code), href: `/workspace/shop/handover?person=${order.customer.id}`, at: order.createdAt })), meta: { total: 14, page: 1, pageSize: 30, pages: 1 } } };
@@ -127,7 +127,6 @@ export function adminServer({ role = "ADMIN", orders = FEW, more } = {}) {
     const alert = /^\/admin\/payment-alerts\/(\w+)\/resolve$/.exec(path);
     if (alert) return write(() => { server.alerts = server.alerts.filter((entry) => entry.id !== alert[1]); return { body: { data: { id: alert[1], orderId: null } } }; });
     if (path === "/admin/reports/summary") return { body: { data: { newOrders: count("NEW"), inTransit: count("IN_TRANSIT"), arrived: count("ARRIVED"), pendingDeliveries: 6, activeProducts: 3, paymentClaims: server.orders.filter((order) => order.paymentClaimedAt && order.dueAmount > 0).length } } };
-    if (path === "/admin/batches") return { body: { data: [batch], meta: { total: 1, page: 1, pages: 1 } } };
     if (path === "/admin/orders" && method === "GET") return list(query);
     if (path === "/admin/orders/people") return { delay: server.delay, ...people(server, query) };
     const who = /^\/admin\/orders\/people\/(\w+)$/.exec(path);

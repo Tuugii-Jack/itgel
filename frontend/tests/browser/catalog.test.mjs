@@ -4,6 +4,7 @@ import { after, afterEach, before, test } from "node:test";
 import { launchChrome, sleep } from "../helpers/chrome.mjs";
 import { copyBuild, startNext } from "../helpers/nextServer.mjs";
 import { ADMIN, adminServer } from "./admin.mjs";
+import { cargoServer } from "./cargo.mjs";
 import { catalogServer, COLOR, combos, SIZE, ubDate } from "./catalog.mjs";
 import { stockServer } from "./stock.mjs";
 
@@ -616,7 +617,9 @@ test("урьдчилсан: таб, хайлт URL-д, нэг хүсэлт, та
   await page.text("Ус буцалгагч");
   assert.deepEqual(asked(), ["/admin/products"]);
   const text = await body();
-  for (const word of ["6 цагийн дараа", "7 өдрийн дараа", "299,000₮", "245,000₮-с", "15 хүн, 19 ш", "4-р гаргалт", "12-р сарын 3-р ачаа"]) assert.ok(text.includes(word), word);
+  for (const word of ["6 цагийн дараа", "7 өдрийн дараа", "299,000₮", "245,000₮-с", "15 хүн, 19 ш", "4-р гаргалт"]) assert.ok(text.includes(word), word);
+  // Ачаа дэлгэцэд нэргүй: дотоод бүртгэл.
+  assert.ok(!text.includes("12-р сарын 3-р ачаа"));
   assert.match(text.replace(/\s+/g, " "), /Ажиллаж байгаа 2 Хаагдсан 1 Архив 1/);
   await click("Хаагдсан");
   await page.text("Модон ор");
@@ -625,7 +628,7 @@ test("урьдчилсан: таб, хайлт URL-д, нэг хүсэлт, та
   await page.goto(`${SHOP}/preorders?tab=archived&q=${encodeURIComponent("өлгүүр")}`);
   await page.text("3-р гаргалт");
   assert.ok(!(await body()).includes("Модон ор"));
-  assert.equal(await page.eval(() => document.querySelector('a[href*="batches?batch="]')?.getAttribute("href") ?? null), null);
+  assert.equal(await page.eval(() => document.querySelector('a[href*="batches"]')?.getAttribute("href") ?? null), null);
 });
 
 test("урьдчилсан: хоцорсон хайлтын хариу шинийг дарахгүй, солигдож байхад товч түгжээтэй", async () => {
@@ -729,7 +732,6 @@ test("гаргалт засах: зөвхөн өөрчилсөн талбар я
 
 test("багц нь дууссан гаргалтын тэмдэглэлийг засаж болно", async () => {
   await open(catalogServer(), "/preorders?tab=closed&edit=r6");
-  await page.text("11-р сарын 1-р ачаа (хаагдсан)");
   await set("Дотоод тэмдэглэл", "шинэ");
   await page.press("Хадгалах");
   await page.text("Гаргалт хадгалагдлаа.");
@@ -743,7 +745,7 @@ test("гаргалт хаах: төлөөгүй захиалга цуцлагд�
   await set("Гаргалтын төлөв", "CLOSED");
   await page.press("Хадгалах");
   await page.text("Захиалга авахаа зогсоох уу?");
-  await page.text("Төлөөгүй захиалга цуцлагдана. Төлсөн нь ачааны багцад орох хүртлээ «Захиалсан» хэвээр.");
+  await page.text("Төлөөгүй захиалга цуцлагдана. Төлсөн нь «Замд» болох хүртлээ «Захиалсан» хэвээр.");
   assert.deepEqual(writes(), []);
   await page.press("Тийм, хаах", 5);
   await page.text("Гаргалт хадгалагдлаа.");
@@ -907,14 +909,14 @@ test("ангилал: алдаа мөрөндөө, бичсэн нэр хэвэ�
 
 /* ---------- Нийтлэг алдаа ---------- */
 
-/** Захиалга, багц, бараагаар хуудсууд ижил аргаар татдаг: сүлжээ удаан үед буруу таб дараад буцахад жагсаалт түгжигдэж байсан. */
-test("захиалга, багц, бараагаар: шүүлтээ хариу иртэл буцаахад жагсаалт түгжээтэй үлдэхгүй", async (t) => {
+/** Захиалга, ачаа, бараагаар хуудсууд ижил аргаар татдаг: сүлжээ удаан үед буруу таб дараад буцахад жагсаалт түгжигдэж байсан. */
+test("захиалга, ачаа, бараагаар: шүүлтээ хариу иртэл буцаахад жагсаалт түгжээтэй үлдэхгүй", async (t) => {
   const pages = [
     ["?list=1", adminServer(), "Төлөв", "Төлөөгүй", "Бүгд", "Тавиур 002ABC"],
-    ["/batches", stockServer(), "Ирэлт", "Замд", "Бүгд", "12-р сарын 2-р ачаа"],
+    ["/cargo", cargoServer(), "Ачааны алхам", "2", "1", "Өчигдөр хаагдсан"],
     ["/orders/by-product?closed=all", stockServer(), "Гаргалтын шүүлт", "Захиалга авч байгаа", "Бүгд", "Хувцасны өлгүүр тавиур"],
   ];
-  const tab = (nav, name) => page.waitFor(`таб «${name}»`, ([label, start]) => { const found = [...document.querySelectorAll("nav button[aria-pressed]")].filter((e) => !label || e.closest("nav").getAttribute("aria-label") === label).find((e) => e.innerText.trim().startsWith(start)); found?.click(); return Boolean(found); }, [nav, name]);
+  const tab = (nav, name) => page.waitFor(`таб «${name}»`, ([label, start]) => { const found = [...document.querySelectorAll("nav button")].filter((e) => !label || e.closest("nav").getAttribute("aria-label") === label).find((e) => e.innerText.trim().startsWith(start)); found?.click(); return Boolean(found); }, [nav, name]);
   for (const [path, server, nav, other, first, row] of pages) {
     await t.test(path, async () => {
       await open(server, path === "/" ? "" : path);
