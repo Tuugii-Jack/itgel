@@ -2,11 +2,11 @@ import type { Prisma } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { byName } from '../lib/alphabet.js';
 import { shopRoundWhere } from '../lib/roundShop.js';
-import { SKU_STOCKS } from '../lib/skuStock.js';
 import { publicProduct } from './serialize.js';
 import { districtList, districtNames, getSettingsCached, publicLeasingOf } from './settings.js';
 import { qpayPublicStatus, leasingQpayPublicStatus } from './qpay.js';
 import { hasPublicLeasingContact, publicLeasingContactOf } from '../lib/leasingContact.js';
+import { SKU_STOCKS } from '../lib/skuStock.js';
 import {
   indexExpiredReserved,
   loadExpiredReservedHolds,
