@@ -12,7 +12,7 @@ import { Slant, type Tone } from "./slant";
 export { ChoiceCard, ChoiceGroup, Stepper, Tabs, type TabItem } from "./choice";
 export { ActionBar, AskButton, Confirm, ErrorNote, Notice, Skeleton, Stale } from "./feedback";
 export { Field, Input, Select, Textarea, Toggle } from "./field";
-export { BottomNav, LinkPending, type BottomNavItem } from "./nav";
+export { BottomNav, countText, LinkPending, type BottomNavItem } from "./nav";
 export { Button, buttonClass, IconButton, LinkButton, Pressable, Spinner } from "./press";
 export { Badge, ProgressStrip, Slant, type Tone } from "./slant";
 

@@ -277,12 +277,12 @@ test("төлсний дараах хуудас: бэлэн бараанд ава
 for (const size of [{ width: 390, height: 844 }, { width: 1280, height: 900 }]) {
   test(`${size.width}: төлсний дараах хуудас: дүн, бараа бүр байдал, өдөртэйгээ, утас нэрээ хэлнэ; код, хуулах товч, QR байхгүй`, async () => {
     const item = (id, name, extra) => ({ id, productId: id, roundId: id, name, qty: 1, total: 100000, selections: {}, cancelled: false, arrivedQty: 0, itemStatus: "waiting", ...extra });
-    const order = { ...myOrder("PH-PAID11", 1), subtotal: 200000, paidAmount: 200000, items: [item("a", "Модон ор"), item("b", "Аяга", { arrivedQty: 1, itemStatus: "arrived" })] };
+    const order = { ...myOrder("PH-PAID11", 1), subtotal: 200000, paidAmount: 200000, items: [item("a", "Модон ор"), item("b", "Аяга", { arrivedQty: 1, itemStatus: "arrived" }), item("c", "Зуух", { onTheWay: true })] };
     Object.assign(order.nextAction, { etaFrom: "2027-01-10T04:00:00.000Z", etaTo: "2027-01-14T04:00:00.000Z" });
     await open({ dynamic: ({ path: at }) => (at === "/orders/PH-PAID11" ? { body: { data: order } } : null) }, { path: "/success/PH-PAID11", ...size });
     await page.text("Төлбөр орлоо, баярлалаа");
     const text = await page.eval(() => document.querySelector("main").innerText);
-    for (const words of ["200,000₮ төлсөн.", "Бараагаа авахдаа утасны дугаар, нэрээ хэлнэ.", "Модон ор", "1-р сарын 10-14-нд ирнэ.", "Аяга", "Бэлэн байна."]) assert.ok(text.includes(words), words);
+    for (const words of ["200,000₮ төлсөн.", "Бараагаа авахдаа утасны дугаар, нэрээ хэлнэ.", "Модон ор", "1-р сарын 10-14-нд ирнэ.", "Аяга", "Бэлэн байна.", "Зуух", "Замд. Ирэхэд SMS очно."]) assert.ok(text.includes(words), words);
     assert.deepEqual(await page.eval(() => [document.querySelectorAll("main [role=img], main svg[shape-rendering]").length, [...document.querySelectorAll("main button")].map((e) => e.innerText)]), [0, []], "QR, хуулах товч байхгүй");
     assert.equal(await page.eval(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
     if (process.env.SHOTS) (await import("node:fs")).writeFileSync(`${process.env.SHOTS}/paid-${size.width}.png`, await page.screenshot());

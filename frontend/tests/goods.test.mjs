@@ -5,7 +5,7 @@ import "./helpers/tsImports.mjs";
 const { balanceText, deliveryLine, GOODS_STEPS, GOODS_TABS, goodsLine, goodsTabOf } = await import("../features/orders/lib/goods.ts");
 const { stepOf } = await import("../features/orders/lib/states.ts");
 
-const row = (state, stateLabel, extra = {}) => ({ state, stateLabel, states: [{ state, qty: 1 }], at: "2026-12-27T04:00:00.000Z", eta: null, refundPayoutOn: null, refundPaid: false, ...extra });
+const row = (state, stateLabel, extra = {}) => ({ state, stateLabel, states: [{ state, qty: 1 }], at: "2026-12-27T04:00:00.000Z", refundPayoutOn: null, refundPaid: false, ...extra });
 
 test("дөрвөн нүд: танихгүй утга «Бүгд»", () => {
   assert.deepEqual(GOODS_TABS.map((tab) => tab.label), ["Бүгд", "Захиалсан", "Ирсэн", "Авсан"]);
@@ -13,9 +13,9 @@ test("дөрвөн нүд: танихгүй утга «Бүгд»", () => {
   assert.deepEqual([...GOODS_STEPS], ["Захиалсан", "Замд", "Ирсэн", "Авсан"]);
 });
 
-test("төлөв, огноо нэг мөрөнд; ирэх хугацаа мэдэгдэж байвал тэрийг", () => {
+test("төлөв, огноо нэг мөрөнд; замд яваа бараанд ирэх өдөр хэлэхгүй", () => {
   assert.deepEqual(goodsLine(row("ORDERED", "Захиалсан")), { tone: "info", text: "Захиалсан, 12-р сарын 27" });
-  assert.deepEqual(goodsLine(row("ON_THE_WAY", "Замд", { eta: { from: "2027-01-05T04:00:00.000Z", to: null } })), { tone: "info", text: "Замд, 1-р сарын 5-нд ирнэ" });
+  assert.deepEqual(goodsLine(row("ON_THE_WAY", "Замд", { eta: { from: "2027-01-05T04:00:00.000Z", to: null } })), { tone: "info", text: "Замд. Ирэхэд SMS очно" });
   assert.equal(goodsLine(row("ARRIVED", "Ирсэн", { at: null })).text, "Ирсэн");
   assert.equal(goodsLine(row("TAKEN", "Авсан")).text, "Авсан, 12-р сарын 27");
   // Ширхэг нь өөр төлөвтэй бол нэг огноо бүгдэд хамаарахгүй.

@@ -35,6 +35,15 @@ const IN_TAB: Record<GoodsTab, Prisma.Sql> = {
   all: Prisma.sql`TRUE`, ordered: Prisma.sql`g.live AND g.waiting`, arrived: Prisma.sql`g.live AND g.here`, taken: Prisma.sql`g.live AND g.taken`,
 };
 
+/** Нүд бүрийн тоо. Утасны доод цэс, толгойн улаан тоо (`/me`-ийн `arrivedCount`) мөн эндээс: хоёр тоо зөрөхгүй. */
+export async function goodsCounts(customerId: string): Promise<Record<GoodsTab, number>> {
+  const [row] = await prisma.$queryRaw<Record<GoodsTab, number>[]>`
+    SELECT COUNT(*)::int AS "all", COUNT(*) FILTER (WHERE ${IN_TAB.ordered})::int AS ordered,
+           COUNT(*) FILTER (WHERE ${IN_TAB.arrived})::int AS arrived, COUNT(*) FILTER (WHERE ${IN_TAB.taken})::int AS taken
+    FROM (${goodsOf(customerId)}) g`;
+  return row!;
+}
+
 const ROW = {
   product: LINE_PRODUCT,
   round: { select: { batchId: true, closeAt: true, batch: { select: { etaFrom: true, etaTo: true } } } },
@@ -69,7 +78,7 @@ function goodsRow(row: Row, courier: number, paidIds: ReadonlySet<string>) {
     stateLabel: partsText(parts, CUSTOMER_STATE_LABEL),
     /** Тэр төлөвт орсон өдөр. Мэдэгдэхгүй бол null. */
     at: toIso(whenOf(state, row)),
-    /** Замд яваа барааны багцын ирэх хугацаа. */
+    /** Багцын ирэх хугацаа. Дэлгүүрт харуулахгүй: замд яваа бараанд «Ирэхэд SMS очно» гэнэ. */
     eta: state === 'ON_THE_WAY' && row.round.batch?.etaFrom ? { from: row.round.batch.etaFrom.toISOString(), to: toIso(row.round.batch.etaTo) } : null,
     /** Хүргүүлэхээр сонгосон ширхэг: `out` нь жолоочид өгсөн, үлдсэн нь бэлдэгдэж байна. */
     delivery: delivering > 0 ? { qty: delivering, out: Math.min(delivering, courier) } : null,
@@ -111,11 +120,8 @@ function balancesOf(order: Prisma.OrderGetPayload<{ include: typeof LIVE_ORDER }
 }
 
 export async function customerGoods(customerId: string, q: { state: GoodsTab; page: number; pageSize: number }, gaps: number[] | null) {
-  const [counted, ids, open] = await Promise.all([
-    prisma.$queryRaw<Record<GoodsTab, number>[]>`
-      SELECT COUNT(*)::int AS "all", COUNT(*) FILTER (WHERE ${IN_TAB.ordered})::int AS ordered,
-             COUNT(*) FILTER (WHERE ${IN_TAB.arrived})::int AS arrived, COUNT(*) FILTER (WHERE ${IN_TAB.taken})::int AS taken
-      FROM (${goodsOf(customerId)}) g`,
+  const [counts, ids, open] = await Promise.all([
+    goodsCounts(customerId),
     prisma.$queryRaw<{ id: string }[]>`
       SELECT g.id FROM (${goodsOf(customerId)}) g WHERE ${IN_TAB[q.state]}
       ORDER BY g.at DESC, g.id DESC LIMIT ${q.pageSize} OFFSET ${(q.page - 1) * q.pageSize}`,
@@ -131,7 +137,7 @@ export async function customerGoods(customerId: string, q: { state: GoodsTab; pa
     paidRefundIds(customerId, [...new Set(rows.flatMap((row) => row.order.payments.map((refund) => payoutDateForReturn(refund.createdAt))))]),
   ]);
   const byId = new Map(rows.map((row) => [row.id, row]));
-  const counts = counted[0]!, total = counts[q.state];
+  const total = counts[q.state];
 
   const toPay = open.filter(paysNow);
   const choosable = open.filter((order) => orderCanChooseFulfilment(order) && !leasingHoldsGoods(order));

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect } from "react";
 import { ProductImage } from "@/components/ProductImage";
 import { OrderThumb } from "@/components/shop/OrderThumb";
-import { Badge, Button, buttonClass, Empty, ErrorNote, LinkButton, LinkPending, Pressable, Skeleton, Stale } from "@/components/ui";
+import { Badge, Button, buttonClass, countText, Empty, ErrorNote, LinkButton, LinkPending, Pressable, Skeleton, Stale } from "@/components/ui";
 import { BagIcon, BoxIcon, NextIcon } from "@/components/ui/icons";
 import { money } from "@/lib/format";
 import { selectionValues } from "@/lib/options";
@@ -17,10 +17,10 @@ import { collectPayHref } from "../../lib/collect";
 import { CollectPage } from "../CollectPage";
 
 /** Захиалсан бүх бараа нэг жагсаалтад, шинэ нь дээрээ. Төлөгдөөгүй нь энд биш, сагсанд. */
-export function MyGoods() {
+export function MyGoods({ customerId }: { customerId: string }) {
   const [state, setState] = useWorkspaceQuery("state");
   const tab = goodsTabOf(state);
-  const { list, fresh, error, load, more } = useGoodsList(tab);
+  const { list, fresh, error, arrived, load, more } = useGoodsList(tab, customerId);
   const [collect] = useWorkspaceQuery("collect"), collecting = collect === "1" || collect === "change";
   const navigate = useNavigate();
   // Авах хуудаснаас буцахад (утасны буцах товчоор ч) жагсаалт шинэчлэгдэнэ.
@@ -35,7 +35,7 @@ export function MyGoods() {
       {list?.toPay && <ToPay amount={list.toPay.amount} onPay={() => navigate(collectPayHref(list.toPay!.codes))} onChange={() => open("change")} />}
       {list && list.arrived.count > 0 && <Arrived arrived={list.arrived} onCollect={() => open("1")} />}
       {list?.balances.map((row) => <Balance key={`${row.orderCode}-${row.kind}`} row={row} />)}
-      <Tiles tab={tab} counts={list?.meta.counts} onPick={(next) => setState(next === "all" ? null : next)} />
+      <Tiles tab={tab} counts={list && { ...list.meta.counts, arrived }} onPick={(next) => setState(next === "all" ? null : next)} />
       {error && <div className="mb-5"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
       {!list ? !error && <GoodsSkeleton /> : (
         <Stale busy={!fresh && !error}>
@@ -96,14 +96,14 @@ function Balance({ row }: { row: GoodsBalance }) {
   );
 }
 
-function Tiles({ tab, counts, onPick }: { tab: GoodsTab; counts?: Record<GoodsTab, number>; onPick: (tab: GoodsTab) => void }) {
+function Tiles({ tab, counts, onPick }: { tab: GoodsTab; counts: Record<GoodsTab, number> | null; onPick: (tab: GoodsTab) => void }) {
   return (
     <div role="group" aria-label="Төлөвөөр шүүх" className="mb-5 grid grid-cols-4 gap-2 lg:gap-3">
       {GOODS_TABS.map(({ key, label }) => {
         const on = key === tab;
         return (
           <Pressable key={key} aria-pressed={on} onClick={() => onPick(key)} className={`flex min-h-[72px] min-w-0 flex-col items-center justify-center gap-0.5 rounded-[14px] border px-1 text-center ${on ? "border-secondary bg-primary-soft text-secondary" : "border-line bg-bg text-ink"}`}>
-            <span className="tnum text-[22px] leading-none font-extrabold">{counts ? counts[key] : <span className="text-ink-2">…</span>}</span>
+            <span className={`tnum text-[22px] leading-none font-extrabold ${key === "arrived" && counts?.arrived ? "min-w-8 rounded-full bg-danger px-2 py-1 text-[18px]! text-white" : ""}`}>{counts ? (key === "arrived" ? countText(counts.arrived) : counts[key]) : <span className="text-ink-2">…</span>}</span>
             <span className={`text-[13px] leading-tight sm:text-[15px] ${on ? "font-bold" : "font-medium text-ink-2"}`}>{label}</span>
           </Pressable>
         );

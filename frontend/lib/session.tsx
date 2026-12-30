@@ -11,6 +11,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { usePathname } from "next/navigation";
 import {
   adminApi,
   api,
@@ -23,6 +24,7 @@ import {
   startSession,
   watchOtherTabs,
 } from "./api";
+import { arrivedTicket, setArrivedCount, useArrivedCount } from "./arrivedCount";
 import { clearCheckoutDraft } from "./checkoutDraft";
 import { clearCheckoutIdempotencyKey } from "./checkoutIdempotency";
 import { useToast } from "./toast";
@@ -50,6 +52,8 @@ export const isNamed = (me: Me | null): me is Me => Boolean(me?.name?.trim());
 
 /** /me унасны дараа өөрөө дахин оролдох хугацаа, мс. Саад удаан үргэлжилбэл сервер рүү цувуулахгүй. */
 const RETRY_MS = [4_000, 8_000, 15_000, 30_000];
+/** Хуудас руу буцаж ороход энэ хугацаанаас ойрхон дахин асуухгүй. */
+const STALE_MS = 60_000;
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<Me | null>(null);
@@ -60,10 +64,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   /** Өөр tab дээр хүн солигдоход нэмэгдэж, доторх бүх төлвийг шинээр эхлүүлнэ. */
   const [identity, setIdentity] = useState(0);
   const refreshVersion = useRef(0);
+  /** Хамгийн сүүлд `/me` асуусан цаг. */
+  const askedAt = useRef(0);
   const toast = useToast();
 
   const refresh = useCallback(async () => {
-    const version = ++refreshVersion.current;
+    const version = ++refreshVersion.current, ticket = arrivedTicket();
+    askedAt.current = Date.now();
     const session = readSession("customer");
     const isCurrent = () =>
       version === refreshVersion.current && session === readSession("customer");
@@ -72,6 +79,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       const next = await (session ? api.me() : null);
       if (!isCurrent()) return;
       setMe(next);
+      if (next) setArrivedCount(ticket, next.id, next.arrivedCount ?? 0);
       setFailures(0);
       if (readSession("admin")) {
         try {
@@ -114,6 +122,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       document.removeEventListener("visibilitychange", again);
     };
   }, [failures, refresh]);
+
+  // Таб руу буцаж ороход шинэчилнэ: бараа ирсэн, авсан байж болно. Минутад нэгээс олонгүй. Зочинд хүсэлт явахгүй. Саадтай үед дээрх нь асууна.
+  const watching = me !== null && failures === 0;
+  const refreshStale = useCallback(() => {
+    if (document.visibilityState === "visible" && Date.now() - askedAt.current >= STALE_MS) void refresh();
+  }, [refresh]);
+  useEffect(() => {
+    if (!watching) return;
+    document.addEventListener("visibilitychange", refreshStale);
+    window.addEventListener("pageshow", refreshStale);
+    return () => {
+      document.removeEventListener("visibilitychange", refreshStale);
+      window.removeEventListener("pageshow", refreshStale);
+    };
+  }, [watching, refreshStale]);
 
   useEffect(() => {
     let active = true;
@@ -185,9 +208,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   return (
     <Ctx.Provider value={value}>
+      <TakenGoods onMove={refreshStale} />
       <Fragment key={identity}>{children}</Fragment>
     </Ctx.Provider>
   );
+}
+
+/** Ирсэн бараатай хүн хуудас солиход тоог шинэчилнэ: бараагаа дэлгүүрт аваад табаа хаагаагүй байж болно. Бусад хүнд нэмэлт хүсэлт явахгүй. */
+function TakenGoods({ onMove }: { onMove: () => void }) {
+  const path = usePathname(), waiting = useArrivedCount() > 0;
+  const seen = useRef(path);
+  useEffect(() => {
+    if (seen.current === path) return;
+    seen.current = path;
+    if (waiting) onMove();
+  }, [path, waiting, onMove]);
+  return null;
 }
 
 export function useSession(): Session {
