@@ -11,7 +11,7 @@ import { readCheckoutIdempotencyKey } from "../../lib/checkoutIdempotency.js";
 import { cartPieces, customerCart, changeCartOrder, removeFromCart } from "../../modules/orders/cart.js";
 import { MAX_LINE_QTY, setCartLine } from "../../modules/orders/cartLines.js";
 import { issueCombinedQr, MAX_COMBINED, verifyCombinedQr } from "../../modules/orders/combinedQr.js";
-import { customerGoods, GOODS_TABS, type GoodsTab } from "../../modules/orders/goods.js";
+import { customerGoods, goodsCounts, GOODS_TABS, type GoodsTab } from "../../modules/orders/goods.js";
 import { qtyWithCourier } from "../../modules/deliveries/withCourier.js";
 import { computeTotals, paymentState } from "../../services/money.js";
 import { serializeLeasing } from "../../lib/leasing.js";
@@ -123,8 +123,8 @@ publicMeRouter.get(
       where: { id: req.auth!.sub },
     });
     if (!customer) throw notFound("Хэрэглэгч олдсонгүй.");
-    const [workspace, cartCount] = await Promise.all([peekWorkspace(customer.phone), cartPieces(customer.id)]);
-    res.json({ data: { ...serializeCustomer(customer), workspace, cartCount } });
+    const [workspace, cartCount, goods] = await Promise.all([peekWorkspace(customer.phone), cartPieces(customer.id), goodsCounts(customer.id)]);
+    res.json({ data: { ...serializeCustomer(customer), workspace, cartCount, arrivedCount: goods.arrived } });
   }),
 );
 

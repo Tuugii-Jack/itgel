@@ -8,7 +8,7 @@ import { GoodsSkeleton, MyGoods } from "./MyGoods";
 /** Доод цэсний «Миний захиалга». Нэвтрээгүй хүн шууд утсаараа нэвтэрнэ: код бичих хэсэг байхгүй. */
 export function MyGoodsPage() {
   const { me, loading } = useSession();
-  if (isNamed(me)) return <MyGoods key={me.id} />;
+  if (isNamed(me)) return <MyGoods key={me.id} customerId={me.id} />;
   if (loading) return <div className="mx-auto w-full max-w-[860px] px-4 pt-[18px] pb-10 lg:px-6 lg:pt-11 lg:pb-20"><Skeleton className="mb-7 h-9 w-56 lg:h-12" /><GoodsSkeleton /></div>;
   return (
     <SignInPage back="/">

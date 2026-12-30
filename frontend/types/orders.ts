@@ -190,7 +190,6 @@ export interface CustomerGoods {
   step: number;
   stateLabel: string;
   at: string | null;
-  eta: { from: string; to: string | null } | null;
   delivery: { qty: number; out: number } | null;
   /** Сонгосон авах арга. `canRechoose` — жолоочид өгөөгүй тул сольж болно. */
   method: Fulfilment | null;

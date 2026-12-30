@@ -98,6 +98,41 @@ describe('өөр өөр захиалгын барааг хамт', () => {
   });
 });
 
+describe('ирсэн барааны улаан тоо', () => {
+  it('`/me`-ийн тоо «Ирсэн» нүдний тоо, жагсаалтын мөртэй үргэлж тэнцүү', async () => {
+    const same = async (who: Customer) => {
+      const token = signCustomerToken({ sub: who.id, email: null, phone: who.phone, tv: who.tokenVersion });
+      const [me, list] = await Promise.all(['/me', '/me/goods?state=arrived&pageSize=50'].map(async (path) => (await (await fetch(`${app.url}/api${path}`, { headers: { 'X-Forwarded-For': randomIp(), Authorization: `Bearer ${token}` } })).json()) as any));
+      expect([list.meta.counts.arrived, list.data.length], 'жагсаалт').toEqual([me.data.arrivedCount, me.data.arrivedCount]);
+      return me.data.arrivedCount as number;
+    };
+    const first = await order(null, [{}, { qty: 3, arrivedQty: 1 }, { arrivedQty: 0 }]), who = first.customer;
+    expect(await same(who)).toBe(2);
+    // Замд, төлөөгүй, цуцалсан, устгасан, өөр хүнийх тооцогдохгүй; лизингийнх, хүргүүлэхээр сонгосон нь ирсэн хэвээр.
+    await order(who, [{ arrivedQty: 0 }], { status: 'IN_TRANSIT' });
+    await order(who, [{ arrivedQty: 0 }], { status: 'NEW', paidAmount: 0, shopPaidAmount: 0, dueAmount: 10_000, payments: undefined });
+    await order(who, [{}], { status: 'CANCELLED', cancelledAt: new Date(), confirmedAt: new Date() });
+    await order(who, [{}], { deletedAt: new Date() });
+    const other = await order(null);
+    expect([await same(who), await same(other.customer)]).toEqual([2, 1]);
+    const leasing = await order(who, [{}], { isLeasing: true, leasingFee: 1_000, paidAmount: 1_000, shopPaidAmount: 0, dueAmount: 10_000 });
+    expect((await choose(who, [first.ids[0]!])).status).toBe(200);
+    expect(await same(who)).toBe(3);
+    // Зарим ширхгийг нь авсан мөр ирсэн хэвээр, бүгдийг нь авмагц хасагдана.
+    const some = await order(who, [{ qty: 2 }]);
+    expect(await same(who)).toBe(4);
+    await prisma.orderItem.update({ where: { id: some.ids[0]! }, data: { handedOverQty: 1, handedOverAt: new Date() } });
+    expect(await same(who)).toBe(4);
+    await prisma.orderItem.update({ where: { id: some.ids[0]! }, data: { handedOverQty: 2 } });
+    await prisma.orderItem.update({ where: { id: leasing.ids[0]! }, data: { cancelledAt: new Date() } });
+    expect(await same(who)).toBe(2);
+  });
+
+  it('нэвтрээгүй хүнд тоо өгөхгүй', async () => {
+    expect((await fetch(`${app.url}/api/me`, { headers: { 'X-Forwarded-For': randomIp() } })).status).toBe(401);
+  });
+});
+
 describe('зэрэг', () => {
   it('хоёр төхөөрөмжөөс өөрөөр зэрэг сонгоход нэг нь л бүтнээрээ болно, нөгөө нь юу ч хадгалахгүй', async () => {
     for (let i = 0; i < 12; i += 1) {

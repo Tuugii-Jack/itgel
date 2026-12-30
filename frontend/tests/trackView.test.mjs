@@ -27,7 +27,7 @@ const here = { qty: 1, itemStatus: "arrived", arrivedQty: 1, handedOverQty: 0, p
 test("ирсэн хэсгээ авчихсан, үлдсэн нь замд: гарчиг «Бараа тань ирлээ» биш", () => {
   const { title, detail } = headlineOf(parts(taken, coming));
   assert.equal(title, "Үлдсэн бараа замд явж байна");
-  assert.match(detail, /Ирмэгц утсанд тань мэдэгдэнэ/);
+  assert.equal(detail, "Ирэхэд SMS очно.");
   // Нэг мөрийн зарим ширхэгийг нь авсан ч адил.
   assert.equal(headlineOf(parts({ ...coming, qty: 3, itemStatus: "arrived", arrivedQty: 1, handedOverQty: 1, waitingQty: 2, fulfilment: "DELIVERY" })).title, title);
   // Авах бараа байгаа бол хэвээр.
@@ -35,6 +35,13 @@ test("ирсэн хэсгээ авчихсан, үлдсэн нь замд: га
 });
 
 const state = (name, label, extra = {}) => ({ stateLabel: label, states: [{ state: name, qty: 1 }], ...extra });
+
+test("замд яваа бараа: сервер ирэх өдөр өгсөн ч харуулахгүй", () => {
+  const way = { ...coming, ...state("ON_THE_WAY", "Замд"), onTheWay: true }, base = parts(way);
+  const order = { ...base, status: "IN_TRANSIT", timeline: base.timeline.map((step) => (step.key === "arrived" ? { ...step, at: null, status: "pending" } : step)), nextAction: { ...base.nextAction, etaFrom: "2027-01-05T04:00:00.000Z", etaTo: "2027-01-08T04:00:00.000Z" } };
+  assert.deepEqual(headlineOf(order), { title: "Замд явж байна", detail: "Ирэхэд SMS очно." });
+  assert.deepEqual([timelineOf(order), itemTimeline(order, way)].map((rows) => rows.at(-1).when), ["", ""]);
+});
 
 test("барааны төлөв серверийнхээр; авах арга, лизингийн үлдэгдлийг нэмж хэлнэ", () => {
   const ready = { ...here, ...state("ARRIVED", "Ирсэн") };

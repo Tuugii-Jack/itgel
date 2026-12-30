@@ -6,6 +6,8 @@ export interface Me {
   emailVerified: boolean;
   /** Төлөөгүй захиалгын ширхэг: «Сагс»-ны тоонд. Зөвхөн `GET /me`-д ирнэ. */
   cartCount?: number;
+  /** Ирсэн, аваагүй бараа: «Миний захиалга»-ын улаан тоо. Зөвхөн `GET /me`-д ирнэ. */
+  arrivedCount?: number;
   address: {
     district: string | null;
     khoroo: string | null;

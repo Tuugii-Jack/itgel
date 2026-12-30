@@ -1,5 +1,5 @@
 import type { Tone } from "@/components/ui";
-import { dayLabel, money, rangeLabel, refundPayoutLabel } from "@/lib/format";
+import { dayLabel, money, refundPayoutLabel } from "@/lib/format";
 import type { CustomerGoods, GoodsBalance, GoodsState } from "@/types";
 
 /** «Миний захиалга»-ын 4 нүд. «Захиалсан» дотор Замд яваа бараа орно. Цуцлагдсан зөвхөн «Бүгд»-д. Тоог сервер бодно. */
@@ -18,10 +18,13 @@ export const GOODS_STEPS = ["Захиалсан", "Замд", "Ирсэн", "А�
 
 const TONE: Record<GoodsState, Tone> = { UNPAID: "warn", ORDERED: "info", ON_THE_WAY: "info", ARRIVED: "ok", TAKEN: "neutral", CANCELLED: "neutral" };
 
-/** Төлөв, огноо нэг мөрөнд: «Ирсэн, 12-р сарын 27», «Замд, 1-р сарын 5-нд ирнэ», «2 нь ирсэн, 1 нь замд». */
-export function goodsLine(row: Pick<CustomerGoods, "state" | "states" | "stateLabel" | "at" | "eta" | "refundPayoutOn" | "refundPaid">): { tone: Tone; text: string } {
-  const eta = row.eta && `${row.eta.to ? rangeLabel(row.eta.from, row.eta.to) : dayLabel(row.eta.from)}-нд ирнэ`;
-  const when = row.states.length > 1 ? eta : (eta ?? (row.at && dayLabel(row.at)));
+/** Замд яваа бараа: ирэх өдөр хэлэхгүй, ирмэгц мэдэгдэнэ. */
+export const ON_ARRIVAL = "Ирэхэд SMS очно";
+
+/** Төлөв, огноо нэг мөрөнд: «Ирсэн, 12-р сарын 27», «Замд. Ирэхэд SMS очно», «2 нь ирсэн, 1 нь замд». */
+export function goodsLine(row: Pick<CustomerGoods, "state" | "states" | "stateLabel" | "at" | "refundPayoutOn" | "refundPaid">): { tone: Tone; text: string } {
+  if (row.states.length === 1 && row.state === "ON_THE_WAY") return { tone: TONE.ON_THE_WAY, text: `${row.stateLabel}. ${ON_ARRIVAL}` };
+  const when = row.states.length > 1 ? null : row.at && dayLabel(row.at);
   const refund = row.state === "CANCELLED" && row.refundPayoutOn ? refundPayoutLabel(row.refundPayoutOn, row.refundPaid) : null;
   return { tone: refund && row.refundPaid ? "ok" : TONE[row.state], text: [row.stateLabel, refund ?? when].filter(Boolean).join(", ") };
 }

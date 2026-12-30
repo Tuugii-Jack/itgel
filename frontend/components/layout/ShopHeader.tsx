@@ -4,9 +4,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { LinkPending } from "@/components/ui";
+import { countText, LinkPending } from "@/components/ui";
 import { BagIcon, PhoneIcon, TruckIcon, UserIcon } from "@/components/ui/icons";
 import type { StoreContact } from "@/features/catalog/sections";
+import { arrivedLabel, useArrivedCount } from "@/lib/arrivedCount";
 import { useCartCount } from "@/lib/cartCount";
 import { phoneLabel } from "@/lib/format";
 import { trimTrailingSlash } from "@/lib/pathname";
@@ -19,7 +20,7 @@ const ownMobileBar = (path: string) => /^\/(order|cart|profile|t|p\/.*|t\/.*|suc
 
 export function ShopHeader({ store }: { store: StoreContact | null }) {
   const { me } = useSession();
-  const count = useCartCount();
+  const count = useCartCount(), arrived = useArrivedCount();
   const path = trimTrailingSlash(usePathname());
   const phone = store?.phone;
   /** «Миний захиалга», ирсэн барааны төлбөр. Тэр үед «Сагс» онцлогдохгүй. */
@@ -49,9 +50,10 @@ export function ShopHeader({ store }: { store: StoreContact | null }) {
               <span className="tnum">{phoneLabel(phone)}</span>
             </a>
           )}
-          <HeaderLink href="/t" prefetch={false} current={inOrders} className="hidden xl:flex">
+          <HeaderLink href="/t" prefetch={false} current={inOrders} className="hidden md:flex">
             <TruckIcon />
-            Миний захиалга
+            <span className="max-xl:sr-only">Миний захиалга</span>
+            {arrived > 0 && <span key={arrived} role="img" aria-label={arrivedLabel(arrived)} className="cart-bump tnum min-w-6 rounded-full bg-danger px-1.5 text-center text-[14px] leading-6 text-white">{countText(arrived)}</span>}
           </HeaderLink>
           <HeaderLink href="/profile" prefetch={false} current={path === "/profile"} className="hidden md:flex">
             <UserIcon />
