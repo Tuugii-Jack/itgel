@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { adminApi, ApiError } from "@/lib/api";
 import { deferEffect } from "@/lib/deferEffect";
 import { rememberCounts } from "@/lib/workspaceCounts";
-import type { AdminBatch, AdminOrderRow, AdminSummary } from "@/types";
+import type { AdminOrderRow, AdminSummary } from "@/types";
 import type { OrderStage } from "../lib/stage";
 
 export type OrderFilters = { stage: OrderStage; status: string; batch: string; claimed: boolean; deleted: boolean; q: string };
@@ -28,7 +28,6 @@ export function useOrderList(filters: OrderFilters, { withSummary, visible }: { 
   const [moreLoading, setMoreLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<AdminSummary | null>(null);
-  const [batches, setBatches] = useState<AdminBatch[]>([]);
   const [picked, setPicked] = useState<{ key: string; ids: ReadonlySet<string> }>({ key: "", ids: new Set() });
   const generation = useRef(0);
   const last = useRef<string | null>(null);
@@ -70,7 +69,7 @@ export function useOrderList(filters: OrderFilters, { withSummary, visible }: { 
     return load();
   }, [load, loadSummary]);
 
-  // Хайж бичих бүрд хүсэлт явуулахгүй. Таб, багц солиход хүлээхгүй.
+  // Хайж бичих бүрд хүсэлт явуулахгүй. Таб солиход хүлээхгүй.
   useEffect(() => {
     if (!visible) return;
     if (loaded.current === key) {
@@ -95,7 +94,6 @@ export function useOrderList(filters: OrderFilters, { withSummary, visible }: { 
     return deferEffect(() => {
       extras.current = true;
       loadSummary();
-      adminApi.batches({ pageSize: 100 }).then((value) => setBatches(value.data), () => undefined);
     });
   }, [loadSummary, visible]);
 
@@ -127,7 +125,7 @@ export function useOrderList(filters: OrderFilters, { withSummary, visible }: { 
     return next;
   }), [pick]);
 
-  return { list, loading, fresh, moreLoading, error, summary, batches, selected, pick, toggle, load, reload, loadMore };
+  return { list, loading, fresh, moreLoading, error, summary, selected, pick, toggle, load, reload, loadMore };
 }
 
 const NONE: ReadonlySet<string> = new Set();

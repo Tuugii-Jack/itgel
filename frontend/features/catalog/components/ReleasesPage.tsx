@@ -1,14 +1,13 @@
 "use client";
 
 import { memo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { RoundBuyers } from "@/components/admin/RoundBuyers";
 import { SearchField } from "@/components/admin/SearchField";
 import { TimeText } from "@/components/TimeText";
 import { PageHead, PRODUCT_STATUS_LABEL, PRODUCT_STATUS_TONE } from "@/components/admin/shared";
-import { Badge, Button, Confirm, Empty, ErrorNote, LinkPending, Skeleton, Stale, Tabs } from "@/components/ui";
+import { Badge, Button, Confirm, Empty, ErrorNote, Skeleton, Stale, Tabs } from "@/components/ui";
 import { OrderDetail } from "@/features/orders/components/OrderDetail";
 import { adminApi, ApiError } from "@/lib/api";
 import { dayTimeLabel } from "@/lib/format";
@@ -170,8 +169,7 @@ const Row = memo(function Row({ product, round, tab, ready, wide, columns, pick,
     }
   };
   const no = `${round.roundNo}-р гаргалт`;
-  const batch = round.batch && <Link href={`/workspace/shop/batches?batch=${encodeURIComponent(round.batch.id)}`} prefetch={false} className="press relative inline-block text-secondary underline underline-offset-3 wrap-anywhere">{round.batch.name}<LinkPending /></Link>;
-  const head = <GoodsName card={!wide} image={product.images[0]} name={product.name} sub={ready ? `${no}, ${optionCounts(product.options).toLowerCase()}` : batch ? <>{no}, {batch}</> : no} />;
+  const head = <GoodsName card={!wide} image={product.images[0]} name={product.name} sub={ready ? `${no}, ${optionCounts(product.options).toLowerCase()}` : no} />;
   const ordered = round.orderedQty > 0 ? `${round.customerCount} хүн, ${round.orderedQty} ш` : "Захиалгагүй";
   const price = priceLabel(round.price, round.priceMax);
   const when = !ready && round.closeAt && dayTimeLabel(round.closeAt);

@@ -116,7 +116,7 @@ export function ReleaseForm({ kind, initialProductId, backLabel = "Буцах", 
         </fieldset>
         <Section title="Дэлгүүрт ингэж харагдана" className="lg:sticky lg:top-[95px]">
           <ShopPreview product={product} price={shownPrice(amounts, draft)} closeAt={closeAt} stock={ready ? stockTotal(draft, hasOptions) : null} />
-          <p className="mt-4 mb-4 text-[16px] leading-[1.5] text-ink-2">{ready ? "Гармагц шууд зарагдана. Үлдэгдэл дуусахад өөрөө зогсоно." : closeAt ? <>Захиалга <strong className="text-ink">{closeText(close)}</strong> цагт өөрөө хаагдана. Дараа нь ачааны багцад холбоно.</> : "Хаах өдөр болоход захиалга өөрөө хаагдана. Дараа нь ачааны багцад холбоно."}</p>
+          <p className="mt-4 mb-4 text-[16px] leading-[1.5] text-ink-2">{ready ? "Гармагц шууд зарагдана. Үлдэгдэл дуусахад өөрөө зогсоно." : closeAt ? <>Захиалга <strong className="text-ink">{closeText(close)}</strong> цагт өөрөө хаагдана. Дараа нь «Ачаа» цэсэнд хэвлэхэд бэлэн гарна.</> : "Хаах өдөр болоход захиалга өөрөө хаагдана. Дараа нь «Ачаа» цэсэнд хэвлэхэд бэлэн гарна."}</p>
           {error && <div className="mb-3"><ErrorNote>{error}</ErrorNote></div>}
           <Button size="bar" full disabled={Boolean(missing) || saving} busyText="Гаргаж байна…" onClick={() => save("ACTIVE")}>Худалдаанд гаргах</Button>
           {missing && <p className="mt-2 mb-0 text-center text-[15px] text-ink-2">{missing}</p>}

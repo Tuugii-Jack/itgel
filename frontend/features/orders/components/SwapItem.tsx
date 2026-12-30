@@ -149,7 +149,7 @@ export function SwapItem({ order, item, notice, onClose, onSaved, onStale }: {
           )}
           {sources.length > 1 && (
             <Step title="Хаанаас авах вэ?">
-              <div className="grid gap-2.5">{sources.map((one) => <ChoiceCard key={one.roundId} selected={source?.roundId === one.roundId} onSelect={() => goods({ roundId: one.roundId })} title={one.label}>{one.ready ? "Үлдэгдлээс хасагдана." : draft.arrival === "LATER" ? "Ирэхэд нь оногдоно." : "Багцын ирсэн тоонд нэмэгдэнэ."}</ChoiceCard>)}</div>
+              <div className="grid gap-2.5">{sources.map((one) => <ChoiceCard key={one.roundId} selected={source?.roundId === one.roundId} onSelect={() => goods({ roundId: one.roundId })} title={one.label}>{one.ready ? "Үлдэгдлээс хасагдана." : draft.arrival === "LATER" ? "Ирэхэд нь оногдоно." : "Ачааны ирсэн тоонд нэмэгдэнэ."}</ChoiceCard>)}</div>
             </Step>
           )}
           {old && info && (

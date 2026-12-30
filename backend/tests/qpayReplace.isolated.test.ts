@@ -254,6 +254,7 @@ it('илүү төлөлтийг захиалгын хуудаснаас буца
 it('лизингийн карго хоёр төлөгдвөл үндсэн төлбөр үлдсэн ч илүү төлөлт гарна', async () => {
   const { order } = await seedOrder({ isLeasing: true, payeeKind: 'LEASING', leasingFee: 6_000, cargoFee: 5_000, paidAmount: 6_000, dueAmount: PRICE + 5_000, status: 'CONFIRMED',
     payments: { create: { kind: 'PAYMENT', amount: 6_000, method: 'QPAY', payeeKind: 'LEASING', actor: 'test' } } });
+  await prisma.productRound.updateMany({ where: { orderItems: { some: { orderId: order.id } } }, data: { cargoFee: 5_000 } });
   for (let i = 0; i < 2; i += 1) {
     const id = bank.add('shop', 5_000);
     await prisma.qpayInvoice.create({ data: { id, orderId: order.id, account: 'shop', purpose: 'CARGO', amount: 5_000 } });

@@ -10,6 +10,8 @@ import { optionsFromVariants, selectionsOf, sizeColorFromSelections } from '../.
 import { skuKeyOf } from '../../lib/skuStock.js';
 import { recalcOrderTotals } from '../../services/money.js';
 import { assertCancelStillSafe, prepareOrderCancel } from '../orders/cancel.js';
+import { FEE_INCLUDE, orderCargoFee, type FeeItem } from '../../lib/arrivedParts.js';
+import { releaseArrivals } from '../../services/arrivals.js';
 import { syncOrderCargoFee } from '../../services/cargoFee.js';
 import { linkSettlementsToReadyTransfer } from '../../services/itgelSettlement.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
@@ -83,7 +85,7 @@ export async function loadTransferPreview(
   const order = await prisma.order.findFirst({
     where: { id: orderId, deletedAt: null },
     include: {
-      items: true,
+      items: { include: FEE_INCLUDE },
       payments: { select: { kind: true, amount: true } },
     },
   });
@@ -102,7 +104,9 @@ function buildPreview(
     paidAmount: number;
     refundedAmount: number;
     writtenOffAmount: number;
-    items: {
+    isLeasing: boolean;
+    shopPaidAmount: number;
+    items: (FeeItem & {
       id: string;
       nameSnapshot: string;
       qty: number;
@@ -111,7 +115,7 @@ function buildPreview(
       cancelledAt: Date | null;
       handedOverAt: Date | null;
       transferredAt: Date | null;
-    }[];
+    })[];
   },
   lines: TransferLineInput[],
 ): TransferPreview {
@@ -171,7 +175,13 @@ function buildPreview(
         ? leasingFeeSnapshot({ isLeasing: true, previousSubtotal: order.subtotal,
             previousFee: order.leasingFee, nextSubtotal: remainingSubtotal, fallbackFee: order.leasingFee })
         : order.leasingFee;
-  const remainingCargo = remainingActiveQty <= 0 ? 0 : order.cargoFee;
+  const remainingCargo = remainingActiveQty <= 0 ? 0 : orderCargoFee(
+    { ...order, subtotal: remainingSubtotal, leasingFee: remainingLeasingFee },
+    order.items.flatMap((item) => {
+      const qty = item.qty - (transferQtyByItem.get(item.id) ?? 0);
+      return qty > 0 ? [{ ...item, qty, ...(item.arrivedQty != null && { arrivedQty: Math.min(item.arrivedQty, qty) }) }] : [];
+    }),
+  );
   const dueAfterTransfer =
     remainingSubtotal +
     remainingLeasingFee +
@@ -251,7 +261,7 @@ async function transferOnce(
         items: {
           include: {
             product: { include: { variants: true, sizeChart: true } },
-            round: true,
+            ...FEE_INCLUDE,
           },
         },
       },
@@ -492,6 +502,7 @@ export async function claimTransferQty(
   if (shrink.count !== 1) {
     throw conflict('Энэ бараа аль хэдийн шилжсэн эсвэл төлөв өөрчлөгдсөн байна.');
   }
+  await releaseArrivals(tx, [{ orderItemId: item.id, qty: item.arrivedQty - (item.qty - qty) }], { waiting: false, now });
 
   const selections = selectionsOf(item.selections);
   const { size, color } = sizeColorFromSelections(selections);

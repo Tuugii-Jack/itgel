@@ -1,4 +1,5 @@
 import type { BatchStage, InventoryOwnerKind, OrderStatus, PaymentState, ProductStatus } from "./common";
+import type { CargoDay } from "./cargo";
 import type { BankAccount } from "./payments";
 
 export interface Category {
@@ -196,22 +197,17 @@ export interface RoundOrders {
   orders: RoundBuyer[];
 }
 
-/** «Бараагаар»-ын хэсэг: Захиалга авч байгаа, Замд гараагүй, Замд. */
-export type RoundState = "open" | "waiting" | "transit";
-/** «Замд болгох»-ын хариу. */
-export interface ShipResult { shipmentId: string; batch: { id: string; name: string; etaFrom: string | null; etaTo: string | null }; rounds: number; pieces: number; orders: number }
-export interface ShipRequest {
-  /** Дэлгэцэд харагдсан, хэвлэсэн тоо: зөрвөл сервер юу ч өөрчлөхгүй. */
-  rounds: { roundId: string; qty: number; variants: { selections: Record<string, string>; qty: number }[] }[];
-  batchId?: string;
-  name?: string;
-  etaFrom?: string | null;
-  etaTo?: string | null;
-}
+/** Дэлгэцэд харагдсан, хэвлэсэн тоо: «Замд болгох»-д зөрвөл сервер юу ч өөрчлөхгүй. */
+export interface SeenRound { roundId: string; qty: number; variants: { selections: Record<string, string>; qty: number }[] }
 /** Хэвлэснээс хойш өөрчлөгдсөн тоо. */
 export interface ShipChange { roundId: string; name: string; label: string; seen: number; now: number }
 
-/** GET /admin/orders/by-product — захиалгыг бараагаар. */
+/** «Бараагаар»-ын хоёр таб. */
+export type ProductTab = "open" | "closed";
+/** GET /admin/orders/by-product/days — `tab` нь холбоосоор нээсэн барааных байж болно. */
+export interface ProductDays { days: CargoDay[]; more: boolean; tab: ProductTab; counts: Record<ProductTab, number> }
+
+/** GET /admin/orders/by-product/goods — захиалгыг бараагаар. */
 export interface OrdersByProductRow {
   roundId: string;
   roundNo: number;
@@ -220,12 +216,8 @@ export interface OrdersByProductRow {
   image: string | null;
   status: ProductStatus;
   /** Аль хэсэгт байна. `ready` бэлэн бараа, `arrived` бүрэн ирсэн. */
-  state: RoundState | "ready" | "arrived";
-  /** Орсон ачаа. */
-  batch: { id: string; name: string; etaFrom: string | null; etaTo: string | null } | null;
+  state: "open" | "waiting" | "transit" | "ready" | "arrived";
   arrivedQty: number;
-  leadMinDays: number;
-  leadMaxDays: number;
   closed: boolean;
   closeAt: string | null;
   createdAt: string;

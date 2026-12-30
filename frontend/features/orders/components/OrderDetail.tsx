@@ -137,12 +137,7 @@ export function OrderDetail({
         hint={
           <span className="tnum flex flex-wrap items-center gap-x-2 gap-y-1">
             <span>
-              <strong className="font-semibold text-ink">{customerNameLabel(order.customer.name)}</strong>, {recentLabel(order.createdAt)} захиалсан{kind ? `, ${kind}` : ""},{" "}
-              {order.batch
-                ? canWriteStatus && !leasingPortal
-                  ? <Link href={`/workspace/shop/batches?batch=${encodeURIComponent(order.batch.id)}`} prefetch={false} className="relative font-semibold">{order.batch.name}<LinkPending /></Link>
-                  : order.batch.name
-                : "багцад ороогүй"}
+              <strong className="font-semibold text-ink">{customerNameLabel(order.customer.name)}</strong>, {recentLabel(order.createdAt)} захиалсан{kind ? `, ${kind}` : ""}
             </span>
             {order.isLeasing && !leasingPortal && <LeasingBadge />}
             {order.isResale && <Badge tone="info">Бэлэн борлуулалт</Badge>}

@@ -13,7 +13,9 @@ import { conflict, forbidden } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { canTransition, ORDER_STATUS_LABEL, previousInFlow, stepsToStatus } from '../../lib/orderStatus.js';
 import { handedQtyOf, isFullyHanded } from '../../lib/itemQty.js';
-import { isProductPaid } from '../../services/money.js';
+import { isProductPaid, recalcOrderTotals } from '../../services/money.js';
+import { releaseArrivals } from '../../services/arrivals.js';
+import { lowerStorageFees } from '../../services/storageFee.js';
 import { releaseOrderReadyStock, reholdOrderReadyStock } from '../../services/stockHold.js';
 import { notifyOrderPlaced } from './notify.js';
 import { freshOrder, syncTransit } from './transit.js';
@@ -65,8 +67,8 @@ export function assertMayPlace(role: string | undefined): void {
 
 /** Ажилтан гараар сольж болох төлөв. Замд, ирсэн нь ачааны багц, ирэлтийн бүртгэлээс өөрөө гарна. */
 export function assertManualStatus(to: OrderStatus): void {
-  if (to === 'IN_BATCH' || to === 'IN_TRANSIT') throw conflict('Барааг ачааны багцад оруулахад захиалга өөрөө «Замд» болно.', { code: 'TRANSIT_BY_BATCH' });
-  if (to === 'ARRIVED') throw conflict('Ирсэн тоог ачааны багцаас бүртгэхэд захиалга өөрөө «Ирсэн» болно.', { code: 'ARRIVED_BY_BATCH' });
+  if (to === 'IN_BATCH' || to === 'IN_TRANSIT') throw conflict('Барааг «Ачаа» цэсэнд «Замд болгох»-оор захиалга өөрөө «Замд» болно.', { code: 'TRANSIT_BY_BATCH' });
+  if (to === 'ARRIVED') throw conflict('Барааг «Ачаа» цэсэнд «Ирсэн болгох»-оор захиалга өөрөө «Ирсэн» болно.', { code: 'ARRIVED_BY_BATCH' });
 }
 
 /**
@@ -183,7 +185,7 @@ export async function applyOrderStatus(
         return advanceOrderInTx(tx, next, 'ARRIVED', { actor: options.actor, reason: 'Бэлэн бараа ирсэн', now });
       }
       // Тойрог нь аль хэдийн багцад орсон бол шууд замд.
-      await syncTransit(tx, [orderId], { actor: options.actor, reason: 'Ачааны багцад орсон бараа', now });
+      await syncTransit(tx, [orderId], { actor: options.actor, reason: 'Бараа нь замд гарсан', now });
       return freshOrder(tx, orderId);
     }
 
@@ -402,7 +404,7 @@ export async function revertOrderStatusInTx(
   if (order.deletedAt && !options.restoreDeleted) throw conflict('Устгасан захиалгын төлөв буцаах боломжгүй.');
 
   if (order.status === 'IN_TRANSIT' || order.status === 'IN_BATCH') {
-    throw conflict('Замд эсэхийг ачааны багц шийднэ. Буцаах бол барааг нь багцаас хасна уу.', { code: 'TRANSIT_BY_BATCH' });
+    throw conflict('Замд эсэхийг «Ачаа» цэс шийднэ. Буцаах бол барааны «…» дотор «Замд болгосон»-ыг буцаана уу.', { code: 'TRANSIT_BY_BATCH' });
   }
   if (order.status === 'CONFIRMED') {
     if (isProductPaid(order)) throw conflict('Төлбөр бүтэн орсон тул «Захиалсан» хэвээр байна. Төлбөрийг буруу бүртгэсэн бол «Буруу бүртгэсэн»-ээр залруулна уу.', { code: 'ORDER_PAID' });
@@ -461,6 +463,9 @@ export async function revertOrderStatusInTx(
       where: { orderId, cancelledAt: null, handedOverQty: 0, handedOverAt: null },
       data: { arrivedAt: null, arrivedQty: 0 },
     });
+    const now = new Date();
+    await releaseArrivals(tx, qtyBefore.map((item) => ({ orderItemId: item.id, qty: item.arrivedQty })), { waiting: true, now, undoneBy: options.actor });
+    await lowerStorageFees(tx, [orderId], now);
     data.arrivalNotifiedAt = null;
   }
   if (from === 'CONFIRMED' && to === 'NEW') {
@@ -487,7 +492,9 @@ export async function revertOrderStatusInTx(
     await takeBackFromCart(tx, orderId);
   }
 
-  const next = await tx.order.update({ where: { id: orderId }, data });
+  await tx.order.update({ where: { id: orderId }, data });
+  await recalcOrderTotals(tx, orderId);
+  const next = await tx.order.findUniqueOrThrow({ where: { id: orderId } });
 
   const qtyAfter = await tx.orderItem.findMany({
     where: { orderId, cancelledAt: null },
@@ -525,7 +532,7 @@ export async function revertOrderStatusInTx(
 
   // Ирэлтийг буцаасан, цуцалсныг сэргээсэн захиалга замд байгаа эсэх нь одоогийн багцаараа.
   if (to === 'NEW') return next;
-  await syncTransit(tx, [orderId], { actor: options.actor, reason: 'Төлөв буцаасны дараах багц' });
+  await syncTransit(tx, [orderId], { actor: options.actor, reason: 'Төлөв буцаасны дараа' });
   return freshOrder(tx, orderId);
 }
 
@@ -615,35 +622,6 @@ export async function markReadyItemsArrived(
     },
     now,
   );
-}
-
-/**
- * Багцын тойргийн бүх мөрийг бүтнээр ирсэн гэж тэмдэглэнэ.
- * Нөлөөлсөн захиалгын id-уудыг буцаана.
- */
-export async function markItemsArrivedForBatch(
-  tx: Prisma.TransactionClient,
-  batchId: string,
-  now = new Date(),
-): Promise<string[]> {
-  const items = await tx.orderItem.findMany({
-    where: {
-      cancelledAt: null,
-      arrivedAt: null,
-      round: { batchId },
-    },
-    select: { id: true, orderId: true, qty: true },
-  });
-  if (items.length === 0) return [];
-
-  for (const item of items) {
-    await tx.orderItem.update({
-      where: { id: item.id },
-      data: { arrivedAt: now, arrivedQty: item.qty },
-    });
-  }
-
-  return [...new Set(items.map((i) => i.orderId))];
 }
 
 /**

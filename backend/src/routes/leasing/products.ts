@@ -17,7 +17,7 @@ import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { replaceRoundOptionPrices } from '../../lib/optionPrices.js';
 import { lockRounds } from '../../lib/orderLock.js';
-import { keepSoldStock, replaceRoundSkuStocks, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
+import { keepSoldStock, replaceRoundSkuStocks, SKU_STOCKS, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
 import type { ProductOption } from '../../lib/options.js';
 import { linkedVariantRows, MAX_PRODUCT_IMAGES, saveOptionsAndImages, TOO_MANY_IMAGES } from '../../modules/catalog/optionImages.js';
 import { listOptionTypes } from '../../modules/catalog/optionTypes.js';
@@ -81,7 +81,7 @@ const roundInclude = {
   rounds: {
     where: { deletedAt: null, closeAt: null },
     orderBy: { roundNo: 'desc' as const },
-    include: { optionPrices: true, skuStocks: true },
+    include: { optionPrices: true, skuStocks: SKU_STOCKS },
   },
 } satisfies Prisma.ProductInclude;
 
@@ -120,7 +120,7 @@ async function ownedRound(id: string, auth: LeasingAuth) {
         },
       },
       optionPrices: true,
-      skuStocks: true,
+      skuStocks: SKU_STOCKS,
     },
   });
   if (!round) throw notFound('Тойрог олдсонгүй.');
@@ -353,7 +353,7 @@ leasingProductsRouter.patch(
             },
           },
           optionPrices: true,
-          skuStocks: true,
+          skuStocks: SKU_STOCKS,
         },
       });
       if (body.optionPrices) await replaceRoundOptionPrices(tx, updated.id, body.optionPrices);
@@ -371,7 +371,7 @@ leasingProductsRouter.patch(
             },
           },
           optionPrices: true,
-          skuStocks: true,
+          skuStocks: SKU_STOCKS,
         },
       });
     });

@@ -23,7 +23,7 @@ import { AdVisible } from "./AdVisible";
 import { ShelfCard, type ShelfAction } from "./ShelfCard";
 
 type Opened = { action: ShelfAction; item: ShelfItem } | { action: "order"; id: string };
-const LINKS = [["/workspace/shop/preorders", "Урьдчилсан захиалга"], ["/workspace/shop/products", "Бараа"], ["/workspace/shop/batches", "Багцад бараа нэмэх"]] as const;
+const LINKS = [["/workspace/shop/preorders", "Урьдчилсан захиалга"], ["/workspace/shop/products", "Бараа"], ["/workspace/shop/cargo", "Ачаа"]] as const;
 
 /** Дэлгүүрийн нүүр: хэрэглэгч юу харж байгааг харуулж, эндээс шууд гаргаж, нууна. */
 export function StorefrontPage() {
@@ -84,7 +84,7 @@ function Shop({ page, onOpen }: { page: ReturnType<typeof useStorefront>; onOpen
         {error && <ErrorNote onRetry={load}>{error}</ErrorNote>}
         <Stale busy={list !== null && !fresh && !error}>
           {!list ? !error && <Grid>{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[330px] rounded-[14px] lg:h-[510px]" />)}</Grid>
-            : shown.length === 0 ? <Empty>{search.trim() || category ? "Бараа олдсонгүй." : customer ? "Хэрэглэгчид харагдах бараа алга." : "Дэлгүүрт бараа алга. Багцад бараа нэмээд эхлүүлнэ үү."}</Empty>
+            : shown.length === 0 ? <Empty>{search.trim() || category ? "Бараа олдсонгүй." : customer ? "Хэрэглэгчид харагдах бараа алга." : "Дэлгүүрт бараа алга. «Урьдчилсан захиалга», «Бэлэн бараа»-наас нэмнэ үү."}</Empty>
             : (
               // Шүүж байхад хуучин картыг дарж, өөр бараа нуухгүй.
               <div inert={!fresh} className="flex flex-col gap-6 lg:gap-8">

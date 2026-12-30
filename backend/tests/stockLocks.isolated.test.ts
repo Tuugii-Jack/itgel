@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { startFakeQpay } from './helpers/fakeQpay.js';
+import { shipGoods } from './helpers/shipGoods.js';
 
 /**
  * Нэг бэлэн бараан дээр төлбөр, шинэ захиалга, цуцлалт зэрэг явах. Түгжээний дараалал: захиалга → гаргалт → сонголтын үлдэгдэл.
@@ -207,7 +208,7 @@ it('админ үлдэгдэл хадгалахад сонголтын мөр �
   expect(failed).toEqual([]);
 }, 60_000);
 
-it('гаргалтыг багцад холбох, салгах, захиалгад нь мөр нэмэх зэрэг явахад нэг нь ч 500 авахгүй', async () => {
+it('замд болгох, буцаах, ирсэн болгох, захиалгад нь мөр нэмэх зэрэг явахад нэг нь ч 500 авахгүй', async () => {
   const failed: string[] = [];
   let saved = 0;
   for (let round = 0; round < 12; round += 1) {
@@ -225,17 +226,23 @@ it('гаргалтыг багцад холбох, салгах, захиалга
         items: { create: lines.map((row) => ({ roundId: row.id, productId: row.productId, nameSnapshot: 'x', qty: 2, unitPrice: 20_000, costPriceSnapshot: 1 })) },
       } });
     }));
-    const batch = await prisma.batch.create({ data: { name: `Түгжээ ${randomUUID().slice(0, 6)}` } });
+    const ship = () => shipGoods((method, path, body) => send({ ...admin, 'Idempotency-Key': randomUUID() }, method, `/admin${path}`, body), made.map((row) => row.id));
     const edits = await Promise.all(orders.map(async (one) => ({ id: one.id, version: (await send(admin, 'GET', `/admin/orders/${one.id}`)).data.edit.version as string, item: one.items[0]!.id })));
     const answers = await Promise.all([
-      send(admin, 'POST', `/admin/batches/${batch.id}/products`, { roundIds: made.map((row) => row.id) }),
+      ship(),
       ...edits.map((one) => send({ ...admin, 'Idempotency-Key': randomUUID() }, 'POST', `/admin/orders/${one.id}/edit`, { version: one.version, lines: [{ itemId: one.item, qty: 3 }], expected: { total: 100_000, dueAmount: 20_000 } })),
-      send(admin, 'GET', `/admin/batches/${batch.id}`),
+      send(admin, 'GET', `/admin/cargo/goods/${made[0]!.id}`),
     ]);
     failed.push(...bad(answers).map((row) => `${round}: ${row}`));
     saved += answers.slice(1, 5).filter((row) => row.status === 200).length;
-    expect(answers[0]!.status, answers[0]!.message).toBe(201);
-    const after = await Promise.all([send(admin, 'DELETE', `/admin/batches/${batch.id}/products/${made[0]!.id}`), send(admin, 'GET', `/admin/batches/${batch.id}`), send(admin, 'POST', `/admin/batches/${batch.id}/advance`, {})]);
+    // Тоо нь энэ хооронд засагдсан бол татгалзаж, юу ч өөрчлөхгүй: шинэ тоогоор дахин.
+    if (answers[0]!.status !== 201) expect(answers[0]!.message).toBe('Хэвлэснээс хойш тоо өөрчлөгдсөн. Замд болгоогүй.');
+    const shipped = answers[0]!.status === 201 ? answers[0]! : await ship();
+    expect(shipped.status, shipped.message).toBe(201);
+    const receive = send({ ...admin, 'Idempotency-Key': randomUUID() }, 'POST', '/admin/cargo/receive', { lines: [{ roundId: made[1]!.id, selections: {}, seen: 0, add: 1, cargoFee: 1_000 }] });
+    const after = await Promise.all([send(admin, 'POST', `/admin/cargo/shipments/${shipped.data.shipmentId}/undo`), receive, send(admin, 'GET', '/admin/cargo/days?stage=transit'), send(admin, 'GET', `/admin/cargo/goods/${made[0]!.id}`)]);
+    // Буцаах, ирсэн болгох хоёрын яг нэг нь болно.
+    expect([after[0]!.status < 300, after[1]!.status < 300].filter(Boolean), `${after[0]!.message} | ${after[1]!.message}`).toHaveLength(1);
     failed.push(...bad(after).map((row) => `${round}: ${row}`));
   }
   expect(failed).toEqual([]);

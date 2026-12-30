@@ -1,261 +1,165 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CalendarDays, Download, Printer } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CalendarDays, Download, Printer, Truck } from "lucide-react";
 import { RoundBuyers } from "@/components/admin/RoundBuyers";
-import { SearchField } from "@/components/admin/SearchField";
 import { PageHead } from "@/components/admin/shared";
-import { Button, Empty, ErrorNote, LinkButton, Pressable, Skeleton, Stale, Tabs } from "@/components/ui";
+import { Button, ErrorNote, LinkButton, Notice, Tabs } from "@/components/ui";
+import { DayList } from "@/features/cargo/components/DayList";
+import { Ahead, GoodRow, PeopleToggle, PlaceLink, SelectBar, Variants } from "@/features/cargo/components/parts";
+import { useShipFlow, type ShipPlan } from "@/features/cargo/components/useShipFlow";
+import { useDayList } from "@/features/cargo/hooks/useDayList";
+import { cargoHref, chunksOf, countText, piecesIn } from "@/features/cargo/lib/cargo";
 import { isFullAdmin } from "@/lib/admin-role";
 import { useAdminSession } from "@/lib/admin-session";
 import { adminApi, ApiError } from "@/lib/api";
-import { deferEffect } from "@/lib/deferEffect";
-import { money } from "@/lib/format";
+import { dayLabel, money } from "@/lib/format";
 import { DEFAULT_PRODUCT_PRINT, downloadProductOrdersExcel, printProductOrders, productExcelFilename, roundOrdersToPrintProduct, rowToPrintProduct } from "@/lib/printing/roundPrint";
 import { useDeferredReload } from "@/lib/useDeferredReload";
 import { updateWorkspaceQuery, useWorkspaceQuery } from "@/lib/useWorkspaceQuery";
-import type { OrdersByProductDate, OrdersByProductRow, RoundOrders, RoundState, ShipResult } from "@/types";
-import { piecesOf, ROUND_TABS, roundTabOf, splitRows, TAB_LABEL, type RoundTab, type ShipRow } from "../lib/ship";
-import { mapProductOrderExport, productOrderDateFilters } from "../productOrderView";
+import type { OrdersByProductRow, ProductTab, RoundOrders } from "@/types";
+import { placeOf, PRODUCT_TABS, productDayTitle, productTabOf } from "../lib/byProduct";
+import { blockedText, splitRows } from "../lib/ship";
+import { closingText, mapProductOrderExport, productOrderDateFilters } from "../productOrderView";
+import { BuyersBelow } from "./BuyersBelow";
 import { OrderDetail } from "./OrderDetail";
-import { ProductOrderCard } from "./ProductOrderCard";
+import { DATE_LABEL, ProductDates } from "./ProductDates";
 import { ProductOrderExport, type ExportMode } from "./ProductOrderExport";
-import { ShipForm } from "./ShipForm";
-import { AskShip, PickBar, Shipped } from "./ShipPanels";
 
-const TITLE: Record<RoundTab, string> = { all: "Бараагаар захиалга", waiting: "Замд гараагүй бараа", open: "Захиалга авч байгаа бараа", transit: "Замд яваа бараа" };
-const DATE_LABEL: Record<RoundTab, string> = { all: "Хаагдах огноо", open: "Хаагдах огноо", waiting: "Хаагдсан огноо", transit: "Хаагдсан огноо" };
-const NONE: ReadonlySet<string> = new Set();
-const SEARCH_WAIT_MS = 300;
-type List = { scope: string; rows: OrdersByProductRow[]; page: number; pages: number; total: number; counts: Record<RoundState, number> | null };
-const countsOf = (meta: unknown) => (meta as { counts?: Record<RoundState, number> } | undefined)?.counts ?? null;
-const message = (e: unknown) => (e instanceof ApiError ? e.message : "Ачаалж чадсангүй.");
+const TITLE: Record<ProductTab, string> = { open: "Захиалга авч байгаа бараа", closed: "Хаагдсан бараа" };
+const EMPTY: Record<ProductTab, string> = { open: "Захиалга авч байгаа, захиалгатай бараа алга.", closed: "Хаагдсан, захиалгатай бараа алга." };
 
+/** Захиалгыг бараагаар нь: өдрөөр бүлэглэсэн, хэн захиалсан, одоо хаана яваа. */
 export function ByProductPage() {
   const [stateRaw] = useWorkspaceQuery("state");
   const [closedRaw] = useWorkspaceQuery("closed");
-  const tab = roundTabOf(stateRaw, closedRaw);
   const [yearRaw] = useWorkspaceQuery("year");
   const [monthRaw] = useWorkspaceQuery("month");
   const [daysRaw] = useWorkspaceQuery("days");
-  const { year, month, days } = useMemo(() => productOrderDateFilters(yearRaw, monthRaw, daysRaw), [yearRaw, monthRaw, daysRaw]);
-  const [search] = useWorkspaceQuery("q", "", true);
+  const [q] = useWorkspaceQuery("q", "", true);
+  const [good] = useWorkspaceQuery("good");
   const [roundId, setRoundId] = useWorkspaceQuery("round");
   const [orderId, setOrderId] = useWorkspaceQuery("order");
-  const visible = !roundId && !orderId;
-  const scope = JSON.stringify([tab, year, month, days.join(","), search.trim().slice(0, 80)]);
+  const wanted = productTabOf(stateRaw, closedRaw), visible = !roundId && !orderId;
+  const { year, month, days } = useMemo(() => productOrderDateFilters(yearRaw, monthRaw, daysRaw), [yearRaw, monthRaw, daysRaw]);
 
-  const [list, setList] = useState<List | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const key = JSON.stringify([wanted, year, month, days.join(","), good]);
+  const fetchDays = useCallback((query: { q?: string; before?: string }) => {
+    const [tab, onYear, onMonth, onDays, one] = JSON.parse(key) as [ProductTab, number | null, number | null, string, string];
+    return adminApi.productDays({ tab, year: onYear ?? undefined, month: onMonth ?? undefined, days: onDays || undefined, good: one || undefined, ...query });
+  }, [key]);
+  const list = useDayList({ key, q, good, visible, openAll: days.length > 0, fetchDays, fetchGoods: adminApi.productGoods });
+  /** Холбоосоор нээсэн бараа аль табынх болохыг сервер хэлнэ. */
+  const tab = good && list.page ? list.page.tab : wanted;
+
   const [buyers, setBuyers] = useState<Readonly<Record<string, RoundOrders>>>({});
-  const requests = useRef(0);
-  const last = useRef<string | null>(null);
-  const loaded = useRef<string | null>(null);
-
-  const fetchPage = useCallback((page: number) => {
-    const [wanted, onYear, onMonth, onDays, q] = JSON.parse(scope) as [RoundTab, number | null, number | null, string, string];
-    return adminApi.ordersByProduct({ state: wanted === "all" ? undefined : wanted, year: onYear ?? undefined, month: onMonth ?? undefined, days: onDays || undefined, q: q || undefined, page, pageSize: 50 });
-  }, [scope]);
-  const load = useCallback(async () => {
-    const request = ++requests.current;
-    setLoading(true);
-    setError(null);
-    try {
-      const { data, meta } = await fetchPage(1);
-      if (request !== requests.current) return;
-      loaded.current = scope;
-      setList({ scope, rows: data, page: meta?.page ?? 1, pages: meta?.pages ?? 1, total: meta?.total ?? data.length, counts: countsOf(meta) });
-    } catch (e) {
-      if (request === requests.current) setError(message(e));
-    } finally {
-      if (request === requests.current) setLoading(false);
-    }
-  }, [fetchPage, scope]);
-  useEffect(() => {
-    if (!visible) return;
-    if (loaded.current === scope) {
-      last.current = scope;
-      return;
-    }
-    const current = requests;
-    const typing = last.current !== null && JSON.parse(last.current)[4] !== JSON.parse(scope)[4];
-    last.current = scope;
-    const timer = setTimeout(load, typing ? SEARCH_WAIT_MS : 0);
-    // Хаясан хүсэлт «ачаалж байна»-г арилгахгүй: буцаж ирэхэд жагсаалт түгжээтэй үлдэнэ.
-    return () => { clearTimeout(timer); current.current++; setLoading(false); };
-  }, [load, scope, visible]);
-
-  /** Захиалга өөрчлөгдвөл татсан худалдан авагчид хуучирна. */
-  const reloadLater = useDeferredReload(load, visible);
-  const changed = () => {
-    setBuyers({});
-    reloadLater();
-  };
   const loadBuyers = useCallback(async (id: string) => {
     const data = await adminApi.roundOrders(id);
     setBuyers((all) => ({ ...all, [id]: data }));
-    return data;
   }, []);
+  /** Захиалга өөрчлөгдвөл татсан хүмүүс, тоо хуучирна. */
+  const reloadLater = useDeferredReload(list.load, visible);
+  const changed = () => { setBuyers({}); reloadLater(); };
   const scroll = useRef(0);
-  const openRound = useCallback((id: string) => {
-    scroll.current = window.scrollY;
-    setRoundId(id);
-  }, [setRoundId]);
+  const open = (show: () => void) => { scroll.current = window.scrollY; show(); };
   useEffect(() => { window.scrollTo(0, visible ? scroll.current : 0); }, [visible, roundId, orderId]);
 
-  // Жагсаалт дэлгэрэнгүйн ард хэвээр үлдэнэ: дэлгэсэн карт, гүйлгэсэн байрлал буцахад яг байрандаа.
+  // Жагсаалт дэлгэрэнгүйн ард хэвээр үлдэнэ: нээсэн өдөр, гүйлгэсэн байрлал буцахад яг байрандаа.
   return (
     <>
       {orderId ? <OrderDetail orderId={orderId} workspace="shop" backLabel={roundId ? "Худалдан авагчид" : "Бараагаар"} onClose={() => setOrderId(null)} onChanged={changed} />
         : roundId && <RoundBuyers roundId={roundId} initial={buyers[roundId]} backLabel="Бараагаар" onClose={() => setRoundId(null)} onOpenOrder={setOrderId} />}
-      <div hidden={!visible}><Products list={list} loading={loading} error={error} setError={setError} load={load} fetchPage={fetchPage} setList={setList} requests={requests} fresh={list?.scope === scope && !loading} filters={{ tab, year, month, days, search }} buyers={buyers} loadBuyers={loadBuyers} openRound={openRound} onShipped={() => { setBuyers({}); return load(); }} /></div>
+      <div hidden={!visible}>
+        <Products list={list} tab={tab} good={good} q={q} dates={{ year, month, days }} buyers={buyers} visible={visible} loadBuyers={loadBuyers}
+          onRound={(id) => open(() => setRoundId(id))} onOrder={(id) => open(() => setOrderId(id))} onShipped={() => { setBuyers({}); list.clear(); return list.load(); }} />
+      </div>
     </>
   );
 }
 
-function Products({ list, loading, error, setError, load, fetchPage, setList, requests, fresh, filters, buyers, loadBuyers, openRound, onShipped }: {
-  list: List | null; loading: boolean; error: string | null; setError: (error: string | null) => void; load: () => Promise<void>;
-  fetchPage: (page: number) => ReturnType<typeof adminApi.ordersByProduct>; setList: (list: List) => void; requests: { readonly current: number };
-  fresh: boolean; filters: { tab: RoundTab; year: number | null; month: number | null; days: number[]; search: string };
-  buyers: Readonly<Record<string, RoundOrders>>; loadBuyers: (id: string) => Promise<RoundOrders>; openRound: (id: string) => void;
+function Products({ list, tab, good, q, dates: { year, month, days }, buyers, visible, loadBuyers, onRound, onOrder, onShipped }: {
+  list: ReturnType<typeof useDayList<OrdersByProductRow, Awaited<ReturnType<typeof adminApi.productDays>>>>; tab: ProductTab; good: string; q: string; dates: { year: number | null; month: number | null; days: number[] };
+  buyers: Readonly<Record<string, RoundOrders>>; visible: boolean; loadBuyers: (roundId: string) => Promise<void>; onRound: (roundId: string) => void; onOrder: (orderId: string) => void;
   /** Бараа хэсгээ сольсон: тоо, жагсаалт шинээр. */
   onShipped: () => Promise<void>;
 }) {
-  const { tab, year, month, days, search } = filters;
-  const rows = list?.rows ?? [];
+  const { user } = useAdminSession(), canShip = isFullAdmin(user?.role);
   const [mode, setMode] = useState<ExportMode | null>(null);
   const [options, setOptions] = useState(DEFAULT_PRODUCT_PRINT);
-  const [exportError, setExportError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [dates, setDates] = useState(year !== null);
-  const { user } = useAdminSession();
-  const canShip = isFullAdmin(user?.role);
-  /** Сонголт яг энэ шүүлтийнх: солигдвол хоосорно. */
-  const [picks, setPicks] = useState<{ scope: string; ids: ReadonlySet<string> }>({ scope: "", ids: new Set() });
-  const scope = list?.scope ?? "", picked = fresh && picks.scope === scope ? picks.ids : NONE;
-  const chosen = rows.filter((row) => picked.has(row.roundId)), scoped = chosen.length > 0 ? chosen : rows, { ready, blocked } = splitRows(chosen);
-  const pick = useCallback((id: string) => setPicks((now) => { const next = new Set(now.scope === scope ? now.ids : []); if (!next.delete(id)) next.add(id); return { scope, ids: next }; }), [scope]);
-  const pickAll = (on: boolean) => setPicks({ scope, ids: new Set(on ? rows.map((row) => row.roundId) : []) });
-  /** Дөнгөж хэвлэсэн, Excel-д авсан бараа, яг тэр тоогоороо. */
-  const [printed, setPrinted] = useState<{ mode: ExportMode; rows: ShipRow[] } | null>(null);
-  const [shipping, setShipping] = useState<{ rows: ShipRow[]; printed: ExportMode | null } | null>(null);
-  const [shipped, setShipped] = useState<ShipResult | null>(null);
+  /** Хүмүүсийг нь нээсэн бараа. Холбоосоор ирсэн нь нээлттэй эхэлнэ. */
+  const [people, setPeople] = useState<Readonly<Record<string, boolean>>>({});
+  const flow = useShipFlow({ onChanged: onShipped, onAgain: (plan) => begin(plan.how, plan.rows.map((row) => row.roundId)) });
 
-  const loadMore = async () => {
-    if (!list || !fresh) return;
-    const request = requests.current;
+  /** Тоо нь цаасан дээр гарах агшиндаа шинэ. Дараа нь яг хэвлэсэн тоогоор «Замд» болгох уу гэж асууна. */
+  const begin = async (how: ShipPlan["how"], ids: string[]) => {
     setError(null);
     try {
-      const { data, meta } = await fetchPage(list.page + 1);
-      if (request !== requests.current) return;
-      const seen = new Set(list.rows.map((row) => row.roundId));
-      setList({ ...list, rows: [...list.rows, ...data.filter((row) => !seen.has(row.roundId))], page: list.page + 1, pages: meta?.pages ?? list.pages, total: meta?.total ?? list.total, counts: countsOf(meta) ?? list.counts });
+      const goods = (await Promise.all(chunksOf(ids, 80).map((chunk) => adminApi.productGoods(chunk)))).flat();
+      if (goods.length === 0) {
+        setError("Сонгосон бараа захиалгагүй болсон. Жагсаалтаа шалгана уу.");
+        return list.load();
+      }
+      let rows = goods;
+      if (how !== "pick") {
+        const products = options.customers ? (await mapProductOrderExport(goods, (row) => adminApi.roundOrders(row.roundId))).map(roundOrdersToPrintProduct) : goods.map(rowToPrintProduct);
+        const hint = year === null ? undefined : month === null ? `${year} он` : `${year} оны ${month}-р сар${days.length > 0 ? `ын ${days.join(", ")}` : ""}`;
+        if (how === "excel") downloadProductOrdersExcel(products, options, { filename: productExcelFilename(TITLE[tab]) });
+        else printProductOrders(products, options, { title: TITLE[tab], hint });
+        // Худалдан авагчтай хэвлэхэд тоо нь жагсаалтынхаас шинэ байж болно: цаасан дээрхийг нь авна.
+        rows = goods.map((row, i) => ({ ...row, qty: products[i]!.qty, byVariant: products[i]!.byVariant.map((one) => ({ ...one, selections: one.selections ?? {} })) }));
+        setMode(null);
+      }
+      if (!canShip) return;
+      const { ready, blocked } = splitRows(rows);
+      if (ready.length > 0) flow.start({ how, rows });
+      else if (how === "pick") setError(`Замд болгох бараа алга. ${blockedText(blocked).join(". ")}.`);
     } catch (e) {
-      if (request === requests.current) setError(message(e));
+      setError(e instanceof ApiError ? e.message : how === "excel" ? "Excel татаж чадсангүй." : how === "print" ? "Хэвлэж чадсангүй." : "Ачаалж чадсангүй.");
     }
   };
-  /** Амжилттай бол true. Дараа нь яг хэвлэсэн тоог нь санаж, замд болгох эсэхийг асууна. */
-  const print = async (wanted: ExportMode, goods: OrdersByProductRow[]): Promise<boolean> => {
-    setExportError(null);
-    setPrinted(null);
-    const hint = year === null ? "" : month === null ? `${year} он` : `${year} оны ${month}-р сар${days.length > 0 ? `ын ${days.join(", ")}` : ""}`;
-    try {
-      const products = options.customers ? (await mapProductOrderExport(goods, (row) => adminApi.roundOrders(row.roundId))).map(roundOrdersToPrintProduct) : goods.map(rowToPrintProduct);
-      if (wanted === "excel") downloadProductOrdersExcel(products, options, { filename: productExcelFilename(TITLE[tab]) });
-      else printProductOrders(products, options, { title: TITLE[tab], hint: hint || undefined });
-      // Худалдан авагчтай хэвлэхэд тоо нь жагсаалтынхаас шинэ байж болно: цаасан дээрхийг нь авна.
-      setPrinted({ mode: wanted, rows: goods.map((row, i) => ({ ...row, qty: products[i]!.qty, byVariant: products[i]!.byVariant.map((one) => ({ ...one, selections: one.selections ?? {} })) })) });
-      return true;
-    } catch (e) {
-      setExportError(e instanceof ApiError ? e.message : wanted === "excel" ? "Excel татаж чадсангүй." : "Хэвлэж чадсангүй.");
-      return false;
-    }
-  };
-  const runExport = (wanted: ExportMode) => (fresh && scoped.length > 0 ? print(wanted, scoped) : undefined);
-  const openShip = (goods: ShipRow[], mode: ExportMode | null) => { setPrinted(null); setShipped(null); setShipping({ rows: goods, printed: mode }); };
-  /** Тоо зөрсөн: тэр бараануудыг шинээр татаж, хэвлэсэн байсан бол дахин хэвлэнэ. Ачаалсан хуудас бүрээс хайна. */
-  const refresh = async (from: NonNullable<typeof shipping>) => {
-    const wanted = new Set(from.rows.map((row) => row.roundId)), pages = await Promise.all(Array.from({ length: list?.page ?? 1 }, (_, i) => fetchPage(i + 1)));
-    const now = pages.flatMap((page) => page.data).filter((row) => wanted.has(row.roundId));
-    setShipping(null);
-    void onShipped();
-    if (now.length === 0) return setExportError("Сонгосон бараа энэ шүүлтэд алга болсон. Жагсаалтаа шалгана уу.");
-    if (from.printed) await print(from.printed, now);
-    else openShip(splitRows(now).ready, null);
-  };
-  const exporter = (wanted: ExportMode, icon: ReactNode, label: string) => <Button size="sm" variant={mode === wanted ? "primary" : "outline"} aria-expanded={mode === wanted} disabled={!fresh || rows.length === 0} onClick={() => { setExportError(null); setMode(mode === wanted ? null : wanted); }}>{icon}{label}{chosen.length > 0 && `, ${chosen.length}`}</Button>;
+
+  const none = list.chosen.length === 0, filtered = Boolean(q) || year !== null, counts = list.page?.counts;
+  // Цаасан дээр жагсаалтын дарааллаараа. Хайлтаар нуугдсан сонголт нь ард нь.
+  const chosen = [...list.all.filter((one) => list.picks.has(one.id)).map((one) => one.id), ...list.chosen.filter((one) => !list.all.some((row) => row.id === one.id)).map((one) => one.id)];
   const clear = () => updateWorkspaceQuery({ year: null, month: null, days: null, q: null });
+  const toTab = (next: ProductTab) => { setMode(null); setError(null); updateWorkspaceQuery({ state: next === "open" ? null : next, closed: null, year: null, month: null, days: null, good: null }); };
+  const exporter = (wanted: ExportMode) => <Button size="bar" variant={wanted === "print" && mode === null ? "primary" : "outline"} aria-expanded={mode === wanted} disabled={none} onClick={() => { setError(null); setMode(mode === wanted ? null : wanted); }} className="max-lg:px-2! lg:px-3.5!">{wanted === "print" ? <Printer className="size-5" aria-hidden /> : <Download className="size-5" aria-hidden />}{wanted === "print" ? "Хэвлэх" : "Excel"}</Button>;
 
   return (
-    <div>
-      <PageHead title="Бараагаар" hint="Барааны нийт тоо, өнгө хэмжээ, хэн авсныг нэг дор." back={{ label: "Захиалга", href: "/workspace/shop", phone: true }} actions={<>{exporter("print", <Printer className="size-[18px]" aria-hidden />, "Хэвлэх")}{exporter("excel", <Download className="size-[18px]" aria-hidden />, "Excel")}</>} />
-      {mode && <ProductOrderExport mode={mode} options={options} onChange={setOptions} onExport={runExport} disabled={!fresh || rows.length === 0} error={exportError} scopeLabel={chosen.length > 0 ? `Сонгосон ${chosen.length} бараа, ${piecesOf(chosen)} ширхэг орно.` : `Дэлгэцэд гарсан ${rows.length} бараа орно.${list && list.total > rows.length ? ` Үлдсэн ${list.total - rows.length} нь «Цааш үзэх» дарсны дараа орно.` : ""}`} />}
-
-      {printed && canShip && splitRows(printed.rows).ready.length > 0 && <AskShip printed={printed} onYes={() => openShip(splitRows(printed.rows).ready, printed.mode)} onNo={() => setPrinted(null)} />}
-      {shipped && <Shipped result={shipped} onUndone={onShipped} onClose={() => setShipped(null)} />}
-
-      <div className="mb-3.5 flex flex-col lg:mb-5 lg:rounded-[14px] lg:border lg:border-line lg:bg-bg">
-        <div className="flex flex-wrap gap-2 max-lg:mb-3 lg:order-2 lg:px-5 lg:py-3">
-          <SearchField value={search} onChange={(value) => updateWorkspaceQuery({ q: value || null }, true)} maxLength={80} placeholder="Барааны нэр" className="min-w-0 flex-1 basis-60" />
-          <Button variant="outline" aria-expanded={dates} className={`min-h-[52px]! ${year !== null ? "border-secondary!" : ""}`} onClick={() => setDates(!dates)}><CalendarDays className="size-5" aria-hidden />{DATE_LABEL[tab]}</Button>
+    <>
+      <PageHead title="Бараагаар" hint="Барааны нийт тоо, хэн захиалсан, одоо хаана яваа." back={{ label: "Захиалга", href: "/workspace/shop", phone: true }} />
+      <Tabs chips className="mb-2" label="Гаргалтын шүүлт" value={tab} onChange={toTab} items={PRODUCT_TABS.map((item) => ({ ...item, count: good ? undefined : counts?.[item.id] }))} />
+      <SelectBar every={list.all.length > 0 && list.all.every((one) => list.picks.has(one.id))} some={!none} locked={!list.fresh || list.all.length === 0} onAll={(on) => list.pick(list.all, on)} onClear={() => { list.clear(); setMode(null); }} q={q} placeholder="Барааны нэр" summary={countText(list.chosen)}>
+        <div className="flex gap-2.5 max-lg:grid max-lg:w-full max-lg:grid-cols-2">
+          {canShip && tab === "closed" && !none && mode === null && !flow.asking && <Button size="bar" variant="outline" busyText="Ачаалж байна…" onClick={() => begin("pick", chosen)} className="max-lg:col-span-2 max-lg:px-2! lg:px-3.5!"><Truck className="size-5 lg:max-xl:hidden" aria-hidden />Замд болгох</Button>}
+          {exporter("excel")}{exporter("print")}
         </div>
-        {dates && <DateFilter tab={tab} year={year} month={month} days={days} />}
-        <Tabs className="max-lg:-mx-4 max-lg:px-4 lg:order-1 lg:px-3" label="Гаргалтын шүүлт" value={tab} onChange={(value) => updateWorkspaceQuery({ state: value === "waiting" ? null : value, closed: null, year: null, month: null, days: null })} items={ROUND_TABS.map((id) => ({ id, label: TAB_LABEL[id], count: id === "all" ? (tab === "all" && fresh ? list?.total : undefined) : list?.counts?.[id] }))} />
-      </div>
-
-      {error && <div className="mb-3.5"><ErrorNote onRetry={load}>{error}</ErrorNote></div>}
-      <Stale busy={list !== null && !fresh && !error}>
-        {list === null ? !error && <div aria-hidden className="flex flex-col gap-3.5">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-[230px] rounded-[14px] lg:h-[212px]" />)}</div>
-          : rows.length === 0 ? <Empty>Энэ шүүлтээр захиалгатай бараа алга.{(search || year !== null) && <Button size="sm" variant="outline" onClick={clear}>Хайлт, огноог цэвэрлэх</Button>}</Empty>
-          : <>
-              <div className="tnum mb-2.5 flex flex-wrap items-center justify-between gap-2 text-[15px] text-ink-2"><span>{rows.length < list.total ? `${list.total} барааны ${rows.length}: ` : ""}{rows.reduce((sum, row) => sum + row.qty, 0)} ш, барааны дүн {money(rows.reduce((sum, row) => sum + row.revenue, 0))}. Орсон төлбөр биш.</span>{(search || year !== null) && <LinkButton onClick={clear}>Шүүлт цэвэрлэх</LinkButton>}</div>
-              <PickBar rows={rows} chosen={chosen} ready={ready} blocked={blocked} locked={!fresh} canShip={canShip} onAll={pickAll} onShip={() => openShip(ready, null)} />
-              <ul className={`m-0 flex list-none flex-col gap-3.5 p-0 ${chosen.length > 0 ? "max-lg:pb-24" : ""}`}>{rows.map((row) => <ProductOrderCard key={row.roundId} row={row} picked={picked.has(row.roundId)} locked={!fresh} onPick={pick} buyers={buyers[row.roundId]} onBuyers={loadBuyers} onOpen={openRound} />)}</ul>
-              {list.page < list.pages && <div className="flex justify-center pt-4"><Button variant="outline" disabled={!fresh || loading} onClick={loadMore}>{`Цааш үзэх, ${Math.max(0, list.total - rows.length)} үлдсэн`}</Button></div>}
-            </>}
-      </Stale>
-      {shipping && (
-        <ShipForm
-          rows={shipping.rows}
-          printed={shipping.printed !== null}
-          onClose={() => setShipping(null)}
-          onStale={onShipped}
-          onRefresh={() => refresh(shipping)}
-          onDone={(result) => { setShipping(null); setPicks({ scope: "", ids: NONE }); setShipped(result); window.scrollTo({ top: 0 }); return onShipped(); }}
-        />
+      </SelectBar>
+      {mode && !none && <Ahead key={mode}><ProductOrderExport mode={mode} options={options} onChange={setOptions} onExport={(wanted) => begin(wanted, chosen)} scopeLabel={`Сонгосон ${countText(list.chosen)} орно.`} /></Ahead>}
+      {error && <Ahead className="mb-3.5"><ErrorNote>{error}</ErrorNote></Ahead>}
+      {flow.node}
+      {!good && (
+        <div className="mb-2.5 flex items-center justify-between gap-3">
+          <div className="tnum min-w-0 text-[15px] leading-[1.4] text-ink-2">{list.all.length > 0 && <>{list.more ? "Гарсан өдрүүдэд " : ""}{piecesIn(list.all)} ш, барааны дүн {money(list.all.reduce((sum, one) => sum + (one.total ?? 0), 0))}. Орсон төлбөр биш. </>}{filtered && <LinkButton onClick={clear}>Шүүлт цэвэрлэх</LinkButton>}</div>
+          <Button size="sm" variant="outline" aria-label={DATE_LABEL[tab]} aria-expanded={dates} className={`shrink-0 ${year !== null ? "border-secondary!" : ""}`} onClick={() => setDates(!dates)}><CalendarDays className="size-5" aria-hidden />Огноо</Button>
+        </div>
       )}
-    </div>
-  );
-}
-
-/** Хаагдах он, сар, өдөр. Бэлэн бараа огноогүй тул огноо сонгоход харагдахгүй. */
-function DateFilter({ tab, year, month, days }: { tab: RoundTab; year: number | null; month: number | null; days: number[] }) {
-  const [dates, setDates] = useState<{ tab: RoundTab; rows: OrdersByProductDate[] } | null>(null);
-  const [failed, setFailed] = useState(false);
-  const load = useCallback(async () => {
-    setFailed(false);
-    try {
-      setDates({ tab, rows: await adminApi.ordersByProductDates(tab === "all" ? undefined : tab) });
-    } catch {
-      setFailed(true);
-    }
-  }, [tab]);
-  useEffect(() => deferEffect(() => { void load(); }), [load]);
-  const rows = dates?.tab === tab ? dates.rows : null;
-  const years = [...new Set((rows ?? []).map((date) => date.year))].sort((a, b) => b - a);
-  const months = [...new Set((rows ?? []).filter((date) => date.year === year).map((date) => date.month))].sort((a, b) => a - b);
-  const options = (rows ?? []).filter((date) => date.year === year && date.month === month).sort((a, b) => a.day - b.day);
-  const every = options.length > 0 && options.every((date) => days.includes(date.day));
-  const setDays = (next: number[]) => updateWorkspaceQuery({ days: next.length > 0 ? [...next].sort((a, b) => a - b).join(",") : null });
-  const chip = (key: number, on: boolean, onClick: () => void, label: ReactNode) => <Pressable key={key} aria-pressed={on} onClick={onClick} className={`tnum min-h-11 rounded-full border px-[15px] text-[15px] font-semibold ${on ? "border-primary bg-primary text-secondary" : "border-[#d6d3d1] bg-bg active:bg-primary-soft"}`}>{label}</Pressable>;
-  const group = (label: ReactNode, chips: ReactNode) => <div><div className="mb-1.5 flex items-center justify-between gap-2 text-[15px] text-ink-2">{label}</div><div className="flex flex-wrap gap-2">{chips}</div></div>;
-  return (
-    <section aria-label={DATE_LABEL[tab]} className="flex flex-col gap-3 rounded-[14px] border border-line bg-bg p-3.5 max-lg:mb-3 lg:order-3 lg:rounded-none lg:border-0 lg:border-t lg:bg-transparent lg:px-5 lg:py-4">
-      {failed ? <ErrorNote onRetry={load}>Огнооны сонголт ачаалсангүй.</ErrorNote> : rows === null ? <Skeleton className="h-[74px]" /> : years.length === 0 ? <p className="m-0 text-[15px] text-ink-2">Огноотой бараа алга.</p> : <>
-        {group("Он", years.map((value) => chip(value, year === value, () => updateWorkspaceQuery({ year: year === value ? null : String(value), month: null, days: null }), value)))}
-        {months.length > 0 && group("Сар", months.map((value) => chip(value, month === value, () => updateWorkspaceQuery({ month: month === value ? null : String(value), days: null }), `${value}-р сар`)))}
-        {options.length > 0 && group(<><span>Өдөр, хажууд нь барааны тоо</span><LinkButton onClick={() => setDays(every ? [] : options.map((date) => date.day))}>{every ? "Өдрүүдийг арилгах" : "Бүх өдрийг сонгох"}</LinkButton></>, options.map((date) => chip(date.day, days.includes(date.day), () => setDays(days.includes(date.day) ? days.filter((day) => day !== date.day) : [...days, date.day]), <>{date.day} <span className="font-normal">({date.count})</span></>)))}
-      </>}
-    </section>
+      {!good && dates && <ProductDates tab={tab} year={year} month={month} days={days} />}
+      <DayList list={list} good={good} title={(day) => productDayTitle(list.page?.tab ?? tab, day)} sub={(day) => countText(day.goods)}
+        empty={good ? "Энэ бараанд захиалга алга." : year !== null ? <>Энэ огноонд захиалгатай бараа алга.<Button size="sm" variant="outline" onClick={clear}>Огноог цэвэрлэх</Button></> : EMPTY[tab]}
+        notice={good !== "" && <div className="mb-3"><Notice title="Нэг бараа харагдаж байна" action={<LinkButton onClick={() => updateWorkspaceQuery({ good: null, state: tab === "closed" ? "closed" : null }, true)}>Бүх барааг харах</LinkButton>} /></div>}
+        row={(row, id, focus) => {
+          const place = placeOf(row), shown = people[id] ?? focus;
+          return (
+            <GoodRow key={id} name={row.name} image={row.image} picked={list.picks.has(id)} locked={!list.fresh} focus={focus} onPick={(on) => list.pick([{ id, qty: row.qty }], on)} onName={() => onRound(id)}
+              note={<>{[row.state === "open" && closingText(row, dayLabel), `${row.roundNo}-р гаргалт`, `нэгж ${money(row.sellPrice)}`, `нийт ${money(row.revenue)}`].filter(Boolean).join(", ")}{(row.unpaidQty ?? 0) > 0 && <span className="block">Тоонд ороогүй: {row.unpaidQty} ш төлөөгүй, сагсанд байна.</span>}</>}
+              variants={<Variants rows={row.byVariant} />} qty={`${row.qty} ш`} people={<PeopleToggle name={row.name} people={row.customerCount} open={shown} onToggle={() => setPeople((now) => ({ ...now, [id]: !shown }))} />}
+              action={place && <span className="md:w-[148px]">{canShip ? <PlaceLink href={cargoHref(place.stage, id)} name={row.name}>{place.text}</PlaceLink> : <span className="tnum text-[16px] font-semibold text-ink-2">{place.text}</span>}</span>}
+              below={shown && <BuyersBelow row={row} buyers={buyers[id]} visible={visible} onLoad={loadBuyers} onOrder={onOrder} onAll={() => onRound(id)} />} />
+          );
+        }} />
+    </>
   );
 }

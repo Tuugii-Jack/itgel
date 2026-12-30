@@ -1,7 +1,7 @@
 /** «Бараа солих» хуурамч сервер. Дүрэм нь backend/src/modules/orders/swap.ts, modules/batches/wrongColour.ts-тэй ижил. */
 import { day, item } from "./admin.mjs";
 import { COLOR, editServer } from "./orderEdit.mjs";
-import { stockServer } from "./stock.mjs";
+import { cargoServer, good, variant } from "./cargo.mjs";
 
 export const WAITERS = [{ name: "О. Сувд", orderedAt: "2026-12-10T04:00:00.000Z", qty: 1 }, { name: "Б. Болор", orderedAt: "2026-12-12T04:00:00.000Z", qty: 2 }];
 const round = (id, type, sellPrice, extra = {}) => ({ id, roundNo: type === "ready" ? 2 : 1, status: type === "ready" ? "ACTIVE" : "CLOSED", type, closeAt: type === "ready" ? null : "2026-12-01T04:00:00.000Z", sellPrice, costPrice: 1, stock: 9, available: 9, deletedAt: null, ownerKind: "SHOP", optionPrices: [], skuStocks: [], ...extra });
@@ -54,9 +54,10 @@ export function swapServer({ role = "ADMIN", dear = false, readyBlocked = null, 
   return server;
 }
 
-/** Багцын хуудас: «Хувцасны өлгүүр», «160 см, хар» 4 дутуу, гурван захиалга хүлээж байна. */
+/** «Ачаа», «2 Замд»: «Хувцасны өлгүүр», «160 см, хар» 4 дутуу, гурван захиалга хүлээж байна. */
 export function wrongServer({ role = "ADMIN", dear = false, waiting = [] } = {}) {
-  const server = stockServer({ role }), key = { name: "Сонголт", values: ["160 см, хар", "200 см, хар", "120 см, цагаан"] };
+  const goods = [good("g1", "Хувцасны өлгүүр тавиур", -8, [variant("160 см, хар", 12, 5000, 8), variant("200 см, хар", 6, 5000, 3), variant("120 см, цагаан", 5, 5000, 5)].map((v) => ({ ...v, selections: { Сонголт: v.label } })), { shipped: -3, batchId: "b2", productId: "g1" })];
+  const server = cargoServer({ role, goods }), key = { name: "Сонголт", values: ["160 см, хар", "200 см, хар", "120 см, цагаан"] };
   const rack = { id: "g1", name: "Хувцасны өлгүүр тавиур", images: [], options: [key], combos: [], sizes: [], colors: [], sizeChart: [], roundCount: 1, rounds: [round("g1", "preorder", 285_000, { optionPrices: dear ? [{ selections: { Сонголт: "120 см, цагаан" }, sellPrice: 300_000, costPrice: 1 }] : [] })] };
   const wrong = Object.assign(server, { queue: [["A", "О. Сувд", 1, null], ["B", "Б. Болор", 2, null], ["C", "Д. Номин", 1, null], ["D", "Г. Тэмүүлэн", 1, "Жолоочид өгсөн барааг солихгүй."]].map(([id, name, qty, blocked]) => ({ itemId: `it${id}`, orderId: `or${id}`, name, orderedAt: "2026-12-10T04:00:00.000Z", qty, unitPrice: 285_000, blocked, version: "v1" })), refuseSwap: {}, swapped: new Map() });
   const money = (total, dueAmount) => ({ subtotal: total, cargoFee: 0, storageFee: 0, total, netPaid: total - dueAmount, dueAmount });

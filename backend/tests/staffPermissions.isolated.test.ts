@@ -108,14 +108,14 @@ const STAFF_REQUESTS: Record<string, () => string[]> = {
   '/orders/people/:id': () => [`/orders/people/${fx.customerId}`],
   '/orders/export': () => [`/orders/export?ids=${fx.open.id},${fx.done.id}`],
   '/orders/by-product': () => ['/orders/by-product?closed=all', `/orders/by-product?closed=all&q=${fx.product.name}`],
-  '/orders/by-product/dates': () => ['/orders/by-product/dates'],
+  '/orders/by-product/days': () => ['/orders/by-product/days?tab=open', `/orders/by-product/days?tab=closed&q=${fx.product.name}`],
+  '/orders/by-product/goods': () => [`/orders/by-product/goods?ids=${fx.round.id}`],
+  '/orders/by-product/dates': () => ['/orders/by-product/dates', '/orders/by-product/dates?tab=closed'],
   '/orders/:id': () => [`/orders/${fx.open.id}`, `/orders/${fx.done.id}`],
   '/orders/:id/payments': () => [`/orders/${fx.open.id}/payments`],
   '/orders/:id/qpay': () => [`/orders/${fx.open.id}/qpay`],
   '/orders/:id/qpay/payments': () => [`/orders/${fx.open.id}/qpay/payments`],
   '/batches': () => ['/batches?pageSize=100'],
-  '/batches/eligible-months': () => ['/batches/eligible-months'],
-  '/batches/eligible-rounds': () => [`/batches/eligible-rounds?${ym}`],
   '/batches/:id': () => [`/batches/${fx.batch.id}`, `/batches/${fx.batch.id}?slim=1`],
   '/batches/:id/arrival-sms/preview': () => [`/batches/${fx.batch.id}/arrival-sms/preview`],
   '/batches/:id/audit': () => [`/batches/${fx.batch.id}/audit`],
@@ -133,7 +133,7 @@ const STAFF_REQUESTS: Record<string, () => string[]> = {
   '/customers/:id': () => [`/customers/${fx.customerId}`],
   '/work/today': () => [
     '/work/today',
-    ...['due_today', 'collected_today', 'unpaid_itgel', 'arrived_unhanded', 'short_cargo', 'unlinked_batch', 'money_exception', 'sms_failed', 'sms_unknown']
+    ...['due_today', 'collected_today', 'unpaid_itgel', 'arrived_unhanded', 'short_cargo', 'money_exception', 'sms_failed', 'sms_unknown']
       .map((card) => `/work/today?card=${card}`),
   ],
 };

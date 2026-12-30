@@ -1,37 +1,30 @@
-import type { BatchStage, Prisma } from '@prisma/client';
+import type { Prisma } from '@prisma/client';
 import { loadActorIdempotency, beginActorIdempotency, hashActorPayload } from '../../lib/actorIdempotency.js';
 import { audit } from '../../lib/audit.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { arrivedQtyOf } from '../../lib/itemQty.js';
 import { LEASING_FEE_HOLD_WHERE } from '../../lib/leasing.js';
 import { itemSelections, variantKey } from '../../lib/options.js';
+import { dayWords } from '../../lib/orderWords.js';
 import { lockBatchArrival } from '../../lib/orderLock.js';
-import { canEditBatchComposition } from '../../lib/orderStatus.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { prisma } from '../../prisma.js';
 import { adminNames } from '../../services/adminNames.js';
-import { detachOrdersForRound, findOrderIdsForBatch, lockRoundsWithOrders, promoteOrdersForBatchStage, resyncArrivalsForBatch } from '../../services/batches.js';
+import { detachOrdersForRound, findOrderIdsForBatch, lockRoundsWithOrders, promoteOrdersForBatchStage } from '../../services/batches.js';
 import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { isOrdered } from '../orders/state.js';
 import { syncTransitOfRounds } from '../orders/transit.js';
 
 /**
- * «Замд болгох»: хэвлэсэн, сонгосон бараануудыг нэг дор ачаанд оруулна. Багц, гаргалт, захиалга бүгд нэг transaction-д: бүгд, эсвэл аль нь ч үгүй.
- * Ажилтны харсан тоо серверийнхээс зөрвөл юу ч өөрчлөхгүй, зөрүүг буцаана. SMS явуулахгүй.
- * Түгжээ: багцын ирэлт (advisory), багцын мөр, захиалгууд, гаргалтууд.
+ * «Замд болгох»: хэвлэсэн, сонгосон бараануудыг нэг дор ачаанд оруулна. Дарах бүрд нэг дотоод багц өөрөө үүснэ: нэр, ирэх өдөр асуухгүй.
+ * Багц, гаргалт, захиалга бүгд нэг transaction-д: бүгд, эсвэл аль нь ч үгүй. Ажилтны харсан тоо серверийнхээс зөрвөл юу ч өөрчлөхгүй, зөрүүг буцаана.
+ * SMS явуулахгүй. Түгжээ: захиалгууд, гаргалтууд. Буцаахад багцын ирэлт (advisory), багцын мөр түрүүлнэ.
  */
 type Tx = Prisma.TransactionClient;
 type Variant = { selections: Record<string, string>; qty: number };
-export type ShipInput = {
-  rounds: { roundId: string; qty: number; variants: Variant[] }[];
-  /** Шинэ ачаа, эсвэл байгаа ачаанд. */
-  batchId?: string;
-  name?: string;
-  etaFrom?: Date | null;
-  etaTo?: Date | null;
-};
+export type ShipInput = { rounds: { roundId: string; qty: number; variants: Variant[] }[] };
 type Line = { roundId: string; qty: number; variants: { key: string; label: string; qty: number }[]; dates: { from: string | null; to: string | null; items: string[] }[] };
-export type ShipResult = { shipmentId: string; batch: { id: string; name: string; etaFrom: string | null; etaTo: string | null }; rounds: number; pieces: number; orders: number };
+export type ShipResult = { shipmentId: string; rounds: number; pieces: number };
 export type CountChange = { roundId: string; name: string; label: string; seen: number; now: number };
 
 const KIND = 'BATCH_SHIP';
@@ -103,8 +96,6 @@ export async function shipRounds(input: ShipInput, actor: string, once: { actorI
 async function shipOnce(input: ShipInput, actor: string, once: { actorId: string; key: string; payloadHash: string }): Promise<ShipResult> {
   const ids = [...new Set(input.rounds.map((row) => row.roundId))];
   if (ids.length !== input.rounds.length) throw badRequest('Нэг барааг хоёр удаа сонгосон байна.');
-  if (!input.batchId && !input.name?.trim()) throw badRequest('Ачааны нэрээ бичнэ үү.');
-  if (input.etaFrom && input.etaTo && input.etaTo < input.etaFrom) throw badRequest('Ирж дуусах өдөр эхлэх өдрөөс өмнө байна.');
 
   // Хугацаа нь дуусахад цуцлагдаагүй үлдсэн төлөөгүй захиалга: багцад нэмэх одоогийн дүрэмтэй ижил. QPay-ээс асуудаг тул transaction-аас өмнө.
   const run = startCancelRun(), now = new Date();
@@ -113,18 +104,13 @@ async function shipOnce(input: ShipInput, actor: string, once: { actorId: string
   return lockedTransaction(async (tx) => {
     const attempt = await beginActorIdempotency(tx, { kind: KIND, ...once });
     if (!attempt.created) return attempt.record.response as ShipResult;
-    if (input.batchId) await lockBatchArrival(tx, input.batchId);
-    const target = input.batchId ? await lockBatchRow(tx, input.batchId) : null;
-    if (input.batchId && !target) throw notFound('Ачаа олдсонгүй.');
-    if (target && !canEditBatchComposition(target.stage)) throw conflict(`«${target.name}» агуулахад орсон тул бараа нэмэхгүй. Өөр ачаа сонгоно уу.`, { code: 'BATCH_CLOSED' });
-
     await lockRoundsWithOrders(tx, ids);
-    const rounds = await tx.productRound.findMany({ where: { id: { in: ids }, deletedAt: null }, include: { product: { select: { name: true } }, batch: { select: { name: true } } } });
+    const rounds = await tx.productRound.findMany({ where: { id: { in: ids }, deletedAt: null }, include: { product: { select: { name: true } } } });
     if (rounds.length !== ids.length) throw notFound('Зарим гаргалт олдсонгүй. Хуудсаа шинэчилнэ үү.');
     const refused = rounds.flatMap((round) => {
       const reason = round.ownerKind !== 'SHOP' ? 'лизингийн бараа'
         : round.closeAt === null ? 'бэлэн бараа, ачаанд орохгүй'
-        : round.batchId ? `аль хэдийн «${round.batch?.name ?? ''}»-нд орсон`
+        : round.batchId ? 'аль хэдийн замд гарсан'
         : round.closeAt > now && !['CLOSED', 'ARCHIVED'].includes(round.status) ? 'захиалга авч байгаа' : null;
       return reason ? [{ roundId: round.id, name: round.product.name, reason }] : [];
     });
@@ -133,9 +119,7 @@ async function shipOnce(input: ShipInput, actor: string, once: { actorId: string
     const names = new Map(rounds.map((round) => [round.id, round.product.name])), counted = await orderedOf(tx, ids), changes = changesOf(input.rounds, counted, names);
     if (changes.length > 0) throw conflict('Хэвлэснээс хойш тоо өөрчлөгдсөн. Замд болгоогүй.', { code: 'COUNT_CHANGED', changes });
 
-    const batch = target
-      ? (input.etaFrom || input.etaTo) && !target.etaFrom && !target.etaTo ? await tx.batch.update({ where: { id: target.id }, data: { etaFrom: input.etaFrom ?? null, etaTo: input.etaTo ?? null } }) : target
-      : await tx.batch.create({ data: { name: input.name!.trim(), stage: 'IN_TRANSIT', etaFrom: input.etaFrom ?? null, etaTo: input.etaTo ?? null } });
+    const batch = await tx.batch.create({ data: { name: `Ачаа, ${dayWords(now)}`, stage: 'IN_TRANSIT' } });
     // Буцаахад ирэх өдөр нь урьдынхаараа болно.
     const items = await tx.orderItem.findMany({ where: { roundId: { in: ids } }, select: { id: true, roundId: true, arriveFrom: true, arriveTo: true }, orderBy: { id: 'asc' } });
 
@@ -145,7 +129,6 @@ async function shipOnce(input: ShipInput, actor: string, once: { actorId: string
     const orderIds = await findOrderIdsForBatch(tx, batch.id, ids);
     await tx.order.updateMany({ where: { id: { in: orderIds }, batchId: null }, data: { batchId: batch.id } });
     await promoteOrdersForBatchStage(tx, batch.id, batch.stage, actor, orderIds);
-    await resyncArrivalsForBatch(tx, batch);
 
     const lines = ids.map((roundId): Line => {
       const variants = [...counted.get(roundId)!].map(([key, row]) => ({ key, ...row })), dates = new Map<string, Line['dates'][number]>();
@@ -156,10 +139,10 @@ async function shipOnce(input: ShipInput, actor: string, once: { actorId: string
       }
       return { roundId, qty: totalOf(counted.get(roundId)), variants, dates: [...dates.values()] };
     });
-    const shipment = await tx.batchShipment.create({ data: { batchId: batch.id, createdBatch: !target, lines, actor } });
+    const shipment = await tx.batchShipment.create({ data: { batchId: batch.id, createdBatch: true, lines, actor } });
     const pieces = lines.reduce((sum, line) => sum + line.qty, 0);
-    await audit({ actor, action: 'BATCH_SHIP', entity: 'Batch', entityId: batch.id, after: { name: batch.name, created: !target, pieces, goods: lines.map((line) => ({ name: names.get(line.roundId), qty: line.qty })) } }, tx);
-    const result: ShipResult = { shipmentId: shipment.id, batch: { id: batch.id, name: batch.name, etaFrom: iso(batch.etaFrom), etaTo: iso(batch.etaTo) }, rounds: ids.length, pieces, orders: orderIds.length };
+    await audit({ actor, action: 'BATCH_SHIP', entity: 'Batch', entityId: batch.id, after: { name: batch.name, created: true, pieces, goods: lines.map((line) => ({ name: names.get(line.roundId), qty: line.qty })) } }, tx);
+    const result: ShipResult = { shipmentId: shipment.id, rounds: ids.length, pieces };
     await tx.actorIdempotency.update({ where: { id: attempt.record.id }, data: { response: result } });
     return result;
   }, TX);
@@ -174,24 +157,23 @@ async function roundsHere(db: Tx, batchId: string): Promise<RoundHere[]> {
   const arrived = new Set([...noted, ...items.filter((item) => arrivedQtyOf(item) > 0 || item.arrivedQty > 0)].map((row) => row.roundId));
   return rounds.map((round) => ({ id: round.id, name: round.product.name, arrived: arrived.has(round.id) }));
 }
-/** Яагаад буцаахгүй вэ. Багцын хуудас, буцаах үйлдэл хоёр ижил шалтгаан хэлнэ. */
-function undoRefusal(batch: { name: string; stage: BatchStage }, rounds: RoundHere[]): { message: string; details: Record<string, unknown> } | null {
+/** Яагаад буцаахгүй вэ. Дэлгэц, буцаах үйлдэл хоёр ижил шалтгаан хэлнэ. Багцын шатнаас хамаарахгүй. */
+function undoRefusal(rounds: RoundHere[]): { message: string; details: Record<string, unknown> } | null {
   const arrived = rounds.filter((round) => round.arrived);
   if (arrived.length > 0) return { message: `${arrived.map((round) => `«${round.name}»`).join(', ')} ирсэн гэж бүртгэгдсэн тул буцаахгүй.`, details: { code: 'ALREADY_ARRIVED', rounds: arrived.map((round) => ({ roundId: round.id, name: round.name })) } };
-  if (!canEditBatchComposition(batch.stage)) return { message: `«${batch.name}» агуулахад орсон тул буцаахгүй. Эхлээд багцын шатыг буцаана уу.`, details: { code: 'BATCH_CLOSED' } };
   return null;
 }
 
 /** Энэ ачаанд «Замд болгох»-оор орсон үйлдэл бүр, шинэ нь эхэндээ. `goods`, `pieces` нь гарах үеийнх, `left` нь одоо ч энд байгаа, буцаахад хөдлөх бараа. */
-export async function shipmentsOf(batch: { id: string; name: string; stage: BatchStage }) {
+export async function shipmentsOf(batch: { id: string }) {
   const shipments = await prisma.batchShipment.findMany({ where: { batchId: batch.id }, orderBy: { createdAt: 'desc' } });
   if (shipments.length === 0) return [];
   const [here, names] = await Promise.all([roundsHere(prisma, batch.id), adminNames(shipments.map((row) => row.actor))]);
   return shipments.map((shipment) => {
     const lines = shipment.lines as unknown as Line[], ids = new Set(lines.map((line) => line.roundId)), rounds = here.filter((round) => ids.has(round.id));
     return {
-      id: shipment.id, createdAt: shipment.createdAt.toISOString(), by: names.get(shipment.actor) ?? null, goods: lines.length, pieces: lines.reduce((sum, line) => sum + line.qty, 0), left: rounds.length,
-      undoneAt: iso(shipment.undoneAt), reason: shipment.undoneAt ? null : rounds.length === 0 ? 'Бараа нь энэ ачаанаас аль хэдийн гарсан.' : undoRefusal(batch, rounds)?.message ?? null,
+      id: shipment.id, roundIds: [...ids], createdAt: shipment.createdAt.toISOString(), by: names.get(shipment.actor) ?? null, goods: lines.length, pieces: lines.reduce((sum, line) => sum + line.qty, 0), left: rounds.length,
+      undoneAt: iso(shipment.undoneAt), reason: shipment.undoneAt ? null : rounds.length === 0 ? 'Бараа нь энэ ачаанаас аль хэдийн гарсан.' : undoRefusal(rounds)?.message ?? null,
     };
   });
 }
@@ -212,7 +194,7 @@ export async function undoShipment(id: string, actor: string): Promise<UndoResul
     const ids = lines.map((line) => line.roundId);
     await lockRoundsWithOrders(tx, ids);
     // Энэ хооронд гараар хассан, өөр ачаанд орсон барааг хөндөхгүй.
-    const rounds = (await roundsHere(tx, batch.id)).filter((round) => ids.includes(round.id)), own = rounds.map((round) => round.id), refused = undoRefusal(batch, rounds);
+    const rounds = (await roundsHere(tx, batch.id)).filter((round) => ids.includes(round.id)), own = rounds.map((round) => round.id), refused = undoRefusal(rounds);
     if (refused) throw conflict(refused.message, refused.details);
 
     // Эхлээд гаргалтууд: нэг захиалгын хоёр бараа хоёулаа гарч байвал захиалга нь багцад үлдэхгүй.

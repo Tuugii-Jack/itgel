@@ -16,6 +16,9 @@ after(async () => { web?.stop(); await chrome?.close(); build?.remove(); });
 afterEach(async () => { await page?.close(); page = undefined; });
 
 const PHONE = { width: 390, height: 844 }, WIDE = { width: 1280, height: 900 }, SCREENS = [PHONE, WIDE];
+/** «Ачаа», «2 Замд»: барааны мөр холбоосоор нээлттэй, «…» дотор нь сонголтууд. */
+const WAY = "/workspace/shop/cargo?stage=transit&good=g1";
+const more = () => page.waitFor("«…»", () => { const e = [...document.querySelectorAll("main li button")].find((b) => b.getAttribute("aria-label")?.startsWith("Хувцасны өлгүүр тавиур") && !b.hasAttribute("aria-expanded")); e?.click(); return Boolean(e); });
 const shot = async (name) => { if (process.env.SHOTS) writeFileSync(`${process.env.SHOTS}/${name}.png`, await page.screenshot()); };
 const flat = async () => assert.equal(await page.eval(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0);
 const body = () => page.eval(() => document.body.innerText.replace(/\u00a0/g, " "));
@@ -90,8 +93,9 @@ for (const size of SCREENS) {
   test(`${size.width}: ачаа хүлээн авахад «Өөр өнгө ирсэн»: хэн, хэдэн ширхэг; болоогүй нь шалтгаантайгаа үлдэж, бусад нь солигдоно`, async () => {
     const server = wrongServer({ waiting: WAITERS.slice(0, 1) });
     page = await chrome.newPage({ origin: web.origin, api: server.api, ...ADMIN, ...size });
-    await page.goto("/workspace/shop/batches?batch=b2&tab=receive");
-    await label("Хувцасны өлгүүр тавиур 160 см, хар: өөр өнгө ирсэн");
+    await page.goto(WAY);
+    await more();
+    await label("160 см, хар: өөр өнгө ирсэн");
     await page.text("О. Сувд");
     await page.waitFor("дээрээсээ", () => { const box = [...document.querySelectorAll("h1")].find((e) => e.textContent === "Өөр өнгө ирсэн")?.getBoundingClientRect(); return Boolean(box && box.top >= 0 && box.bottom <= innerHeight / 3); });
     await has("О. Сувд", "2 ширхэг дутуу", "Жолоочид өгсөн барааг солихгүй.", "Аль өнгө ирснийг сонгоно уу.");
@@ -198,17 +202,19 @@ test("болохгүй мөрд шалтгаан; OWNER, STAFF товчгүй, �
     await page.close();
   }
   page = await chrome.newPage({ origin: web.origin, api: wrongServer({ role: "OWNER" }).api, ...ADMIN, ...WIDE });
-  await page.goto("/workspace/shop/batches?batch=b2&tab=receive");
-  await page.text("Энэ удаа ирсэн тоо");
+  await page.goto(WAY);
+  await more();
+  await page.text("12 захиалсан, 8 ирсэн, 4 ирээгүй");
   await page.settled();
   assert.ok(!(await body()).includes("Өөр өнгө ирсэн"));
 });
 
-test("ачаа: үнэ зөрвөл хоёр дүнгээс заавал сонгоно; хариу тасарвал дахин дарахад давхардахгүй; багцын түүх", async () => {
+test("ачаа: үнэ зөрвөл хоёр дүнгээс заавал сонгоно; хариу тасарвал дахин дарахад давхардахгүй; барааны түүх", async () => {
   const server = wrongServer({ dear: true });
   page = await chrome.newPage({ origin: web.origin, api: server.api, ...ADMIN, ...WIDE });
-  await page.goto("/workspace/shop/batches?batch=b2&tab=receive");
-  await label("Хувцасны өлгүүр тавиур 160 см, хар: өөр өнгө ирсэн");
+  await page.goto(WAY);
+  await more();
+  await label("160 см, хар: өөр өнгө ирсэн");
   await page.text("О. Сувд");
   await choose("120 см, цагаан");
   await label("О. Сувд, 12-р сарын 10");
@@ -223,9 +229,9 @@ test("ачаа: үнэ зөрвөл хоёр дүнгээс заавал сон�
   await page.press("1 захиалгыг солих");
   await page.text("1 захиалгын барааг солилоо.");
   assert.deepEqual([posts("/wrong-colour").length, posts("/wrong-colour")[0].key === posts("/wrong-colour")[1].key, server.queue[0].qty, posts("/wrong-colour")[0].body.picks[0].price], [2, true, 0, "NEW"]);
-  const old = server.hook;
-  server.hook = (request) => (request.path.endsWith("/audit") ? { body: { data: [{ id: "l9", title: "О. Сувд, Модон ор, 12-р сарын 10", actor: "admin:Т. Админ", action: "ORDER_SWAP", entity: "Batch", entityId: "b2", before: null, after: { orderCode: "PH-A00", note: "Ачаа", changes: [{ from: { name: "Тавиур", selections: { Өнгө: "хар" }, qty: 1, unitPrice: 1 }, to: [{ name: "Тавиур", selections: { Өнгө: "цагаан" }, qty: 1, unitPrice: 1 }] }], swap: { reason: "WRONG", arrival: "HERE", price: "NEW", old: null, oldArrived: 0 } }, createdAt: new Date().toISOString() }] } } : old(request));
-  await page.goto("/workspace/shop/batches?batch=b2&tab=history");
-  await page.text("Бараа сольсон");
+  server.rounds[0].changes = [{ id: "l9", at: new Date().toISOString(), by: "Т. Админ", title: "Бараа сольсон", lines: ["Захиалга: О. Сувд, Модон ор, 12-р сарын 10", "Тавиур, хар, 1 ширхэг → Тавиур, цагаан, 1 ширхэг", "Шалтгаан: өөр өнгө ирсэн", "Тэмдэглэл: Ачаа"] }];
+  await page.goto(WAY);
+  await more();
+  await page.text("Засварын түүх");
   await has("О. Сувд, Модон ор, 12-р сарын 10", "Тавиур, хар, 1 ширхэг → Тавиур, цагаан, 1 ширхэг", "Шалтгаан: өөр өнгө ирсэн", "Тэмдэглэл: Ачаа");
 });

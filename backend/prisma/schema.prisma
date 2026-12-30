@@ -197,6 +197,7 @@ model ProductRound {
   cartLines    CartLine[]
   skuStocks    RoundSkuStock[]
   cargoFees    RoundCargoFee[]
+  arrivals     Arrival[]
   readyTransferLines ReadyStockTransferLine[]
 
   @@unique([productId, roundNo])
@@ -259,6 +260,51 @@ model RoundCargoFee {
 
   @@unique([roundId, skuKey])
   @@index([roundId])
+}
+
+/// Нэг удаагийн ирэлт: нэг гаргалтын нэг сонголт. Аль захиалгад хэдэн ширхэг очсон нь `ArrivalAllocation`-д.
+/// Энэ хүснэгтээс өмнө ирсэн бараанд бүртгэл байхгүй, зохиохгүй. Бэлэн бараа (`closeAt` хоосон) энд орохгүй.
+model Arrival {
+  id         String   @id @default(cuid())
+  /// Нэг товчоор хамт бүртгэсэн ирэлтүүд нэг `groupId`-тай: бүхэлд нь буцаана.
+  groupId    String
+  roundId    String
+  skuKey     String   @default("")
+  selections Json     @default("{}")
+  /// Энэ ирэлтийн нэг ширхгийн карго ₮. Төлсөн хүнийх `ArrivalAllocation.cargoFee`-д хуучнаараа үлдэж болно.
+  cargoFee   Int      @default(0)
+  arrivedAt  DateTime @default(now())
+  actor      String
+  /// ARRIVAL — ачаа хүлээн авсан, SWAP — солиход ирсэн бараанаас өгсөн, STAGE — багцыг бүтнээр ирсэн болгосон.
+  source     String   @default("ARRIVAL")
+  /// Буцаасан ирэлтэд хуваарилалт үлдэхгүй.
+  undoneAt   DateTime?
+  undoneBy   String?
+
+  round       ProductRound        @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  allocations ArrivalAllocation[]
+
+  @@index([roundId, arrivedAt])
+  @@index([groupId])
+  @@index([arrivedAt])
+}
+
+/// Ирэлтээс захиалгын мөрд очсон ширхэг. Нэг мөрийн нийлбэр нь `OrderItem.arrivedQty`-аас хэтрэхгүй; дутвал зөрүү нь бүртгэлгүй хуучин ширхэг.
+model ArrivalAllocation {
+  id          String   @id @default(cuid())
+  arrivalId   String
+  orderItemId String
+  qty         Int
+  /// Нэг ширхгийн карго ₮. Үнэ засахад каргогоо төлсөн, бараагаа авсан хүнийх хөдлөхгүй.
+  cargoFee    Int      @default(0)
+  /// Агуулахын хоног эндээс тоологдоно.
+  arrivedAt   DateTime
+
+  arrival   Arrival   @relation(fields: [arrivalId], references: [id], onDelete: Cascade)
+  orderItem OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@unique([arrivalId, orderItemId])
+  @@index([orderItemId])
 }
 
 model ProductVariant {
@@ -536,7 +582,7 @@ model Order {
   deliveryFee Int @default(0)
   /// Агуулахад үнэгүй хоногоос хэтэрсэн хадгалалтын хураамж (кэш — cron/sync-ээр шинэчлэгдэнэ).
   storageFee  Int @default(0)
-  /// Карго хураамж — идэвхтэй мөр бүрийн нэгж үнэ × ширхэг (кэш — syncOrderCargoFee).
+  /// Карго хураамж — ирсэн ширхэг бүрийн ирэлтийнхээ үнэ, дээр нь ирээгүй ширхэгт урьдчилж төлсөн нь (кэш — `recalcOrderTotals`).
   cargoFee    Int @default(0)
   /// Дэвтрийн PAYMENT мөрүүдийн нийлбэр.
   paidAmount     Int @default(0)
@@ -743,6 +789,13 @@ model OrderItem {
   transferredQty  Int       @default(0)
   readyTransferId String?
 
+  /// Ирэлтийн бүртгэлгүй хуучин ширхгийн тогтсон карго ₮. Хоосон бол гаргалтын одоогийн үнэ.
+  cargoUnitFee   Int?
+  /// Ирээгүй ширхэгт урьд нь тооцсон карго ₮: төлчихсөн нь илүү төлөлт биш, дараагийн ирэлтэд тооцогдоно.
+  cargoPrepaid   Int  @default(0)
+  /// Олгосон ширхгийн агуулахын хураамж ₮. Дараагийн ирэлтийн хураамж үүн дээр нэмэгдэнэ.
+  storageSettled Int  @default(0)
+
   /// NONE | RESERVED | CONSUMED | RELEASED — бэлэн барааны нөөцийн төлөв.
   stockHold       String  @default("NONE")
   /// Цуцлагдсаны дараа төлбөр орсон ч үлдэгдэл хүрээгүй.
@@ -754,6 +807,7 @@ model OrderItem {
   readyTransfer ReadyStockTransfer? @relation(fields: [readyTransferId], references: [id])
   itgelSettlement ItgelSettlement?
   tripItems DeliveryTripItem[]
+  arrivals ArrivalAllocation[]
 
   @@index([orderId])
   @@index([productId])

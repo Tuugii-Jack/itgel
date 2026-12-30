@@ -5,6 +5,7 @@ import { prisma } from "../../prisma.js";
 import { badRequest, conflict, forbidden, notFound, unauthorized } from "../../lib/errors.js";
 import { toIso } from "../../lib/date.js";
 import { orderCanChooseFulfilment } from "../../lib/itemFulfilment.js";
+import { FEE_INCLUDE } from "../../lib/arrivedParts.js";
 import { requireCustomer, resolveAuth } from "../../middleware/auth.js";
 import { asyncHandler, param, query, validate } from "../../middleware/validate.js";
 import { readCheckoutIdempotencyKey } from "../../lib/checkoutIdempotency.js";
@@ -489,7 +490,7 @@ publicMeRouter.get(
         skip: (q.page - 1) * q.pageSize,
         take: q.pageSize,
         include: {
-          items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: { include: { cargoFees: true } } } },
+          items: { orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, ...FEE_INCLUDE } },
           batch: true,
           delivery: true,
           payments: CUSTOMER_REFUNDS,

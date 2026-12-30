@@ -77,17 +77,19 @@ curl -s -X POST -H "$AUTH" -H 'content-type: application/json' -d "{\"amount\":$
 echo "=== 16. зөв шилжилт NEW → CONFIRMED ==="
 curl -s -X PATCH -H "$AUTH" -H 'content-type: application/json' -d '{"status":"CONFIRMED"}' $API/admin/orders/$OID/status | j "(d['data']['code'],d['data']['statusLabel'],[ (s['key'],s['status']) for s in d['data']['timeline'] ][:3])"
 
-echo "=== 17. багц үүсгэх ба ахиулах ==="
-BID=$(curl -s -X POST -H "$AUTH" -H 'content-type: application/json' -d '{"name":"Тест багц","weightKg":50}' $API/admin/batches | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['id'])")
-for i in 1 2 3 4; do
-  curl -s -X POST -H "$AUTH" $API/admin/batches/$BID/advance | j "(d['data']['stage'],d['data']['stageLabel'],d['data']['ordersMoved'])"
-done
+echo "=== 17. ачаа: замд болгох, ирсэн болгох ==="
+KEY="idempotency-key: smoke-$(date +%s)"
+SHIP=$(curl -s -H "$AUTH" "$API/admin/cargo/days?stage=print" | python3 -c "import sys,json;print(','.join(g['id'] for d in json.load(sys.stdin)['data']['days'] for g in d['goods'])[:12000])")
+ROWS=$(curl -s -H "$AUTH" "$API/admin/cargo/goods?stage=print&ids=$SHIP" | python3 -c "import sys,json;print(json.dumps({'rounds':[{'roundId':r['roundId'],'qty':r['qty'],'variants':[{'selections':v['selections'],'qty':v['qty']} for v in r['byVariant']]} for r in json.load(sys.stdin)['data']]}))")
+curl -s -X POST -H "$AUTH" -H "$KEY-ship" -H 'content-type: application/json' -d "$ROWS" $API/admin/cargo/ship | j "(d['data']['goods'],d['data']['pieces'])"
+LINES=$(curl -s -H "$AUTH" "$API/admin/cargo/goods?stage=transit&ids=$SHIP" | python3 -c "import sys,json;print(json.dumps({'lines':[{'roundId':g['roundId'],'selections':v['selections'],'seen':v['arrived'],'add':v['waiting'],'cargoFee':1000} for g in json.load(sys.stdin)['data'] for v in g['variants'] if v['waiting']>0]}))")
+curl -s -X POST -H "$AUTH" -H "$KEY-receive" -H 'content-type: application/json' -d "$LINES" $API/admin/cargo/receive | j "(d['data']['goods'],d['data']['pieces'],d['data']['people'])"
 
-echo "=== 18. багцын дотор захиалга ARRIVED болсон эсэх ==="
-curl -s -H "$AUTH" $API/admin/batches/$BID | j "[ (o['code'],o['status']) for o in d['data']['orders'] ]"
+echo "=== 18. ирсэн бараагаа аваагүй хүмүүс ==="
+curl -s -H "$AUTH" $API/admin/cargo/people | j "[ (p['name'],p['pieces'],p['sms']) for p in d['data'] ]"
 
 echo "=== 19. handover lookup + complete ==="
-HCODE=$(curl -s -H "$AUTH" $API/admin/batches/$BID | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['orders'][0]['code'])")
+HCODE=$(curl -s -H "$AUTH" "$API/admin/orders?status=ARRIVED" | python3 -c "import sys,json;print(json.load(sys.stdin)['data'][0]['code'])")
 curl -s -H "$AUTH" "$API/admin/handover/lookup?code=$HCODE" | j "(d['data']['code'],d['data']['canHandOver'],d['data']['dueAmount'],d['data']['blockReason'])"
 HID=$(curl -s -H "$AUTH" "$API/admin/handover/lookup?code=$HCODE" | python3 -c "import sys,json;print(json.load(sys.stdin)['data']['id'])")
 curl -s -X POST -H "$AUTH" -H 'content-type: application/json' -d '{}' $API/admin/handover/$HID/complete | j "(d['data']['code'],d['data']['statusLabel'],d['data']['paidAmount'],d['data']['dueAmount'])"

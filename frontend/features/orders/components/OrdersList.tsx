@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { memo, type MouseEvent, type ReactNode } from "react";
-import { BATCH_STAGE_LABEL, LeasingBadge, OrderBadge } from "@/components/admin/shared";
+import { LeasingBadge, OrderBadge } from "@/components/admin/shared";
 import { Badge, buttonClass, LinkPending } from "@/components/ui";
 import { PhoneIcon } from "@/components/ui/icons";
 import { customerNameLabel, money, phoneLabel, recentInline, recentLabel } from "@/lib/format";
@@ -36,8 +36,7 @@ function progressNote(order: AdminOrderRow, deleted: boolean): string {
   // Дууссан, эсвэл бүгдийг нь өгчихсөн: яаж авсан, хэн хүргэсэн.
   if (order.completion?.handed) return gotBy(order.completion);
   if (order.status === "ARRIVED") return order.fulfilment === "DELIVERY" ? "Хүргэлт сонгосон" : order.fulfilment === "PICKUP" ? "Өөрөө ирж авна" : "Авах аргаа сонгоогүй";
-  if (order.batch) return `${order.batch.name}, ${BATCH_STAGE_LABEL[order.batch.stage].toLowerCase()}`;
-  return order.status === "CONFIRMED" ? "Багцад ороогүй" : "";
+  return order.status === "CONFIRMED" ? "Замд гараагүй" : "";
 }
 
 const when = (order: AdminOrderRow, deleted: boolean) => `${deleted && order.deletedAt ? `Устгасан ${recentInline(order.deletedAt)}` : order.completion?.done ? doneAt(order.completion) : recentLabel(order.createdAt)}, ${order.itemCount} ш`;

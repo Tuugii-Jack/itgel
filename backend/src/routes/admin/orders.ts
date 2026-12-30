@@ -37,7 +37,8 @@ import {
   ADMIN_ITEMS,
 } from '../../services/serialize.js';
 import { syncOrderStorageFee } from '../../services/storageFee.js';
-import { listOrdersByProduct, ordersByProductDates, ROUND_STATES, type RoundState } from '../../services/ordersByProduct.js';
+import { listOrdersByProduct, ordersByProductDates, productRowsOf, ROUND_STATES, type RoundState } from '../../services/ordersByProduct.js';
+import { PRODUCT_TABS, productDates, productDays, type ProductTab } from '../../modules/orders/byProductDays.js';
 import { getSettingsCached, leasingPayGapsOf } from '../../services/settings.js';
 import { attachItgelToItems } from '../../services/itgelSettlement.js';
 import { resolveAdminOrderCustomer } from '../../services/adminOrderCustomer.js';
@@ -282,42 +283,51 @@ adminOrdersRouter.get(
   }),
 );
 
-const byProductQuery = z
-  .object({
-    closed: z.enum(['all', 'open', 'closed']).default('all'),
-    /** Захиалга авч байгаа, Замд гараагүй, Замд. Заагаагүй бол бүгд. */
-    state: z.enum(ROUND_STATES).optional(),
-    year: z.coerce.number().int().min(2020).max(2100).optional(),
-    month: z.coerce.number().int().min(1).max(12).optional(),
-    /** Нэг өдөр — хуучин клиент. */
-    day: z.coerce.number().int().min(1).max(31).optional(),
-    /** Олон өдөр — «1,5,14». */
-    days: z
-      .string()
-      .trim()
-      .regex(/^(\d{1,2})(,\d{1,2}){0,30}$/, 'Өдөр буруу байна.')
-      .optional(),
-    q: z.string().trim().min(1).max(80).optional(),
-    page: z.coerce.number().int().min(1).default(1),
-    pageSize: z.coerce.number().int().min(1).max(100).default(50),
-  })
-  .superRefine((body, ctx) => {
-    const hasDays = body.days !== undefined || body.day !== undefined;
-    if ((body.month !== undefined || hasDays) && body.year === undefined) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Он сонгоно уу.',
-        path: ['year'],
-      });
-    }
-    if (hasDays && body.month === undefined) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: 'Сар сонгоно уу.',
-        path: ['month'],
-      });
-    }
-  });
+const byDate = {
+  year: z.coerce.number().int().min(2020).max(2100).optional(),
+  month: z.coerce.number().int().min(1).max(12).optional(),
+  /** Олон өдөр — «1,5,14». */
+  days: z.string().trim().regex(/^(\d{1,2})(,\d{1,2}){0,30}$/, 'Өдөр буруу байна.').optional(),
+};
+function wholeDate(body: { year?: number; month?: number; days?: string; day?: number }, ctx: z.RefinementCtx): void {
+  const hasDays = body.days !== undefined || body.day !== undefined;
+  if ((body.month !== undefined || hasDays) && body.year === undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Он сонгоно уу.', path: ['year'] });
+  if (hasDays && body.month === undefined) ctx.addIssue({ code: z.ZodIssueCode.custom, message: 'Сар сонгоно уу.', path: ['month'] });
+}
+const dayNumbers = (days: string | undefined): number[] => [...new Set((days ?? '').split(',').map((s) => Number(s.trim())))].filter((n) => Number.isInteger(n) && n >= 1 && n <= 31);
+
+/** GET /orders/by-product/days — «Захиалга авч байгаа», «Хаагдсан» табын өдрийн хаалттай мөрүүд. `good` бол тэр нэг гаргалт, аль ч табынх нь. */
+adminOrdersRouter.get(
+  '/by-product/days',
+  validate({ query: z.object({ tab: z.enum(PRODUCT_TABS), q: z.string().trim().max(80).optional(), before: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), good: z.string().min(1).max(64).optional(), ...byDate }).superRefine(wholeDate) }),
+  asyncHandler(async (req, res) => {
+    const { days, ...q } = query<{ tab: ProductTab; q?: string; before?: string; good?: string; year?: number; month?: number; days?: string }>(req);
+    res.json({ data: await productDays({ ...q, days: dayNumbers(days) }) });
+  }),
+);
+
+/** GET /orders/by-product/goods?ids= — нээсэн өдрийн, сонгосон бараанууд. Нэг хүсэлтэд 100 хүртэл. */
+adminOrdersRouter.get(
+  '/by-product/goods',
+  validate({ query: z.object({ ids: z.string().min(1).max(12_000) }) }),
+  asyncHandler(async (req, res) => {
+    const { ids } = query<{ ids: string }>(req);
+    res.json({ data: await productRowsOf([...new Set(ids.split(',').map((id) => id.trim()).filter(Boolean))].slice(0, 100)) });
+  }),
+);
+
+/** Өмнөх хуудасны жагсаалт: одоогийн дэлгэц `/days`, `/goods`-ийг ашиглана. */
+const byProductQuery = z.object({
+  closed: z.enum(['all', 'open', 'closed']).default('all'),
+  /** Захиалга авч байгаа, Замд гараагүй, Замд. Заагаагүй бол бүгд. */
+  state: z.enum(ROUND_STATES).optional(),
+  ...byDate,
+  /** Нэг өдөр — хуучин клиент. */
+  day: z.coerce.number().int().min(1).max(31).optional(),
+  q: z.string().trim().min(1).max(80).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(50),
+}).superRefine(wholeDate);
 
 /**
  * GET /orders/by-product — захиалгыг бараа/гаргалтаар. `/:id`-ээс өмнө.
@@ -327,13 +337,7 @@ adminOrdersRouter.get(
   validate({ query: byProductQuery }),
   asyncHandler(async (req, res) => {
     const q = query<z.infer<typeof byProductQuery>>(req);
-    const days = q.days
-      ? [...new Set(q.days.split(',').map((s) => Number(s.trim())))].filter(
-          (n) => Number.isInteger(n) && n >= 1 && n <= 31,
-        )
-      : q.day
-        ? [q.day]
-        : [];
+    const days = q.days ? dayNumbers(q.days) : q.day ? [q.day] : [];
     const result = await listOrdersByProduct({
       closed: q.closed,
       state: q.state,
@@ -357,17 +361,13 @@ adminOrdersRouter.get(
   }),
 );
 
+/** GET /orders/by-product/dates — огнооны сонголт. `tab`-гүй бол өмнөх хуудасных. */
 adminOrdersRouter.get(
   '/by-product/dates',
-  validate({
-    query: z.object({
-      closed: z.enum(['all', 'open', 'closed']).default('all'),
-      state: z.enum(ROUND_STATES).optional(),
-    }),
-  }),
+  validate({ query: z.object({ tab: z.enum(PRODUCT_TABS).optional(), closed: z.enum(['all', 'open', 'closed']).default('all'), state: z.enum(ROUND_STATES).optional() }) }),
   asyncHandler(async (req, res) => {
-    const q = query<{ closed: 'all' | 'open' | 'closed'; state?: RoundState }>(req);
-    res.json({ data: await ordersByProductDates(q.closed, q.state) });
+    const q = query<{ tab?: ProductTab; closed: 'all' | 'open' | 'closed'; state?: RoundState }>(req);
+    res.json({ data: q.tab ? await productDates(q.tab) : await ordersByProductDates(q.closed, q.state) });
   }),
 );
 

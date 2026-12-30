@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startFakeQpay } from './helpers/fakeQpay.js';
 
-/** «Замд болгох»: гурван хэсэг, шинэ ба байгаа ачаа, тоо зөрөх, давхар даралт, буцаах, зэрэгцээ. QPay нь хуурамч. */
+/** «Замд болгох»: гурван хэсэг, дотоод багц өөрөө үүсэх, тоо зөрөх, давхар даралт, буцаах, зэрэгцээ; олон үйлдэлтэй хуучин багц. QPay нь хуурамч. */
 let bank: Awaited<ReturnType<typeof startFakeQpay>>;
 let app: { url: string; close: () => Promise<void> };
 let prisma: typeof import('../src/prisma.js').prisma;
@@ -63,10 +63,29 @@ async function order(items: { item: Goods; qty?: number; value?: string }[], { p
 /** Дэлгэцэд харагдсан тоо. */
 const seenOf = async (list: Goods[]) => Promise.all(list.map(async (item) => { const row = await item.row(); return { roundId: item.id, qty: row?.qty ?? 0, variants: (row?.byVariant ?? []).map((one: any) => ({ selections: one.selections, qty: one.qty })) }; }));
 const ETA = { etaFrom: '2027-01-10T00:00:00.000Z', etaTo: '2027-01-15T00:00:00.000Z' };
-const ship = async (list: Goods[], extra: Record<string, unknown> = {}, { by = who.ADMIN, key = randomUUID() as string, rounds = null as unknown } = {}) =>
-  send(by, 'POST', '/admin/batches/ship', { rounds: rounds ?? (await seenOf(list)), ...(extra.batchId ? {} : { name: `Ачаа ${randomUUID().slice(0, 8)}`, ...ETA }), ...extra }, key);
-const undo = (id: string, by = who.ADMIN) => send(by, 'POST', `/admin/batches/shipments/${id}/undo`);
-const shipped = async (list: Goods[], extra: Record<string, unknown> = {}) => { const done = await ship(list, extra); expect([done.status, done.message]).toEqual([201, '']); return done.data; };
+const ship = async (list: Goods[], { by = who.ADMIN, key = randomUUID() as string, rounds = null as unknown } = {}) => send(by, 'POST', '/admin/cargo/ship', { rounds: rounds ?? (await seenOf(list)) }, key);
+const batchOf = async (shipmentId: string) => (await prisma.batchShipment.findUniqueOrThrow({ where: { id: shipmentId }, include: { batch: true } })).batch;
+/** «Замд болгоод» дотоод багцыг нь авна. `into` — урьд нь байгаа ачаанд нэмдэг байсан: нэг багцад хэд хэдэн үйлдэлтэй хуучин бүртгэл. */
+const shipped = async (list: Goods[], { into }: { into?: string } = {}) => {
+  const done = await ship(list);
+  expect([done.status, done.message]).toEqual([201, '']);
+  const { shipmentId, pieces } = done.data as { shipmentId: string; goods: number; pieces: number }, own = await batchOf(shipmentId);
+  if (!into) return { shipmentId, pieces, batch: own };
+  await prisma.productRound.updateMany({ where: { batchId: own.id }, data: { batchId: into } });
+  await prisma.order.updateMany({ where: { batchId: own.id }, data: { batchId: into } });
+  await prisma.batchShipment.update({ where: { id: shipmentId }, data: { batchId: into, createdBatch: false } });
+  await prisma.batch.update({ where: { id: own.id }, data: { deletedAt: new Date() } });
+  return { shipmentId, pieces, batch: await batchOf(shipmentId) };
+};
+/** Багцаас гараар хасах зам хаагдсан: урьд нь хассан бараа. */
+const takenOut = async (item: Goods) => {
+  await prisma.order.updateMany({ where: { items: { some: { roundId: item.id } } }, data: { batchId: null, status: 'CONFIRMED', inTransitAt: null } });
+  await prisma.productRound.update({ where: { id: item.id }, data: { batchId: null } });
+};
+const undo = (id: string, by = who.ADMIN) => send(by, 'POST', `/admin/cargo/shipments/${id}/undo`);
+const removed = async (batchId: string) => (await prisma.batch.findUniqueOrThrow({ where: { id: batchId } })).deletedAt !== null;
+/** Шатыг гараар урагшлуулах зам хаагдсан: урьд нь агуулахад оруулсан ачаа. */
+const legacyStage = (id: string) => prisma.batch.update({ where: { id }, data: { stage: 'AT_WAREHOUSE' } });
 /** Багцын хуудас = Бараагаар = захиалсан ширхэг. */
 async function sameCounts(batchId: string, list: Goods[]) {
   const detail = (await send(who.ADMIN, 'GET', `/admin/batches/${batchId}`)).data, qty = (await lists.qtyByBatchIds([batchId])).get(batchId);
@@ -81,7 +100,7 @@ async function sameCounts(batchId: string, list: Goods[]) {
   return detail;
 }
 
-describe('«Бараагаар»-ын гурван хэсэг', () => {
+describe('бараа аль хэсэгт байна', () => {
   it('авч байгаа, замд гараагүй, замд; бэлэн, бүрэн ирсэн нь «Бүгд»-д л; тоо, хайлт, огноо, хуучин шүүлт', async () => {
     const tag = randomUUID().slice(0, 6), open = await goods({ tag, status: 'ACTIVE', closeAt: new Date(Date.now() + 3 * DAY) }), waiting = await goods({ tag }), late = await goods({ tag, status: 'ACTIVE', closeAt: new Date(Date.now() - HOUR) });
     const going = await goods({ tag }), done = await goods({ tag }), ready = await goods({ tag, status: 'ACTIVE', closeAt: null }), all = [open, waiting, late, going, done, ready];
@@ -117,15 +136,16 @@ describe('«Бараагаар»-ын гурван хэсэг', () => {
 });
 
 describe('замд болгох', () => {
-  it('шинэ ачаа: багц, бараа, захиалга нэг дор; хэрэглэгчид «Замд», ирэх өдөр; SMS явахгүй; тоо гурвуулаа тэнцүү; түүхэнд хэн', async () => {
+  it('багц, бараа, захиалга нэг дор, нэр асуухгүй; хэрэглэгчид «Замд», ирэх өдөргүй; SMS явахгүй; тоо гурвуулаа тэнцүү; түүхэнд хэн', async () => {
     const [bed, table] = [await goods(), await goods({ status: 'ACTIVE', closeAt: new Date(Date.now() - HOUR) })];
     const both = await order([{ item: bed, qty: 2 }, { item: table, value: 'Хар' }]), one = await order([{ item: bed, value: 'Хар' }]), sms = await prisma.smsDispatch.count();
-    const done = await ship([bed, table], { name: '12-р сарын 28-ны ачаа' });
-    expect(done).toMatchObject({ status: 201, data: { batch: { name: '12-р сарын 28-ны ачаа', ...ETA }, rounds: 2, pieces: 4, orders: 2 } });
-    const batch = done.data.batch.id;
+    const done = await ship([bed, table]);
+    expect(done).toMatchObject({ status: 201, data: { shipmentId: expect.any(String), goods: 2, pieces: 4 } });
+    const made = await batchOf(done.data.shipmentId), batch = made.id;
+    expect(made).toMatchObject({ name: expect.stringMatching(/^Ачаа, /), stage: 'IN_TRANSIT', etaFrom: null, etaTo: null });
     expect([await bed.batch(), await table.batch(), await both.status(), await one.status()]).toEqual([batch, batch, 'IN_TRANSIT', 'IN_TRANSIT']);
     expect((await prisma.productRound.findUniqueOrThrow({ where: { id: table.id } })).status).toBe('CLOSED');
-    expect((await both.mine()).map((row) => [row.stateLabel, row.eta])).toEqual(Array(2).fill(['Замд', { from: ETA.etaFrom, to: ETA.etaTo }]));
+    expect((await both.mine()).map((row) => row.stateLabel)).toEqual(['Замд', 'Замд']);
     const detail = await sameCounts(batch, [bed, table]);
     expect(detail.products.map((row: any) => row.addedQty)).toEqual([0, 0]);
     expect(await prisma.smsDispatch.count()).toBe(sms);
@@ -133,32 +153,32 @@ describe('замд болгох', () => {
     expect(log).toMatchObject({ actor: expect.stringMatching(/^admin:/), after: { created: true, pieces: 4 }, createdAt: expect.any(String) });
   });
 
-  it('байгаа ачаанд нэмэх: ирэх өдөр нь тэр ачааных; агуулахад орсон, устсан ачаанд үгүй', async () => {
-    const [first, second, third] = [await goods(), await goods(), await goods()], buyers = [await order([{ item: first }]), await order([{ item: second }])];
-    await order([{ item: third }]);
-    const { batch } = await shipped([first]);
-    expect(await shipped([second], { batchId: batch.id, etaFrom: '2027-05-01T00:00:00.000Z', etaTo: '2027-05-02T00:00:00.000Z' })).toMatchObject({ batch: { id: batch.id, ...ETA } });
-    expect((await buyers[1]!.mine())[0]).toMatchObject({ stateLabel: 'Замд', eta: { from: ETA.etaFrom } });
-    await sameCounts(batch.id, [first, second]);
-    expect((await send(who.ADMIN, 'POST', `/admin/batches/${batch.id}/advance`, { from: 'IN_TRANSIT' })).message).toBe('');
-    expect(await ship([third], { batchId: batch.id })).toMatchObject({ status: 409, code: 'BATCH_CLOSED' });
-    expect((await ship([third], { batchId: 'байхгүй' })).status).toBe(404);
-    expect(await third.batch()).toBeNull();
-    // Ирэх өдөргүй ачаанд өгсөн өдөр нь бичигдэнэ.
-    const bare = await prisma.batch.create({ data: { name: 'Өдөргүй ачаа' } });
-    expect(await shipped([third], { batchId: bare.id, ...ETA })).toMatchObject({ batch: { id: bare.id, ...ETA } });
+  it('нэр, ирэх өдөр, байгаа ачаа сонгодог хуучин хаяг хаагдсан: 410, юу ч хөдлөхгүй', async () => {
+    const [first, second] = [await goods(), await goods()], buyer = await order([{ item: second }]);
+    await order([{ item: first }]);
+    const { batch, shipmentId } = await shipped([first]), rounds = await seenOf([second]), before = await prisma.batch.count();
+    for (const body of [{ rounds, name: 'Шинэ ачаа', ...ETA }, { rounds, batchId: batch.id }]) {
+      const reply = await send(who.ADMIN, 'POST', '/admin/batches/ship', body);
+      expect([reply.status, reply.message.includes('«Ачаа» цэсээс')]).toEqual([410, true]);
+    }
+    expect((await send(who.ADMIN, 'POST', `/admin/batches/shipments/${shipmentId}/undo`)).status).toBe(410);
+    expect([await second.batch(), await buyer.status(), await first.batch(), await prisma.batch.count()]).toEqual([null, 'CONFIRMED', batch.id, before]);
+    // Илүү талбар илгээсэн ч шинэ хаяг өөр ачаанд нэмэхгүй, нэрлэхгүй.
+    const done = await send(who.ADMIN, 'POST', '/admin/cargo/ship', { rounds, batchId: batch.id, name: 'Өөр нэр', ...ETA });
+    expect(done.status).toBe(201);
+    expect(await batchOf(done.data.shipmentId)).toMatchObject({ id: expect.not.stringMatching(batch.id), name: expect.stringMatching(/^Ачаа, /), etaFrom: null });
   });
 
-  it('аль нэг нь болохгүй бол юу ч өөрчлөгдөхгүй, шалтгаан бүрийг нэрлэнэ; буруу өдөр, нэргүй бол 400', async () => {
+  it('аль нэг нь болохгүй бол юу ч өөрчлөгдөхгүй, шалтгаан бүрийг нэрлэнэ; хоосон, давхардсан бол 400', async () => {
     const [good, open, ready, gone] = [await goods(), await goods({ status: 'ACTIVE', closeAt: new Date(Date.now() + DAY) }), await goods({ status: 'ACTIVE', closeAt: null }), await goods()], buyer = await order([{ item: good }]);
     for (const item of [open, ready, gone]) await order([{ item }]);
-    const { batch } = await shipped([gone]), before = await prisma.batch.count();
+    await shipped([gone]);
+    const before = await prisma.batch.count();
     const refused = await ship([good, open, ready, gone]);
     expect(refused).toMatchObject({ status: 409, code: 'NOT_SHIPPABLE' });
-    expect(refused.details.rounds.map((row: any) => [row.roundId, row.reason]).sort()).toEqual([[open.id, 'захиалга авч байгаа'], [ready.id, 'бэлэн бараа, ачаанд орохгүй'], [gone.id, `аль хэдийн «${batch.name}»-нд орсон`]].sort());
+    expect(refused.details.rounds.map((row: any) => [row.roundId, row.reason]).sort()).toEqual([[open.id, 'захиалга авч байгаа'], [ready.id, 'бэлэн бараа, ачаанд орохгүй'], [gone.id, 'аль хэдийн замд гарсан']].sort());
     expect([await good.batch(), await buyer.status(), await prisma.batch.count()]).toEqual([null, 'CONFIRMED', before]);
-    expect((await ship([good], { etaFrom: ETA.etaTo, etaTo: ETA.etaFrom })).status).toBe(400);
-    for (const body of [{ rounds: await seenOf([good]) }, { rounds: await seenOf([good]), name: 'А', batchId: batch.id }, { rounds: [], name: 'А' }]) expect((await send(who.ADMIN, 'POST', '/admin/batches/ship', body)).status).toBe(400);
+    for (const rounds of [[], [...(await seenOf([good])), ...(await seenOf([good]))]]) expect((await ship([], { rounds })).status).toBe(400);
     expect(await prisma.batch.count()).toBe(before);
   });
 
@@ -166,7 +186,7 @@ describe('замд болгох', () => {
     const item = await goods(), first = await order([{ item, qty: 2 }]), rounds = await seenOf([item]);
     await order([{ item, value: 'Хар' }]);
     await prisma.orderItem.updateMany({ where: { orderId: first.id }, data: { qty: 1 } });
-    const refused = await ship([item], {}, { rounds });
+    const refused = await ship([item], { rounds });
     expect(refused).toMatchObject({ status: 409, code: 'COUNT_CHANGED' });
     expect(refused.details.changes).toEqual(expect.arrayContaining([{ roundId: item.id, name: item.name, label: 'Улаан', seen: 2, now: 1 }, { roundId: item.id, name: item.name, label: 'Хар', seen: 0, now: 1 }]));
     expect(refused.details.changes).toHaveLength(2);
@@ -178,9 +198,9 @@ describe('замд болгох', () => {
     const item = await goods();
     await order([{ item }]);
     const rounds = await seenOf([item]);
-    for (const by of [who.STAFF, who.LEASING]) expect((await ship([item], {}, { by, rounds })).status).toBe(403);
-    expect((await ship([item], {}, { by: {}, rounds })).status).toBe(401);
-    const done = await ship([item], {}, { by: who.OWNER, rounds });
+    for (const by of [who.STAFF, who.LEASING]) expect((await ship([item], { by, rounds })).status).toBe(403);
+    expect((await ship([item], { by: {}, rounds })).status).toBe(401);
+    const done = await ship([item], { by: who.OWNER, rounds });
     expect(done.status).toBe(201);
     for (const by of [who.STAFF, who.LEASING]) expect((await undo(done.data.shipmentId, by)).status).toBe(403);
     expect((await undo(done.data.shipmentId, who.OWNER)).status).toBe(200);
@@ -205,7 +225,7 @@ describe('буцаах', () => {
     const own = new Date('2027-03-03T00:00:00.000Z');
     await prisma.orderItem.updateMany({ where: { orderId: both.id, roundId: bed.id }, data: { arriveFrom: own, arriveTo: own } });
     const done = await shipped([bed, table]);
-    expect(await undo(done.shipmentId)).toMatchObject({ status: 200, data: { rounds: 2, batchRemoved: true, already: false } });
+    expect(await undo(done.shipmentId)).toMatchObject({ status: 200, data: { goods: 2, already: false } });
     const row = await both.row();
     expect([row.status, row.batchId, row.inTransitAt, row.items.map((item) => item.arriveFrom?.toISOString() ?? null).sort()]).toEqual(['CONFIRMED', null, null, [own.toISOString(), null].sort()]);
     expect([await bed.batch(), await table.batch(), (await bed.row('&state=waiting')).qty]).toEqual([null, null, 1]);
@@ -218,7 +238,7 @@ describe('буцаах', () => {
     expect((await undo('байхгүй')).status).toBe(404);
   });
 
-  it('аль нэг нь ирсэн, агуулахад орсон бол буцаахгүй; дараа нь өөр бараа нэмсэн, эсвэл байсан багц арилахгүй; гараар хассаныг хөндөхгүй', async () => {
+  it('аль нэг нь ирсэн бол буцаахгүй; дараа нь өөр бараа нэмсэн, эсвэл байсан хуучин багц арилахгүй; урьд нь гараар хассаныг хөндөхгүй; багцын шат хамаагүй', async () => {
     const [a, b, c, d] = [await goods(), await goods(), await goods(), await goods()];
     for (const item of [a, b, c, d]) await order([{ item }]);
     const first = await shipped([a, b]);
@@ -228,53 +248,53 @@ describe('буцаах', () => {
     expect(refused.message).toBe(`«${a.name}» ирсэн гэж бүртгэгдсэн тул буцаахгүй.`);
     expect([await a.batch(), await b.batch()]).toEqual([first.batch.id, first.batch.id]);
 
-    const second = await shipped([c]), third = await shipped([d], { batchId: second.batch.id });
-    expect((await undo(second.shipmentId)).data).toMatchObject({ rounds: 1, batchRemoved: false });
-    expect([await c.batch(), await d.batch()]).toEqual([null, second.batch.id]);
+    const second = await shipped([c]), third = await shipped([d], { into: second.batch.id });
+    expect((await undo(second.shipmentId)).data).toMatchObject({ goods: 1 });
+    expect([await c.batch(), await d.batch(), await removed(second.batch.id)]).toEqual([null, second.batch.id, false]);
     // Байсан багцад нэмсэн үйлдлийг буцаахад багц нь үлдэнэ.
-    expect((await undo(third.shipmentId)).data).toMatchObject({ rounds: 1, batchRemoved: false });
-    expect((await prisma.batch.findUniqueOrThrow({ where: { id: second.batch.id } })).deletedAt).toBeNull();
+    expect((await undo(third.shipmentId)).data).toMatchObject({ goods: 1 });
+    expect(await removed(second.batch.id)).toBe(false);
 
     const fourth = await shipped([c, d]);
-    expect((await send(who.ADMIN, 'DELETE', `/admin/batches/${fourth.batch.id}/products/${c.id}`)).message).toBe('');
+    await takenOut(c);
     const other = await shipped([c]);
-    expect((await undo(fourth.shipmentId)).data).toMatchObject({ rounds: 1, batchRemoved: true });
-    expect([await c.batch(), await d.batch()]).toEqual([other.batch.id, null]);
-    await send(who.ADMIN, 'POST', `/admin/batches/${other.batch.id}/advance`, { from: 'IN_TRANSIT' });
-    expect(await undo(other.shipmentId)).toMatchObject({ status: 409, code: 'BATCH_CLOSED' });
+    expect((await undo(fourth.shipmentId)).data).toMatchObject({ goods: 1 });
+    expect([await c.batch(), await d.batch(), await removed(fourth.batch.id)]).toEqual([other.batch.id, null, true]);
+    await legacyStage(other.batch.id);
+    expect((await undo(other.shipmentId)).data).toMatchObject({ goods: 1 });
+    expect([await c.batch(), await removed(other.batch.id)]).toEqual([null, true]);
   });
 });
 
-describe('багц солих, салгах: захиалга бараагаа дагана', () => {
-  const put = async (item: Goods, batchId: string | null) => { const done = await send(who.ADMIN, 'PATCH', `/admin/rounds/${item.id}`, { batchId }); expect([done.status, done.message]).toEqual([200, '']); };
-  const load = async (tag: string) => prisma.batch.create({ data: { name: `Ачаа ${tag} ${randomUUID().slice(0, 6)}`, stage: 'IN_TRANSIT' } });
+describe('өөр өөр ачаанд: захиалга бараагаа дагана', () => {
   const labels = async (one: Awaited<ReturnType<typeof order>>) => (await one.mine()).map((item) => item.stateLabel);
 
-  it('гаргалтыг А-аас Б руу шууд солиход захиалга Б-д; хоёуланг нь гаргахад «Захиалсан», багцгүй', async () => {
-    const [x, y] = [await goods(), await goods()], [a, b] = [await load('А'), await load('Б')];
-    const both = await order([{ item: x }, { item: y }]), only = await order([{ item: x }]);
-    await put(x, a.id);
-    await put(y, b.id);
-    expect([(await both.row()).batchId, (await only.row()).batchId]).toEqual([a.id, a.id]);
-    await put(x, b.id);
-    expect([(await both.row()).batchId, (await only.row()).batchId, await both.status()]).toEqual([b.id, b.id, 'IN_TRANSIT']);
-    await put(x, null);
-    expect([(await both.row()).batchId, await both.status(), (await only.row()).batchId, await only.status()]).toEqual([b.id, 'IN_TRANSIT', null, 'CONFIRMED']);
+  it('гаргалтын багцыг гараар солих, салгах зам хаагдсан: 410, юу ч хөдлөхгүй; хуучин хуудасны ижил утга саад болохгүй', async () => {
+    const item = await goods(), one = await order([{ item }]), other = await prisma.batch.create({ data: { name: `Өөр ${randomUUID().slice(0, 6)}`, stage: 'IN_TRANSIT' } }), { batch } = await shipped([item]);
+    const put = (batchId: string | null) => send(who.ADMIN, 'PATCH', `/admin/rounds/${item.id}`, { batchId });
+    expect([(await put(other.id)).status, (await put(null)).status, (await put(batch.id)).status]).toEqual([410, 410, 200]);
+    expect([await item.batch(), (await one.row()).batchId, await one.status()]).toEqual([batch.id, batch.id, 'IN_TRANSIT']);
+  });
+
+  it('хоёр бараа нь хоёр ачаанд: нэгийг нь буцаахад нөгөө ачаандаа, хоёуланг нь буцаахад «Захиалсан», ачаагүй', async () => {
+    const [x, y] = [await goods(), await goods()], both = await order([{ item: x }, { item: y }]), only = await order([{ item: x }]);
+    const a = await shipped([x]), b = await shipped([y]);
+    expect([(await both.row()).batchId, (await only.row()).batchId]).toEqual([a.batch.id, a.batch.id]);
+    await undo(a.shipmentId);
+    expect([(await both.row()).batchId, await both.status(), (await only.row()).batchId, await only.status()]).toEqual([b.batch.id, 'IN_TRANSIT', null, 'CONFIRMED']);
     expect((await labels(both)).sort()).toEqual(['Замд', 'Захиалсан'].sort());
-    await put(y, null);
+    await undo(b.shipmentId);
     expect([(await both.row()).batchId, await both.status(), await labels(both)]).toEqual([null, 'CONFIRMED', ['Захиалсан', 'Захиалсан']]);
   });
 
-  it('А-аас В руу солиход өөр бараа нь А-д үлдсэн бол А-даа; ижил багц дахин өгөхөд юу ч өөрчлөгдөхгүй', async () => {
-    const [x, y] = [await goods(), await goods()], [a, c] = [await load('А'), await load('В')], both = await order([{ item: x }, { item: y }]);
-    await put(x, a.id);
-    await put(y, a.id);
-    await put(x, a.id);
-    expect((await both.row()).batchId).toBe(a.id);
-    await put(x, c.id);
-    expect([(await both.row()).batchId, await both.status()]).toEqual([a.id, 'IN_TRANSIT']);
-    await put(y, null);
-    expect([(await both.row()).batchId, await both.status()]).toEqual([c.id, 'IN_TRANSIT']);
+  it('нэг ачаанд хоёр удаа орсон хоёр бараа: нэгийг нь өөр ачаанд шилжүүлэхэд захиалга үлдсэн барааныхаа ачаанд', async () => {
+    const [x, y] = [await goods(), await goods()], both = await order([{ item: x }, { item: y }]), first = await shipped([x]), second = await shipped([y], { into: first.batch.id });
+    expect((await both.row()).batchId).toBe(first.batch.id);
+    await undo(first.shipmentId);
+    const third = await shipped([x]);
+    expect([(await both.row()).batchId, await both.status()]).toEqual([first.batch.id, 'IN_TRANSIT']);
+    await undo(second.shipmentId);
+    expect([(await both.row()).batchId, await both.status()]).toEqual([third.batch.id, 'IN_TRANSIT']);
   });
 
   it('«Замд болгох»-ыг буцаасны дараа өөр ачаанд бараатай захиалга тэр ачаандаа; төлөөгүй, багцаас хассан захиалгыг холбохгүй', async () => {
@@ -286,9 +306,8 @@ describe('багц солих, салгах: захиалга бараагаа �
     expect([(await both.row()).batchId, await both.status()]).toEqual([second.batch.id, 'IN_TRANSIT']);
     expect((await labels(both)).sort()).toEqual(['Замд', 'Захиалсан'].sort());
     expect([(await left.row()).batchId, (await unpaid.row()).batchId]).toEqual([null, null]);
-    // Багцын хуудаснаас хасахад ч ижил.
     const third = await shipped([x]);
-    expect((await send(who.ADMIN, 'DELETE', `/admin/batches/${second.batch.id}/products/${y.id}`)).message).toBe('');
+    await undo(second.shipmentId);
     expect([(await both.row()).batchId, await both.status()]).toEqual([third.batch.id, 'IN_TRANSIT']);
     await undo(third.shipmentId);
     expect([(await both.row()).batchId, await both.status(), await labels(both)]).toEqual([null, 'CONFIRMED', ['Захиалсан', 'Захиалсан']]);
@@ -309,12 +328,12 @@ describe('зэрэгцээ', () => {
 
   it(`давхар даралт, хоёр админ: ${RACES} удаа бүрд яг нэг багц, хүн бүр ойлгомжтой хариу`, async () => {
     const won = await race(RACES, async (i) => {
-      const [a, b] = [await goods(), await goods()], buyer = await order([{ item: a }, { item: b, qty: 2 }]), rounds = await seenOf([a, b]), key = randomUUID(), name = `Уралдаан ${key}`;
+      const [a, b] = [await goods(), await goods()], buyer = await order([{ item: a }, { item: b, qty: 2 }]), rounds = await seenOf([a, b]), key = randomUUID();
       // Тэгш нь нэг хүний 4 даралт, сондгой нь хоёр админ хоёр дахин дарсан.
       const twin = i % 2 === 0, other = randomUUID();
-      const replies = await Promise.all([0, 1, 2, 3].map((k) => ship([], { name }, { rounds, by: twin || k < 2 ? who.ADMIN : who.ADMIN2, key: twin || k < 2 ? key : other })));
+      const replies = await Promise.all([0, 1, 2, 3].map((k) => ship([], { rounds, by: twin || k < 2 ? who.ADMIN : who.ADMIN2, key: twin || k < 2 ? key : other })));
       calm(...replies);
-      const made = await prisma.batch.findMany({ where: { name } });
+      const made = await prisma.$queryRaw<{ id: string }[]>`SELECT "batchId" AS id FROM "BatchShipment" WHERE lines @> ${JSON.stringify([{ roundId: a.id }])}::jsonb`;
       expect(made).toHaveLength(1);
       const good = replies.filter((reply) => reply.status === 201);
       expect(good).toHaveLength(twin ? 4 : 2);
@@ -331,7 +350,7 @@ describe('зэрэгцээ', () => {
     const results = await race(30, async () => {
       const [a, b] = [await goods(), await goods()], key = randomUUID();
       await Promise.all([order([{ item: a }]), order([{ item: b }])]);
-      const replies = await Promise.all([ship([a], {}, { key }), ship([b], {}, { key })]);
+      const replies = await Promise.all([ship([a], { key }), ship([b], { key })]);
       return { statuses: replies.map((reply) => reply.status).sort(), code: replies.find((reply) => reply.status === 409)?.code, batches: [await a.batch(), await b.batch()].filter(Boolean).length };
     });
     for (const result of results) expect(result).toEqual({ statuses: [201, 409], code: 'IDEMPOTENCY_KEY_REUSED', batches: 1 });
@@ -364,14 +383,14 @@ describe('зэрэгцээ', () => {
         expect(preview.message).toBe('');
         act = () => send(who.ADMIN2, 'POST', `/admin/orders/${moving.id}/swap`, { version: data.edit.version, swap, expected: { total: preview.data.after.total, dueAmount: preview.data.after.dueAmount, waiting: preview.data.swap.waiting.length } });
       }
-      let [done, other] = await Promise.all([ship([item], {}, { rounds }), act()]);
+      let [done, other] = await Promise.all([ship([item], { rounds }), act()]);
       calm(done, other);
       // Тоо нь өөрчлөгдсөн бол юу ч болоогүй: шинэ тоогоор дахин.
       if (done.status !== 201) { expect(done.code, done.message).toBe('COUNT_CHANGED'); expect(await item.batch()).toBeNull(); done = await ship([item]); }
       expect([done.status, done.message]).toEqual([201, '']);
       // Солих нь багц өөрчлөгдсөнийг мэдэж болно: дахин ачаалахыг хэлнэ, бараа алдагдахгүй.
       if (other.status >= 300) expect([400, 409], `${kind}: ${other.message}`).toContain(other.status);
-      await sameCounts(done.data.batch.id, [item]);
+      await sameCounts((await batchOf(done.data.shipmentId)).id, [item]);
       expect(await stay.status()).toBe('IN_TRANSIT');
       const row = await moving.row(), live = row.items.filter((line) => !line.cancelledAt).reduce((sum, line) => sum + line.qty, 0);
       if (kind === 'cancel' && other.status < 300) expect(row.status).toBe('CANCELLED');
@@ -386,16 +405,16 @@ describe('зэрэгцээ', () => {
 describe('багцын хуудаснаас буцаах', () => {
   const rows = async (batchId: string, by = who.ADMIN) => (await send(by, 'GET', `/admin/batches/${batchId}`)).data.shipments as any[];
 
-  it('үйлдэл бүр огноо, бараа, ширхэгтэй, шинэ нь эхэндээ; ирсэн, гарсан, агуулахад орсон бол шалтгаантай; буцаах нь ижил шалтгаан хэлнэ', async () => {
+  it('үйлдэл бүр огноо, бараа, ширхэгтэй, шинэ нь эхэндээ; ирсэн, гарсан бол шалтгаантай, багцын шат хамаагүй; буцаах нь ижил шалтгаан хэлнэ', async () => {
     const [a, b, c, d] = [await goods(), await goods(), await goods(), await goods()];
     for (const item of [a, b, c, d]) await order([{ item, qty: 2 }]);
-    const first = await shipped([a, b]), id = first.batch.id, second = await shipped([c], { batchId: id }), third = await shipped([d], { batchId: id });
+    const first = await shipped([a, b]), id = first.batch.id, second = await shipped([c], { into: id }), third = await shipped([d], { into: id });
     const seen = await rows(id);
     expect(seen.map((row) => [row.id, row.goods, row.pieces, row.left, row.undoneAt, row.reason])).toEqual([[third.shipmentId, 1, 2, 1, null, null], [second.shipmentId, 1, 2, 1, null, null], [first.shipmentId, 2, 4, 2, null, null]]);
     for (const row of seen) { expect(Date.now() - Date.parse(row.createdAt)).toBeLessThan(60_000); expect(row.by).toBeTruthy(); }
 
     await send(who.ADMIN, 'POST', `/admin/batches/${id}/arrivals`, { lines: [{ roundId: a.id, selections: color('Улаан'), arrivedQty: 1 }] });
-    await send(who.ADMIN, 'DELETE', `/admin/batches/${id}/products/${d.id}`);
+    await takenOut(d);
     expect((await undo(second.shipmentId, who.OWNER)).status).toBe(200);
     const [late, middle, early] = await rows(id);
     expect([late.left, late.reason]).toEqual([0, 'Бараа нь энэ ачаанаас аль хэдийн гарсан.']);
@@ -404,10 +423,10 @@ describe('багцын хуудаснаас буцаах', () => {
     expect((await undo(first.shipmentId)).message).toBe(early.reason);
 
     const other = await shipped([c]);
-    await send(who.ADMIN, 'POST', `/admin/batches/${other.batch.id}/advance`, { from: 'IN_TRANSIT' });
+    await legacyStage(other.batch.id);
     const [closed] = await rows(other.batch.id);
-    expect(closed.reason).toContain('агуулахад орсон тул буцаахгүй');
-    expect((await undo(other.shipmentId)).message).toBe(closed.reason);
+    expect(closed.reason).toBeNull();
+    expect((await undo(other.shipmentId)).status).toBe(200);
   });
 
   it('STAFF харна, буцаахгүй; LEASING харахгүй ч', async () => {

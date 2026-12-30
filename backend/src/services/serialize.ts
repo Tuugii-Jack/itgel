@@ -32,7 +32,7 @@ import { itemQtyStatusOf, qtySnapshotOf } from '../lib/itemQty.js';
 import { CUSTOMER_STATE_LABEL, isOrdered, orderParts, partsText, TRANSIT_ROUND } from '../modules/orders/state.js';
 import { BATCH_STAGE_LABEL, ORDER_STATUS_LABEL } from '../lib/orderStatus.js';
 import { publicSkuStocks } from '../lib/skuStock.js';
-import { lineCargoFee } from './cargoFee.js';
+import { lineCargo, type AllocatedPart } from '../lib/arrivedParts.js';
 
 export type ProductWithRelations = Product & {
   category?: Category | null;
@@ -213,9 +213,11 @@ export function publicOrderItem(
   item: OrderItem & {
     round?: {
       batchId?: string | null;
+      closeAt?: Date | null;
       cargoFee?: number;
       cargoFees?: { skuKey: string; cargoFee: number }[] | null;
     } | null;
+    arrivals?: AllocatedPart[];
     product?: Parameters<typeof selectionImage>[0];
   },
   /** Ажилтны бүртгэсэн буцаалтууд (`CUSTOMER_REFUNDS`), шилжүүлсэн өдрүүд. */
@@ -253,7 +255,8 @@ export function publicOrderItem(
     waitingQty: qty.waitingQty,
     unitPrice: item.unitPrice,
     total: item.unitPrice * item.qty,
-    cargoFee: item.round?.cargoFee === undefined ? 0 : lineCargoFee(item.qty, { ...item.round, cargoFee: item.round.cargoFee }, selections),
+    /** Ирсэн ширхгийн карго. Ирээгүйд нь 0: ирэхэд нь тухайн ирэлтийн үнээр. */
+    cargoFee: item.round?.cargoFee === undefined ? 0 : lineCargo({ ...item, round: { ...item.round, cargoFee: item.round.cargoFee } }).fee,
     /** Захиалах үед амласан огноо — тойрог дахин гарсан ч хөдлөхгүй. */
     arriveFrom: toIso(item.arriveFrom),
     arriveTo: toIso(item.arriveTo),

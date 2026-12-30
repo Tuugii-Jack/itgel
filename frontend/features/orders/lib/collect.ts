@@ -33,7 +33,7 @@ function sumOf(order: ArrivedOrder, picked: ReadonlySet<string>, type: Fulfilmen
 }
 
 export function collectSum(orders: readonly ArrivedOrder[], picked: ReadonlySet<string>, type: Fulfilment) {
-  const sum = { total: 0, storage: 0, goods: 0, cargo: 0, /** Лизингийн дансанд, тусдаа QR-аар. */ leasing: 0, /** Сонгоогүй, ирээгүй барааных нь карго ч хамт орсон. */ whole: false };
+  const sum = { total: 0, storage: 0, goods: 0, cargo: 0, /** Лизингийн дансанд, тусдаа QR-аар. */ leasing: 0, /** Сонгоогүй, хамт ирсэн барааных нь карго ч орсон. Ирээгүй барааных хэзээ ч орохгүй. */ whole: false };
   for (const order of orders.filter((row) => touches(row, picked))) {
     const one = sumOf(order, picked, type);
     sum.total += one.total; sum.storage += one.storage; sum.goods += one.goods; sum.cargo += one.cargo;

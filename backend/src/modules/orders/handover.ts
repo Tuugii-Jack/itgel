@@ -8,6 +8,9 @@ import { leasingHoldsGoods } from '../../lib/leasing.js';
 import { handedQtyOf, pickableQtyOf } from '../../lib/itemQty.js';
 import { lockOrders } from '../../lib/orderLock.js';
 import { sqlTime } from '../../lib/sqlTime.js';
+import { FEE_INCLUDE } from '../../lib/arrivedParts.js';
+import { getSettingsCached } from '../../services/settings.js';
+import { leavingStorageFee } from '../../services/storageFee.js';
 import { isProductPaid, shopDueAmount } from '../../services/money.js';
 import { recordPaymentWithTotals } from '../../services/payments.js';
 import { HANDOVER_PAY_NOTE } from '../../services/handoverHistory.js';
@@ -118,6 +121,8 @@ export async function handOverItems(opts: {
 
   const payloadHash = handoverPayloadHash({ lines, collection: opts.collection });
 
+  // Түгжээ барьж байхад хоёр дахь холболт авахгүй.
+  const settings = await getSettingsCached();
   return lockedTransaction(async (tx) => {
     const requested = await tx.orderItem.findMany({
       where: { id: { in: itemIds } },
@@ -140,6 +145,7 @@ export async function handOverItems(opts: {
     const items = await tx.orderItem.findMany({
       where: { id: { in: itemIds } },
       include: {
+        ...FEE_INCLUDE,
         order: { include: { delivery: true } },
       },
     });
@@ -192,6 +198,11 @@ export async function handOverItems(opts: {
 
     const byId = new Map(items.map((item) => [item.id, item]));
     const out = opts.trip ? new Map<string, number>() : await qtyWithCourier(tx, { id: { in: itemIds } });
+    /** Захиалгад тооцсон хураамжаас олгосон ширхэгт хараахан тогтоогоогүй нь. */
+    const storageLeft = new Map([...moneyByOrder.values()].map((order) => [order.id, order.storageFee]));
+    for (const row of await tx.orderItem.findMany({ where: { orderId: { in: orderIds }, storageSettled: { gt: 0 } }, select: { orderId: true, storageSettled: true } })) {
+      storageLeft.set(row.orderId, storageLeft.get(row.orderId)! - row.storageSettled);
+    }
     let pieceCount = 0;
 
     for (const line of lines) {
@@ -251,6 +262,11 @@ export async function handOverItems(opts: {
           code: 'HANDOVER_CONFLICT',
           itemId: item.id,
         });
+      }
+      const settled = opts.trip ? 0 : Math.min(Math.max(0, storageLeft.get(item.orderId)!), leavingStorageFee(item, line.qty, settings, now));
+      if (settled > 0) {
+        storageLeft.set(item.orderId, storageLeft.get(item.orderId)! - settled);
+        await tx.orderItem.update({ where: { id: item.id }, data: { storageSettled: { increment: settled } } });
       }
       if (item.fulfilment == null) {
         await tx.orderItem.update({

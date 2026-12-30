@@ -4,7 +4,7 @@ import { prisma } from '../src/prisma.js';
 import { startApp } from './helpers/httpApp.js';
 import { seedAdmin, seedCatalog } from './helpers/seedAdmin.js';
 
-/** Шат урагшлуулах, буцаах: хариу нь тасарсны дараа дахин дарах, хоёр ажилтан зэрэг дарах нь хоёр алхам биш. */
+/** Төлөв урагшлуулах, буцаах: хариу нь тасарсны дараа дахин дарах, хоёр ажилтан зэрэг дарах нь хоёр алхам биш. */
 describe('шат, төлөв нэг удаад нэг алхам', () => {
   let app: Awaited<ReturnType<typeof startApp>>;
   let admin: Awaited<ReturnType<typeof seedAdmin>>;
@@ -14,27 +14,16 @@ describe('шат, төлөв нэг удаад нэг алхам', () => {
     const response = await fetch(`${app.url}/api/admin${path}`, { method: 'POST', headers: admin.headers, body: body === undefined ? undefined : JSON.stringify(body) });
     return { status: response.status, error: ((await response.json()) as { error?: { message: string } }).error?.message };
   };
-  const batchOf = () => prisma.batch.create({ data: { name: `Багц ${randomUUID().slice(0, 6)}`, stage: 'IN_TRANSIT' } });
+  const batchOf = (stage: 'IN_TRANSIT' | 'AT_WAREHOUSE') => prisma.batch.create({ data: { name: `Багц ${randomUUID().slice(0, 6)}`, stage } });
   const stage = async (id: string) => (await prisma.batch.findUniqueOrThrow({ where: { id } })).stage;
 
-  it('багцыг урагшлуулах: харсан шат нь өөрчлөгдсөн бол 409, хоёр шат алгасахгүй', async () => {
-    const { id } = await batchOf();
-    expect((await post(`/batches/${id}/advance`, { from: 'IN_TRANSIT' })).status).toBe(200);
-    const again = await post(`/batches/${id}/advance`, { from: 'IN_TRANSIT' });
-    expect(again).toEqual({ status: 409, error: 'Багц аль хэдийн «Агуулахад» шатанд байна. Шалгаад дахин дарна уу.' });
-    expect(await stage(id)).toBe('AT_WAREHOUSE');
-    expect((await post(`/batches/${id}/stage/revert`, { from: 'DONE' })).status).toBe(409);
-    expect((await post(`/batches/${id}/stage/revert`, { from: 'AT_WAREHOUSE' })).status).toBe(200);
-    expect(await stage(id)).toBe('IN_TRANSIT');
-  });
-
-  it('хоёр ажилтан зэрэг дарахад нэг нь л урагшлуулна; `from`-гүй хуучин хуудас өмнөх шигээ', async () => {
-    const { id } = await batchOf();
-    const replies = await Promise.all([post(`/batches/${id}/advance`, { from: 'IN_TRANSIT' }), post(`/batches/${id}/advance`, { from: 'IN_TRANSIT' })]);
-    expect(replies.map((reply) => reply.status).sort()).toEqual([200, 409]);
-    expect(await stage(id)).toBe('AT_WAREHOUSE');
-    expect((await post(`/batches/${id}/advance`)).status).toBe(200);
-    expect(await stage(id)).toBe('DONE');
+  it('багцын шат: гараар урагшлуулах, буцаах хаагдсан; хуучин хуудаснаас хоёр зэрэг дарахад ч шат нь хөдлөхгүй', async () => {
+    for (const from of ['IN_TRANSIT', 'AT_WAREHOUSE'] as const) {
+      const { id } = await batchOf(from);
+      const replies = await Promise.all([post(`/batches/${id}/advance`, { from }), post(`/batches/${id}/advance`), post(`/batches/${id}/stage/revert`, { from }), post(`/batches/${id}/stage/revert`)]);
+      for (const reply of replies) expect(reply).toEqual({ status: 410, error: 'Энэ үйлдэл хаагдсан. Хуудсаа шинэчлээд «Ачаа» цэсээс хийнэ үү.' });
+      expect(await stage(id)).toBe(from);
+    }
   });
 
   it('захиалгын төлөв буцаах ч адил', async () => {

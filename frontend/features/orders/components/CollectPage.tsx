@@ -211,7 +211,7 @@ function Collect({ code, mode = "new", onDone, goods, store, refresh }: Props & 
           </dl>
           {(sum.whole || (payNow && sum.leasing > 0)) && (
             <p className="tnum mt-2 mb-0 text-[15px] leading-[1.5] text-ink-2">
-              {sum.whole && "Карго захиалгаараа бүтэн төлөгдөнө: хамт захиалсан барааных ч орсон. "}
+              {sum.whole && "Карго захиалгаараа бүтэн төлөгдөнө: хамт ирсэн барааных ч орсон. "}
               {payNow && sum.leasing > 0 && sum.leasing < sum.total && `Үүнээс ${money(sum.leasing)} нь лизингийн дансанд, тусдаа QR-аар төлөгдөнө.`}
             </p>
           )}

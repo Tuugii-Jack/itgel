@@ -16,7 +16,6 @@ const todayQuery = z.object({
       'unpaid_itgel',
       'arrived_unhanded',
       'short_cargo',
-      'unlinked_batch',
       'money_exception',
       'sms_blocked',
       'sms_failed',

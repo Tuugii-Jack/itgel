@@ -17,6 +17,8 @@ import { syncDeliveriesWithArrivals, syncOrderFulfilment } from '../../lib/itemF
 import { lockBatchArrival, lockOrder, lockRounds } from '../../lib/orderLock.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
+import { FEE_INCLUDE, lineCargoWorth } from '../../lib/arrivedParts.js';
+import { releaseArrivals } from '../../services/arrivals.js';
 import { syncOrderCargoFee } from '../../services/cargoFee.js';
 import { recalcOrderTotals, type OrderTotals } from '../../services/money.js';
 import { consumeReadyStock, releaseReadyStock, reserveReadyStock, restoreReadyStock, selectionsFromItem } from '../../services/readyStock.js';
@@ -207,7 +209,9 @@ async function applyEdit(tx: Tx, input: EditRequest, actor: string, now: Date): 
   for (const step of steps) {
     const { item, qty } = step;
     if (step.kind === 'less') {
-      await tx.orderItem.update({ where: { id: step.item.id }, data: { qty, arrivedQty: Math.min(step.item.arrivedQty, qty) } });
+      const { arrivedQty, cargoPrepaid } = step.item, waiting = step.item.qty - arrivedQty;
+      await tx.orderItem.update({ where: { id: step.item.id }, data: { qty, arrivedQty: Math.min(arrivedQty, qty), ...(waiting > 0 && { cargoPrepaid: Math.floor((cargoPrepaid * Math.max(0, qty - arrivedQty)) / waiting) }) } });
+      await releaseArrivals(tx, [{ orderItemId: step.item.id, qty: arrivedQty - qty }], { waiting: false, now });
       changes.push({ from: viewOf(step.item), to: [viewOf(step.item, qty)] });
       continue;
     }
@@ -238,10 +242,13 @@ async function applyEdit(tx: Tx, input: EditRequest, actor: string, now: Date): 
       changes.push({ from: viewOf(item), to: [viewOf(item), viewOf(row)] });
       continue;
     }
+    // Урьд нь төлчихсөн карго нь шинэ барааных нь ирэлтэд тооцогдоно. Тоо нь цөөрсөн бол тэр хэмжээгээр.
+    const cargoPrepaid = item && !isReadyRound ? Math.floor((lineCargoWorth(await tx.orderItem.findUniqueOrThrow({ where: { id: item.id }, include: FEE_INCLUDE })) * Math.min(qty, item.qty)) / item.qty) : 0;
+    if (item) await releaseArrivals(tx, [{ orderItemId: item.id, qty: item.arrivedQty }], { waiting: false, now });
     const row = item
       ? await tx.orderItem.update({
           where: { id: item.id },
-          data: { ...line, arrivedAt: null, arrivedQty: 0, stockHold: 'NONE', stockShortfall: false, fulfilment: isReadyRound ? item.fulfilment : null },
+          data: { ...line, arrivedAt: null, arrivedQty: 0, stockHold: 'NONE', stockShortfall: false, cargoUnitFee: null, cargoPrepaid, fulfilment: isReadyRound ? item.fulfilment : null },
         })
       : await tx.orderItem.create({ data: { ...line, orderId: order.id } });
     await take(row.id, qty);
@@ -271,7 +278,7 @@ async function applySwap(tx: Tx, order: Prisma.OrderGetPayload<{ include: typeof
     await lockRounds(tx, ready);
   }
   const paid = (await tx.payment.count({ where: { orderId: order.id, kind: 'PAYMENT' } })) > 0;
-  const row = await writeSwap(tx, order, plan, paid, now);
+  const row = await writeSwap(tx, order, plan, paid, { actor, now });
   await syncOrderCargoFee(tx, order.id);
   if (round.id !== item.roundId) await settleBatch(tx, order, true);
   if (facts.arrival === 'HERE') await advanceOrderInTx(tx, order, 'ARRIVED', { actor, now, reason: 'Ирсэн бараагаар сольсон' });

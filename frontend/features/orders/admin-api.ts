@@ -16,6 +16,8 @@ import type {
   SwapExpected,
   OrderTotals,
   OrdersByProductDate,
+  ProductDays,
+  ProductTab,
   OrdersByProductRow,
   Payment,
   PaymentAlert,
@@ -28,7 +30,6 @@ import type {
   PeopleMeta,
   PeopleSub,
   PeopleTab,
-  RoundState,
   PersonOrders,
   PersonRow,
 } from "@/types";
@@ -51,17 +52,14 @@ export const adminOrdersApi = {
       query,
     }),
 
-  ordersByProduct: (query?: Query) =>
-    request<OrdersByProductRow[]>("/admin/orders/by-product", {
-      ...adminAuth,
-      query,
-    }),
-
-  ordersByProductDates: (state?: RoundState) =>
-    request<OrdersByProductDate[]>("/admin/orders/by-product/dates", {
-      ...adminAuth,
-      query: { state },
-    }).then((r) => r.data),
+  /** «Бараагаар»-ын өдрийн хаалттай мөрүүд. `good` бол тэр нэг бараа, аль ч табынх нь. */
+  productDays: (query: { tab: ProductTab; q?: string; year?: number; month?: number; days?: string; good?: string; before?: string }) =>
+    request<ProductDays>("/admin/orders/by-product/days", { ...adminAuth, query }).then((r) => r.data),
+  /** Нэг хүсэлтэд 100 хүртэл бараа. */
+  productGoods: (ids: readonly string[]) =>
+    request<OrdersByProductRow[]>("/admin/orders/by-product/goods", { ...adminAuth, query: { ids: ids.join(",") } }).then((r) => r.data),
+  productDates: (tab: ProductTab) =>
+    request<OrdersByProductDate[]>("/admin/orders/by-product/dates", { ...adminAuth, query: { tab } }).then((r) => r.data),
 
   /** «Шалгах төлбөр» — ADMIN, OWNER. */
   paymentAlerts: (query?: { page?: number }) =>

@@ -1,47 +1,23 @@
 import { orderTitle, TITLE_ITEMS } from '../../lib/orderWords.js';
 import { previewWrongColour, saveWrongColour, wrongColourCandidates } from '../../modules/batches/wrongColour.js';
 import { readActorIdempotencyKey } from '../../lib/actorIdempotency.js';
-import { Prisma } from '@prisma/client';
-import { lockOrders } from '../../lib/orderLock.js';
-import { BatchStage } from '@prisma/client';
-import { Router } from 'express';
+import { Router, type RequestHandler } from 'express';
 import { z } from 'zod';
 import { dateInput } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
-import {
-  canEditBatchComposition,
-  nextBatchStage,
-  previousBatchStage,
-} from '../../lib/orderStatus.js';
+import { badRequest, gone, notFound } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
 import { asyncHandler, param, query, validate } from '../../middleware/validate.js';
 import { sendBatchArrivalSms, previewBatchArrivalSms } from '../../modules/batches/arrivalSms.js';
 import { loadBatchDetail } from '../../modules/batches/detail.js';
-import { listEligibleMonths, listEligibleRounds } from '../../modules/batches/eligible.js';
 import { listBatches } from '../../modules/batches/list.js';
-import { shipRounds, undoShipment, type ShipInput } from '../../modules/batches/ship.js';
-import {
-  advanceBatch,
-  attachOrdersForRound,
-  detachOrdersForRound,
-  lockRoundsWithOrders,
-  findOrderIdsForBatch,
-  omitOrderFromBatch,
-  promoteOrdersForBatchStage,
-  reinstateOrderInBatch,
-  resyncArrivalsForBatch,
-  revertBatch,
-} from '../../services/batches.js';
+import { resyncArrivalsForBatch } from '../../services/batches.js';
 import { confirmBatchArrivalAdds, previewBatchArrivalAdds, registerBatchArrivals } from '../../services/batchArrival.js';
 import { adminNames } from '../../services/adminNames.js';
-import { roundStats } from '../../services/roundStats.js';
-import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
-import { syncTransit, syncTransitOfRounds } from '../../modules/orders/transit.js';
 import { batchSummary } from '../../services/serialize.js';
-import { syncCargoFeesForRounds, unitCargoFee } from '../../services/cargoFee.js';
-import { skuKeyOf } from '../../lib/skuStock.js';
+import { editCargoPrices, lockRoundOrders } from '../../services/cargoPrices.js';
+import { closeStaleInvoices } from '../../integrations/qpay/ledger.js';
 import { lockedTransaction } from '../../lib/retryDeadlock.js';
 
 export const adminBatchesRouter = Router();
@@ -64,33 +40,6 @@ adminBatchesRouter.get(
   asyncHandler(async (req, res) => {
     const q = query<z.infer<typeof listQuery>>(req);
     res.json(await listBatches(q));
-  }),
-);
-
-/**
- * GET /batches/eligible-months — багцад нэмэх боломжтой хаагдсан гаргалтын сарууд.
- */
-adminBatchesRouter.get(
-  '/eligible-months',
-  asyncHandler(async (_req, res) => {
-    res.json({ data: await listEligibleMonths() });
-  }),
-);
-
-/**
- * GET /batches/eligible-rounds?year=&month= — тухайн сарын хаагдсан, багцгүй гаргалт.
- */
-adminBatchesRouter.get(
-  '/eligible-rounds',
-  validate({
-    query: z.object({
-      year: z.coerce.number().int().min(2020).max(2100),
-      month: z.coerce.number().int().min(1).max(12),
-    }),
-  }),
-  asyncHandler(async (req, res) => {
-    const q = query<{ year: number; month: number }>(req);
-    res.json(await listEligibleRounds(q.year, q.month));
   }),
 );
 
@@ -222,114 +171,6 @@ adminBatchesRouter.get(
   }),
 );
 
-const shipBody = z.object({
-  /** Ажилтны дэлгэцэд харагдсан, хэвлэсэн тоо: зөрвөл юу ч өөрчлөхгүй. */
-  rounds: z.array(z.object({
-    roundId: z.string().min(1),
-    qty: z.number().int().min(0).max(1_000_000),
-    variants: z.array(z.object({ selections: z.record(z.string().max(40), z.string().max(80)), qty: z.number().int().min(0).max(1_000_000) })).max(300),
-  })).min(1).max(200),
-  batchId: z.string().min(1).optional(),
-  name: z.string().trim().min(1).max(80).optional(),
-  etaFrom: dateInput.nullable().optional(),
-  etaTo: dateInput.nullable().optional(),
-}).refine((body) => Boolean(body.batchId) !== Boolean(body.name), { message: 'Шинэ ачааны нэр, эсвэл байгаа ачаа хоёрын аль нэгийг сонгоно.' });
-
-/** POST /batches/ship — «Замд болгох»: шинэ эсвэл байгаа ачаанд бараануудыг нэг дор. Бүгд, эсвэл аль нь ч үгүй. */
-adminBatchesRouter.post(
-  '/ship',
-  validate({ body: shipBody }),
-  asyncHandler(async (req, res) => {
-    const key = readActorIdempotencyKey(req.headers['idempotency-key']);
-    res.status(201).json({ data: await shipRounds(req.body as ShipInput, actorOf(req), { actorId: req.auth!.sub, key }) });
-  }),
-);
-
-/** POST /batches/shipments/:id/undo — бараанууд «Замд гараагүй» руу буцна. Ирсэн гэж бүртгэгдсэн бол 409. */
-adminBatchesRouter.post(
-  '/shipments/:id/undo',
-  validate({ params: idParams }),
-  asyncHandler(async (req, res) => { res.json({ data: await undoShipment(param(req, 'id'), actorOf(req)) }); }),
-);
-
-/**
- * POST /batches — шинэ багц (Зам дээр). Хаагдсан гаргалтыг дараа нь сараар нэмнэ.
- */
-adminBatchesRouter.post(
-  '/',
-  validate({
-    body: z.object({
-      name: z.string().trim().min(1).max(80),
-      cargoRef: z.string().trim().max(80).nullable().optional(),
-      deadline: dateInput.nullable().optional(),
-      orderIds: z.array(z.string().min(1)).max(500).optional(),
-      weightKg: z.coerce.number().int().min(0).max(100000).optional(),
-      etaFrom: dateInput.optional(),
-      etaTo: dateInput.optional(),
-    }),
-  }),
-  asyncHandler(async (req, res) => {
-    const body = req.body as {
-      name: string;
-      cargoRef?: string | null;
-      deadline?: Date | null;
-      orderIds?: string[];
-      weightKg?: number;
-      etaFrom?: Date;
-      etaTo?: Date;
-    };
-
-    const orders = body.orderIds?.length
-      ? await prisma.order.findMany({
-          where: {
-            deletedAt: null,
-            batchId: null,
-            status: { in: ['CONFIRMED', 'IN_BATCH', 'IN_TRANSIT'] },
-            id: { in: body.orderIds },
-          },
-          select: { id: true },
-        })
-      : [];
-
-    const actor = actorOf(req);
-    const batch = await lockedTransaction(async (tx) => {
-      const created = await tx.batch.create({
-        data: {
-          name: body.name,
-          cargoRef: body.cargoRef || null,
-          stage: 'IN_TRANSIT',
-          deadline: body.deadline ?? null,
-          weightKg: body.weightKg ?? null,
-          etaFrom: body.etaFrom ?? null,
-          etaTo: body.etaTo ?? null,
-        },
-      });
-      if (orders.length > 0) {
-        const ids = orders.map((o) => o.id);
-        await lockOrders(tx, ids);
-        await tx.order.updateMany({
-          where: { id: { in: ids } },
-          data: { batchId: created.id },
-        });
-        await promoteOrdersForBatchStage(tx, created.id, 'IN_TRANSIT', actor, ids);
-      }
-      return created;
-    });
-
-    await audit({
-      actor,
-      action: 'CREATE',
-      entity: 'Batch',
-      entityId: batch.id,
-      after: { name: batch.name, stage: batch.stage, orderCount: orders.length },
-    });
-
-    res.status(201).json({
-      data: { ...batchSummary(batch)!, orderCount: orders.length },
-    });
-  }),
-);
-
 adminBatchesRouter.patch(
   '/:id',
   validate({
@@ -353,7 +194,7 @@ adminBatchesRouter.patch(
     const before = await prisma.batch.findFirst({
       where: { id: req.params.id, deletedAt: null },
     });
-    if (!before) throw notFound('Багц олдсонгүй.');
+    if (!before) throw notFound('Ачаа олдсонгүй.');
 
     const after = await lockedTransaction(async (tx) => {
       const updated = await tx.batch.update({ where: { id: before.id }, data: req.body });
@@ -385,8 +226,8 @@ adminBatchesRouter.patch(
 );
 
 /**
- * POST /batches/:id/cargo-fees — бараа/сонголт бүрийн нэгж карго үнийг хадгалж,
- * холбоотой захиалгын `cargoFee` / `dueAmount`-г шинэчилнэ.
+ * POST /batches/:id/cargo-fees — бараа/сонголт бүрийн нэгж карго үнийг хадгална. Каргогоо төлөөгүй хүнд л үйлчилнэ (`editCargoPrices`):
+ * хэдэн хүнийх өөрчлөгдсөн, хэдэнд нь хуучнаараа үлдсэнийг буцаана. Хуучин дүнтэй QR хаагдана.
  */
 adminBatchesRouter.post(
   '/:id/cargo-fees',
@@ -429,11 +270,7 @@ adminBatchesRouter.post(
     const batch = await prisma.batch.findFirst({
       where: { id: batchId, deletedAt: null },
     });
-    if (!batch) throw notFound('Багц олдсонгүй.');
-    if (!canEditBatchComposition(batch.stage)) {
-      throw conflict('Агуулахад ирсэн багцын карго үнийг өөрчлөх боломжгүй.');
-    }
-
+    if (!batch) throw notFound('Ачаа олдсонгүй.');
     const roundIds = items.map((i) => i.roundId);
     const uniqueIds = [...new Set(roundIds)];
     const rounds = await prisma.productRound.findMany({
@@ -441,230 +278,21 @@ adminBatchesRouter.post(
       select: { id: true },
     });
     if (rounds.length !== uniqueIds.length) {
-      throw badRequest('Зарим бараа энэ багцад хамаарахгүй.');
+      throw badRequest('Зарим бараа энэ ачаанд алга.');
     }
 
-    await lockedTransaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "ProductRound" WHERE id IN (${Prisma.join([...uniqueIds].sort())}) ORDER BY id FOR UPDATE`;
-      const saved = new Map((await tx.productRound.findMany({
-        where: { id: { in: uniqueIds } }, select: { id: true, cargoFee: true, cargoFees: true },
-      })).map((round) => [round.id, round]));
-      for (const item of items) {
-        const round = saved.get(item.roundId);
-        const lines = item.variants?.length ? item.variants : [{ selections: {}, seen: item.seen }];
-        if (lines.some((line) => line.seen !== undefined && line.seen !== unitCargoFee(round, line.selections))) {
-          throw conflict('Карго үнийг энэ хооронд өөр хүн өөрчилсөн байна. Шинэ үнийг шалгаад дахин хадгална уу.', { code: 'CARGO_CHANGED' });
-        }
-        await tx.productRound.update({
-          where: { id: item.roundId },
-          data: { cargoFee: item.cargoFee },
-        });
-        await tx.roundCargoFee.deleteMany({ where: { roundId: item.roundId } });
-        const variants = item.variants ?? [];
-        const rows = new Map<
-          string,
-          { selections: Record<string, string>; cargoFee: number }
-        >();
-        for (const row of variants) {
-          const key = skuKeyOf(row.selections);
-          if (!key) continue;
-          rows.set(key, { selections: row.selections, cargoFee: row.cargoFee });
-        }
-        if (rows.size === 0) continue;
-        await tx.roundCargoFee.createMany({
-          data: [...rows.entries()].map(([skuKey, row]) => ({
-            roundId: item.roundId,
-            skuKey,
-            selections: row.selections,
-            cargoFee: row.cargoFee,
-          })),
-        });
-      }
-    });
-    const updatedCount = await syncCargoFeesForRounds(prisma, uniqueIds);
+    const result = await lockedTransaction(async (tx) => editCargoPrices(tx, items, await lockRoundOrders(tx, uniqueIds)));
+    const qr = await closeStaleInvoices(result.orderIds);
 
     await audit({
       actor: actorOf(req),
       action: 'UPDATE_CARGO_FEES',
       entity: 'Batch',
       entityId: batch.id,
-      after: { items, ordersUpdated: updatedCount },
+      after: { items, ordersUpdated: result.orderIds.length, changed: result.changed, kept: result.kept, qr },
     });
 
-    res.json({ data: { saved: uniqueIds.length, ordersUpdated: updatedCount } });
-  }),
-);
-
-/**
- * POST /batches/:id/products — хаагдсан гаргалтыг багцад холбоно.
- * `roundId` эсвэл `roundIds` — шинэ гаргалт үүсгэхгүй.
- */
-adminBatchesRouter.post(
-  '/:id/products',
-  validate({
-    params: idParams,
-    body: z
-      .object({
-        roundId: z.string().min(1).optional(),
-        roundIds: z.array(z.string().min(1)).max(100).optional(),
-      })
-      .refine((b) => Boolean(b.roundId || (b.roundIds && b.roundIds.length > 0)), {
-        message: 'roundId эсвэл roundIds заавал.',
-      }),
-  }),
-  asyncHandler(async (req, res) => {
-    const body = req.body as { roundId?: string; roundIds?: string[] };
-    const ids = [...new Set([...(body.roundIds ?? []), ...(body.roundId ? [body.roundId] : [])])];
-
-    const batch = await prisma.batch.findFirst({
-      where: { id: req.params.id, deletedAt: null },
-    });
-    if (!batch) throw notFound('Багц олдсонгүй.');
-    if (!canEditBatchComposition(batch.stage)) {
-      throw conflict('Агуулахад орсон багцад бараа нэмэх боломжгүй.');
-    }
-
-    const actor = actorOf(req);
-
-    // Төлөгдөөгүйг цуцална (хаагдах үед хийгдээгүй бол).
-    const run = startCancelRun();
-    for (const id of ids) {
-      await finalizeRoundClose(id, actor, run);
-    }
-
-    const linked = await lockedTransaction(async (tx) => {
-      // Хоёр ажилтан нэг гаргалтыг зэрэг холбоход хоёр дахь нь эхнийх дуустал хүлээгээд «өөр багцад» гэсэн хариу авна.
-      await lockRoundsWithOrders(tx, ids);
-      const rounds = await tx.productRound.findMany({
-        where: { id: { in: ids }, deletedAt: null },
-        include: { product: { select: { id: true, name: true, images: true } } },
-      });
-      if (rounds.length !== ids.length) throw notFound('Зарим гаргалт олдсонгүй.');
-
-      for (const existing of rounds) {
-        if (existing.closeAt === null) {
-          throw badRequest(`«${existing.product.name}» бэлэн бараа — багцад холбох боломжгүй.`);
-        }
-        if (existing.status !== 'CLOSED') {
-          throw conflict(`«${existing.product.name}» хаагдаагүй — зөвхөн хаагдсан гаргалт нэмнэ.`);
-        }
-        if (existing.batchId === batch.id) {
-          throw conflict(`«${existing.product.name}» багцад аль хэдийн холбогдсон.`);
-        }
-        if (existing.batchId) {
-          throw conflict(`«${existing.product.name}» өөр багцад холбогдсон байна.`);
-        }
-      }
-
-      const out = [];
-      for (const existing of rounds) {
-        const round = await tx.productRound.update({
-          where: { id: existing.id },
-          data: { batchId: batch.id },
-          include: { product: { select: { id: true, name: true, images: true } } },
-        });
-        await attachOrdersForRound(tx, round.id, batch.id);
-        const orderIds = await findOrderIdsForBatch(tx, batch.id, [round.id]);
-        await promoteOrdersForBatchStage(tx, batch.id, batch.stage, actor, orderIds);
-        out.push(round);
-      }
-      return out;
-    });
-
-    const stats = await roundStats(linked.map((r) => r.id));
-
-    await audit({
-      actor,
-      action: 'BATCH_PRODUCT_LINK',
-      entity: 'Batch',
-      entityId: batch.id,
-      after: {
-        batchName: batch.name,
-        roundIds: linked.map((r) => r.id),
-        count: linked.length,
-      },
-    });
-
-    res.status(201).json({
-      data: linked.map((r) => {
-        const s = stats.get(r.id);
-        return {
-          roundId: r.id,
-          roundNo: r.roundNo,
-          productId: r.product.id,
-          name: r.product.name,
-          image: r.product.images[0] ?? null,
-          sellPrice: r.sellPrice,
-          costPrice: r.costPrice,
-          cargoFee: r.cargoFee,
-          status: r.status,
-          closeAt: r.closeAt?.toISOString() ?? null,
-          orderedQty: s?.qty ?? 0,
-          customerCount: s?.customerCount ?? 0,
-        };
-      }),
-    });
-  }),
-);
-
-/**
- * DELETE /batches/:id/products/:roundId — багцаас бараа салгах.
- * Захиалгатай бол тойргийг устгахгүй — зөвхөн багцаас салгаж, захиалгын
- * batchId-г цэвэрлэнэ. Захиалгагүй бол архивлана.
- */
-adminBatchesRouter.delete(
-  '/:id/products/:roundId',
-  validate({ params: z.object({ id: z.string().min(1), roundId: z.string().min(1) }) }),
-  asyncHandler(async (req, res) => {
-    const batchId = req.params.id!;
-    const roundId = req.params.roundId!;
-
-    const batch = await prisma.batch.findFirst({ where: { id: batchId, deletedAt: null } });
-    if (!batch) throw notFound('Багц олдсонгүй.');
-    if (!canEditBatchComposition(batch.stage)) {
-      throw conflict('Агуулахад орсон багцаас бараа хасах боломжгүй.');
-    }
-
-    const round = await prisma.productRound.findFirst({
-      where: { id: roundId, batchId, deletedAt: null },
-      include: { product: { select: { name: true } } },
-    });
-    if (!round) throw notFound('Багцад ийм бараа олдсонгүй.');
-
-    const orderCount = await prisma.orderItem.count({
-      where: {
-        roundId: round.id,
-        cancelledAt: null,
-        order: { deletedAt: null, status: { not: 'CANCELLED' } },
-      },
-    });
-
-    await lockedTransaction(async (tx) => {
-      await lockRoundsWithOrders(tx, [round.id]);
-      await detachOrdersForRound(tx, round.id, batchId);
-      if (orderCount > 0) {
-        await tx.productRound.update({
-          where: { id: round.id },
-          data: { batchId: null },
-        });
-      } else {
-        await tx.productRound.update({
-          where: { id: round.id },
-          data: { deletedAt: new Date(), status: 'ARCHIVED', batchId: null },
-        });
-      }
-      await syncTransitOfRounds(tx, [round.id], { actor: actorOf(req), reason: `Бараа «${batch.name}» багцаас гарсан` });
-    });
-
-    await audit({
-      actor: actorOf(req),
-      action: 'BATCH_PRODUCT_REMOVE',
-      entity: 'ProductRound',
-      entityId: round.id,
-      before: { batchId, productName: round.product.name, roundNo: round.roundNo, orderCount },
-    });
-
-    res.json({ data: { removed: true, unlinked: orderCount > 0 } });
+    res.json({ data: { saved: uniqueIds.length, ordersUpdated: result.orderIds.length, changed: result.changed, kept: result.kept, qrLeft: qr.left } });
   }),
 );
 
@@ -814,13 +442,6 @@ adminBatchesRouter.post(
   }),
 );
 
-/** `from` — дэлгэц дээр харсан шат. Хуучин нээлттэй хуудас илгээдэггүй. */
-const stepBody = z.object({ from: z.nativeEnum(BatchStage).optional() }).optional();
-
-/**
- * POST /batches/:id/advance — дараагийн шат руу.
- * Дотор байгаа захиалгууд шатны дагуу автоматаар шилжинэ.
- */
 const picks = z.record(z.string().trim().min(1).max(40), z.string().trim().min(1).max(40));
 const wrongLine = z.object({ roundId: z.string().min(1), selections: picks });
 const wrongPick = z.object({ orderId: z.string().min(1), itemId: z.string().min(1), version: z.string().min(1).max(64), qty: z.number().int().min(1).max(10_000), price: z.enum(['ORIGINAL', 'NEW']).optional() });
@@ -859,130 +480,7 @@ adminBatchesRouter.post(
   }),
 );
 
-adminBatchesRouter.post(
-  '/:id/advance',
-  validate({ params: idParams, body: stepBody }),
-  asyncHandler(async (req, res) => {
-    const result = await advanceBatch(param(req, 'id'), actorOf(req), (req.body as z.infer<typeof stepBody>)?.from);
-
-    res.json({
-      data: {
-        ...batchSummary(result.batch)!,
-        nextStage: nextBatchStage(result.batch.stage),
-        previousStage: previousBatchStage(result.batch.stage),
-        ordersMoved: result.ordersMoved,
-        ordersSkipped: result.ordersSkipped,
-      },
-    });
-  }),
-);
-
-/**
- * POST /batches/:id/stage/revert — өмнөх шат руу нэг алхам буцаана.
- */
-adminBatchesRouter.post(
-  '/:id/stage/revert',
-  validate({ params: idParams, body: stepBody }),
-  asyncHandler(async (req, res) => {
-    const result = await revertBatch(param(req, 'id'), actorOf(req), (req.body as z.infer<typeof stepBody>)?.from);
-
-    res.json({
-      data: {
-        ...batchSummary(result.batch)!,
-        nextStage: nextBatchStage(result.batch.stage),
-        previousStage: previousBatchStage(result.batch.stage),
-        ordersMoved: result.ordersMoved,
-        ordersSkipped: result.ordersSkipped,
-      },
-    });
-  }),
-);
-
-/** POST /batches/:id/orders — захиалга нэмэх, хасах. */
-adminBatchesRouter.post(
-  '/:id/orders',
-  validate({
-    params: idParams,
-    body: z.object({
-      add: z.array(z.string().min(1)).max(500).default([]),
-      remove: z.array(z.string().min(1)).max(500).default([]),
-    }),
-  }),
-  asyncHandler(async (req, res) => {
-    const { add, remove } = req.body as { add: string[]; remove: string[] };
-
-    const batch = await prisma.batch.findFirst({
-      where: { id: req.params.id, deletedAt: null },
-    });
-    if (!batch) throw notFound('Багц олдсонгүй.');
-
-    if (!canEditBatchComposition(batch.stage)) {
-      throw conflict('Агуулахад орсон багцын бүрэлдэхүүнийг өөрчлөх боломжгүй.');
-    }
-
-    const result = await lockedTransaction(async (tx) => {
-      await lockOrders(tx, [...add, ...remove]);
-      const added = add.length
-        ? await tx.order.updateMany({
-            where: {
-              id: { in: add },
-              deletedAt: null,
-              batchId: null,
-              status: { in: ['CONFIRMED', 'IN_BATCH', 'IN_TRANSIT'] },
-            },
-            data: { batchId: batch.id, batchOmittedAt: null },
-          })
-        : { count: 0 };
-
-      const removed = remove.length
-        ? await tx.order.updateMany({
-            where: { id: { in: remove }, batchId: batch.id },
-            data: { batchId: null, batchOmittedAt: null },
-          })
-        : { count: 0 };
-
-      await syncTransit(tx, [...add, ...remove], { actor: actorOf(req), reason: `Багц «${batch.name}»-ын захиалга өөрчлөгдсөн` });
-      return { added: added.count, removed: removed.count };
-    });
-
-    await audit({
-      actor: actorOf(req),
-      action: 'UPDATE_ORDERS',
-      entity: 'Batch',
-      entityId: batch.id,
-      after: result,
-    });
-
-    res.json({ data: result });
-  }),
-);
-
-/**
- * POST /batches/:id/orders/:orderId/omit — багцаас хасах (төлбөр дутуу гэх мэт).
- * Зөвхөн Зам дээр байхад.
- */
-adminBatchesRouter.post(
-  '/:id/orders/:orderId/omit',
-  validate({
-    params: z.object({ id: z.string().min(1), orderId: z.string().min(1) }),
-  }),
-  asyncHandler(async (req, res) => {
-    await omitOrderFromBatch(param(req, 'id'), param(req, 'orderId'), actorOf(req));
-    res.json({ data: { omitted: true } });
-  }),
-);
-
-/**
- * POST /batches/:id/orders/:orderId/reinstate — хассанг дахин оруулах.
- * Төлбөр бүрэн орсон үед (хоцорсон ч OK).
- */
-adminBatchesRouter.post(
-  '/:id/orders/:orderId/reinstate',
-  validate({
-    params: z.object({ id: z.string().min(1), orderId: z.string().min(1) }),
-  }),
-  asyncHandler(async (req, res) => {
-    await reinstateOrderInBatch(param(req, 'id'), param(req, 'orderId'), actorOf(req));
-    res.json({ data: { reinstated: true } });
-  }),
-);
+/** «Ачаа» цэс гарснаар хаасан замууд. Шат буцаахад ирсэн тоо 0 болдог, гараар нэмж хасахад захиалга, бараа хоёр зөрдөг байсан. Хуучин нээлттэй хуудас ойлгомжтой хариу авна. */
+const closed: RequestHandler = () => { throw gone('Энэ үйлдэл хаагдсан. Хуудсаа шинэчлээд «Ачаа» цэсээс хийнэ үү.'); };
+adminBatchesRouter.post(['/', '/ship', '/shipments/:id/undo', '/:id/advance', '/:id/stage/revert', '/:id/orders', '/:id/orders/:orderId/omit', '/:id/orders/:orderId/reinstate', '/:id/products'], closed);
+adminBatchesRouter.delete('/:id/products/:roundId', closed);

@@ -89,7 +89,7 @@ export type CloseAt = { day: string; time: string };
 /** «2026-12-31T18:00», дутуу бол хоосон. Улаанбаатарын цаг. */
 export const joinClose = ({ day, time }: CloseAt): string => (day && time ? `${day}T${time}` : "");
 
-export function CloseSection({ value, onChange, closeAt, children }: { value: CloseAt; onChange: (value: CloseAt) => void; closeAt: string | null; children?: ReactNode }) {
+export function CloseSection({ value, onChange, closeAt }: { value: CloseAt; onChange: (value: CloseAt) => void; closeAt: string | null }) {
   const today = dayKey(new Date());
   const past = useClosing(closeAt, isClosed, false);
   return (
@@ -105,7 +105,6 @@ export function CloseSection({ value, onChange, closeAt, children }: { value: Cl
         <LabelledInput label="Цаг"><Input type="time" value={value.time} onChange={(time) => onChange({ ...value, time })} className="font-semibold" /></LabelledInput>
       </div>
       {past && <p className="mt-3 mb-0 text-[15px] text-warn">Энэ цаг өнгөрсөн байна: захиалга авахгүй.</p>}
-      {children}
     </Section>
   );
 }

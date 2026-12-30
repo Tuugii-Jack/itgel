@@ -1,6 +1,7 @@
 import type { Prisma } from '@prisma/client';
 import { serializeLeasing } from '../../lib/leasing.js';
 import { accountedQtyOf } from '../../lib/itemQty.js';
+import { FEE_INCLUDE } from '../../lib/arrivedParts.js';
 import { itemSelections } from '../../lib/options.js';
 import { skuKeyOf } from '../../lib/skuStock.js';
 import { AppError, conflict, notFound } from '../../lib/errors.js';
@@ -18,7 +19,7 @@ import { roundNotStarted, startText } from '../../lib/roundShop.js';
  * Төлөгдмөгц `isOrdered` болж эндээс гараад «Миний захиалга» руу орно.
  */
 const CART = {
-  items: { where: { cancelledAt: null }, orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, round: { include: { cargoFees: true } } } },
+  items: { where: { cancelledAt: null }, orderBy: { id: 'asc' }, include: { product: LINE_PRODUCT, ...FEE_INCLUDE } },
 } satisfies Prisma.OrderInclude;
 type CartOrder = Prisma.OrderGetPayload<{ include: typeof CART }>;
 

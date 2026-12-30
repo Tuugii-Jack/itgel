@@ -3,7 +3,7 @@ import { audit } from '../../lib/audit.js';
 import { AppError, conflict, notFound } from '../../lib/errors.js';
 import { lockOrder } from '../../lib/orderLock.js';
 import { prisma } from '../../prisma.js';
-import { overpaidAmount, qpayInvoiceMoney } from '../../services/money.js';
+import { overpaidAmount, qpayInvoiceMoney, shopShareOf } from '../../services/money.js';
 import { confirmPaidOrder } from '../../modules/orders/autoConfirm.js';
 import { flagUnrecordedQpay, recordOverpaidQpay, resolveUnrecordedQpay } from '../../services/paymentAlertKinds.js';
 import { recordPaymentWithTotals } from '../../services/payments.js';
@@ -103,6 +103,31 @@ export async function closeReplacedInvoices(orders: readonly ReplacedShare[], op
     throw conflict('Таны төлбөр QPay дээр шалгагдаж байна. Хэдэн минутын дараа «Төлбөр шалгах» дарна уу.', { code: 'QPAY_PAYMENT_PENDING' });
   }
   return open.map((row) => row.id);
+}
+
+/**
+ * Карго үнэ зассаны дараа: хуучин дүнтэй нээлттэй QR-уудыг хаана, нийтийнхийг ч (`closeStaleCombined`). Төлөгдсөн нь илэрвэл бүртгэнэ.
+ * QPay хариу өгөхгүй бол үлдсэн тоог буцаана: дуудагч хүнд хэлнэ. Лизингийн барааны QR-т карго ордоггүй тул хөндөхгүй.
+ */
+export async function closeStaleInvoices(orderIds: readonly string[], { deadlineMs = 8_000 }: { deadlineMs?: number } = {}): Promise<{ closed: number; left: number }> {
+  if (orderIds.length === 0) return { closed: 0, left: 0 };
+  const open = await prisma.qpayInvoice.findMany({
+    where: { orderId: { in: [...orderIds] }, cancelledAt: null, purpose: { in: ['ORDER', 'CARGO'] }, payments: { none: { kind: 'PAYMENT' } } },
+    include: { order: true }, orderBy: { createdAt: 'desc' },
+  });
+  const stale = open.filter(({ order, purpose, amount }) => {
+    const now = order && (shopShareOf(order) ?? { amount: Math.max(0, order.dueAmount), purpose: 'ORDER' });
+    return now ? now.purpose === purpose && now.amount !== amount : false;
+  });
+  const owner = new Map(stale.map((row) => [row.id, row.orderId!])), until = Date.now() + deadlineMs;
+  let closed = 0;
+  for (let i = 0; i < stale.length && Date.now() < until; i += 10) {
+    const result = await closeOnQpay(stale.slice(i, i + 10), Math.max(1_000, until - Date.now()), (row, amount, reference, actor) => applyQpayPayment(owner.get(row.id)!, row.id, amount, reference, actor));
+    for (const id of result.closed) await markQpayInvoicesCancelled(owner.get(id)!, [id]);
+    closed += result.closed.length;
+  }
+  const rest = await prisma.qpayInvoice.count({ where: { id: { in: stale.map((row) => row.id) }, cancelledAt: null, payments: { none: { kind: 'PAYMENT' } } } });
+  return { closed, left: rest };
 }
 
 /** amount is QPay's cumulative paid amount for this invoice, never the order balance. */

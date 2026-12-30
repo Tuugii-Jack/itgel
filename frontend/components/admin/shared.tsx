@@ -7,7 +7,7 @@ import { Badge, Button, LinkPending, Pressable, type Tone } from "@/components/u
 import { PhoneIcon } from "@/components/ui/icons";
 import { customerNameLabel } from "@/lib/format";
 import { leasingGoodsArrived } from "@/lib/leasing";
-import type { BatchStage, OrderStatus, ProductStatus } from "@/types";
+import type { OrderStatus, ProductStatus } from "@/types";
 
 export const ORDER_STATUS_TONE: Record<OrderStatus, Tone> = {
   NEW: "brand",
@@ -27,15 +27,6 @@ export const ORDER_STATUS_LABEL: Record<OrderStatus, string> = {
   ARRIVED: "Ирсэн",
   HANDED_OVER: "Олгосон",
   CANCELLED: "Цуцлагдсан",
-};
-
-export const BATCH_STAGE_LABEL: Record<BatchStage, string> = {
-  COLLECTING: "Цуглуулж байна",
-  CLOSED: "Хаагдсан",
-  AT_SUPPLIER: "Нийлүүлэгч дээр",
-  IN_TRANSIT: "Зам дээр",
-  AT_WAREHOUSE: "Агуулахад",
-  DONE: "Дууссан",
 };
 
 export const PRODUCT_STATUS_LABEL: Record<ProductStatus, string> = {

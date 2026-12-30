@@ -3,24 +3,17 @@ import { z } from 'zod';
 import { MAX_INT } from '../../lib/inputs.js';
 import { prisma } from '../../prisma.js';
 import { audit } from '../../lib/audit.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, gone, notFound } from '../../lib/errors.js';
 import { actorOf } from '../../middleware/auth.js';
 import { profitOf } from '../../lib/money.js';
 import { goodsParts, isOrdered, partsText, TRANSIT_ROUND } from '../../modules/orders/state.js';
-import { syncTransitOfRounds } from '../../modules/orders/transit.js';
 import { asyncHandler, validate } from '../../middleware/validate.js';
 import { computeTotals, paymentState } from '../../services/money.js';
-import {
-  attachOrdersForRound,
-  lockRoundsWithOrders,
-  detachOrdersForRound,
-  resyncArrivalsForBatch,
-} from '../../services/batches.js';
 import { finalizeRoundClose, startCancelRun } from '../../services/orders.js';
 import { adminRound } from '../../services/serialize.js';
 import { replaceRoundOptionPrices } from '../../lib/optionPrices.js';
 import { lockRounds } from '../../lib/orderLock.js';
-import { keepSoldStock, replaceRoundSkuStocks, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
+import { keepSoldStock, replaceRoundSkuStocks, SKU_STOCKS, skuStockSum, syncRoundAvailable } from '../../lib/skuStock.js';
 import { selectionsOf, sizeColorFromSelections, tallyVariants } from '../../lib/options.js';
 import { diffUbDays } from '../../lib/date.js';
 import { SHOP_STAFF_ORDER_WHERE } from '../../lib/leasing.js';
@@ -46,7 +39,7 @@ const roundInclude = {
     },
   },
   optionPrices: true,
-  skuStocks: true,
+  skuStocks: SKU_STOCKS,
 };
 
 adminRoundsRouter.get(
@@ -189,7 +182,7 @@ const patchBody = z
     leadMaxDays: roundFields.leadMaxDays,
     status: productStatus.optional(),
     note: roundFields.note.nullable(),
-    /** null = багцаас салгах; string = IN_TRANSIT багцад холбох. */
+    /** Эндээс өөрчлөгдөхгүй: замд гаргах, буцаах нь «Ачаа» цэсэд. Хуучин нээлттэй маягт байсан утгаа илгээвэл хадгална. */
     batchId: z.string().min(1).nullable().optional(),
     optionPrices: roundFields.optionPrices,
     skuStocks: roundFields.skuStocks,
@@ -234,23 +227,9 @@ adminRoundsRouter.patch(
       );
     }
 
-    let batchId: string | null | undefined = body.batchId;
-    if (batchId) {
-      const batch = await prisma.batch.findFirst({
-        where: { id: batchId, deletedAt: null, stage: 'IN_TRANSIT' },
-      });
-      if (!batch) throw badRequest('Багц олдсонгүй, эсвэл захиалга авах шатнаас гарсан.');
-    }
-
-    if (before.closeAt === null && batchId) {
-      throw badRequest('Бэлэн барааг багцад холбох боломжгүй — зөвхөн урьдчилсан.');
-    }
+    if (body.batchId !== undefined && body.batchId !== before.batchId) throw gone('Барааг ачаанд эндээс холбохгүй болсон. «Ачаа» цэсээс «Замд болгох» дарна уу.');
 
     const after = await lockedTransaction(async (tx) => {
-      // Багц солигдвол захиалгууд нь дагана: тэднийг гаргалтаас өмнө түгжинэ.
-      if (batchId !== undefined) await lockRoundsWithOrders(tx, [before.id]);
-      // Түгжсэний дараа уншина: энэ хооронд өөр админ багцыг нь сольсон байж болно.
-      const { batchId: oldBatchId } = await tx.productRound.findUniqueOrThrow({ where: { id: before.id }, select: { batchId: true } });
       let { stock, skuStocks } = body;
       if (body.seen) {
         await lockRounds(tx, [before.id]);
@@ -274,7 +253,6 @@ adminRoundsRouter.patch(
           leadMaxDays: body.leadMaxDays,
           status: body.status,
           note: body.note,
-          ...(batchId !== undefined ? { batchId } : {}),
         },
         include: roundInclude,
       });
@@ -284,17 +262,6 @@ adminRoundsRouter.patch(
       // Сонголтгүй бэлэн бараа `skuStocks: []`-тэй ирдэг: зарагдах тоо (`available`) нь ч шинэ үлдэгдлээ дагана.
       if (stock != null && (skuStocks === undefined || (skuStocks.length === 0 && updated.closeAt === null))) {
         await syncRoundAvailable(tx, updated.id, stock);
-      }
-
-      if (batchId !== undefined) {
-        // Эхлээд хуучин багцаас нь: эс бөгөөс захиалга нь тэндээ үлдэж, барааг нь хассан ч «Замд» хэвээр харагдана.
-        if (oldBatchId && oldBatchId !== batchId) await detachOrdersForRound(tx, updated.id, oldBatchId);
-        if (batchId) await attachOrdersForRound(tx, updated.id, batchId);
-        await syncTransitOfRounds(tx, [updated.id], { actor: actorOf(req), reason: batchId ? 'Бараа ачааны багцад орсон' : 'Бараа ачааны багцаас гарсан' });
-      }
-
-      if (batchId) {
-        await resyncArrivalsForBatch(tx, { id: batchId });
       }
 
       return tx.productRound.findUniqueOrThrow({
